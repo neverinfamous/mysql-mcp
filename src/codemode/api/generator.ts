@@ -3,6 +3,7 @@ import type { ToolDefinition } from "../../types/index.js";
 import type { AuditInterceptor } from "../../audit/interceptor.js";
 import { METHOD_ALIASES } from "./constants/index.js";
 import { normalizeParams } from "./params.js";
+import { runInReadonlyContext } from "../readonly-context.js";
 import { formatHandlerErrorResponse } from "../../adapters/mysql/tools/core/error-helpers.js";
 
 import { z } from "zod";
@@ -21,6 +22,7 @@ export function createGroupApi(
   groupName: string,
   tools: ToolDefinition[],
   auditInterceptor?: AuditInterceptor | null,
+  isReadonly = false,
 ): Record<string, (...args: unknown[]) => Promise<unknown>> {
   const api: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
 
@@ -49,8 +51,7 @@ export function createGroupApi(
       const context = adapter.createContext();
       context.isCodeMode = true;
 
-      try {
-        // §1: Wrap with audit interceptor when available
+      const executeTool = async (): Promise<unknown> => {
         if (auditInterceptor) {
           return await auditInterceptor.around(
             tool.name,
@@ -61,6 +62,12 @@ export function createGroupApi(
           );
         }
         return await tool.handler(validationResult.data, context);
+      };
+
+      try {
+        return isReadonly
+          ? await runInReadonlyContext(true, executeTool)
+          : await executeTool();
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

@@ -1,10 +1,12 @@
 import type { MySQLAdapter } from "./mysql-adapter.js";
 import { ConnectionError, TransactionError } from "../../../types/index.js";
+import { assertWriteAllowedInContext } from "../../../codemode/readonly-context.js";
 
 export class TransactionManager {
   constructor(private adapter: MySQLAdapter) {}
 
   async beginTransaction(isolationLevel?: string): Promise<string> {
+    assertWriteAllowedInContext("beginTransaction");
     if (!this.adapter.pool) {
       throw new ConnectionError("Not connected");
     }
@@ -54,6 +56,7 @@ export class TransactionManager {
   }
 
   async commitTransaction(transactionId: string): Promise<void> {
+    assertWriteAllowedInContext("commitTransaction");
     const connection = this.adapter.activeTransactions.get(transactionId);
     if (!connection) {
       throw new TransactionError(`Transaction not found: ${transactionId}`, undefined, {

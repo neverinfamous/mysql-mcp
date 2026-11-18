@@ -58,10 +58,14 @@ export function preprocessDatabaseParams(input: unknown): unknown {
 /**
  * Preprocess execute code params:
  * - Alias: script/query/sql -> code
+ * - Alias: readOnly/read_only -> readonly (fail-safe OR semantics; non-booleans preserved for strict validation)
  */
 export function preprocessExecuteCodeParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input ?? {};
-  const result = { ...(input as Record<string, unknown>) };
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return input ?? {};
+  }
+  const raw = input as Record<string, unknown>;
+  const result: Record<string, unknown> = { ...raw };
   if (result["code"] === undefined) {
     if (result["script"] !== undefined) result["code"] = result["script"];
     else if (result["query"] !== undefined) result["code"] = result["query"];
@@ -72,6 +76,44 @@ export function preprocessExecuteCodeParams(input: unknown): unknown {
     else if (result["execute"] !== undefined) result["code"] = result["execute"];
     else if (result["eval"] !== undefined) result["code"] = result["eval"];
   }
+
+  let hasTrue = false;
+  let hasExplicitFalse = false;
+  let invalidReadonlyVal: unknown;
+  let hasInvalid = false;
+
+  for (const key of ["readonly", "readOnly", "read_only"] as const) {
+    if (key in raw) {
+      const val = raw[key];
+      if (val === undefined || val === null) {
+        continue;
+      }
+      if (typeof val !== "boolean") {
+        invalidReadonlyVal = val;
+        hasInvalid = true;
+        break;
+      }
+      if (val) {
+        hasTrue = true;
+      } else {
+        hasExplicitFalse = true;
+      }
+    }
+  }
+
+  delete result["readOnly"];
+  delete result["read_only"];
+
+  if (hasInvalid) {
+    result["readonly"] = invalidReadonlyVal;
+  } else if (hasTrue) {
+    result["readonly"] = true;
+  } else if (hasExplicitFalse) {
+    result["readonly"] = false;
+  } else if (result["readonly"] === null) {
+    delete result["readonly"];
+  }
+
   return result;
 }
 

@@ -18,6 +18,7 @@ import {
 } from "../../../../codemode/sandbox-factory.js";
 import { CodeModeSecurityManager } from "../../../../codemode/security.js";
 import { createMysqlApi } from "../../../../codemode/api/index.js";
+import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
 import { logger } from "../../../../utils/logger.js";
 
 import { ErrorResponseFields } from "../../schemas/error-response-fields.js";
@@ -46,7 +47,17 @@ export const ExecuteCodeSchemaBase = z.object({
   readonly: z
     .boolean()
     .optional()
-    .describe("If true, restricts to read-only operations"),
+    .describe(
+      "If true, restricts to read-only operations (also accepts readOnly / read_only aliases)",
+    ),
+  readOnly: z
+    .boolean()
+    .optional()
+    .describe("Compatibility alias for readonly"),
+  read_only: z
+    .boolean()
+    .optional()
+    .describe("Compatibility alias for readonly"),
 });
 
 export const ExecuteCodeSchema = z
@@ -235,8 +246,13 @@ return results;
       // Capture active transactions before execution for cleanup on error
       const transactionsBefore = new Set(adapter.getActiveTransactionIds());
 
-      // Execute in sandbox
-      const result = await pool.execute(code, bindings, timeout);
+      // Execute in sandbox (wrapped in AsyncLocalStorage readonly context when readonly is active)
+      const isReadonlyExec = readonly === true;
+      const result = isReadonlyExec
+        ? await runInReadonlyContext(true, () =>
+            pool.execute(code, bindings, timeout),
+          )
+        : await pool.execute(code, bindings, timeout);
 
       // Always cleanup orphaned transactions (uncommitted txns from any execution)
       const transactionsAfter = adapter.getActiveTransactionIds();

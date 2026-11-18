@@ -2,6 +2,11 @@ import type { MySQLAdapter } from "./mysql-adapter.js";
 import type { PoolConnection, FieldPacket } from "mysql2/promise";
 import type { QueryResult } from "../../../types/index.js";
 import { ConnectionError, QueryError, TransactionError } from "../../../types/index.js";
+import {
+  assertWriteAllowedInContext,
+  isReadonlyContextActive,
+  isReadOnlyMysqlStatement,
+} from "../../../codemode/readonly-context.js";
 
 export class QueryExecutor {
   constructor(private adapter: MySQLAdapter) {}
@@ -11,6 +16,9 @@ export class QueryExecutor {
     params?: unknown[],
     transactionId?: string,
   ): Promise<QueryResult> {
+    if (isReadonlyContextActive() && !isReadOnlyMysqlStatement(sql)) {
+      assertWriteAllowedInContext("write query");
+    }
     await this.adapter.ensureConnection();
     if (!this.adapter.pool) {
       throw new ConnectionError("Not connected to database");
@@ -55,6 +63,9 @@ export class QueryExecutor {
     sql: string,
     params?: unknown[],
   ): Promise<QueryResult> {
+    if (isReadonlyContextActive() && !isReadOnlyMysqlStatement(sql)) {
+      assertWriteAllowedInContext("write query");
+    }
     const startTime = Date.now();
 
     try {
@@ -84,6 +95,9 @@ export class QueryExecutor {
   }
 
   async rawQuery(sql: string): Promise<QueryResult> {
+    if (isReadonlyContextActive() && !isReadOnlyMysqlStatement(sql)) {
+      assertWriteAllowedInContext("raw write query");
+    }
     await this.adapter.ensureConnection();
     if (!this.adapter.pool) {
       throw new ConnectionError("Not connected");

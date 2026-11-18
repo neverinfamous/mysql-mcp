@@ -24,7 +24,8 @@ export function buildSandboxBindings(
     "shell",
   ]);
 
-  // Methods within mixed groups that perform writes (excluded when readonly)
+  // Methods within mixed groups that perform writes (static fallback for unit test mocks;
+  // live MysqlApi merges dynamic fail-closed `readOnlyHint !== true` sets on top of these)
   const writeMethods: Record<string, Set<string>> = {
     core: new Set([
       "writeQuery",
@@ -33,7 +34,7 @@ export function buildSandboxBindings(
       "createIndex",
       "enableVersioning",
       "disableVersioning",
-      "conditionalUpdate"
+      "conditionalUpdate",
     ]),
     docstore: new Set([
       "docAdd",
@@ -43,7 +44,14 @@ export function buildSandboxBindings(
       "docDropCollection",
       "docCreateIndex",
     ]),
-    schema: new Set(["createSchema", "dropSchema", "createView"]),
+    schema: new Set([
+      "createSchema",
+      "dropSchema",
+      "createView",
+      "dropView",
+      "createTrigger",
+      "dropTrigger",
+    ]),
     migration: new Set(["init", "record", "apply", "rollback"]),
     json: new Set([
       "set",
@@ -56,8 +64,30 @@ export function buildSandboxBindings(
     ]),
     fulltext: new Set(["fulltextCreate", "fulltextDrop"]),
     spatial: new Set(["createColumn", "createIndex"]),
-    vector: new Set(["store", "batchStore", "delete", "createIndex", "optimize"]),
+    proxysql: new Set(["commands"]),
+    stats: new Set(["histogram"]),
+    vector: new Set([
+      "store",
+      "batchStore",
+      "delete",
+      "createIndex",
+      "optimize",
+      "vectorStore",
+      "vectorBatchStore",
+      "vectorDelete",
+      "vectorCreateIndex",
+      "vectorOptimize",
+    ]),
   };
+
+  const dynamicWriteMap =
+    typeof api.getWriteMethodsByGroup === "function"
+      ? api.getWriteMethodsByGroup()
+      : undefined;
+  const writeFnRegistry =
+    typeof api.getWriteFnRegistry === "function"
+      ? api.getWriteFnRegistry()
+      : undefined;
 
   const groupNames = [
     "core",
@@ -115,9 +145,18 @@ export function buildSandboxBindings(
     }
 
     const groupApi = api[groupName];
-    const groupWriteMethods = isReadonly
-      ? (writeMethods[groupName] ?? new Set<string>())
-      : new Set<string>();
+    const groupWriteMethods = new Set<string>();
+    if (isReadonly) {
+      for (const m of writeMethods[groupName] ?? []) {
+        groupWriteMethods.add(m);
+      }
+      const dynSet = dynamicWriteMap?.get(groupName);
+      if (dynSet) {
+        for (const m of dynSet) {
+          groupWriteMethods.add(m);
+        }
+      }
+    }
     const allMethodNames = Object.keys(groupApi);
 
     // Separate canonical methods from aliases for structured help output
@@ -410,6 +449,40 @@ export function buildSandboxBindings(
 
   // Expose 'sys' as an alias for 'sysschema'
   bindings["sys"] = bindings["sysschema"];
+
+  // [INVARIANT] Fail-closed function-reference sweep: ensure zero unguarded write
+  // function references survive on any group object, nested alias object (`versioning`),
+  // or top-level binding when `isReadonly` is true.
+  if (isReadonly && writeFnRegistry && writeFnRegistry.size > 0) {
+    for (const [key, val] of Object.entries(bindings)) {
+      if (key === "help" || key === "reportProgress") continue;
+      if (
+        typeof val === "function" &&
+        writeFnRegistry.has(val as (...args: unknown[]) => Promise<unknown>)
+      ) {
+        bindings[key] = (): { success: false; error: string } => ({
+          success: false,
+          error: `Readonly mode: 'mysql.${key}()' is a write operation and cannot be used when readonly is true`,
+        });
+      } else if (typeof val === "object" && val !== null) {
+        const subObj = val as Record<string, unknown>;
+        for (const [subKey, subVal] of Object.entries(subObj)) {
+          if (subKey === "help") continue;
+          if (
+            typeof subVal === "function" &&
+            writeFnRegistry.has(
+              subVal as (...args: unknown[]) => Promise<unknown>,
+            )
+          ) {
+            subObj[subKey] = (): { success: false; error: string } => ({
+              success: false,
+              error: `Readonly mode: '${key}.${subKey}()' is a write operation and cannot be used when readonly is true`,
+            });
+          }
+        }
+      }
+    }
+  }
 
   return bindings;
 }
