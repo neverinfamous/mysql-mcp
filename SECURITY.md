@@ -59,26 +59,27 @@ Code Mode executes user-provided JavaScript in a hardened `isolated-vm` sandbox.
 
 ### Enforce Engine-Level Restrictions
 
-- ✅ **Strict V8 Isolate Boundary** — executes within a physically separate V8 isolate. It ensures native objects and prototypes cannot cross the boundary.
-- ✅ **Memory & CPU Constraints** — enforced at the C++ level. This includes synchronous timeouts and strict heap limits.
-- ✅ **API Bindings via Reference** — Injects MySQL methods securely using `ivm.Reference` wrappers.
+- ✅ **Strict V8 Isolate Boundary** — executes within a physically separate V8 isolate (`isolated-vm`). Native host objects and prototypes cannot cross the boundary.
+- ✅ **Memory & CPU Constraints** — enforced at the C++ level, including synchronous script timeouts and strict V8 heap limits.
+- ✅ **Private Closure Reference Bridging** — injects `console` and `mysql.*` RPC bridges via `context.evalClosureSync()` private lexical closures so zero `ivm.Reference` handles are exposed on `globalThis`, and nullifies `globalThis.Proxy` after bootstrap.
 
 ### Validate Code Statically
 
-- ✅ **Comprehensive blocked patterns** — regex rules block `require()`, `import()`, `eval()`, `Function`, `process`, and `__proto__`. They also block filesystem/network access and system commands.
-- ✅ **Unicode & Comment Sanitization** — Strips comments and performs NFKC normalization to prevent regex evasion.
+- ✅ **AST & Blocked-Pattern Validation** — Acorn AST inspection and static regex rules block `require()`, `import()`, `eval()`, `Function`, `process`, `global`/`globalThis`, `with`, `.constructor` / `['constructor']`, `.__proto__`, `__defineGetter__`/`__defineSetter__`, and filesystem/network/system references.
+- ✅ **Lexer-Safe Comment & Unicode Sanitization** — strips JS block/line comments via a quote- and template-expression-aware scanner (preventing `"https://..."` string-comment desynchronization), rejects Unicode/hex escapes, and applies NFKC normalization before pattern matching.
 - ✅ **Configurable code input limit** — prevents payload-based resource exhaustion.
 
 ### Protect the Runtime
 
-- ✅ **RPC Quotas** — Caps RPC API calls per execution. This prevents unbounded loops.
-- ✅ **Execution timeout** — Enforces timeouts to prevent resource exhaustion. Configurable via schema `timeout`.
-- ✅ **Egress boundary enforcement** — streaming `JSON.stringify` serialization aborts mid-flight when exceeding size caps.
-- ✅ **Rate limiting** — Enforces per-client rate limits. Configure via CODEMODE_RATE_LIMIT_MAX. Uses Redis with in-memory fallbacks.
-- ✅ **Readonly enforcement** — when `readonly: true`, write methods return structured errors instead of executing.
-- ✅ **Audit logging** — Logs every execution with UUID, client ID, metrics, and redacted code preview.
+- ✅ **RPC Quotas** — caps RPC API calls per execution (1,000 calls) to prevent unbounded host flooding.
+- ✅ **Execution timeout** — enforces wall-clock and isolate timeouts to prevent resource exhaustion (configurable via `timeout`).
+- ✅ **Egress boundary enforcement** — caps serialized result payloads and redacts sensitive preview tokens.
+- ✅ **Rate limiting** — enforces per-client rate limits (`CODEMODE_RATE_LIMIT_MAX`), backed by Redis with automatic in-memory fallback.
+- ✅ **Fail-closed readonly enforcement & adapter barrier** — when `readonly: true` (or `readOnly: true` / `read_only: true` with fail-safe OR semantics), write methods are derived dynamically from `readOnlyHint !== true` across all canonical methods, `METHOD_ALIASES`, `versioning`, and top-level bindings (verified by a fail-closed function-reference sweep), backed by an independent execution-scoped `AsyncLocalStorage` write barrier in `QueryExecutor` and `TransactionManager`.
+- ✅ **Host process protection** — sandbox execution errors and exit shims return structured execution errors and can never invoke `process.exit()` on the host MCP server.
+- ✅ **Audit logging** — logs every execution with UUID, client ID, metrics, and redacted code preview, while inner tool calls flow through `AuditInterceptor`.
 - ✅ **Admin scope** — Code Mode requires `admin` scope when OAuth is enabled.
-- ✅ **Full API access** — Exposes all tool groups via the `mysql.*` namespace.
+- ✅ **Full API access** — exposes all 27 tool groups via the `mysql.*` namespace.
 
 ## 🌐 Fortify Remote HTTP Transports
 
@@ -223,10 +224,11 @@ docker run -i --memory=1g --cpus=1 -v ./data:/app/data:rw -e ALLOWED_IO_ROOTS=/a
 - [x] Identifier sanitization (table, column, schema, index names)
 - [x] Input validation via Zod schemas
 - [x] Filesystem boundary sandbox (`ALLOWED_IO_ROOTS`) for all file I/O operations
-- [x] Code Mode sandbox isolation (true separate V8 isolate via isolated-vm)
+- [x] Code Mode sandbox isolation (true separate V8 isolate via isolated-vm + private `evalClosureSync` bridges + `Proxy` nullified)
 - [x] Code Mode native prototype isolation (objects cannot cross isolate boundary)
-- [x] Code Mode blocked patterns (comprehensive static regex rules + Unicode/NFKC validation)
-- [x] Code Mode egress streaming boundary (abort serialization on oversized results)
+- [x] Code Mode AST + blocked-pattern validation (quote/template-aware comment lexer + Unicode/NFKC checks)
+- [x] Code Mode fail-closed readonly enforcement (`readOnlyHint !== true` + alias/top-level reference sweep + `AsyncLocalStorage` adapter barrier)
+- [x] Code Mode egress size boundary & sensitive preview redaction
 - [x] Code Mode RPC Quotas
 - [x] Code Mode execution timeout (dynamically configurable)
 - [x] Code Mode rate limiting (configurable via `CODEMODE_RATE_LIMIT_MAX`, Redis-backed with in-memory fallback)
