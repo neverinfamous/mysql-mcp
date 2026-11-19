@@ -6,8 +6,8 @@
 This is a lightweight infrastructure template for running a simple MySQL 9.x database. It includes full Datadog observability (Metrics, Logs, APM, System Probes) for the `mysql-mcp` server.
 
 ## Automate Your Telemetry
-- **Zero-config Telemetry:** The Datadog Agent automatically discovers MySQL, parsing logs and metrics.
-- **Lightweight:** Runs only the database and the Datadog Agent.
+- **Zero-config Telemetry:** The Datadog Agent (`gcr.io/datadoghq/agent:7.85.5`) automatically discovers MySQL (`mysql:9.7.1`) and scrapes the bundled `mysql-mcp-exporter:1.0.0` sidecar (`:3000/metrics`).
+- **Lightweight:** Runs MySQL, `mysql-mcp-exporter`, and the Datadog Agent with unified service tags and OpenMetrics scraping pre-wired.
 
 ## Launch in Seconds
 
@@ -31,14 +31,20 @@ This is a lightweight infrastructure template for running a simple MySQL 9.x dat
 
 ## Connecting with `mysql-mcp`
 
-Once the database is running, you can connect the `mysql-mcp` server to it by adding the following to your Claude Desktop or Cursor MCP configuration:
+Once the database is running, connect the `mysql-mcp` server and point `--audit-log` to `./logs/mcp-audit.jsonl` (mounted by `mysql-mcp-exporter` as `AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl`):
 
 ```json
 {
   "mcpServers": {
     "mysql": {
       "command": "npx",
-      "args": ["-y", "@neverinfamous/mysql-mcp"],
+      "args": [
+        "-y",
+        "@neverinfamous/mysql-mcp",
+        "--audit-log",
+        "./logs/mcp-audit.jsonl",
+        "--audit-reads"
+      ],
       "env": {
         "MYSQL_HOST": "127.0.0.1",
         "MYSQL_PORT": "3316",

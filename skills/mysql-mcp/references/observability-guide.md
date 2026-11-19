@@ -33,9 +33,11 @@ Expected: Prometheus text format. Key metrics:
 | Metric | Description |
 |---|---|
 | `mysql_mcp_tool_calls_total` | Counter per tool name |
-| `mysql_mcp_tool_latency_ms_*` | Latency percentiles (p50, p95, p99) of tool execution time |
+| `mysql_mcp_tool_latency_ms_*` | Latency percentiles (`p50`, `p95`, `p99`) of tool execution time |
 | `mysql_mcp_tool_errors_total` | Counter of failed tool calls |
-| `mysql_mcp_tool_tokens_total` | Estimated token consumption |
+| `gen_ai_usage_prompt_tokens_total` | Cumulative input token consumption per tool |
+| `gen_ai_usage_completion_tokens_total` | Cumulative output token consumption per tool |
+| `gen_ai_usage_prompt_tokens_per_call` | Latest input tokens per call per tool |
 
 ### Prometheus Scrape Health
 
@@ -50,17 +52,16 @@ http://localhost:9090/api/v1/query?query=up
 ```
 
 > [!IMPORTANT]
-> Prometheus scrapes `host.docker.internal:<port>` which maps to `${WINDOWS_HOST_IP}` to bypass Windows Firewall. If targets show `DOWN`, verify the host IP mapping in `prometheus.yml`.
+> In the Docker ecosystem, Prometheus scrapes `mysql-mcp-exporter:3000` over the internal Docker bridge network (while `host.docker.internal` maps to `${WINDOWS_HOST_IP}` when scraping a host HTTP transport directly). If targets show `DOWN`, verify `mysql-mcp-exporter` health or the host IP mapping in `prometheus.yml`.
 
 ### Grafana Dashboard Verification
 
 Access: `http://localhost:3001` — default credentials: `admin` / `admin`
 
 Pre-loaded dashboards:
-- Token & Tool Metrics
-- AI Efficiency
-- MySQL Cluster Telemetry
-- Redis Telemetry
+- `MySQL-MCP Token & Tool Metrics` (`grafana-dashboard.json`)
+- `MySQL-MCP AI Efficiency` (`grafana-ai-dashboard.json`)
+- `MySQL-MCP Logs (Loki)` (`grafana-logs.json`)
 
 **[WHEN]** panels show "No data" → **[ALWAYS]** verify the Prometheus data source is connected at `http://prometheus:9090` under Configuration → Data Sources.
 

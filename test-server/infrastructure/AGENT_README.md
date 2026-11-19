@@ -2,9 +2,9 @@
 
 **🤖 AGENT OPTIMIZED README**
 
-_Updated: July 2026_
+_Updated: November 2026_
 
-This guide explains how to spin up, manage, and troubleshoot the global unified database ecosystem (InnoDB Cluster, Redis, MySQL Router, ProxySQL) designed for the Adamic architecture.
+This guide explains how to spin up, manage, and troubleshoot the unified MySQL test ecosystem (InnoDB Cluster, Async Replica, Redis, MySQL Router, ProxySQL) used for E2E and observability validation.
 
 > **Note on Datadog:** This environment includes full Datadog Agent monitoring with host-level system metrics (CPU, memory, disk, I/O, load, network), Docker container monitoring, process collection, eBPF system-probe (network performance monitoring), APM tracing, and database integrations (MySQL, Redis, ProxySQL). Native Prometheus and Grafana are also available as secondary observability.
 
@@ -20,10 +20,10 @@ node scripts/recreate-ecosystem.mjs
 ```
 
 This single self-contained script handles the entire lifecycle:
-- `recreate-ecosystem.mjs`: Single self-contained script that automates the entire lifecycle: dynamic container discovery, orphaned container cleanup, teardown, startup, InnoDB Cluster bootstrap (with retry/healing), and database seeding.
-- `check-status.mjs`: Dynamically discovers containers from `docker-compose.yml` and validates their health, plus checks the InnoDB Cluster quorum and identifies primary read-only locks.
+- `recreate-ecosystem.mjs`: Single self-contained script that automates the entire lifecycle: dynamic container discovery, orphaned container cleanup, external network peer detach/reattach, teardown omitting `-v` on `docker compose down` so persistent `dozzle-data:/data` (`:8080`) survives while transient MySQL/Prometheus volumes are purged, startup, InnoDB Cluster bootstrap (with retry/healing), async replica setup, and database seeding.
+- `check-status.mjs`: Dynamically discovers containers from `docker-compose.yml` and validates their health across 9 sections, including InnoDB Cluster quorum, async replica, Router/ProxySQL/Redis, Prometheus/Grafana/Loki/Alloy, Datadog checks, `mysql-mcp-exporter`, and `testdb` integrity.
 - `reset-database.mjs`: Drops and recreates the `testdb` for E2E testing on `mysql-node1`. Catches `super_read_only` locks and aborts.
-- `heal-primary.mjs`: Un-sticks the primary node from a `super_read_only` lock by cycling the cluster primary election. Run this if `reset-database.mjs` fails due to a read-only lock.
+- `heal-primary.mjs`: Un-sticks the primary node from a `super_read_only` lock by cycling the cluster primary election. Run this if `reset-database.mjs` or `check-status.mjs` flags a read-only lock.
 - Wait for all MySQL nodes to be healthy (up to 60 retries).
 - Bootstrap the InnoDB Cluster: create on primary, add secondaries with clone recovery.
 - Auto-heal with `rebootClusterFromCompleteOutage()` if the cluster appears unstable.
@@ -40,7 +40,7 @@ node scripts/check-status.mjs
 
 ## 2. Architecture Overview
 
-This ecosystem includes all necessary components to validate the entire Adamic unified architecture:
+This ecosystem includes all necessary components to validate the `mysql-mcp` enterprise architecture:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -151,7 +151,7 @@ All containers are configured with `restart: unless-stopped`. This ensures that 
 | Datadog Custom Dashboard | `https://app.datadoghq.com/dashboard/qwe-2un-us8` (Includes the **MySQL-MCP Audit Log** widget `source:mysql_mcp log_type:mcp_audit`) |
 | Datadog MySQL Overview | `https://app.datadoghq.com/dash/integration/12/mysql---overview` |
 | Datadog Local Backups | `../../examples/dashboards/datadog-*.json` (e.g. AI Efficiency, Redis, MySQL) |
-| Datadog Host Map | `https://app.datadoghq.com/infrastructure/map` (look for `adamic-wsl2`) |
+| Datadog Host Map | `https://app.datadoghq.com/infrastructure/map` (filter by your configured `DD_HOSTNAME`) |
 | Datadog Containers | `https://app.datadoghq.com/containers` |
 | Datadog Live Processes | `https://app.datadoghq.com/process` |
 
@@ -162,7 +162,7 @@ All containers are configured with `restart: unless-stopped`. This ensures that 
 This environment runs on **native `docker-ce` inside WSL2 Ubuntu** (no Docker Desktop). WSL2 has a known failure mode where the distro instance is terminated when no Windows-side WSL client sessions are holding it open, which kills Docker and all containers.
 
 ### Keepalive Mechanism
-A Windows Scheduled Task (`WSL-KeepAlive`) runs at user logon. It executes a dynamically generated `wsl-keepalive.vbs` script (stored in `%LOCALAPPDATA%\adamic`), which launches `wsl.exe -d Ubuntu-24.04 --exec sleep infinity` with a hidden window. This holds the distro alive indefinitely.
+A Windows Scheduled Task (`WSL-KeepAlive`) runs at user logon. It executes a dynamically generated `wsl-keepalive.vbs` script (stored under `%LOCALAPPDATA%`), which launches `wsl.exe -d Ubuntu-24.04 --exec sleep infinity` with a hidden window. This holds the distro alive indefinitely.
 
 ### Diagnosing Crashes
 If containers are cycling (green → red → green repeatedly) or `mysql-router` is stuck in an initialization loop failing to join the cluster:
@@ -176,7 +176,7 @@ If containers are cycling (green → red → green repeatedly) or `mysql-router`
 ### Key Config Files
 | File | Purpose |
 |---|---|
-| `C:\Users\chris\.wslconfig` | WSL2 VM config: memory, swap, `vmIdleTimeout=-1` |
+| `%USERPROFILE%\.wslconfig` | WSL2 VM config: memory, swap, `vmIdleTimeout=-1` |
 | `/etc/docker/daemon.json` | Docker storage driver, log rotation |
 | `/etc/systemd/system/wsl-keepalive.service` | Backup in-distro keepalive (defense-in-depth) |
 
@@ -185,7 +185,7 @@ When Prometheus runs inside WSL and needs to scrape `mysql-mcp` running on the W
 
 ### Datadog Agent Verification
 
-The `datadog-unified` container runs with `pid: host` to enable full host-level system metrics from within the container. Hostname: `adamic-wsl2`.
+The `datadog-unified` container runs with `pid: host` to enable full host-level system metrics from within the container (hostname configured via `DD_HOSTNAME`, e.g., `mysql-mcp-wsl2`).
 
 ```bash
 # Verify all system checks are running (cpu, memory, disk, io, load, network, ntp, file_handle, uptime)
@@ -206,7 +206,7 @@ docker exec datadog-unified agent status | grep -A 3 'System Probe'
 ### MySQL 9.x Observability & Config Flags
 
 - **`--binlog_format=ROW`**: This flag has been fully removed as it is deprecated in MySQL 9.x.
-- **Stop Grace Period**: Database services, proxies (e.g. ProxySQL, MySQL Router), and telemetry agents MUST use `stop_grace_period: 30s` to ensure state flushes. Ephemeral UI utility services (e.g. Dozzle, Adminer, Grafana) MUST use `15s`.
+- **Stop Grace Period & Dozzle Persistence**: Database services, proxies (ProxySQL, MySQL Router), Grafana, and telemetry agents use `stop_grace_period: 30s` to ensure state flushes. Lightweight UI utility services (`dozzle`, `adminer`) use `15s`, and `dozzle` mounts persistent `dozzle-data:/data` (preserved across `recreate-ecosystem.mjs` by omitting `-v` on `docker compose down`).
 - **ProxySQL Config**: The `proxysql.cnf` volume is mounted as read-only (`:ro`) to prevent the container from overwriting the local file.
 - **WSL Scripting**: Startup scripts avoid using blocking `ping` commands to simulate sleep in WSL, using non-blocking `await setTimeout(...)` instead to prevent process hangs.
 - **`validate_password` Component**: The `validate_password` component has been REMOVED from `init.sql` because it corrupts the `mysql.user` data dictionary (52 columns vs expected 51), which breaks the MySQL Router 9.7.x bootstrap process. It is no longer installed at startup.

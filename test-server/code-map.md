@@ -68,9 +68,10 @@ src/
 │   ├── progress-reporter.ts         # MCP progress notification helpers
 │   └── index.ts                    # Barrel
 │
-├── observability/                  # Metrics registry and persistence
-│   ├── metrics.ts                  # In-memory metrics registry for MCP telemetry
-│   └── system-db.ts                # SQLite persistence for metrics via better-sqlite3
+├── observability/                  # Metrics registry, Prometheus exposition, OTel tracing & persistence
+│   ├── metrics/                    # MetricsRegistry, Prometheus formatter, GenAI/OTel counters, historical sync
+│   ├── tracing.ts                  # OpenTelemetry tracer & span helpers (gen_ai.* semantic conventions)
+│   └── system-db.ts                # SQLite persistence for metrics snapshots via better-sqlite3
 │
 ├── audit/                          # Audit observability (interceptor, logger, backup manager)
 │   ├── interceptor.ts              # AuditInterceptor — wraps tool handlers, scope-based filtering,

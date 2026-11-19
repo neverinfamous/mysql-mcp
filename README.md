@@ -125,17 +125,18 @@ docker run -i --rm -v ./data:/app/data -v ./logs:/var/log/mysql-mcp writenotenow
 
 #### Enable Observability via Docker Compose
 
-Launch the full observability stack using the included template. This includes Datadog, OpenTelemetry, Prometheus, and Grafana. This spins up the MCP server, MySQL database, Redis, and observability sidecars:
+Launch the full observability stack using the included template. This includes Datadog, OpenTelemetry, Prometheus, Grafana, Loki, Grafana Alloy, and Dozzle alongside the HA MySQL cluster, Redis, and `mysql-mcp-exporter`:
 
 ```bash
-cd examples/basic-mysql-datadog
+cd examples/full-observability-ecosystem
 cp .env.example .env
 docker compose up -d
 ```
 
-- **Grafana:** Available at `http://localhost:3001` (Dashboard pre-loaded).
+- **Grafana:** Available at `http://localhost:3001` (Dashboards pre-loaded).
 - **Prometheus:** Available at `http://localhost:9090`.
-- **MCP Server:** Available at `http://localhost:3000`.
+- **Dozzle (Logs):** Available at `http://localhost:8080`.
+- **Exporter (`/metrics`):** Available at `http://localhost:3000`.
 
 #### Follow Datadog & OpenTelemetry Observability Rules
 
@@ -751,7 +752,7 @@ The server handles millions of ops/sec across core execution paths. This ensures
 | `--metrics-export`        | `MCP_METRICS_EXPORT`    | Metrics export format (e.g., prometheus)            |
 | `--log-level`             | `LOG_LEVEL`             | Log level: debug, info, warn, error                 |
 | `--allowed-io-roots`      | `ALLOWED_IO_ROOTS`      | JSON array or comma list of allowed paths for all file I/O operations |
-| `--audit-log`             | `MCP_AUDIT_LOG`         | File path for writing audit logs (write-path)       |
+| `--audit-log`             | —                       | File path for writing audit logs (write-path)       |
 | —                         | `AUDIT_LOG_PATH`        | File path for the exporter to read audit logs (read-path) |
 | `--audit-backup`          | —                       | Enable pre-mutation snapshots                       |
 | `--audit-reads`           | —                       | Include read-scope tool calls in the audit log      |

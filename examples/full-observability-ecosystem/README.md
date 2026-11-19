@@ -7,15 +7,15 @@ This template provides a full Enterprise HA MySQL cluster (3 nodes). It includes
 
 ## Comprehensive Architecture
 
-- **3x MySQL 9.x Nodes:** Configured for Group Replication (InnoDB Cluster).
-- **1x MySQL Router:** Automatically tracks cluster topology and routes traffic to the primary node.
-- **1x ProxySQL:** Connection pooling and query routing/caching on top of the router.
-- **1x Redis:** Used for rate-limiting.
-- **mysql-mcp-exporter:** The dedicated exporter for the `mysql-mcp` server.
-- **Prometheus & Grafana:** For metrics collection and visualization.
-- **Loki & Grafana Alloy:** For scraping and aggregating the MCP Audit Log.
-- **Dozzle & Adminer:** For easy log viewing and database administration.
-- **1x Datadog Agent:** Pre-configured with Autodiscovery to automatically parse metrics.
+- **3x MySQL 9.7 Nodes + Async Replica + `cluster-healer` (`mysql:9.7.1`):** Group Replication (InnoDB Cluster) with automatic outage recovery and an async read replica (`:3310`).
+- **MySQL Router (`community-router:9.7.1`) & Telemetry Sidecar (`oven/bun:1.4.5-alpine`):** Routes traffic (`6446`/`6447`/`6448`) while `mysql-router-telemetry` polls Router REST (`:8443`) and pushes OTLP metrics to `:4318`.
+- **ProxySQL (`proxysql/proxysql:3.0.12`):** Connection pooling and query routing/caching (`6032`/`6033`).
+- **Redis (`redis:7.4.12`):** Distributed rate-limiting (`6379`).
+- **`mysql-mcp-exporter` (`:3000`):** Dedicated Prometheus/OpenMetrics exporter reading `../../logs/mcp-audit.jsonl` via `AUDIT_LOG_PATH`.
+- **Prometheus (`prom/prometheus:v3.16.0`) & Grafana (`grafana/grafana:13.3.1`):** Metrics collection (`:9090`) and auto-provisioned dashboards (`:3001`).
+- **Loki (`grafana/loki:3.7.10`) & Grafana Alloy (`grafana/alloy:v1.22.0`):** Scrapes and aggregates `mcp-audit.jsonl` into Loki (`:3100`).
+- **Dozzle (`amir20/dozzle:v11.4.3`, `dozzle-data:/data`) & Adminer (`adminer:5.5.1`):** Container log viewer (`:8080`) with persistent user/auth volume and database UI (`:8081`).
+- **Datadog Agent (`gcr.io/datadoghq/agent:7.85.5`):** Docker Autodiscovery + eBPF system-probe + OTLP (`:4318`).
 
 ## Launch in Seconds
 
@@ -31,16 +31,15 @@ This template provides a full Enterprise HA MySQL cluster (3 nodes). It includes
    docker compose up -d
    ```
 
-3. **Bootstrap the Cluster:**
-   Once `mysql-node1` is healthy, run the initialization script to bootstrap the Group Replication cluster across all 3 nodes.
-   *(Note: The internal `cluster-healer` service in this compose file will attempt to bootstrap automatically if you don't do it manually.)*
+3. **Automatic Cluster Bootstrap:**
+   Once `mysql-node1`–`mysql-node3` are healthy, the internal `cluster-healer` sidecar automatically bootstraps Group Replication across all 3 nodes (`docker logs -f cluster-healer` to watch progress).
 
 ## Access Observability Tools
 
 Once running, access the tools via your browser:
 
 - **Grafana**: [http://localhost:3001](http://localhost:3001) (Login: `admin` / `admin`)
-  - Pre-loaded with dashboards for `Token & Tool Metrics`, `AI Efficiency`, and `MySQL Cluster Telemetry`.
+  - Pre-loaded with `MySQL-MCP Token & Tool Metrics`, `MySQL-MCP AI Efficiency`, and `MySQL-MCP Logs (Loki)` dashboards.
 - **Prometheus**: [http://localhost:9090](http://localhost:9090)
 - **Dozzle** (Container Logs): [http://localhost:8080](http://localhost:8080)
 - **Adminer** (DB UI): [http://localhost:8081](http://localhost:8081)
@@ -50,7 +49,7 @@ Once running, access the tools via your browser:
 
 ## Connect to the Stack
 
-Connect to this stack using ProxySQL on port `6033`. Point the MCP audit log at the correct path for scraping.
+Connect to this stack using ProxySQL on port `6033`. Point `--audit-log` to `./logs/mcp-audit.jsonl` (from the repository root, matching the `../../logs:/var/log/mysql-mcp` mount in `docker-compose.yml`):
 
 ```json
 {
@@ -58,10 +57,11 @@ Connect to this stack using ProxySQL on port `6033`. Point the MCP audit log at 
     "mysql": {
       "command": "npx",
       "args": [
-        "-y", 
+        "-y",
         "@neverinfamous/mysql-mcp",
         "--audit-log",
-        "./examples/full-observability-ecosystem/logs/mcp-audit.jsonl"
+        "./logs/mcp-audit.jsonl",
+        "--audit-reads"
       ],
       "env": {
         "MYSQL_HOST": "127.0.0.1",

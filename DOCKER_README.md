@@ -60,17 +60,16 @@ docker run -i --rm -v ./data:/app/data -v ./logs:/var/log/mysql-mcp writenotenow
 
 #### Enable Observability via Docker Compose
 
-Launch the full observability stack (Datadog + OpenTelemetry + Prometheus + Grafana) using the included template. This spins up the MCP server, MySQL database, Redis, and observability sidecars. See the **[Observability Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/Observability)** for deep-dive metrics configuration:
+Launch the full observability stack (Datadog + OpenTelemetry + Prometheus + Grafana + Loki + Alloy + Dozzle) using the included template. See the **[Observability Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/Observability)** for metrics configuration:
 
 ```bash
-cd examples/basic-mysql-datadog
+cd examples/full-observability-ecosystem
 cp .env.example .env
 docker compose up -d
 ```
 
-- **Grafana:** Available at `http://localhost:3001` (Dashboard pre-loaded).
-- **Prometheus:** Available at `http://localhost:9090`.
-- **MCP Server:** Available at `http://localhost:3000`.
+- **Grafana:** `http://localhost:3001` (Dashboards pre-loaded) | **Dozzle:** `http://localhost:8080`.
+- **Prometheus:** `http://localhost:9090` | **Exporter (`/metrics`):** `http://localhost:3000`.
 
 **Observability Constraints**:
 - **Datadog**: Use `pup` CLI for authentication. Avoid duplicate autodiscovery configurations. Add standard tracking labels (`tags.datadoghq.com/env`, `tags.datadoghq.com/service`, `tags.datadoghq.com/version`) to your containers. Enforce `stop_grace_period: 30s`, `mem_limit: 1536m`, and OpenMetrics timeouts of `10s`. Use `DD_HOSTNAME` and native `/etc/docker/daemon.json` cgroup configurations (`"default-cgroupns-mode": "host"`). Disable `DD_EXTRA_PERFORMANCE_METRICS`.
