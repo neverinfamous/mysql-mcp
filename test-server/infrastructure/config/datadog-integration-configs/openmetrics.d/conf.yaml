@@ -1,0 +1,8 @@
+instances:
+  - prometheus_url: http://db-mcp-monitoring:3100/metrics
+    namespace: db_mcp
+    send_monotonic_counter: true
+    metrics:
+      - db_mcp*
+      - gen_ai*
+      - nodejs*

@@ -134,7 +134,7 @@ async function main() {
     async function mysqlExec(container, query) {
         const bin = dockerCmd === 'wsl' ? 'wsl' : 'docker';
         const args = ['exec', '-e', 'MYSQL_PWD', container, 'mysql', '-uroot', '-N', '-s', '-e', query];
-        if (dockerCmd === 'wsl') args.unshift('docker');
+        if (dockerCmd === 'wsl') args.unshift('--exec', 'docker');
 
         try {
             const { stdout } = await execFileAsync(bin, args, {
@@ -317,20 +317,48 @@ async function main() {
     t = phaseStart();
     console.log('\n[3/9] Cleaning up containers, volumes, and networks...');
 
-    // Remove all known service containers in parallel
-    await Promise.all(services.map(name => runQuiet(`docker rm -f ${name}`)));
+    // Remove all known service containers in a single batched CLI call (avoids 17-way wsl.exe pipe contention),
+    // and verify zero service or rename-prefix containers remain before tearing down the network.
+    const serviceSet = new Set(services);
+    await retry(
+        async () => {
+            await runQuiet(`docker rm -f ${services.join(' ')}`);
+            const remainingRaw = await runQuiet('docker ps -a --format "{{.Names}}"');
+            const remaining = remainingRaw
+                .split(/\r?\n/)
+                .map(s => s.trim())
+                .filter(name => Boolean(name) && (serviceSet.has(name) || services.some(svc => name.endsWith(`_${svc}`))));
+            if (remaining.length === 0) return true;
+            await runQuiet(`docker rm -f ${remaining.join(' ')}`);
+            return false;
+        },
+        { maxAttempts: 4, delayMs: 1500 },
+    );
 
-    // Discover and remove orphan containers holding volumes — in parallel
-    await Promise.all(MYSQL_VOLUMES.map(async vol => {
+    // Discover and remove orphan containers holding volumes sequentially in one batch
+    for (const vol of MYSQL_VOLUMES) {
         const orphans = await runQuiet(`docker ps -a --filter volume=${vol} -q`);
         if (orphans) {
-            const orphanIds = orphans.split('\n').filter(Boolean);
-            await Promise.all(orphanIds.map(async id => {
-                console.log(`  Removing orphan container ${id} (holds volume ${vol})`);
-                await runQuiet(`docker rm -f ${id}`);
-            }));
+            const orphanIds = orphans.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            if (orphanIds.length > 0) {
+                console.log(`  Removing orphan container(s) ${orphanIds.join(', ')} (holds volume ${vol})`);
+                await runQuiet(`docker rm -f ${orphanIds.join(' ')}`);
+            }
         }
-    }));
+    }
+
+    // Temporarily detach external containers (e.g., db-mcp-monitoring) attached to unified-database-ecosystem-net
+    // so `docker compose down` can cleanly remove and recreate the default network, then reattach after startup.
+    const ECOSYSTEM_NET = 'unified-database-ecosystem-net';
+    const attachedRaw = await runQuiet(`docker network inspect ${ECOSYSTEM_NET} --format "{{range .Containers}}{{.Name}} {{end}}"`);
+    const externalNetworkPeers = attachedRaw
+        .split(/\s+/)
+        .map(s => s.trim())
+        .filter(name => Boolean(name) && !serviceSet.has(name));
+    for (const peer of externalNetworkPeers) {
+        console.log(`  Temporarily detaching external container ${peer} from ${ECOSYSTEM_NET}...`);
+        await runQuiet(`docker network disconnect -f ${ECOSYSTEM_NET} ${peer}`);
+    }
 
     await run('docker compose down -v --remove-orphans');
 
@@ -423,6 +451,10 @@ if (row[0] > 0) {
     t = phaseStart();
     console.log('\n[8/9] Starting remaining ecosystem containers...');
     await run('docker compose up -d --build');
+    for (const peer of externalNetworkPeers) {
+        console.log(`  Reattaching external container ${peer} to ${ECOSYSTEM_NET}...`);
+        await runQuiet(`docker network connect ${ECOSYSTEM_NET} ${peer}`);
+    }
 
     // Verify cluster health + infrastructure health concurrently
     console.log('\n  Verifying cluster and infrastructure health...');

@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { CONFIG, splitLines, MYSQL_PWD_ENV, MYSQL_USER_FLAG } from './core-config.mjs';
 
 export function runMcpMetricsSection(ctx) {
@@ -66,7 +67,7 @@ export function runMcpMetricsSection(ctx) {
         console.log(`⚠️  Datadog openmetrics  : Skipped (Datadog agent is down)`);
     }
 
-    const containerCreatedStr = execCommand(dockerCmd, dockerCmd === 'wsl' ? ['docker', 'inspect', '--format', '{{.Created}}', 'mysql-mcp-exporter'] : ['inspect', '--format', '{{.Created}}', 'mysql-mcp-exporter'], true);
+    const containerCreatedStr = execCommand(dockerCmd, dockerCmd === 'wsl' ? ['--exec', 'docker', 'inspect', '--format', '{{.Created}}', 'mysql-mcp-exporter'] : ['inspect', '--format', '{{.Created}}', 'mysql-mcp-exporter'], true);
     if (containerCreatedStr && !containerCreatedStr.includes('No such object')) {
         const containerTime = Date.parse(containerCreatedStr.trim());
         try {
@@ -276,11 +277,13 @@ export async function runObservabilityStackSection(ctx) {
 
     const { curlSec } = CONFIG.timeouts;
 
-    const [promHealthResult, grafanaHealthResult, lokiReadyResult, alloyReadyResult] = await Promise.allSettled([
+    const [promHealthResult, grafanaHealthResult, lokiReadyResult, alloyReadyResult, dbMcpMetricsResult, dbMcpHostFallbackResult] = await Promise.allSettled([
         dockerExecAsync(prometheusNode, ["wget", "-qO-", "http://localhost:9090/-/healthy"]),
         dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, `http://grafana:${CONFIG.ports.grafana}/api/health`]),
         dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, `http://loki:${CONFIG.ports.loki}/ready`]),
         dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, `http://alloy:${CONFIG.ports.alloy}/-/ready`]),
+        dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, "http://db-mcp-monitoring:3100/metrics"]),
+        dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, "http://host.docker.internal:3120/metrics"]),
     ]);
 
     const promHealth = settled(promHealthResult);
@@ -327,6 +330,14 @@ export async function runObservabilityStackSection(ctx) {
         }
     } else {
         console.log("❌ Grafana              : Not responding");
+        up = false;
+    }
+
+    const dbMcpMetrics = settled(dbMcpMetricsResult) || settled(dbMcpHostFallbackResult);
+    if (dbMcpMetrics && dbMcpMetrics.includes("db_mcp_")) {
+        console.log("✅ db-mcp-monitoring    : Metrics endpoint responding");
+    } else {
+        console.log("❌ db-mcp-monitoring    : Not responding or no metrics");
         up = false;
     }
 
@@ -392,7 +403,7 @@ export function runDatadogIntegrationSection(ctx) {
                 if (errorInstances.length > 0) {
                     console.log(`❌ Datadog Agent        : ${errorInstances.length} integration ERROR(s)`);
                     errorInstances.forEach(line => {
-                        const match = line.match(/Instance ID:\s*(.+?)\s*\[ERROR\]/);
+                        const match = line.match(/Instance ID:s*(.+?)s*[ERROR]/);
                         console.log(`   ❌ ${match ? match[1].trim() : line.trim()}`);
                     });
                     up = false;
@@ -400,7 +411,7 @@ export function runDatadogIntegrationSection(ctx) {
                 if (warningInstances.length > 0) {
                     console.log(`⚠️  Datadog Agent        : ${warningInstances.length} integration WARNING(s)`);
                     warningInstances.forEach(line => {
-                        const match = line.match(/Instance ID:\s*(.+?)\s*\[WARNING\]/);
+                        const match = line.match(/Instance ID:s*(.+?)s*[WARNING]/);
                         console.log(`   ⚠️  ${match ? match[1].trim() : line.trim()}`);
                     });
                 }

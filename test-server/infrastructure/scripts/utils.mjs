@@ -39,7 +39,7 @@ export function resolveScriptPaths(importMetaUrl) {
  */
 export function detectDocker() {
     if (process.platform === 'win32') {
-        return { dockerCmd: 'wsl', dockerBaseArgs: ['docker'] };
+        return { dockerCmd: 'wsl', dockerBaseArgs: ['--exec', 'docker'] };
     }
     return { dockerCmd: 'docker', dockerBaseArgs: [] };
 }
