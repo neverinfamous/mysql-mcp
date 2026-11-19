@@ -26,7 +26,7 @@ const isReleaseBranch =
   process.env.GITHUB_REF?.startsWith("refs/heads/release/") ||
   (() => {
     try {
-      const branch = require("node:child_process").execSync("git rev-parse --abbrev-ref HEAD", { encoding: "utf8", stdio: "pipe" }).trim();
+      const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: ROOT_DIR, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
       return branch.startsWith("release/");
     } catch {
       return false;
@@ -62,7 +62,7 @@ function readJsonFileSafe<T>(filePath: string): T | null {
     const raw = fs.readFileSync(filePath, "utf-8");
     return JSON.parse(raw) as T;
   } catch (error: unknown) {
-    if (error instanceof Error && 'code' in error && (error as any).code === "ENOENT") {
+    if (error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === "ENOENT") {
       console.warn(`File not found at ${filePath}`);
       return null;
     }
@@ -70,34 +70,90 @@ function readJsonFileSafe<T>(filePath: string): T | null {
   }
 }
 
-function autoCommit(updatedFiles: string[]) {
+type CommitRunner =
+  | { readonly kind: "tsx"; readonly cli: string; readonly script: string }
+  | { readonly kind: "bun"; readonly script: string };
+
+/**
+ * Resolve commit wrapper path-neutrally across local `scripts/commit.ts`,
+ * local `.agents/scripts/commit.ts`, or sibling `.agents/scripts/commit.ts`.
+ */
+function resolveCommitRunner(rootDir: string): CommitRunner | null {
+  const localScriptsCommit = path.join(rootDir, "scripts", "commit.ts");
+  const tsxCli = path.join(rootDir, "node_modules", "tsx", "dist", "cli.mjs");
+  if (fs.existsSync(localScriptsCommit) && fs.existsSync(tsxCli)) {
+    return { kind: "tsx", cli: tsxCli, script: localScriptsCommit };
+  }
+
+  const localAgentsCommit = path.join(rootDir, ".agents", "scripts", "commit.ts");
+  if (fs.existsSync(localAgentsCommit)) {
+    return { kind: "bun", script: localAgentsCommit };
+  }
+
+  const parentDir = path.dirname(rootDir);
+  try {
+    const siblings = fs
+      .readdirSync(parentDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    for (const sibling of siblings) {
+      const candidate = path.join(parentDir, sibling, ".agents", "scripts", "commit.ts");
+      if (fs.existsSync(candidate)) {
+        return { kind: "bun", script: candidate };
+      }
+    }
+  } catch {
+    // Ignore unreadable parent directory and fall back to standard git commit
+  }
+
+  return null;
+}
+
+function autoCommit(updatedFiles: string[]): void {
   if (updatedFiles.length === 0) return;
-  
+
   if (isStrict) {
     console.warn(`[WARNING] Strict mode active: Badges are out of date in the following files: ${updatedFiles.join(", ")}. (Continuing without failure to prevent OS-specific CI flapping).`);
     return;
   }
 
   console.log(`\nAuto-committing badge updates for: ${updatedFiles.join(", ")}`);
-  const commitScript = path.join(ROOT_DIR, ".agents", "scripts", "commit.ts");
-  const addArgs = updatedFiles.flatMap(f => ["--add", f]);
-  const args = [
-    commitScript,
+  const runner = resolveCommitRunner(ROOT_DIR);
+  const sharedCommitArgs = [
+    "--cwd", ROOT_DIR,
     "--msg", CONFIG.commit.msg,
     "--impact", CONFIG.commit.impact,
     "--confidence", CONFIG.commit.confidence,
     "--validation", CONFIG.commit.validation,
     "--no-history",
-    ...addArgs
+    ...updatedFiles.flatMap((f) => ["--add", f]),
   ];
-  
-  execFileSync("bun", args, { stdio: "inherit", cwd: ROOT_DIR });
+
+  if (runner?.kind === "tsx") {
+    execFileSync(
+      process.execPath,
+      [runner.cli, runner.script, ...sharedCommitArgs],
+      { stdio: "inherit", cwd: ROOT_DIR },
+    );
+  } else if (runner?.kind === "bun") {
+    execFileSync("bun", [runner.script, ...sharedCommitArgs], {
+      stdio: "inherit",
+      cwd: ROOT_DIR,
+    });
+  } else {
+    execFileSync(
+      "git",
+      ["commit", "-m", CONFIG.commit.msg, "--", ...updatedFiles],
+      { stdio: "inherit", cwd: ROOT_DIR },
+    );
+  }
   console.log("Successfully auto-committed badge updates.");
 }
 
 function updateBadges(): string[] {
   let linesPct = 0;
-  let coverageColor = CONFIG.defaultColor;
+  let coverageColor: string = CONFIG.defaultColor;
   let hasCoverage = false;
 
   const summary = readJsonFileSafe<CoverageSummary>(CONFIG.coverageSummaryPath);
@@ -141,7 +197,7 @@ function updateBadges(): string[] {
       try {
         rawContent = fs.readFileSync(filePath, "utf-8");
       } catch (error: unknown) {
-        if (error instanceof Error && 'code' in error && (error as any).code === "ENOENT") {
+        if (error instanceof Error && 'code' in error && (error as NodeJS.ErrnoException).code === "ENOENT") {
           console.warn(`Skipped updating ${file}: File unreadable (ENOENT).`);
           continue;
         }
