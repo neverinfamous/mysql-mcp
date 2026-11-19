@@ -400,6 +400,7 @@ services:
       - "8080:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - dozzle_data:/data
     stop_grace_period: 15s
     mem_limit: 256m
     logging:
@@ -606,4 +607,6 @@ volumes:
   mysql-node3-data-v4:
   mysql-async-replica-data-v4:
   prometheus_data:
+  dozzle_data:
+    name: dozzle-data
 networks: {}

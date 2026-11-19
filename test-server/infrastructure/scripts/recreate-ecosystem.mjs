@@ -305,10 +305,12 @@ async function main() {
     }
     // Discover async replica dynamically (fallback to CONFIG default)
     const ASYNC_REPLICA = services.find(s => s.includes('async-replica')) || CONFIG.services.asyncReplica;
-    const MYSQL_VOLUMES = [
-        ...MYSQL_NODES.map(n => `${CONFIG.volume.prefix}${n}${CONFIG.volume.suffix}`),
-        `${CONFIG.volume.prefix}${ASYNC_REPLICA}${CONFIG.volume.suffix}`,
-    ];
+    const VOLUME_PREFIXES = ['unified-database-ecosystem_', CONFIG.volume.prefix];
+    const MYSQL_VOLUMES = VOLUME_PREFIXES.flatMap(prefix => [
+        ...MYSQL_NODES.map(n => `${prefix}${n}${CONFIG.volume.suffix}`),
+        `${prefix}${ASYNC_REPLICA}${CONFIG.volume.suffix}`,
+        `${prefix}prometheus_data`,
+    ]);
 
     console.log(`  Found ${services.length} services: ${services.join(', ')}`);
     phaseEnd('2/9', t);
@@ -360,7 +362,10 @@ async function main() {
         await runQuiet(`docker network disconnect -f ${ECOSYSTEM_NET} ${peer}`);
     }
 
-    await run('docker compose down -v --remove-orphans');
+    // [INVARIANT] Omit `-v` so persistent UI/auth volumes (`dozzle-data`) survive full DB recreations;
+    // transient MySQL and Prometheus volumes are explicitly purged below.
+    await run('docker compose down --remove-orphans');
+    await runQuiet(`docker volume rm -f ${MYSQL_VOLUMES.join(' ')}`);
 
     // Retry volume removal in parallel (PERF-1: ~50s wall-clock savings)
     await Promise.all(MYSQL_VOLUMES.map(async vol => {
