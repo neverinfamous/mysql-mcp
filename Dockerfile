@@ -56,7 +56,7 @@ ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 RUN apk upgrade --no-cache
 
 # Security Notes:
-# - Last Docker Scout scan: 2026-11-05 on node:26-alpine (Node v26.13.0, Alpine 3.24), 0 critical / 0 high / 0 medium / 0 low / 0 unspecified (0 vulnerabilities across 60 packages).
+# - Last Docker Scout scan: 2026-11-21 on node:26-alpine (Node v26.13.1, Alpine 3.24.4), 0 critical / 0 high / 0 medium / 0 low / 0 unspecified (0 vulnerabilities across 60 packages).
 # - Alpine OS packages are upgraded via `apk upgrade --no-cache` plus `musl`/`musl-utils >=1.2.6-r6` from Alpine edge (fixes CVE-2026-107891).
 # - Runtime vs bundled: production dependencies are installed via `pnpm install --prod --frozen-lockfile`,
 #   and both `pnpm` and `npm`/`npx` are completely removed from the runtime image after installation

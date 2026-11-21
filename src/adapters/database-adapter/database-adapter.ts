@@ -294,15 +294,15 @@ export abstract class DatabaseAdapter extends EventEmitter {
    */
   createContext(
     requestId?: string,
-    server?: unknown,
+    server?: McpServer,
     progressToken?: string | number,
   ): RequestContext {
     const context: RequestContext = {
       timestamp: new Date(),
       requestId: requestId ?? crypto.randomUUID(),
     };
-    if (server !== undefined && server !== null) {
-      context.server = server as McpServer;
+    if (server !== undefined) {
+      context.server = server;
     }
     if (progressToken !== undefined) {
       context.progressToken = progressToken;
