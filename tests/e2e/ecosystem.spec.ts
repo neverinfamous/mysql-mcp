@@ -99,7 +99,7 @@ test.describe("Ecosystem Tools (via MCP SDK Client)", () => {
     expect(parsed).toHaveProperty("success", true);
   });
 
-  // ─── ProxySQL Tools (12 available, testing 5) ───
+  // ─── ProxySQL Tools (11 available, testing 5) ───
 
   test("should get proxysql status (proxysql: proxysql_status)", async () => {
     const response = await client.callTool({
@@ -129,16 +129,18 @@ test.describe("Ecosystem Tools (via MCP SDK Client)", () => {
     expect(parsed).toHaveProperty("success", true);
   });
 
-  test("should list proxysql hostgroups (proxysql: proxysql_hostgroups)", async () => {
+  test("should list proxysql users (proxysql: proxysql_users)", async () => {
     const response = await client.callTool({
-      name: "proxysql_hostgroups",
+      name: "proxysql_users",
       arguments: {},
     });
 
-    // ProxySQL hostgroups may return empty/error if no hostgroups configured
+    expect(response.isError).toBeUndefined();
     expect(Array.isArray(response.content)).toBe(true);
     expect(response.content.length).toBeGreaterThan(0);
-    expect(response.content[0].type).toBe("text");
+
+    const parsed = JSON.parse((response.content[0] as Record<string, unknown>).text);
+    expect(parsed).toHaveProperty("success", true);
   });
 
   test("should get proxysql connection pool (proxysql: proxysql_connection_pool)", async () => {

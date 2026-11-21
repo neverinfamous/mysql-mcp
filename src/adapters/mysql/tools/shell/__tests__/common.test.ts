@@ -36,6 +36,15 @@ describe("Shell Configuration", () => {
     process.env = originalEnv;
   });
 
+  it("should ignore a blank MYSQLSH_PATH and MYSQLSH_DOCKER_CONTAINER", () => {
+    process.env["MYSQLSH_PATH"] = "  ";
+    process.env["MYSQLSH_DOCKER_CONTAINER"] = "";
+
+    const config = getShellConfig();
+    expect(config.binPath).toBe("mysqlsh");
+    expect(config.dockerContainer).toBeUndefined();
+  });
+
   it("should use default values when env vars are missing", () => {
     const config = getShellConfig();
     expect(config.binPath).toBe("mysqlsh");

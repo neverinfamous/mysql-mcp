@@ -76,9 +76,12 @@ export function getShellConfig(): ShellConfig {
     ? `mysqlx://${user}:${encodeURIComponent(password)}@${host}:${xPort}/${database}`
     : `mysqlx://${user}@${host}:${xPort}/${database}`;
 
+  const dockerContainer = process.env["MYSQLSH_DOCKER_CONTAINER"]?.trim();
+  const binPath = process.env["MYSQLSH_PATH"]?.trim();
+
   return {
-    dockerContainer: process.env["MYSQLSH_DOCKER_CONTAINER"],
-    binPath: process.env["MYSQLSH_PATH"] ?? "mysqlsh",
+    ...(dockerContainer !== undefined && dockerContainer.length > 0 ? { dockerContainer } : {}),
+    binPath: binPath !== undefined && binPath.length > 0 ? binPath : "mysqlsh",
     connectionUri,
     xConnectionUri,
     timeout: parseInt(process.env["MYSQLSH_TIMEOUT"] ?? "300000", 10),

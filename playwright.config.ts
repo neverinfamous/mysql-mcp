@@ -1,6 +1,18 @@
 import { defineConfig, devices } from "@playwright/test";
 import { tmpdir } from "node:os";
 
+const mysqlshPath = process.env.MYSQLSH_PATH?.trim();
+const mysqlshContainer = process.env.MYSQLSH_DOCKER_CONTAINER?.trim();
+const mysqlshEnv =
+  mysqlshPath !== undefined && mysqlshPath.length > 0
+    ? { MYSQLSH_PATH: mysqlshPath }
+    : {
+        MYSQLSH_DOCKER_CONTAINER:
+          mysqlshContainer !== undefined && mysqlshContainer.length > 0
+            ? mysqlshContainer
+            : "mysql-node1",
+      };
+
 export default defineConfig({
   testDir: "./tests/e2e",
   testIgnore: process.env.CI ? ['**/ecosystem*.spec.ts', '**/payloads-ecosystem-*.spec.ts', '**/proxysql-*.spec.ts'] : undefined,
@@ -50,8 +62,8 @@ export default defineConfig({
       MYSQL_ROUTER_USER: "rest_api",
       MYSQL_ROUTER_PASSWORD: "router_api",
       MYSQL_ROUTER_INSECURE: "true",
-      // MySQL Shell
-      MYSQLSH_PATH: process.env.MYSQLSH_PATH ?? "",
+      // MySQL Shell lives in the cluster node when no host binary is configured.
+      ...mysqlshEnv,
     },
   },
 });
