@@ -11,6 +11,10 @@ import type { AuditLogger } from "../../audit/logger.js";
 import type { BackupManager } from "../../audit/backup-manager/index.js";
 import { extractJsonSchema, extractParameterSummary } from "./schema-extractor.js";
 
+function isKnownToolGroup(name: string): name is ToolGroup {
+  return Object.prototype.hasOwnProperty.call(TOOL_GROUPS, name);
+}
+
 const GROUP_DESCRIPTIONS: Record<string, string> = {
   core: "Basic CRUD, schema operations, and query execution",
   json: "JSON data manipulation and querying",
@@ -43,6 +47,81 @@ const GROUP_DESCRIPTIONS: Record<string, string> = {
   gotchas: "Crucial context and behavioral rules for MySQL interactions",
 };
 
+export function buildHelpDirectory(
+  enabledTools: Set<string>,
+  allTools: readonly { name: string }[],
+): {
+  contents: { uri: string; mimeType: string; text: string }[];
+  ttlMs: number;
+  cacheScope: "public";
+} {
+  let enabledGroups = getEnabledGroups(enabledTools);
+
+  // If Code Mode is enabled, it exposes the full API surface area via the sandbox,
+  // so we must register all help resources for the agent to reference.
+  if (enabledGroups.has("codemode")) {
+    const allGroups = new Set<ToolGroup>();
+    for (const group of Object.keys(TOOL_GROUPS)) {
+      if (isKnownToolGroup(group)) {
+        allGroups.add(group);
+      }
+    }
+    enabledGroups = allGroups;
+  }
+
+  const groups: Record<string, { tools: string[] }> = {};
+
+  for (const tool of allTools) {
+    if (!enabledTools.has(tool.name) && !enabledGroups.has("codemode")) continue;
+
+    const toolGroup = getToolGroup(tool.name) ?? "core";
+
+    if (toolGroup === "codemode") continue;
+
+    groups[toolGroup] ??= { tools: [] };
+    groups[toolGroup]?.tools.push(tool.name);
+  }
+
+  groups["gotchas"] = { tools: [] };
+
+  const payloadString = JSON.stringify(groups);
+  const tokenEstimate = Math.ceil(payloadString.length / 4);
+
+  const formattedGroups = Object.keys(groups).map((groupName) => {
+    const groupInfo = groups[groupName];
+    return {
+      name: groupName,
+      description: GROUP_DESCRIPTIONS[groupName] || `Tools related to ${groupName}`,
+      toolCount: groupInfo?.tools.length ?? 0,
+      readOnly: false,
+      tools: groupInfo?.tools ?? [],
+      helpUri: `mysql://help/${groupName}`,
+    };
+  });
+
+  return {
+    contents: [
+      {
+        uri: "mysql://help",
+        mimeType: "application/json",
+        text: JSON.stringify(
+          {
+            totalTools: allTools.length,
+            totalGroups: formattedGroups.length,
+            groups: formattedGroups,
+            hint: "Read mysql://help/{group} for detailed parameter info on each tool.",
+            _meta: { tokenEstimate },
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+    ttlMs: 3600000,
+    cacheScope: "public",
+  };
+}
+
 /**
  * Register mysql://help resources for on-demand reference documentation.
  * Always registers mysql://help (gotchas). Group-specific help is filtered
@@ -60,75 +139,11 @@ export function registerHelpResources(server: McpServer): void {
     },
     () => {
       metrics.recordResourceRead("mysql://help");
-
       const toolFilter = server.getToolFilter();
-      let enabledGroups = getEnabledGroups(toolFilter.enabledTools);
-      
-      // If Code Mode is enabled, it exposes the full API surface area via the sandbox,
-      // so we must register all help resources for the agent to reference.
-      if (enabledGroups.has("codemode")) {
-        const allGroups = new Set<ToolGroup>();
-        for (const group of Object.keys(TOOL_GROUPS)) {
-          allGroups.add(group as ToolGroup);
-        }
-        enabledGroups = allGroups;
-      }
-
-      const groups: Record<string, { tools: string[] }> = {};
-      
-      // Gather actual tools dynamically from adapters
-      const allTools = Array.from(server.getAdapters().values()).flatMap(adapter => adapter.getToolDefinitions());
-      
-      for (const tool of allTools) {
-        if (!toolFilter.enabledTools.has(tool.name) && !enabledGroups.has("codemode")) continue;
-        
-        const toolGroup = getToolGroup(tool.name) ?? "core";
-        
-        if (toolGroup === "codemode") continue;
-        
-        groups[toolGroup] ??= { tools: [] };
-        groups[toolGroup]?.tools.push(tool.name);
-      }
-
-      // Ensure 'gotchas' is included
-      groups["gotchas"] = { tools: [] };
-
-      // Calculate an approximate token count based on stringification
-      const payloadString = JSON.stringify(groups);
-      const tokenEstimate = Math.ceil(payloadString.length / 4);
-
-      const formattedGroups = Object.keys(groups).map((groupName) => {
-        const groupInfo = groups[groupName];
-        return {
-          name: groupName,
-          description: GROUP_DESCRIPTIONS[groupName] || `Tools related to ${groupName}`,
-          toolCount: groupInfo?.tools.length ?? 0,
-          readOnly: false, // Could be derived from tool annotations if needed
-          tools: groupInfo?.tools ?? [],
-          helpUri: `mysql://help/${groupName}`,
-        };
-      });
-
-      return {
-        contents: [
-          {
-            uri: "mysql://help",
-            mimeType: "application/json",
-            text: JSON.stringify(
-              {
-                totalTools: allTools.length,
-                totalGroups: formattedGroups.length,
-                groups: formattedGroups,
-                hint: "Read mysql://help/{group} for detailed parameter info on each tool.",
-                _meta: { tokenEstimate }
-              },
-              null,
-              2
-            ),
-          },
-        ],
-        ...{ ttlMs: 3600000, cacheScope: "public" },
-      };
+      const allTools = Array.from(server.getAdapters().values()).flatMap((adapter) =>
+        adapter.getToolDefinitions(),
+      );
+      return buildHelpDirectory(toolFilter.enabledTools, allTools);
     },
   );
 

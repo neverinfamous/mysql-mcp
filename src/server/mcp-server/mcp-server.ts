@@ -32,6 +32,11 @@ import { setupSubscriptions } from "./subscriptions.js";
 // Apply SDK Monkey patch
 applySdkPatch();
 
+export function buildServerInstructions(enabledTools: ReadonlySet<string>): string {
+  const hasCodeMode = enabledTools.has("mysql_execute_code");
+  return hasCodeMode ? `${INSTRUCTIONS}\n\n${CODEMODE_HELP}` : INSTRUCTIONS;
+}
+
 /**
  * MySQL MCP Server
  */
@@ -54,11 +59,7 @@ export class McpServer {
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.toolFilter = parseToolFilter(this.config.toolFilter);
 
-    const hasCodeMode = this.toolFilter.enabledTools.has('mysql_execute_code');
-    const dynamicInstructions = [
-        INSTRUCTIONS,
-        hasCodeMode ? '\n\n' + CODEMODE_HELP : ''
-    ].filter(Boolean).join('');
+    const dynamicInstructions = buildServerInstructions(this.toolFilter.enabledTools);
 
     this.server = new SdkMcpServer(
       {

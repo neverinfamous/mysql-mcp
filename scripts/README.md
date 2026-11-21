@@ -93,12 +93,12 @@ Starts the server with `--tool-filter +all`. Retrieves schemas for every registe
 node scripts/test-zod-errors.mjs
 ```
 
-### `test-server/scripts/test-filter-instructions.mjs`
+### Filter-aware instructions
 
-Starts the server with various `--tool-filter` configurations. Verifies instruction sections are slim. Ensures correct `mysql://help/{group}` resources are registered.
+`src/server/mcp-server/__tests__/filter-instructions.test.ts` checks that `--tool-filter` includes or excludes instruction sections and the matching `mysql://help` groups. Run it with Vitest:
 
 ```bash
-node test-server/scripts/test-filter-instructions.mjs
+pnpm exec vitest run src/server/mcp-server/__tests__/filter-instructions.test.ts
 ```
 
 ### `test-prompts.mjs`
