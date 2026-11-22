@@ -260,6 +260,43 @@ describe("HttpTransport", () => {
           expect(handleStreamableRequest).toHaveBeenCalled();
         });
       });
+
+      it("should allow GET / without token when auth is enabled", async () => {
+        await authTransport.start();
+        const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
+
+        req.url = "/";
+        req.method = "GET";
+        requestHandler(req, res);
+
+        await vi.waitFor(() => {
+          expect(res.writeHead).toHaveBeenCalledWith(200, {
+            "Content-Type": "application/json",
+          });
+        });
+      });
+
+      it("should still require token for GET /metrics when auth is enabled", async () => {
+        const metricsAuthTransport = new HttpTransport({
+          port: 8080,
+          authToken: "secret-token",
+          metricsExport: "prometheus",
+        });
+        await metricsAuthTransport.start();
+        try {
+          const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
+
+          req.url = "/metrics";
+          req.method = "GET";
+          requestHandler(req, res);
+
+          await vi.waitFor(() => {
+            expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+          });
+        } finally {
+          await metricsAuthTransport.stop();
+        }
+      });
     });
 
     it("should handle /sse and /messages", async () => {

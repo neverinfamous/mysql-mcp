@@ -158,6 +158,7 @@ export async function createConfiguredHttpTransport(
         try {
           prevOnClose?.();
         } finally {
+          mcpServer.subscriptionManager.unregisterServer(sessionServer);
           void sessionServer.close().catch((err: unknown) => {
             logger.warn("Error closing session MCP server", {
               error: String(err),

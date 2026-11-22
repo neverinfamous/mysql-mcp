@@ -62,6 +62,7 @@ export function setupSubscriptions(
       );
     }
 
+    subscriptionManager.registerSessionServer(sessionId, server);
     subscriptionManager.subscribe(uri, sessionId);
     return {};
   });

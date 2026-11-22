@@ -11,8 +11,49 @@ export class SubscriptionManager {
   // Map of URI string -> Set of Session IDs
   private subscriptions = new Map<string, Set<string>>();
 
+  // Map of Session ID -> connected SDK McpServer instance (for multi-session HTTP)
+  private sessionServers = new Map<string, McpServer>();
+
   constructor(server: McpServer) {
     this.server = server;
+  }
+
+  /**
+   * Register the connected SDK McpServer instance for a session ID.
+   */
+  public registerSessionServer(
+    sessionId: string,
+    sessionServer: McpServer,
+  ): void {
+    if (!sessionId) {
+      return;
+    }
+    this.sessionServers.set(sessionId, sessionServer);
+  }
+
+  /**
+   * Remove the SDK McpServer registration for a session ID.
+   */
+  public unregisterSessionServer(sessionId: string): void {
+    if (!sessionId) {
+      return;
+    }
+    this.sessionServers.delete(sessionId);
+  }
+
+  /**
+   * Unregister all sessions bound to a closed SDK McpServer instance.
+   */
+  public unregisterServer(sessionServer: McpServer): void {
+    const matchedSessionIds: string[] = [];
+    for (const [sessionId, server] of this.sessionServers.entries()) {
+      if (server === sessionServer) {
+        matchedSessionIds.push(sessionId);
+      }
+    }
+    for (const sessionId of matchedSessionIds) {
+      this.unsubscribeSession(sessionId);
+    }
   }
 
   /**
@@ -61,6 +102,7 @@ export class SubscriptionManager {
    * Unsubscribe a session from all resources (useful on transport disconnect).
    */
   public unsubscribeSession(sessionId: string): void {
+    this.sessionServers.delete(sessionId);
     let count = 0;
     for (const [uri, sessions] of this.subscriptions.entries()) {
       if (sessions.has(sessionId)) {
@@ -82,18 +124,28 @@ export class SubscriptionManager {
    * Notifies all subscribed clients that a resource has changed.
    */
   public async notifyResourceUpdated(uri: string): Promise<void> {
-    if (!this.hasSubscribers(uri)) {
+    const sessions = this.subscriptions.get(uri);
+    if (!sessions || sessions.size === 0) {
       return;
     }
 
-    try {
-      await this.server.server.sendResourceUpdated({ uri });
-      logger.debug(`Notified subscribers of update to ${uri}`);
-    } catch (error) {
-      logger.error(`Failed to notify subscribers for ${uri}`, {
-        error: String(error),
-      });
+    const targetServers = new Set<McpServer>();
+    for (const sessionId of sessions) {
+      targetServers.add(this.sessionServers.get(sessionId) ?? this.server);
     }
+
+    await Promise.allSettled(
+      Array.from(targetServers).map(async (targetServer) => {
+        try {
+          await targetServer.server.sendResourceUpdated({ uri });
+          logger.debug(`Notified subscribers of update to ${uri}`);
+        } catch (error) {
+          logger.error(`Failed to notify subscribers for ${uri}`, {
+            error: String(error),
+          });
+        }
+      }),
+    );
   }
 
   /**

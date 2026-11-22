@@ -69,7 +69,7 @@ export class HttpTransport {
     this.config = {
       ...config,
       host: config.host ?? "localhost",
-      publicPaths: config.publicPaths ?? ["/health", "/.well-known/*"],
+      publicPaths: config.publicPaths ?? ["/", "/health", "/.well-known/*"],
       enableRateLimit: config.enableRateLimit ?? true,
       rateLimitWindowMs:
         config.rateLimitWindowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
