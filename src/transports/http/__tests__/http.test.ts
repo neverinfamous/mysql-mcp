@@ -45,6 +45,7 @@ vi.mock("node:http", () => {
 // Mock SDK StreamableHTTPServerTransport
 vi.mock("@modelcontextprotocol/node", () => {
   return {
+    hostHeaderValidation: vi.fn(() => () => true),
     NodeStreamableHTTPServerTransport: vi.fn(function () {
       return {
         handleRequest: vi.fn().mockResolvedValue(undefined),
@@ -773,7 +774,7 @@ describe("handleRequest()", () => {
     expect(mockRes.writeHead).toHaveBeenCalledWith(
       401,
       expect.objectContaining({
-        "WWW-Authenticate": "Bearer",
+        "WWW-Authenticate": expect.stringContaining("Bearer"),
       }),
     );
   });

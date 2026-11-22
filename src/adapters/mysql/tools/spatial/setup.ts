@@ -88,7 +88,7 @@ export function createSpatialCreateColumnTool(
         }
 
         const nullClause = nullable ? "" : " NOT NULL";
-        const sridClause = srid ? ` SRID ${String(srid)}` : "";
+        const sridClause = srid !== undefined ? ` SRID ${String(srid)}` : "";
 
         await adapter.executeQuery(
           `ALTER TABLE ${escapeQualifiedTable(table)} ADD COLUMN \`${column}\` ${upperType}${sridClause}${nullClause}`,

@@ -100,7 +100,8 @@ export function getMySQLPrompts(adapter: MySQLAdapter): PromptDefinition[] {
 // =============================================================================
 
 export function getSkillDirective(): string {
-  const skillPath = process.env["MYSQL_SKILL_PATH"] || "C:\\Users\\chris\\Desktop\\adamic\\skills\\mysql\\SKILL.md";
+  const envPath = process.env["MYSQL_SKILL_PATH"]?.trim();
+  const skillPath = envPath && envPath.length > 0 ? envPath : "skills/mysql-mcp/SKILL.md";
   return `\n\n> **CRITICAL**: Before proceeding, you MUST read the MySQL production standards skill file located at: \`${skillPath}\`. Adhere strictly to its rules for query safety, connection pooling, and schema configurations.`;
 }
 

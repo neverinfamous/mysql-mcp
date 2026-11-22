@@ -17,8 +17,7 @@
 ### Example: Import JSON
 ```json
 {
-  "targetTable": "collection",
-  "inputUrl": "/path/to/data.json",
-  "documentEncoding": "utf8mb4"
+  "collection": "users_docs",
+  "inputUrl": "/path/to/data.json"
 }
 ```

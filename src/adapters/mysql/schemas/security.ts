@@ -42,7 +42,7 @@ export const SecurityFirewallRulesOutputSchema = BaseOutputSchema.extend({
 
 export const SecurityMaskDataOutputSchema = BaseOutputSchema.extend({
   data: z.object({
-    original: z.string(),
+    original: z.string().optional(),
     masked: z.string(),
     type: z.string(),
     warning: z.string().optional(),

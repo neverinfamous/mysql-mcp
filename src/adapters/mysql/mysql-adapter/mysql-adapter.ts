@@ -47,7 +47,9 @@ export class MySQLAdapter extends DatabaseAdapter {
   private config: DatabaseConfig | null = null;
   private isConnecting = false;
 
-  private schemaManager = new SchemaManager(this);
+  private schemaManager = new SchemaManager(this, () =>
+    this.getDefaultDatabase(),
+  );
   private transactions = new TransactionManager(this);
   private executor = new QueryExecutor(this);
   private registry = new ToolRegistry(this);
@@ -63,6 +65,14 @@ export class MySQLAdapter extends DatabaseAdapter {
     248: "SET", 249: "TINYBLOB", 250: "MEDIUMBLOB", 251: "LONGBLOB",
     252: "BLOB", 253: "VARCHAR", 254: "CHAR", 255: "GEOMETRY",
   };
+
+  /**
+   * Return the configured default database name, or undefined if unset/empty.
+   */
+  override getDefaultDatabase(): string | undefined {
+    const db = this.config?.database;
+    return db !== undefined && db !== "" ? db : undefined;
+  }
 
   // =========================================================================
   // Connection Lifecycle
@@ -197,6 +207,7 @@ export class MySQLAdapter extends DatabaseAdapter {
       }
     }
     this.activeTransactions.clear();
+    this.origIsolationLevels.clear();
 
     await this.pool.shutdown();
     this.pool = null;

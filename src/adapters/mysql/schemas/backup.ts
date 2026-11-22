@@ -44,9 +44,9 @@ export const ExportTableSchema = z
       table: z.string().optional(),
       tableName: z.string().optional(),
       name: z.string().optional(),
-      filepath: z.any().optional(),
-      file: z.any().optional(),
-      path: z.any().optional(),
+      filepath: z.unknown().optional(),
+      file: z.unknown().optional(),
+      path: z.unknown().optional(),
       format: z
         .enum(["SQL", "CSV", "JSON", "sql", "csv", "json"])
         .transform((val) => val.toUpperCase() as "SQL" | "CSV" | "JSON")
@@ -129,9 +129,9 @@ export const ImportDataSchema = z
       tableName: z.string().optional(),
       name: z.string().optional(),
       tbl: z.string().optional(),
-      filepath: z.any().optional(),
-      file: z.any().optional(),
-      path: z.any().optional(),
+      filepath: z.unknown().optional(),
+      file: z.unknown().optional(),
+      path: z.unknown().optional(),
       data: z.array(z.record(z.string(), z.unknown())).optional(),
       rows: z.array(z.record(z.string(), z.unknown())).optional(),
       values: z.array(z.record(z.string(), z.unknown())).optional(),

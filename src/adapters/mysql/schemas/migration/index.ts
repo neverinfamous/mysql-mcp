@@ -195,9 +195,13 @@ export const MigrationRollbackSchema = z.preprocess((input: unknown) => {
       delete out["transactionId"];
     }
 
-    if (typeof out["id"] === "string" && isNaN(parseInt(out["id"], 10)) && out["version"] === undefined) {
-      out["version"] = out["id"];
-      delete out["id"];
+    if (typeof out["id"] === "string" && out["version"] === undefined) {
+      const idStr = out["id"].trim();
+      const parsedId = /^[1-9]\d*$/.test(idStr) ? Number(idStr) : NaN;
+      if (!Number.isSafeInteger(parsedId)) {
+        out["version"] = out["id"];
+        delete out["id"];
+      }
     }
     return out;
   }
@@ -205,9 +209,14 @@ export const MigrationRollbackSchema = z.preprocess((input: unknown) => {
 }, z.object({
   id: z
     .preprocess((val) => {
-      if (typeof val === "string") return parseInt(val, 10);
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        if (!/^[1-9]\d*$/.test(trimmed)) return NaN;
+        const parsed = Number(trimmed);
+        return Number.isSafeInteger(parsed) ? parsed : NaN;
+      }
       return val;
-    }, z.number().optional())
+    }, z.number().int().positive().optional())
     .optional(),
   version: z.string().optional(),
   dryRun: z.boolean().optional(),

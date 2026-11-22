@@ -49,6 +49,18 @@ export interface McpServerConfig {
   /** Trust X-Forwarded-For header for client IP (behind reverse proxy) */
   trustProxy?: boolean;
 
+  /** Paths that bypass HTTP authentication */
+  publicPaths?: string[];
+
+  /** Allowed CORS origins for HTTP transport */
+  corsOrigins?: string[];
+
+  /** Allow credentials in CORS responses */
+  corsAllowCredentials?: boolean;
+
+  /** Allowed Host header hostnames for DNS rebinding protection */
+  allowedHosts?: string[];
+
   /** Enable prometheus metrics export */
   metricsExport?: "prometheus" | boolean;
 

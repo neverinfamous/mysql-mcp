@@ -1,0 +1,349 @@
+import { z } from "zod";
+
+function parseStrictLimit(val: unknown): number {
+  if (typeof val === "number") return val;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!/^-?\d+$/.test(trimmed)) return NaN;
+    return Number(trimmed);
+  }
+  return NaN;
+}
+
+function normalizeFlagValue(val: unknown): unknown {
+  if (typeof val === "string") {
+    if (val === "true" || val === "1") return true;
+    if (val === "false" || val === "0") return false;
+  }
+  if (typeof val === "number") return val === 1;
+  return val;
+}
+
+function normalizeStatusSummaryPreprocess(
+  obj: unknown,
+  includeJson = false,
+): unknown {
+  if (typeof obj !== "object" || obj === null) return obj ?? {};
+  const data = { ...(obj as Record<string, unknown>) };
+  let summaryVal = data["summary"];
+  const formatVal = data["format"];
+  let rawVal = data["raw"];
+
+  for (const key of ["verbose", "extended", "detailed"]) {
+    const v = data[key];
+    if (v === true || v === "true" || v === 1 || v === "1") rawVal = true;
+    Reflect.deleteProperty(data, key);
+  }
+  if (includeJson) delete data["json"];
+
+  if (
+    formatVal === "raw" ||
+    formatVal === "full" ||
+    rawVal === true ||
+    rawVal === "true" ||
+    rawVal === 1 ||
+    rawVal === "1"
+  ) {
+    summaryVal = false;
+  } else if (formatVal === "summary") {
+    summaryVal = true;
+  }
+
+  summaryVal = normalizeFlagValue(summaryVal);
+  rawVal = normalizeFlagValue(rawVal);
+
+  if (summaryVal !== undefined) data["summary"] = summaryVal;
+  if (formatVal !== undefined) data["format"] = formatVal;
+  if (rawVal !== undefined) data["raw"] = rawVal;
+  return data;
+}
+
+const SHOW_LIKE_ALIASES = [
+  "pattern", "search", "filter", "name", "query", "sql",
+  "variable", "variableName", "variable_name",
+  "search_pattern", "searchPattern", "var", "varName",
+] as const;
+
+export const ShowProcesslistSchemaBase = z
+  .object({
+    full: z.boolean().optional().default(false).describe("Show full query text"),
+    all: z.boolean().optional().describe("Alias for full"),
+    verbose: z.boolean().optional().describe("Alias for full"),
+    complete: z.boolean().optional().describe("Alias for full"),
+    limit: z
+      .unknown()
+      .optional()
+      .describe(
+        "Maximum number of processes to return (default: 10). Set higher to see all.",
+      ),
+    summary: z.boolean().optional().describe("Return only summarized counts"),
+  })
+  .strict();
+
+export const ShowProcesslistSchema = z.preprocess((obj: unknown) => {
+  if (typeof obj !== "object" || obj === null) return obj;
+  const { all, verbose, complete, full, ...rest } = obj as Record<
+    string,
+    unknown
+  >;
+  return {
+    ...rest,
+    full: normalizeFlagValue(full ?? all ?? verbose ?? complete),
+    summary: normalizeFlagValue(rest["summary"]),
+  };
+}, ShowProcesslistSchemaBase)
+  .transform((data) => ({
+    full: data.full,
+    limit: data.limit !== undefined ? parseStrictLimit(data.limit) : 10,
+    summary: data.summary ?? false,
+  }))
+  .refine(
+    (data) => Number.isInteger(data.limit) && data.limit > 0,
+    { message: "limit must be a positive integer" },
+  );
+
+export const ShowStatusSchemaBase = z
+  .object({
+    like: z
+      .string()
+      .optional()
+      .describe("Filter variables by LIKE pattern (alias: pattern, search, filter)"),
+    pattern: z.string().optional().describe("Alias for like"),
+    search: z.string().optional().describe("Alias for like"),
+    filter: z.string().optional().describe("Alias for like"),
+    name: z.string().optional().describe("Alias for like"),
+    query: z.string().optional().describe("Alias for like"),
+    sql: z.string().optional().describe("Alias for like"),
+    variable: z.string().optional().describe("Alias for like"),
+    variableName: z.string().optional().describe("Alias for like"),
+    variable_name: z.string().optional().describe("Alias for like"),
+    search_pattern: z.string().optional().describe("Alias for like"),
+    searchPattern: z.string().optional().describe("Alias for like"),
+    var: z.string().optional().describe("Alias for like"),
+    varName: z.string().optional().describe("Alias for like"),
+    global: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe("Show global status"),
+    limit: z
+      .unknown()
+      .optional()
+      .describe(
+        "Maximum number of variables to return (default: 10). Set higher to see all.",
+      ),
+    summary: z.boolean().optional().describe("Return key metrics only"),
+  })
+  .strict();
+
+export const ShowStatusSchema = z.preprocess((obj: unknown) => {
+  if (typeof obj !== "object" || obj === null) return obj;
+  const rec = { ...(obj as Record<string, unknown>) };
+  let likeVal = rec["like"];
+  for (const key of SHOW_LIKE_ALIASES) {
+    if (likeVal === undefined && rec[key] !== undefined) likeVal = rec[key];
+    Reflect.deleteProperty(rec, key);
+  }
+  return {
+    ...rec,
+    like: likeVal,
+    global: normalizeFlagValue(rec["global"]),
+    summary: normalizeFlagValue(rec["summary"]),
+  };
+}, ShowStatusSchemaBase)
+  .transform((data) => ({
+    like: data.like,
+    global: data.global,
+    limit: data.limit !== undefined ? parseStrictLimit(data.limit) : 10,
+    summary: data.summary ?? false,
+  }))
+  .refine(
+    (data) => Number.isInteger(data.limit) && data.limit > 0,
+    { message: "limit must be a positive integer" },
+  );
+
+export const ShowVariablesSchemaBase = z
+  .object({
+    like: z
+      .string()
+      .optional()
+      .describe("Filter variables by LIKE pattern (alias: pattern, search, filter)"),
+    pattern: z.string().optional().describe("Alias for like"),
+    search: z.string().optional().describe("Alias for like"),
+    filter: z.string().optional().describe("Alias for like"),
+    name: z.string().optional().describe("Alias for like"),
+    query: z.string().optional().describe("Alias for like"),
+    sql: z.string().optional().describe("Alias for like"),
+    variable: z.string().optional().describe("Alias for like"),
+    variableName: z.string().optional().describe("Alias for like"),
+    variable_name: z.string().optional().describe("Alias for like"),
+    search_pattern: z.string().optional().describe("Alias for like"),
+    searchPattern: z.string().optional().describe("Alias for like"),
+    var: z.string().optional().describe("Alias for like"),
+    varName: z.string().optional().describe("Alias for like"),
+    global: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe("Show global variables"),
+    limit: z
+      .number()
+      .int()
+      .positive({ message: "limit must be a positive integer" })
+      .optional()
+      .describe(
+        "Maximum number of variables to return (default: 10). Set higher to see all.",
+      ),
+    summary: z.boolean().optional().describe("Return key metrics only"),
+  })
+  .strict();
+
+export const ShowVariablesSchema = z
+  .preprocess((obj: unknown) => {
+    if (typeof obj !== "object" || obj === null) return obj;
+    const rec = { ...(obj as Record<string, unknown>) };
+    let likeVal = rec["like"];
+    for (const key of SHOW_LIKE_ALIASES) {
+      if (likeVal === undefined && rec[key] !== undefined) likeVal = rec[key];
+      Reflect.deleteProperty(rec, key);
+    }
+    const rawLimit = rec["limit"];
+    const coercedLimit =
+      rawLimit !== undefined ? parseStrictLimit(rawLimit) : undefined;
+    return {
+      ...rec,
+      like: likeVal,
+      global: normalizeFlagValue(rec["global"]),
+      summary: normalizeFlagValue(rec["summary"]),
+      ...(rawLimit !== undefined ? { limit: coercedLimit } : {}),
+    };
+  }, ShowVariablesSchemaBase)
+  .transform((data) => ({
+    like: data.like,
+    global: data.global,
+    limit: data.limit ?? 10,
+    summary: data.summary ?? false,
+  }))
+  .refine(
+    (data) => Number.isInteger(data.limit) && data.limit > 0,
+    { message: "limit must be a positive integer" },
+  );
+
+export const InnodbStatusSchemaBase = z
+  .object({
+    summary: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "Return parsed summary with key metrics instead of full raw output (recommended). Defaults to true. Use raw=true for full text.",
+      ),
+    format: z
+      .enum(["raw", "full", "summary"])
+      .optional()
+      .describe("Alias for summary (use 'raw' or 'full' for false)"),
+    raw: z
+      .boolean()
+      .optional()
+      .describe("Alias for summary (set to true for false)"),
+    verbose: z.boolean().optional().describe("Alias for raw (set to true for raw)"),
+    extended: z.boolean().optional().describe("Alias for raw (set to true for raw)"),
+    detailed: z.boolean().optional().describe("Alias for raw (set to true for raw)"),
+    json: z.boolean().optional().describe("Ignored alias"),
+  })
+  .strict();
+
+export const InnodbStatusSchema = z.preprocess(
+  (obj) => normalizeStatusSummaryPreprocess(obj, true),
+  InnodbStatusSchemaBase,
+);
+
+export const ReplicationStatusSchemaBase = z
+  .object({
+    summary: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "Return key replication metrics only instead of full 50+ field output (recommended)",
+      ),
+    format: z
+      .enum(["raw", "full", "summary"])
+      .optional()
+      .describe("Alias for summary (use 'raw' or 'full' for false)"),
+    raw: z
+      .boolean()
+      .optional()
+      .describe("Alias for summary (set to true for false)"),
+    verbose: z.boolean().optional().describe("Anti-Hallucination Alias for raw=true"),
+    extended: z
+      .boolean()
+      .optional()
+      .describe("Anti-Hallucination Alias for raw=true"),
+    detailed: z
+      .boolean()
+      .optional()
+      .describe("Anti-Hallucination Alias for raw=true"),
+  })
+  .strict();
+
+export const ReplicationStatusSchema = z.preprocess(
+  (obj) => normalizeStatusSummaryPreprocess(obj, false),
+  ReplicationStatusSchemaBase,
+);
+
+export const PoolStatsSchemaBase = z
+  .object({
+    summary: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe("Return key metrics only"),
+    format: z
+      .enum(["raw", "full", "summary"])
+      .optional()
+      .describe("Alias for summary (use 'raw' or 'full' for false)"),
+    raw: z
+      .boolean()
+      .optional()
+      .describe("Alias for summary (set to true for false)"),
+    verbose: z.boolean().optional().describe("Anti-Hallucination Alias for raw=true"),
+    extended: z
+      .boolean()
+      .optional()
+      .describe("Anti-Hallucination Alias for raw=true"),
+    detailed: z
+      .boolean()
+      .optional()
+      .describe("Anti-Hallucination Alias for raw=true"),
+  })
+  .strict();
+
+export const PoolStatsSchema = z.preprocess(
+  (obj) => normalizeStatusSummaryPreprocess(obj, false),
+  PoolStatsSchemaBase,
+);
+
+export const ServerHealthSchemaBase = z
+  .object({
+    summary: z.boolean().optional().describe("Return key metrics only"),
+    format: z
+      .enum(["raw", "full", "summary"])
+      .optional()
+      .describe("Controls detail level (raw, full, summary)"),
+    raw: z
+      .boolean()
+      .optional()
+      .describe("Alias for format='raw' (returns full metrics)"),
+    verbose: z.boolean().optional().describe("Anti-Hallucination Alias for raw=true"),
+    detailed: z
+      .boolean()
+      .optional()
+      .describe("Anti-Hallucination Alias for raw=true"),
+  })
+  .strict();
+
+export const ServerHealthSchema = z.preprocess(
+  (obj) => normalizeStatusSummaryPreprocess(obj, false),
+  ServerHealthSchemaBase,
+);

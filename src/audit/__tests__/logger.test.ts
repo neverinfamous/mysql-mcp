@@ -137,6 +137,7 @@ describe("AuditLogger", () => {
   it("should read from file for recent() if systemDb not set", async () => {
     const mockContent = Array(10).fill(JSON.stringify(sampleEntry)).join("\n");
     const mockFh = {
+      stat: vi.fn().mockResolvedValue({ size: mockContent.length }),
       read: vi.fn().mockImplementation(async (buf, _0, _1, _2) => {
         Buffer.from(mockContent).copy(buf);
         return { bytesRead: mockContent.length };

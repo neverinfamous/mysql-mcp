@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 async function generate() {
-  const logoPath = 'C:/Users/chris/Desktop/adamic/images/adamic_logo/logo_1024x1024.png';
+  const logoPath = process.env.SOCIAL_LOGO_PATH || join(__dirname, '..', 'assets', 'logo.png');
   let logoBase64 = '';
   try {
     const logoBuffer = readFileSync(logoPath);

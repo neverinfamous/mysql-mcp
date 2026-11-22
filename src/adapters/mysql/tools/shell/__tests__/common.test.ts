@@ -62,7 +62,9 @@ describe("Shell Configuration", () => {
 
     const config = getShellConfig();
     expect(config.binPath).toBe("/usr/bin/mysqlsh");
-    expect(config.connectionUri).toContain("admin:secret@db-host:3307");
+    expect(config.connectionUri).toContain("admin@db-host:3307");
+    expect(config.connectionUri).not.toContain("secret");
+    expect(config.password).toBe("secret");
     expect(config.timeout).toBe(5000);
   });
 });
@@ -72,7 +74,7 @@ describe("String Escaping", () => {
     expect(escapeForJS("normal code")).toBe("normal code");
     expect(escapeForJS('code with "quotes"')).toBe('code with \\"quotes\\"');
     expect(escapeForJS("code with \\backslashes\\")).toBe(
-      "code with \\\\\\\\backslashes\\\\\\\\",
+      "code with \\\\backslashes\\\\",
     );
   });
 });

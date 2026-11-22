@@ -1,0 +1,270 @@
+/**
+ * MySQL Security - User Privileges Tool
+ *
+ * Extracted from data-protection.ts for modularity.
+ */
+
+import { z } from "zod";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../core/error-helpers.js";
+import { SecurityUserPrivilegesOutputSchema } from "../../schemas/security.js";
+import type { MySQLAdapter } from "../../mysql-adapter/index.js";
+import type {
+  ToolDefinition,
+  RequestContext,
+} from "../../../../types/index.js";
+import { ValidationError } from "../../../../types/modules/errors.js";
+import { READ_ONLY } from "../../../../utils/annotations.js";
+import { escapeIdentifier } from "../../../../utils/validators.js";
+import { format } from "mysql2";
+
+const UserPrivilegesSchemaBase = z.object({
+  user: z
+    .unknown()
+    .optional()
+    .describe("Filter by username. Required to prevent payload bloat."),
+  userName: z.unknown().optional().describe("Alias for user"),
+  username: z.unknown().optional().describe("Alias for user"),
+  name: z.unknown().optional().describe("Alias for user"),
+  host: z.unknown().optional().describe("Host pattern"),
+  includeRoles: z.unknown().optional().describe("Include role grants"),
+  summary: z
+    .unknown()
+    .optional()
+    .describe("Return condensed summary (privilege counts) instead of raw GRANT strings"),
+  format: z
+    .unknown()
+    .optional()
+    .describe("Alias for summary: 'summary' or 'full'"),
+});
+
+const UserPrivilegesSchema = z.preprocess(
+  (val: unknown) => {
+    if (typeof val !== "object" || val === null) return val;
+    const obj = { ...(val as Record<string, unknown>) };
+    let user = obj["user"];
+    if (user === undefined || user === null || user === "") {
+      user = obj["userName"] ?? obj["username"] ?? obj["name"];
+    }
+    if (Array.isArray(user) && user.length > 0) {
+      user = String(user[0]);
+    } else if (typeof user === "object" && user !== null) {
+      user = JSON.stringify(user);
+    } else if (typeof user === "string" && user.includes("@")) {
+      const parts = user.split("@");
+      user = parts[0];
+      if (obj["host"] === undefined) {
+        obj["host"] = parts.slice(1).join("@");
+      }
+    }
+
+    let summary = obj["summary"];
+    if (summary === undefined && "format" in obj) {
+      summary = obj["format"] === "summary";
+    }
+    let includeRoles = obj["includeRoles"];
+    if (typeof includeRoles === "string") {
+      includeRoles = includeRoles.toLowerCase() === "true";
+    }
+    if (typeof summary === "string") {
+      summary = summary.toLowerCase() === "true";
+    }
+    return { ...obj, user, summary, includeRoles };
+  },
+  z.object({
+    user: z.coerce.string().default(""),
+    host: z.coerce.string().default("%"),
+    includeRoles: z.boolean().default(true),
+    summary: z.boolean().default(false),
+  }),
+);
+
+async function fetchRoleMap(
+  adapter: MySQLAdapter,
+  chunk: Record<string, unknown>[],
+): Promise<Map<string, string[]>> {
+  const roleMap = new Map<string, string[]>();
+  if (chunk.length === 0) return roleMap;
+
+  try {
+    const conditions: string[] = [];
+    const params: string[] = [];
+    for (const u of chunk) {
+      conditions.push("(TO_USER = ? AND TO_HOST = ?)");
+      params.push(String(u["User"]), String(u["Host"]));
+    }
+    const rolesResult = await adapter.rawQuery(
+      format(
+        `/* mcp-force-write */ SELECT TO_USER, TO_HOST, FROM_USER, FROM_HOST
+         FROM mysql.role_edges
+         WHERE ${conditions.join(" OR ")}`,
+        params,
+      ),
+    );
+    for (const r of rolesResult.rows ?? []) {
+      const key = `${String(r["TO_USER"])}@${String(r["TO_HOST"])}`;
+      const list = roleMap.get(key) ?? [];
+      list.push(`${String(r["FROM_USER"])}@${String(r["FROM_HOST"])}`);
+      roleMap.set(key, list);
+    }
+  } catch {
+    // Role edges table might not exist in older MySQL versions
+  }
+  return roleMap;
+}
+
+function summarizeGrants(
+  grants: string[],
+  roles: string[],
+  userName: string,
+  userHost: string,
+  userRow: Record<string, unknown>,
+): Record<string, unknown> {
+  const globalPrivileges: string[] = [];
+  let hasAllPrivileges = false;
+  let hasWithGrantOption = false;
+
+  for (const grant of grants) {
+    if (grant.includes("ALL PRIVILEGES")) hasAllPrivileges = true;
+    if (grant.includes("WITH GRANT OPTION")) hasWithGrantOption = true;
+    const globalMatch = /GRANT\s+(.+?)\s+ON\s+\*\.\*\s+TO/i.exec(grant);
+    if (globalMatch?.[1]) {
+      globalPrivileges.push(
+        ...globalMatch[1].split(",").map((p) => p.trim()),
+      );
+    }
+  }
+  const deduped = [...new Set(globalPrivileges)];
+  return {
+    user: userName,
+    host: userHost,
+    authPlugin: userRow["authPlugin"],
+    accountLocked: userRow["accountLocked"] === "Y",
+    passwordExpired: userRow["passwordExpired"] === "Y",
+    grantCount: grants.length,
+    roleCount: roles.length,
+    hasAllPrivileges,
+    hasWithGrantOption,
+    globalPrivileges: deduped.slice(0, 10),
+    totalGlobalPrivileges: deduped.length,
+  };
+}
+
+async function buildUserPrivilegeRecord(
+  adapter: MySQLAdapter,
+  userRow: Record<string, unknown>,
+  includeRoles: boolean,
+  summary: boolean,
+  roleMap: Map<string, string[]>,
+): Promise<Record<string, unknown>> {
+  const userName = String(userRow["User"]);
+  const userHost = String(userRow["Host"]);
+  const grantsResult = await adapter.rawQuery(
+    `SHOW GRANTS FOR \`${escapeIdentifier(userName)}\`@\`${escapeIdentifier(userHost)}\``,
+  );
+  const grants = (grantsResult.rows ?? []).map((r) =>
+    String(Object.values(r)[0]),
+  );
+  const roles = includeRoles ? (roleMap.get(`${userName}@${userHost}`) ?? []) : [];
+
+  if (summary) {
+    return summarizeGrants(grants, roles, userName, userHost, userRow);
+  }
+  return {
+    user: userName,
+    host: userHost,
+    authPlugin: userRow["authPlugin"],
+    accountLocked: userRow["accountLocked"] === "Y",
+    passwordExpired: userRow["passwordExpired"] === "Y",
+    grants,
+    roles,
+  };
+}
+
+async function collectUserPrivilegeRecords(
+  adapter: MySQLAdapter,
+  user: string,
+  host: string,
+  includeRoles: boolean,
+  summary: boolean,
+): Promise<Record<string, unknown>[]> {
+  const conditions = ["User = ?"];
+  const queryParams = [user];
+  if (host !== "%") {
+    conditions.push("Host = ?");
+    queryParams.push(host);
+  }
+  const usersResult = await adapter.rawQuery(
+    format(
+      `/* mcp-force-write */ SELECT User, Host, plugin AS authPlugin, account_locked AS accountLocked, password_expired AS passwordExpired, password_lifetime AS passwordLifetime, max_connections AS maxConnections, max_user_connections AS maxUserConnections FROM mysql.user WHERE ${conditions.join(" AND ")}`,
+      queryParams,
+    ),
+  );
+
+  const userPrivileges: Record<string, unknown>[] = [];
+  const userRows = usersResult.rows ?? [];
+  const BATCH_SIZE = 10;
+  for (let i = 0; i < userRows.length; i += BATCH_SIZE) {
+    const chunk = userRows.slice(i, i + BATCH_SIZE);
+    const roleMap = includeRoles
+      ? await fetchRoleMap(adapter, chunk)
+      : new Map<string, string[]>();
+    const chunkResults = await Promise.all(
+      chunk.map((u) => buildUserPrivilegeRecord(adapter, u, includeRoles, summary, roleMap)),
+    );
+    userPrivileges.push(...chunkResults);
+  }
+  return userPrivileges;
+}
+
+/**
+ * Retrieve comprehensive privilege and role grant reports for a MySQL user.
+ */
+export function createSecurityUserPrivilegesTool(
+  adapter: MySQLAdapter,
+): ToolDefinition {
+  return {
+    name: "mysql_security_user_privileges",
+    title: "MySQL User Privileges",
+    description: "Get comprehensive privilege report for users.",
+    group: "security",
+    inputSchema: UserPrivilegesSchemaBase,
+    outputSchema: SecurityUserPrivilegesOutputSchema,
+    requiredScopes: ["admin"],
+    annotations: READ_ONLY,
+    handler: async (params: unknown, _context: RequestContext) => {
+      try {
+        const { user, host, includeRoles, summary } = UserPrivilegesSchema.parse(params);
+        if (!user) {
+          return formatHandlerErrorResponse(
+            new ValidationError("Parameter 'user' (or 'userName') is required to prevent payload bloat."),
+            { module: "security", tool: "mysql_security_user_privileges" },
+          );
+        }
+
+        const userCheck = await adapter.rawQuery(
+          format("/* mcp-force-write */ SELECT User FROM mysql.user WHERE User = ? LIMIT 1", [user]),
+        );
+        if (!userCheck.rows || userCheck.rows.length === 0) {
+          return formatHandlerErrorResponse(
+            new ValidationError(`User '${user}' does not exist.`),
+            { module: "security", tool: "mysql_security_user_privileges" },
+          );
+        }
+
+        const userPrivileges = await collectUserPrivilegeRecords(adapter, user, host, includeRoles, summary);
+        return withTokenEstimate({
+          success: true,
+          data: { users: userPrivileges, count: userPrivileges.length, summary },
+        });
+      } catch (err) {
+        return formatHandlerErrorResponse(err, {
+          module: "security",
+          tool: "mysql_security_user_privileges",
+        });
+      }
+    },
+  };
+}

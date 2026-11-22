@@ -93,14 +93,14 @@ export function clearToolFilterCaches(): void {
  * Check if a name is a valid tool group
  */
 function isToolGroup(name: string): name is ToolGroup {
-  return name in TOOL_GROUPS;
+  return Object.hasOwn(TOOL_GROUPS, name);
 }
 
 /**
  * Check if a name is a valid meta-group
  */
 function isMetaGroup(name: string): name is MetaGroup {
-  return name in META_GROUPS;
+  return Object.hasOwn(META_GROUPS, name);
 }
 
 /**
@@ -123,6 +123,61 @@ export function getMetaGroupTools(metaGroup: MetaGroup): string[] {
   return tools;
 }
 
+function updateToolSet(
+  enabledTools: Set<string>,
+  items: readonly string[],
+  isExclude: boolean,
+): void {
+  for (const item of items) {
+    if (isExclude) enabledTools.delete(item);
+    else enabledTools.add(item);
+  }
+}
+
+function applyToolFilterPart(
+  part: string,
+  allTools: string[],
+  enabledTools: Set<string>,
+  rules: ToolFilterConfig["rules"],
+): void {
+  let isInclude = true;
+  let isExclude = false;
+  let target = part;
+
+  if (part.startsWith("+")) {
+    target = part.substring(1);
+  } else if (part.startsWith("-")) {
+    isInclude = false;
+    isExclude = true;
+    target = part.substring(1);
+  }
+
+  if (target === "all") {
+    if (isExclude) enabledTools.clear();
+    else updateToolSet(enabledTools, allTools, false);
+    return;
+  }
+
+  const targetIsMetaGroup = isMetaGroup(target);
+  const targetIsGroup = isToolGroup(target);
+
+  rules.push({
+    type: isInclude ? "include" : "exclude",
+    target,
+    isGroup: targetIsGroup || targetIsMetaGroup,
+  });
+
+  if (targetIsMetaGroup) {
+    updateToolSet(enabledTools, getMetaGroupTools(target as MetaGroup), isExclude);
+  } else if (targetIsGroup) {
+    updateToolSet(enabledTools, TOOL_GROUPS[target as ToolGroup], isExclude);
+  } else if (isExclude) {
+    enabledTools.delete(target);
+  } else {
+    enabledTools.add(target);
+  }
+}
+
 /**
  * Parse a tool filter string into structured rules
  *
@@ -136,136 +191,34 @@ export function parseToolFilter(
   const enabledTools = new Set<string>(allTools);
 
   if (!filterString || filterString.trim() === "") {
-    // Default to 'starter' group if no filter key is provided
-    const starterTools = new Set(getMetaGroupTools("starter"));
-    return {
-      raw: "",
-      rules: [],
-      enabledTools: starterTools,
-    };
+    return { raw: "", rules: [], enabledTools: new Set(getMetaGroupTools("starter")) };
   }
 
   const rules: ToolFilterConfig["rules"] = [];
-  const parts = filterString
-    .split(",")
-    .map((p) => p.trim())
-    .filter((p) => p);
-
-  if (parts.length === 0) {
-    return {
-      raw: filterString,
-      rules: [],
-      enabledTools,
-    };
-  }
-
-  // If first rule is exclusion (-), start with ALL tools
-  // If first rule is inclusion (+) or no prefix, start with NO tools (whitelist mode)
+  const parts = filterString.split(",").map((p) => p.trim()).filter((p) => p);
   const firstPart = parts[0];
   if (!firstPart) {
-    // Should be unreachable due to parts.length check above
-    return {
-      raw: filterString,
-      rules: [],
-      enabledTools,
-    };
+    return { raw: filterString, rules: [], enabledTools };
   }
-  const startsWithExclude = firstPart.startsWith("-");
 
+  const startsWithExclude = firstPart.startsWith("-");
   if (!startsWithExclude) {
     enabledTools.clear();
   }
 
   for (const part of parts) {
-    if (!part) continue;
-
-    let isInclude = true; // Default to include
-    let isExclude = false;
-    let target = part;
-
-    if (part.startsWith("+")) {
-      isInclude = true;
-      target = part.substring(1);
-    } else if (part.startsWith("-")) {
-      isInclude = false;
-      isExclude = true;
-      target = part.substring(1);
-    }
-
-    // Special case: 'all'
-    if (target === "all") {
-      if (isExclude) {
-        enabledTools.clear();
-      } else {
-        for (const tool of allTools) {
-          enabledTools.add(tool);
-        }
-      }
-      continue;
-    }
-
-    const targetIsMetaGroup = isMetaGroup(target);
-    const targetIsGroup = isToolGroup(target);
-
-    rules.push({
-      type: isInclude ? "include" : "exclude",
-      target,
-      isGroup: targetIsGroup || targetIsMetaGroup,
-    });
-
-    if (targetIsMetaGroup) {
-      // Expand meta-group to all its underlying groups' tools
-      const metaGroupTools = getMetaGroupTools(target as MetaGroup);
-      if (isExclude) {
-        for (const tool of metaGroupTools) {
-          enabledTools.delete(tool);
-        }
-      } else {
-        for (const tool of metaGroupTools) {
-          enabledTools.add(tool);
-        }
-      }
-    } else if (targetIsGroup) {
-      const groupTools = TOOL_GROUPS[target as ToolGroup];
-      if (isExclude) {
-        for (const tool of groupTools) {
-          enabledTools.delete(tool);
-        }
-      } else {
-        for (const tool of groupTools) {
-          enabledTools.add(tool);
-        }
-      }
-    } else {
-      // Individual tool
-      if (isExclude) {
-        enabledTools.delete(target);
-      } else {
-        enabledTools.add(target);
-      }
-    }
+    if (part) applyToolFilterPart(part, allTools, enabledTools, rules);
   }
 
-  // Auto-inject codemode tools (mysql_execute_code) in whitelist mode only.
-  // In blacklist mode (starts with -), codemode is already in the initial set
-  // and user exclusions are respected. In whitelist mode, raw group filters
-  // (e.g., "core") would otherwise miss codemode — every meta-group includes it.
+  // Auto-inject codemode tools (mysql_execute_code) in whitelist mode unless explicitly excluded.
   if (!startsWithExclude && enabledTools.size > 0) {
-    const codemodeExplicitlyExcluded = parts.some(
-      (p) => p === "-codemode" || p === "-mysql_execute_code",
-    );
-    if (!codemodeExplicitlyExcluded) {
-      for (const tool of TOOL_GROUPS.codemode) {
-        enabledTools.add(tool);
-      }
+    const codemodeExcluded = parts.some((p) => p === "-codemode" || p === "-mysql_execute_code");
+    if (!codemodeExcluded) {
+      updateToolSet(enabledTools, TOOL_GROUPS.codemode, false);
     }
   }
 
-  return {
-    raw: filterString,
-    rules,
-    enabledTools,
-  };
+  return { raw: filterString, rules, enabledTools };
 }
 
 /**

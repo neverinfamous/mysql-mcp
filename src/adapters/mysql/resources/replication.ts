@@ -9,6 +9,39 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+function isMysqlSyntaxError(err: unknown): boolean {
+  if (err === null || typeof err !== "object") {
+    return false;
+  }
+  const e = err as { errno?: unknown; code?: unknown; message?: unknown };
+  return (
+    e.code === "ER_PARSE_ERROR" ||
+    e.errno === 1064 ||
+    (typeof e.message === "string" && e.message.toLowerCase().includes("syntax"))
+  );
+}
+
+async function queryWithLegacyFallback(
+  adapter: MySQLAdapter,
+  primarySql: string,
+  legacySql: string,
+): Promise<Record<string, unknown>[]> {
+  try {
+    const result = await adapter.executeQuery(primarySql);
+    return result.rows ?? [];
+  } catch (err: unknown) {
+    if (!isMysqlSyntaxError(err)) {
+      return [];
+    }
+    try {
+      const legacyResult = await adapter.executeQuery(legacySql);
+      return legacyResult.rows ?? [];
+    } catch {
+      return [];
+    }
+  }
+}
+
 export function createReplicationResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -23,46 +56,21 @@ export function createReplicationResource(
       priority: 0.6,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      // Check if this is a replica
-      let replicaStatus: Record<string, unknown> | null = null;
-      try {
-        // Try MySQL 8.0.22+ syntax first
-        const replicaResult = await adapter.executeQuery("SHOW REPLICA STATUS");
-        if (replicaResult.rows && replicaResult.rows.length > 0) {
-          replicaStatus = replicaResult.rows[0] ?? null;
-        }
-      } catch {
-        try {
-          // Fall back to older syntax
-          const slaveResult = await adapter.executeQuery("SHOW SLAVE STATUS");
-          if (slaveResult.rows && slaveResult.rows.length > 0) {
-            replicaStatus = slaveResult.rows[0] ?? null;
-          }
-        } catch {
-          // Not a replica or no permissions
-        }
-      }
+      const replicaRows = await queryWithLegacyFallback(
+        adapter,
+        "SHOW REPLICA STATUS",
+        "SHOW SLAVE STATUS",
+      );
+      const replicaStatus: Record<string, unknown> | null =
+        replicaRows[0] ?? null;
 
-      // Check if this is a source/master
-      let sourceStatus: Record<string, unknown> | null = null;
-      try {
-        const binlogResult = await adapter.executeQuery(
-          "SHOW BINARY LOG STATUS",
-        );
-        if (binlogResult.rows && binlogResult.rows.length > 0) {
-          sourceStatus = binlogResult.rows[0] ?? null;
-        }
-      } catch {
-        try {
-          // Fall back to older syntax
-          const masterResult = await adapter.executeQuery("SHOW MASTER STATUS");
-          if (masterResult.rows && masterResult.rows.length > 0) {
-            sourceStatus = masterResult.rows[0] ?? null;
-          }
-        } catch {
-          // Binary logging may be disabled
-        }
-      }
+      const sourceRows = await queryWithLegacyFallback(
+        adapter,
+        "SHOW BINARY LOG STATUS",
+        "SHOW MASTER STATUS",
+      );
+      const sourceStatus: Record<string, unknown> | null =
+        sourceRows[0] ?? null;
 
       // Get GTID info if available
       const gtidInfo: Record<string, string> = {};
@@ -80,18 +88,11 @@ export function createReplicationResource(
       }
 
       // Get connected replicas if this is a source
-      let replicas: unknown[] = [];
-      try {
-        const replicasResult = await adapter.executeQuery("SHOW REPLICAS");
-        replicas = replicasResult.rows ?? [];
-      } catch {
-        try {
-          const replicasResult = await adapter.executeQuery("SHOW SLAVE HOSTS");
-          replicas = replicasResult.rows ?? [];
-        } catch {
-          // May not have permission or no replicas connected
-        }
-      }
+      const replicas: unknown[] = await queryWithLegacyFallback(
+        adapter,
+        "SHOW REPLICAS",
+        "SHOW SLAVE HOSTS",
+      );
 
       // Determine role
       let role = "standalone";

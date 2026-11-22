@@ -4,18 +4,9 @@
  * Centralized input validation utilities for SQL security.
  */
 
-/**
- * Validation error for security-related input issues
- */
-export class ValidationError extends Error {
-  constructor(
-    message: string,
-    public readonly field: string,
-  ) {
-    super(message);
-    this.name = "ValidationError";
-  }
-}
+import { ValidationError } from "../types/modules/errors.js";
+
+export { ValidationError };
 
 /**
  * Valid MySQL identifier pattern
@@ -32,38 +23,28 @@ const QUALIFIED_IDENTIFIER_PATTERN =
   /^[a-zA-Z_][a-zA-Z0-9_]{0,63}(\.[a-zA-Z_][a-zA-Z0-9_]{0,63})?$/;
 
 /**
- * Dangerous patterns in WHERE clauses that indicate SQL injection attempts
- * (evaluated after replacing string literals with placeholders)
+ * Dangerous patterns in WHERE clauses after single-pass literal/backtick normalization
  */
 const DANGEROUS_WHERE_PATTERNS = [
   // Stacked queries - any semicolon outside string literals
   /;/,
-  // SQL comments that could hide malicious code (-- , #, /* */ or unclosed /*)
-  /--(?:\s|$)/m,
-  /#/,
-  /\/\*/,
-  // Query manipulation keywords (usually not in WHERE)
-  /\bUNION\s+(?:ALL\s+)?(?:SELECT|TABLE|VALUES)\b/i,
-  /\bEXCEPT\s+(?:ALL\s+)?(?:SELECT|TABLE|VALUES)\b/i,
-  /\bINTERSECT\s+(?:ALL\s+)?(?:SELECT|TABLE|VALUES)\b/i,
+  // Query manipulation keywords (including DISTINCT / parenthesized set ops)
+  /\b(?:UNION|EXCEPT|INTERSECT)\b/i,
   // Subquery injection - SELECT/WITH/TABLE/VALUES inside WHERE (data exfiltration)
   /\(\s*(?:SELECT|WITH|TABLE|VALUES)\b/i,
-  // Dangerous functions
+  // File export / import operations
   /\bINTO\s+(?:OUTFILE|DUMPFILE)\b/i,
   /\bLOAD_FILE\s*\(/i,
-  // System schema probing (common in attacks)
-  /\bINFORMATION_SCHEMA\b/i,
-  /\bMYSQL\s*\.\s*USER\b/i,
-  // Benchmark/sleep (timing attacks)
-  /\bBENCHMARK\s*\(/i,
-  /\bSLEEP\s*\(/i,
+  // System schema probing (case-insensitive across mysql, sys, information_schema, performance_schema)
+  /\b(?:INFORMATION_SCHEMA|PERFORMANCE_SCHEMA)\b/i,
+  /\b(?:MYSQL|SYS)\s*\./i,
+  // Timing & locking side-channel functions
+  /\b(?:BENCHMARK|SLEEP|GET_LOCK|RELEASE_LOCK|IS_FREE_LOCK|IS_USED_LOCK)\s*\(/i,
 ];
 
 /**
  * Validate a SQL identifier (table name, column name, schema name)
  *
- * @param name - The identifier to validate
- * @param type - Type of identifier for error messages
  * @throws ValidationError if identifier is invalid
  */
 export function validateIdentifier(
@@ -80,7 +61,8 @@ export function validateIdentifier(
     | "function"
     | "role"
     | "charset"
-    | "collation" = "table",
+    | "collation"
+    | "partition" = "table",
 ): void {
   if (!name || typeof name !== "string") {
     throw new ValidationError(`${type} name must be a non-empty string`, type);
@@ -101,24 +83,10 @@ export function validateIdentifier(
   }
 }
 
-/**
- * Valid MySQL user/host pattern
- * - Allows alphanumeric, underscore, percent (wildcard), dot, hyphen
- * - Max length 255 characters (MySQL host limit)
- * - Blocks injection characters: quotes, semicolons, backticks, parentheses, spaces
- */
 const MYSQL_USER_HOST_PATTERN = /^[a-zA-Z0-9_%.\-@]+$/;
 
 /**
  * Validate a MySQL user or host value for safe interpolation
- *
- * Unlike identifiers, MySQL usernames and hosts can contain wildcards (%),
- * dots, hyphens, and can start with digits. This validator blocks SQL
- * injection characters while permitting legitimate MySQL auth ID patterns.
- *
- * @param value - The user or host string to validate
- * @param type - "user" or "host" for error messages
- * @throws ValidationError if value contains dangerous characters
  */
 export function validateMySQLUserHost(
   value: string,
@@ -146,10 +114,6 @@ export function validateMySQLUserHost(
 
 /**
  * Validate a qualified identifier (e.g., schema.table)
- *
- * @param name - The qualified identifier to validate
- * @param type - Type of identifier for error messages
- * @throws ValidationError if identifier is invalid
  */
 export function validateQualifiedIdentifier(
   name: string,
@@ -168,28 +132,120 @@ export function validateQualifiedIdentifier(
 }
 
 /**
- * Escape a SQL identifier for safe inclusion in queries
- *
- * @param name - The identifier to escape
- * @returns Escaped identifier (backticks escaped)
+ * Escape a SQL identifier for safe inclusion inside backticks
  */
 export function escapeIdentifier(name: string): string {
-  // Replace backticks with double backticks (MySQL escaping)
   return name.replace(/`/g, "``");
 }
 
+function consumeQuotedString(
+  sql: string,
+  start: number,
+  quote: string,
+): number {
+  let i = start + 1;
+  while (i < sql.length) {
+    const c = sql.charAt(i);
+    if (c === "\\") {
+      if (i + 1 >= sql.length) {
+        throw new ValidationError(
+          `WHERE clause contains unbalanced ${quote === "'" ? "single" : "double"} quotes`,
+          "where",
+        );
+      }
+      i += 2;
+      continue;
+    }
+    if (c === quote) {
+      if (sql.charAt(i + 1) === quote) {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i += 1;
+  }
+  throw new ValidationError(
+    `WHERE clause contains unbalanced ${quote === "'" ? "single" : "double"} quotes`,
+    "where",
+  );
+}
+
+function consumeBacktickIdent(
+  sql: string,
+  start: number,
+): { ident: string; nextPos: number } {
+  let i = start + 1;
+  let ident = "";
+  while (i < sql.length) {
+    const c = sql.charAt(i);
+    if (c === "`") {
+      if (sql.charAt(i + 1) === "`") {
+        ident += "`";
+        i += 2;
+        continue;
+      }
+      return { ident, nextPos: i + 1 };
+    }
+    ident += c;
+    i += 1;
+  }
+  throw new ValidationError(
+    "WHERE clause contains unbalanced backtick identifier",
+    "where",
+  );
+}
+
+function scanWhereSinglePass(trimmed: string): string {
+  let normalized = "";
+  let i = 0;
+  const len = trimmed.length;
+
+  while (i < len) {
+    const ch = trimmed.charAt(i);
+    const next = trimmed.charAt(i + 1);
+
+    if (ch === "'" || ch === '"') {
+      i = consumeQuotedString(trimmed, i, ch);
+      normalized += "'__STR__'";
+      continue;
+    }
+
+    if (ch === "`") {
+      const parsed = consumeBacktickIdent(trimmed, i);
+      normalized += /^[a-zA-Z0-9_$]+$/.test(parsed.ident)
+        ? parsed.ident
+        : "`__ID__`";
+      i = parsed.nextPos;
+      continue;
+    }
+
+    const isDashComment =
+      ch === "-" &&
+      next === "-" &&
+      (i + 2 >= len || /\s/.test(trimmed.charAt(i + 2)) || trimmed.charCodeAt(i + 2) < 32);
+    if (isDashComment || ch === "#" || (ch === "/" && next === "*")) {
+      throw new ValidationError(
+        "WHERE clause contains potentially dangerous SQL patterns",
+        "where",
+      );
+    }
+
+    normalized += ch;
+    i += 1;
+  }
+
+  return normalized;
+}
+
 /**
- * Validate a WHERE clause for dangerous SQL injection patterns
- *
- * This performs pattern-based detection of common SQL injection attempts.
- * It allows legitimate complex WHERE clauses while blocking known attack patterns.
- *
- * @param where - The WHERE clause to validate (without the WHERE keyword)
- * @throws ValidationError if dangerous patterns are detected
+ * Validate a WHERE clause for dangerous SQL injection patterns using
+ * single-pass lexical scanning (handling backslash escapes, doubled quotes,
+ * backticks, and inline/block/hash comments).
  */
 export function validateWhereClause(where: string | undefined): void {
   if (where === undefined || where === null || typeof where !== "string") {
-    return; // Empty/null WHERE is valid (will be skipped)
+    return;
   }
 
   const trimmed = where.trim();
@@ -197,60 +253,10 @@ export function validateWhereClause(where: string | undefined): void {
     return;
   }
 
-  // Check for unbalanced quotes (sign of injection attempt)
-  // Note: escaped quotes ('') count as 2, so we check odd counts
-  // after removing escaped quotes
-  const unescapedSingles = trimmed.replace(/''|\\'/g, "").match(/'/g);
-  const unescapedDoubles = trimmed.replace(/""|\\"/g, "").match(/"/g);
-
-  if ((unescapedSingles?.length ?? 0) % 2 !== 0) {
-    throw new ValidationError(
-      "WHERE clause contains unbalanced single quotes",
-      "where",
-    );
-  }
-
-  if ((unescapedDoubles?.length ?? 0) % 2 !== 0) {
-    throw new ValidationError(
-      "WHERE clause contains unbalanced double quotes",
-      "where",
-    );
-  }
-
-  // Replace string literals with neutral placeholders in linear time
-  let withoutLiterals = "";
-  let i = 0;
-  const len = trimmed.length;
-  while (i < len) {
-    const ch = trimmed[i];
-    if (ch === "'" || ch === '"') {
-      const quote = ch;
-      i++;
-      while (i < len) {
-        const c = trimmed[i];
-        if (c === "\\") {
-          i += 2;
-          continue;
-        }
-        if (c === quote) {
-          if (trimmed[i + 1] === quote) {
-            i += 2;
-            continue;
-          }
-          i++;
-          break;
-        }
-        i++;
-      }
-      withoutLiterals += "'__STR__'";
-      continue;
-    }
-    withoutLiterals += ch;
-    i++;
-  }
+  const sanitized = scanWhereSinglePass(trimmed);
 
   for (const pattern of DANGEROUS_WHERE_PATTERNS) {
-    if (pattern.test(withoutLiterals)) {
+    if (pattern.test(sanitized)) {
       throw new ValidationError(
         "WHERE clause contains potentially dangerous SQL patterns",
         "where",
@@ -259,9 +265,6 @@ export function validateWhereClause(where: string | undefined): void {
   }
 }
 
-/**
- * Valid MySQL privilege keywords (allowlist for GRANT statements)
- */
 const VALID_MYSQL_PRIVILEGES = new Set([
   "ALL",
   "ALL PRIVILEGES",
@@ -301,9 +304,6 @@ const VALID_MYSQL_PRIVILEGES = new Set([
 
 /**
  * Validate a MySQL privilege keyword against the allowlist
- *
- * @param privilege - The privilege string to validate
- * @throws ValidationError if the privilege is not recognized
  */
 export function validateMySQLPrivilege(privilege: string): void {
   if (!privilege || typeof privilege !== "string") {
@@ -323,42 +323,72 @@ export function validateMySQLPrivilege(privilege: string): void {
 }
 
 /**
- * Validate a LIKE pattern for safe usage
- * Already used in monitoring.ts, but centralized here for consistency
- *
- * @param pattern - The LIKE pattern to escape
- * @returns Escaped pattern safe for SQL
+ * Escape a SQL LIKE pattern string literal safely (escaping backslashes and single quotes)
+ * while preserving SQL LIKE wildcard characters (`%` and `_`).
  */
 export function escapeLikePattern(pattern: string): string {
-  // Escape single quotes for selected text
-  return pattern.replace(/'/g, "''");
+  return pattern.replace(/\\/g, "\\\\").replace(/'/g, "''");
 }
 
 /**
- * Escape a potentially qualified table name
- * Handles "table" -> "`table`" and "db.table" -> "`db`.`table`"
+ * Escape a literal substring for LIKE matching so `%`, `_`, `\`, and `'` match literally.
+ */
+export function escapeLikeLiteral(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/%/g, "\\%")
+    .replace(/_/g, "\\_")
+    .replace(/'/g, "''");
+}
+
+/**
+ * Escape a potentially qualified table name (`table` -> `` `table` ``, `db.table` -> `` `db`.`table` ``)
  */
 export function escapeQualifiedTable(table: string): string {
-  return table
-    .split(".")
-    .map((part) => `\`${part.replace(/`/g, "``")}\``)
-    .join(".");
+  const parsed = parseQualifiedTable(table);
+  if (parsed.schema !== undefined && parsed.schema !== "") {
+    return `\`${escapeIdentifier(parsed.schema)}\`.\`${escapeIdentifier(parsed.table)}\``;
+  }
+  return `\`${escapeIdentifier(parsed.table)}\``;
+}
+
+function unquotePart(part: string): string {
+  const trimmed = part.trim();
+  if (trimmed.startsWith("`") && trimmed.endsWith("`") && trimmed.length >= 2) {
+    return trimmed.slice(1, -1).replace(/``/g, "`");
+  }
+  return trimmed.replace(/`/g, "");
 }
 
 /**
- * Parse a potentially qualified table name into schema and table
- * Returns the schema and table parts, stripping any backticks.
- * If no schema is provided, schema is undefined.
+ * Parse a potentially qualified table name into schema and table,
+ * respecting backtick quoting and escaped double-backticks.
  */
-export function parseQualifiedTable(table: string): { schema?: string; table: string } {
-  const parts = table.split(".");
-  if (parts.length > 1) {
+export function parseQualifiedTable(
+  table: string,
+): { schema?: string; table: string } {
+  let inBacktick = false;
+  let splitIdx = -1;
+  for (let i = 0; i < table.length; i += 1) {
+    const ch = table.charAt(i);
+    if (ch === "`") {
+      if (inBacktick && table.charAt(i + 1) === "`") {
+        i += 1;
+      } else {
+        inBacktick = !inBacktick;
+      }
+    } else if (ch === "." && !inBacktick) {
+      splitIdx = i;
+      break;
+    }
+  }
+  if (splitIdx !== -1) {
     return {
-      schema: parts[0]?.replace(/`/g, ""),
-      table: parts[1]?.replace(/`/g, "") ?? "",
+      schema: unquotePart(table.slice(0, splitIdx)),
+      table: unquotePart(table.slice(splitIdx + 1)),
     };
   }
   return {
-    table: table.replace(/`/g, ""),
+    table: unquotePart(table),
   };
 }

@@ -51,6 +51,8 @@ export class TokenValidator {
         issuer: this.config.issuer,
         audience: this.config.audience,
         clockTolerance: this.config.clockTolerance,
+        algorithms: this.config.algorithms,
+        requiredClaims: ["exp"],
       });
 
       // Extract claims

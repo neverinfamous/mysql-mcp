@@ -9,6 +9,12 @@ import * as utils from "../utils.js";
 
 vi.mock("../../security.js", () => ({
   readBody: vi.fn(),
+  PayloadTooLargeError: class PayloadTooLargeError extends Error {
+    constructor(message = "Payload too large") {
+      super(message);
+      this.name = "PayloadTooLargeError";
+    }
+  },
 }));
 
 vi.mock("../utils.js", () => ({
@@ -218,7 +224,7 @@ describe("streamable", () => {
       const getSpy = vi.spyOn(sessionManager, "get");
       await handleStreamableRequest(req as IncomingMessage, res as ServerResponse, sessionManager, authContext);
       
-      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res);
+      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res, undefined);
       // It should return early because checkToolScope returned false
       expect(getSpy).not.toHaveBeenCalled();
     });
@@ -348,7 +354,7 @@ describe("streamable", () => {
       const authContext = { token: "test", user: "test", scopes: [] };
       await handleStatelessRequest(req as IncomingMessage, res as ServerResponse, authContext, onConnect);
       
-      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res);
+      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res, undefined);
       expect(onConnect).toHaveBeenCalled();
       expect(handleRequestSpy).toHaveBeenCalled();
       expect(closeSpy).toHaveBeenCalled();
@@ -385,7 +391,7 @@ describe("streamable", () => {
       
       await handleStatelessRequest(req as IncomingMessage, res as ServerResponse, authContext);
       
-      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res);
+      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res, undefined);
       expect(handleRequestSpy).not.toHaveBeenCalled();
       
       handleRequestSpy.mockRestore();

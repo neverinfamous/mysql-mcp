@@ -1,9 +1,34 @@
+import type { PoolConnection } from "mysql2/promise";
 import type { MySQLAdapter } from "./mysql-adapter.js";
 import { ConnectionError, TransactionError } from "../../../types/index.js";
 import { assertWriteAllowedInContext } from "../../../codemode/readonly-context.js";
 
 export class TransactionManager {
   constructor(private adapter: MySQLAdapter) {}
+
+  /** Restore session isolation level (if overridden), clean maps, and release connection. */
+  private async resetAndReleaseConnection(
+    transactionId: string,
+    connection: PoolConnection,
+  ): Promise<void> {
+    const origIso = this.adapter.origIsolationLevels.get(transactionId);
+    if (origIso) {
+      try {
+        await connection.query(
+          `SET SESSION TRANSACTION ISOLATION LEVEL ${origIso}`,
+        );
+      } catch {
+        // Ignore reset errors on dead/closed connections
+      }
+      this.adapter.origIsolationLevels.delete(transactionId);
+    }
+    try {
+      connection.release();
+    } catch {
+      // Ignore release errors
+    }
+    this.adapter.activeTransactions.delete(transactionId);
+  }
 
   async beginTransaction(isolationLevel?: string): Promise<string> {
     assertWriteAllowedInContext("beginTransaction");
@@ -48,7 +73,7 @@ export class TransactionManager {
       this.adapter.activeTransactions.set(transactionId, connection);
       return transactionId;
     } catch (error) {
-      connection.release();
+      await this.resetAndReleaseConnection(transactionId, connection);
       throw new TransactionError(
         `Failed to begin transaction: ${String(error)}`,
       );
@@ -67,23 +92,12 @@ export class TransactionManager {
     try {
       await connection.commit();
     } finally {
-      const origIso = this.adapter.origIsolationLevels.get(transactionId);
-      if (origIso) {
-        try {
-          await connection.query(
-            `SET SESSION TRANSACTION ISOLATION LEVEL ${origIso}`,
-          );
-        } catch {
-          // Ignore reset errors
-        }
-        this.adapter.origIsolationLevels.delete(transactionId);
-      }
-      connection.release();
-      this.adapter.activeTransactions.delete(transactionId);
+      await this.resetAndReleaseConnection(transactionId, connection);
     }
   }
 
   async rollbackTransaction(transactionId: string): Promise<void> {
+    assertWriteAllowedInContext("rollbackTransaction");
     const connection = this.adapter.activeTransactions.get(transactionId);
     if (!connection) {
       throw new TransactionError(`Transaction not found: ${transactionId}`, undefined, {
@@ -94,19 +108,7 @@ export class TransactionManager {
     try {
       await connection.rollback();
     } finally {
-      const origIso = this.adapter.origIsolationLevels.get(transactionId);
-      if (origIso) {
-        try {
-          await connection.query(
-            `SET SESSION TRANSACTION ISOLATION LEVEL ${origIso}`,
-          );
-        } catch {
-          // Ignore reset errors
-        }
-        this.adapter.origIsolationLevels.delete(transactionId);
-      }
-      connection.release();
-      this.adapter.activeTransactions.delete(transactionId);
+      await this.resetAndReleaseConnection(transactionId, connection);
     }
   }
 }

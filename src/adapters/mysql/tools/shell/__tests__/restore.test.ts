@@ -12,6 +12,7 @@ import {
 
 vi.mock("child_process", () => ({
   spawn: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 vi.mock("fs", async () => {
@@ -24,6 +25,7 @@ vi.mock("fs", async () => {
       stat: vi.fn().mockResolvedValue({ isDirectory: () => true, isFile: () => true }),
       mkdtemp: vi.fn().mockResolvedValue("/tmp/mysqlsh_script_abc123"),
       writeFile: vi.fn().mockResolvedValue(undefined),
+      unlink: vi.fn().mockResolvedValue(undefined),
       rm: vi.fn().mockResolvedValue(undefined),
     },
   };
@@ -242,7 +244,7 @@ describe("Shell Restore Tools", () => {
       expect(args).toContain("--py");
     });
 
-    it("should run sql script via secure temp file", async () => {
+    it("should run sql script safely via temp file in os.tmpdir or stdin", async () => {
       setupMockSpawn("SQL output");
 
       const tool = createShellRunScriptTool(mockAdapter);
@@ -259,17 +261,17 @@ describe("Shell Restore Tools", () => {
       expect(args).toContain("--sql");
       expect(args).toContain("--file");
 
-      // Verify secure temp dir was created and cleaned up
-      const fsp = fsModule.promises;
-      expect(fsp.mkdtemp).toHaveBeenCalled();
-      expect(fsp.writeFile).toHaveBeenCalledWith(
-        expect.stringContaining("script.sql"),
-        "SELECT 1",
-        "utf8",
-      );
-      expect(fsp.rm).toHaveBeenCalledWith("/tmp/mysqlsh_script_abc123", {
-        recursive: true,
-      });
+      if (process.platform === "win32") {
+        const fsp = fsModule.promises;
+        expect(fsp.writeFile).toHaveBeenCalledWith(
+          expect.stringMatching(/mysqlsh-.*\.sql$/),
+          "SELECT 1",
+          "utf8",
+        );
+        expect(fsp.unlink).toHaveBeenCalledWith(
+          expect.stringMatching(/mysqlsh-.*\.sql$/),
+        );
+      }
     });
   });
 });

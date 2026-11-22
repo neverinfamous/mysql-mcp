@@ -28,7 +28,7 @@ function createCodeModeMockAdapter(): MySQLAdapter {
       group: "core",
       title: "Read Query",
       description: "Execute a read query",
-      inputSchema: { parse: (v: unknown) => v } as never,
+      inputSchema: { safeParse: (v: unknown) => ({ success: true, data: v }), parse: (v: unknown) => v } as never,
       requiredScopes: ["read"],
       annotations: { readOnlyHint: true },
       handler: vi
@@ -40,10 +40,20 @@ function createCodeModeMockAdapter(): MySQLAdapter {
       group: "core",
       title: "Write Query",
       description: "Execute a write query",
-      inputSchema: { parse: (v: unknown) => v } as never,
+      inputSchema: { safeParse: (v: unknown) => ({ success: true, data: v }), parse: (v: unknown) => v } as never,
       requiredScopes: ["write"],
       annotations: {},
       handler: vi.fn().mockResolvedValue({ rows: [], rowsAffected: 1 }),
+    },
+    {
+      name: "mysql_transaction_begin",
+      group: "transactions",
+      title: "Begin Transaction",
+      description: "Begin a transaction",
+      inputSchema: { safeParse: (v: unknown) => ({ success: true, data: v }), parse: (v: unknown) => v } as never,
+      requiredScopes: ["write"],
+      annotations: {},
+      handler: vi.fn().mockResolvedValue({ success: true, data: { transactionId: "orphan-txn-1" } }),
     },
   ];
 
@@ -137,17 +147,15 @@ describe("Code Mode Tool", () => {
     });
 
     it("should cleanup orphaned transactions", async () => {
-      // Simulate a transaction that starts during execution
+      // Simulate a transaction started inside this Code Mode execution
       const getActiveIds = mockAdapter.getActiveTransactionIds as ReturnType<
         typeof vi.fn
       >;
-      getActiveIds
-        .mockReturnValueOnce([]) // before execution
-        .mockReturnValueOnce(["orphan-txn-1"]); // after execution
+      getActiveIds.mockReturnValue(["orphan-txn-1"]);
 
       const tool = createExecuteCodeTool(mockAdapter);
       await tool.handler(
-        { code: "return 'done'" },
+        { code: "await mysql.transactions.begin(); return 'done'" },
         { timestamp: new Date(), requestId: "test" },
       );
 
@@ -156,11 +164,36 @@ describe("Code Mode Tool", () => {
       );
     });
 
+    it("should not rollback foreign active transactions started outside this execution", async () => {
+      const getActiveIds = mockAdapter.getActiveTransactionIds as ReturnType<
+        typeof vi.fn
+      >;
+      getActiveIds.mockReturnValue(["foreign-txn"]);
+
+      const tool = createExecuteCodeTool(mockAdapter);
+      await tool.handler(
+        { code: "return 'done'" },
+        { timestamp: new Date(), requestId: "test" },
+      );
+
+      expect(mockAdapter.rollbackTransaction).not.toHaveBeenCalled();
+    });
+
     it("should handle rollback errors gracefully during cleanup", async () => {
       const getActiveIds = mockAdapter.getActiveTransactionIds as ReturnType<
         typeof vi.fn
       >;
-      getActiveIds.mockReturnValueOnce([]).mockReturnValueOnce(["bad-txn"]);
+      getActiveIds.mockReturnValue(["bad-txn"]);
+
+      const txBeginTool = mockAdapter
+        .getToolDefinitions()
+        .find((t) => t.name === "mysql_transaction_begin");
+      if (txBeginTool) {
+        (txBeginTool.handler as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+          success: true,
+          data: { transactionId: "bad-txn" },
+        });
+      }
 
       (
         mockAdapter.rollbackTransaction as ReturnType<typeof vi.fn>
@@ -169,11 +202,12 @@ describe("Code Mode Tool", () => {
       const tool = createExecuteCodeTool(mockAdapter);
       // Should not throw even though rollback fails
       const result = (await tool.handler(
-        { code: "return 'done'" },
+        { code: "await mysql.transactions.begin(); return 'done'" },
         { timestamp: new Date(), requestId: "test" },
       )) as { success: boolean };
 
       expect(result.success).toBe(true);
+      expect(mockAdapter.rollbackTransaction).toHaveBeenCalledWith("bad-txn");
     });
   });
 

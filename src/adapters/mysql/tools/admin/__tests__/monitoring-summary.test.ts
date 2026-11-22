@@ -202,25 +202,34 @@ describe("Monitoring Summary & Edge Cases", () => {
   // Replication double-failure and SHOW SLAVE STATUS fallback
   // ===========================================================================
   describe("replication edge cases", () => {
-    it("should handle both REPLICA and SLAVE STATUS failing", async () => {
+    it("should propagate error when both REPLICA and SLAVE STATUS fail", async () => {
+      const replicaErr = Object.assign(
+        new Error("You have an error in your SQL syntax near 'REPLICA'"),
+        { errno: 1064 },
+      );
       mockAdapter.executeQuery
-        .mockRejectedValueOnce(new Error("REPLICA not supported"))
+        .mockRejectedValueOnce(replicaErr)
         .mockRejectedValueOnce(new Error("SLAVE not supported"));
 
       const tool = createReplicationStatusTool(
         mockAdapter,
       );
       const result = (await tool.handler({}, mockContext)) as {
-        data: { configured: boolean; message: string };
+        success: boolean;
+        error?: string;
       };
 
-      expect(result.data.configured).toBe(false);
-      expect(result.data.message).toContain("not configured");
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("SLAVE not supported");
     });
 
     it("should handle SHOW SLAVE STATUS returning empty rows", async () => {
+      const replicaErr = Object.assign(
+        new Error("You have an error in your SQL syntax near 'REPLICA'"),
+        { errno: 1064 },
+      );
       mockAdapter.executeQuery
-        .mockRejectedValueOnce(new Error("REPLICA not supported"))
+        .mockRejectedValueOnce(replicaErr)
         .mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createReplicationStatusTool(

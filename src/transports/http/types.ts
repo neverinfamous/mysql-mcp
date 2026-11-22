@@ -125,6 +125,22 @@ export interface HttpTransportConfig {
    * Enable when running behind a reverse proxy (nginx, ALB, Cloudflare, etc.)
    */
   trustProxy?: boolean;
+
+  /**
+   * Allowed Host header hostnames for DNS rebinding protection.
+   * Defaults to localhost, 127.0.0.1, [::1] when omitted.
+   */
+  allowedHosts?: string[];
+
+  /**
+   * Default database name used for scoped OAuth enforcement.
+   */
+  defaultDatabase?: string;
+
+  /**
+   * Optional callback invoked when an HTTP session is closed or deleted.
+   */
+  onSessionClose?: (sessionId: string) => void;
 }
 
 // =============================================================================

@@ -52,11 +52,11 @@ export function createSysSchemaResource(
           slowStatements: statementsResult.rows ?? [],
           currentLockWaits: Number(lockRow?.["lock_wait_count"] ?? 0),
         };
-      } catch (error) {
-        const err = error as Error;
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error);
         return {
           available: false,
-          message: `sys schema not available or error occurred: ${err.message}`,
+          message: `sys schema not available or error occurred: ${msg}`,
         };
       }
     },

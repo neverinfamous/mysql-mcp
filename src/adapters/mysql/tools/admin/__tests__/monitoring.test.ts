@@ -512,9 +512,13 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should fallback to SHOW SLAVE STATUS on error", async () => {
-      // First call fails (REPLICA not supported), second call succeeds
+      // First call fails with syntax error (REPLICA not supported), second call succeeds
+      const syntaxErr = Object.assign(
+        new Error("You have an error in your SQL syntax near 'REPLICA'"),
+        { errno: 1064 },
+      );
       mockAdapter.executeQuery
-        .mockRejectedValueOnce(new Error("Unknown command REPLICA"))
+        .mockRejectedValueOnce(syntaxErr)
         .mockResolvedValueOnce(
           createMockQueryResult([
             { Master_Host: "master.db", Slave_IO_Running: "Yes" },

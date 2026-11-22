@@ -501,7 +501,7 @@ describe("Event Create Advanced", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "Invalid event name" });
+      error: expect.stringContaining("Invalid event") });
   });
 });
 
@@ -613,7 +613,7 @@ describe("Event Alter Advanced", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "Invalid event name" });
+      error: expect.stringContaining("Invalid event") });
   });
 
   it("should return structured error for invalid new event name", async () => {
@@ -629,7 +629,7 @@ describe("Event Alter Advanced", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "Invalid new event name" });
+      error: expect.stringContaining("Invalid event") });
   });
 
   it("should return structured error when no modifications specified", async () => {
@@ -672,7 +672,7 @@ describe("Event Drop Advanced", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "Invalid event name" });
+      error: expect.stringContaining("Invalid event") });
   });
 
   it("should drop without IF EXISTS when ifExists is false", async () => {

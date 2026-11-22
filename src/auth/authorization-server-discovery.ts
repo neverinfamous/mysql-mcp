@@ -54,10 +54,12 @@ export class AuthorizationServerDiscovery {
     }
 
     try {
-      // RFC 8414: well-known endpoint
+      // RFC 8414 §3: insert well-known suffix before any issuer path component
+      const parsedIssuer = new URL(this.config.authServerUrl);
+      const issuerPath = parsedIssuer.pathname.replace(/\/+$/, "");
       const wellKnownUrl = new URL(
-        "/.well-known/oauth-authorization-server",
-        this.config.authServerUrl,
+        `/.well-known/oauth-authorization-server${issuerPath}`,
+        parsedIssuer.origin,
       );
 
       const controller = new AbortController();
@@ -66,13 +68,16 @@ export class AuthorizationServerDiscovery {
         this.config.timeout,
       );
 
-      const response = await fetch(wellKnownUrl.toString(), {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
+      let response: Response;
+      try {
+        response = await fetch(wellKnownUrl.toString(), {
+          method: "GET",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -80,6 +85,15 @@ export class AuthorizationServerDiscovery {
 
       const rawData = await response.json();
       const metadata: AuthorizationServerMetadata = MetadataSchema.parse(rawData);
+
+      // RFC 8414 §3.3: metadata.issuer MUST match the queried issuer identifier
+      const normalizedExpectedIssuer = this.config.authServerUrl.replace(/\/+$/, "");
+      const normalizedActualIssuer = metadata.issuer.replace(/\/+$/, "");
+      if (normalizedActualIssuer !== normalizedExpectedIssuer) {
+        throw new Error(
+          `Issuer mismatch: expected ${normalizedExpectedIssuer}, got ${normalizedActualIssuer}`,
+        );
+      }
 
       // Cache the metadata
       this.metadataCache = metadata;

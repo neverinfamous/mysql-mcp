@@ -213,8 +213,14 @@ export function createCreateTableTool(adapter: MySQLAdapter): ToolDefinition {
           }
         }
 
+        const escapeSqlStr = (s: string): string =>
+          s.replace(/\\/g, "\\\\").replace(/'/g, "''");
+
         const columnDefs = (columns ?? []).map((col) => {
-          let def = `\`${col.name.replace(/`/g, "")}\` ${col.type}`;
+          if (!isValidId(col.name)) {
+            throw new MySQLMcpError(`Invalid column name: ${col.name}`, "VALIDATION_ERROR", ErrorCategory.VALIDATION);
+          }
+          let def = `\`${col.name.replace(/`/g, "``")}\` ${col.type}`;
 
           if (!col.nullable) {
             def += " NOT NULL";
@@ -243,14 +249,14 @@ export function createCreateTableTool(adapter: MySQLAdapter): ToolDefinition {
             if (isSqlFunction || typeof defaultVal === "number") {
               def += ` DEFAULT ${String(defaultVal)}`;
             } else {
-              def += ` DEFAULT '${String(defaultVal).replace(/'/g, "''")}'`;
+              def += ` DEFAULT '${escapeSqlStr(String(defaultVal))}'`;
             }
           }
           if (col.unique) {
             def += " UNIQUE";
           }
           if (col.comment) {
-            def += ` COMMENT '${col.comment.replace(/'/g, "''")}'`;
+            def += ` COMMENT '${escapeSqlStr(col.comment)}'`;
           }
 
           return def;
@@ -258,7 +264,7 @@ export function createCreateTableTool(adapter: MySQLAdapter): ToolDefinition {
 
         const pkCols = (columns ?? [])
           .filter((c) => c.primaryKey)
-          .map((c) => `\`${c.name}\``);
+          .map((c) => `\`${c.name.replace(/`/g, "``")}\``);
         if (pkCols.length > 0) {
           columnDefs.push(`PRIMARY KEY (${pkCols.join(", ")})`);
         }
@@ -271,7 +277,7 @@ export function createCreateTableTool(adapter: MySQLAdapter): ToolDefinition {
         sql += ` COLLATE=${collate}`;
 
         if (comment) {
-          sql += ` COMMENT='${comment.replace(/'/g, "''")}'`;
+          sql += ` COMMENT='${escapeSqlStr(comment)}'`;
         }
 
         try {

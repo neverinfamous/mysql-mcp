@@ -57,10 +57,12 @@ export class ProgressReporter {
       // Access the underlying Server instance and use its notification method
       // The McpServer wraps Server, which has notification() for raw notifications
       const underlyingServer = this.server.server;
-      void underlyingServer.notification({
-        method: "notifications/progress",
-        params,
-      });
+      void Promise.resolve(
+        underlyingServer.notification({
+          method: "notifications/progress",
+          params,
+        }),
+      ).catch(() => undefined);
     } catch {
       // Silently fail - progress is non-critical
       // Transport might not support progress or not be connected yet

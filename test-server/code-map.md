@@ -45,12 +45,12 @@ src/
 │                                   #   ResourceDefinition, PromptDefinition
 │
 ├── constants/
-│   ├── server-instructions.ts      # Generated: slim INSTRUCTIONS constant (~634 chars) + HELP_CONTENT map (per-group help)
-│   └── instructions/markdown/      # Source .md files for each help resource (Multiple files: overview, gotchas, core, json, etc.)
+│   ├── server-instructions.ts      # Handwritten: INSTRUCTIONS + HELP_CONTENT wiring importing generated instructions/*.ts
+│   └── instructions/markdown/      # Source .md files compiled to constants/instructions/*.ts (overview, gotchas, per-group help)
 │
 ├── filtering/
-│   ├── tool-constants.ts            # TOOL_GROUPS arrays, META_GROUPS shortcuts (Multiple Shortcuts), group→tools map
-│   └── tool-filter.ts               # ToolFilter class — parse/apply --tool-filter expressions
+│   ├── tool-constants.ts            # TOOL_GROUPS arrays, META_GROUPS shortcuts, group→tools map
+│   └── tool-filter.ts               # parseToolFilter, getToolGroup, getEnabledGroups — --tool-filter evaluation
 │
 ├── utils/
 │   ├── logger.ts                   # Logger class (structured JSON, severity filtering)
@@ -94,23 +94,28 @@ src/
 ├── transports/
 │   ├── index.ts                    # Barrel
 │   └── http/
-│       ├── server.ts               # HTTP/SSE transport (Streamable HTTP + legacy SSE + bearer auth + stateless mode
-│       │                           #   + OAuth scope enforcement on tools/call for both transports)
-│       ├── handlers.ts             # Route handlers (POST /mcp, GET /sse, health, metrics, etc.)
-│       ├── security.ts             # Security headers, rate limiting, CORS, body parsing
-│       ├── types.ts                # HTTP transport types (authToken, stateless)
+│       ├── server/                 # Streamable HTTP transport (http-transport.ts, streamable.ts,
+│       │                           #   request-pipeline.ts, utils.ts — batch OAuth scopes & runWithAuthContext)
+│       ├── handlers.ts             # Route handlers (POST/GET/DELETE /mcp, health, metrics, OAuth metadata)
+│       ├── security.ts             # Security headers, Host validation, rate limiting, CORS, streaming body parsing
+│       ├── session-manager.ts      # Stateful/stateless session lifecycle & per-session transport cleanup
+│       ├── types.ts                # HTTP transport types (authToken, stateless, hostHeaderValidation)
 │       └── index.ts                # Barrel
 │
-├── codemode/                       # Code Mode sandbox (secure JS execution)
+├── codemode/                       # Code Mode sandbox (secure V8 isolate execution)
 │   ├── sandbox.ts                  # SandboxPool lifecycle manager
+│   ├── sandbox-ivm.ts              # Hardened local isolated-vm isolate runner & capped/redacted console
+│   ├── sandbox-ivm-bootstrap.ts    # Private evalClosureSync bootstrap & Buffer revival
 │   ├── sandbox-factory.ts          # Sandbox creation factory
-│   ├── auto-return.ts              # Last-expression auto-return transform (IIFE helper)
+│   ├── readonly-context.ts         # Fail-closed readonly registry & single-pass MySQL comment/read-only lexer
+│   ├── js-comment-stripper.ts      # Quote/template-aware JS comment stripper
+│   ├── auto-return.ts              # Acorn AST last-expression auto-return transform
 │   ├── api/
-│   │   ├── mysql-api/              # mysql.* API bridge — injects AuditInterceptor into all groups
+│   │   ├── mysql-api/              # mysql.* API bridge — injects AuditInterceptor & per-exec tx tracking
 │   │   ├── constants/              # Code Mode method aliases, positional params, prefix rules
 │   │   ├── generator.ts            # createGroupApi() — dynamic tool→method generator with audit wrapper
 │   │   └── index.ts                # Barrel
-│   ├── security.ts                 # Code validation (blocked patterns, injection prevention)
+│   ├── security.ts                 # Code validation (AST & blocked patterns, NFKC/Unicode checks)
 │   ├── types.ts                    # Sandbox TypeScript types
 │   └── index.ts                    # Barrel
 │
@@ -238,7 +243,7 @@ Core Observability Resources + multiple help resources providing read-only metad
 | `mysql://spatial` | Spatial Columns |
 | `mysql://status` | Server Status |
 | `mysql://sysschema` | sys Schema Diagnostics |
-| `mysql://table/{name}` | Specific Table Schema |
+| `mysql://table/{name}` | Specific Table Schema (`ResourceTemplate`, registered dynamically alongside subscriptions) |
 | `mysql://tables` | Table List |
 | `mysql://variables` | Server Variables |
 
@@ -250,13 +255,13 @@ Core Observability Resources + multiple help resources providing read-only metad
 | --- | ------- |
 | `mysql://audit` | Recent forensic audit trail and pre-mutation snapshot stats. |
 | `mysql://metrics` | In-memory streaming telemetry (p50/p95/p99 latency). |
-| `mysql://help` | Critical gotchas, parameter aliases, and API reference. |
+| `mysql://help` | Core gotchas, parameter aliases, and Code Mode API reference (`gotchas.md`). |
 
 ### Help Resources (registered dynamically by McpServer)
 
 | URI                    | Source                                           | Content                                                |
 | ---------------------- | ------------------------------------------------ | ------------------------------------------------------ |
-| `mysql://help`         | `gotchas.md`                                     | Critical gotchas, parameter aliases, and API reference |
+| `mysql://help`         | `gotchas.md` (via `constants/instructions/gotchas.ts`) | Core gotchas, parameter aliases, and API reference     |
 | `mysql://help/{group}` | `instructions/markdown/{group}.md`               | Per-group tool reference — filtered by `--tool-filter` |
 
 Multiple group-specific help resources (one per tool group). Only groups enabled by `--tool-filter` are registered.
@@ -341,10 +346,10 @@ try {
 
 | What                               | Where                                     | Notes                                                                                                           |
 | ---------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Server instructions (agent prompt) | `src/constants/server-instructions.ts`    | Generated: slim `INSTRUCTIONS` (~634 chars) + `HELP_CONTENT` map. Source: `instructions/markdown/*.md` (Multiple files) |
-| Generator script                   | `scripts/generate-server-instructions.ts` | Reads per-group `.md` files → produces `server-instructions.ts`                                                 |
-| Tool group arrays                  | `src/filtering/tool-constants.ts`         | `TOOL_GROUPS` map, `META_GROUPS` shortcuts (Multiple predefined shortcuts)                                                                      |
-| Tool filter logic                  | `src/filtering/tool-filter.ts`            | `ToolFilter` class                                                                                              |
+| Server instructions (agent prompt) | `src/constants/server-instructions.ts`    | Handwritten: slim `INSTRUCTIONS` + `HELP_CONTENT` wiring importing generated `instructions/*.ts`                 |
+| Generator script                   | `scripts/generate-server-instructions.ts` | Reads per-group `.md` files → produces `src/constants/instructions/*.ts`                                        |
+| Tool group arrays                  | `src/filtering/tool-constants.ts`         | `TOOL_GROUPS` map, `META_GROUPS` shortcuts (Multiple predefined shortcuts)                                      |
+| Tool filter logic                  | `src/filtering/tool-filter.ts`            | Exported filter functions (`parseToolFilter`, `getToolGroup`, `getEnabledGroups`, etc.)                         |
 | Connection pool                    | `src/pool/connection-pool.ts`             | mysql2/promise pool wrapper                                                                                     |
 | Progress reporter                  | `src/progress/progress-reporter.ts`       | MCP progress notification helpers                                                                               |
 | Logger                             | `src/utils/logger.ts`                     | Structured logging with severity filtering                                                                      |
@@ -359,20 +364,20 @@ try {
 | **Structured Errors**       | Every tool returns enriched `ErrorResponse` via `formatHandlerError()` — never raw exceptions. Uses `ErrorCategory` enum (Multiple categories) and `ErrorResponse` interface from `error-types.ts`. All tools explicitly trap errors to return `{ success: false }`. This prevents leaking MCP exceptions even for complex domain tools. |
 | **Adapter Pattern**         | `DatabaseAdapter` (abstract) → `MySQLAdapter`. Single adapter (no WASM/Native split).                                                                                                                                                                                                                                                                                                  |
 | **Schema Cache**            | `SchemaManager` caches table/column metadata with configurable TTL. Auto-invalidates on DDL.                                                                                                                                                                                                                                                                                           |
-| **Trace Pruning**           | `mysql_optimizer_trace` uses recursive `deepClean` to aggressively prune AST trace outputs, protecting the LLM from token exhaustion during complex query analysis.                                                                                                                                                                                                           |
+| **Trace Pruning**           | `mysql_optimizer_trace` uses recursive `deepClean` with depth and byte bounds to prune AST trace outputs, protecting the LLM from token exhaustion during complex query analysis.                                                                                                                                                                                                           |
 | **Connection Pool**         | `ConnectionPool` wraps mysql2/promise. Managed lifecycle with health checks. Supports `initializationSql` for per-connection session variable setup.                                                                                                                                                                                                                                   |
-| **Code Mode Bridge**        | Code execution runs inside a secure engine with no host IO access. This uses `isolated-vm` locally or `@cloudflare/sandbox` on Cloudflare. Smart result proxies to prevent missing `await` and destructuring errors. `transformAutoReturn()` prepends `return` to last expression statement (Node REPL semantics).                                                                                                                                   |
-| **Tool Filtering**          | `ToolFilter` parses `--tool-filter` string → whitelist/blacklist. `codemode` auto-injected. Supports meta-groups (`starter`, `dba-monitor`, etc.).                                                                                                                                                                                                                                     |
+| **Code Mode Bridge**        | Code execution runs inside a hardened local `isolated-vm` V8 isolate with no host IO access, clamped timeouts (`1..30000` ms), unconditional isolate disposal on timeout, and capped/redacted `console.log` buffers. Smart result proxies prevent missing `await` and destructuring errors, and Acorn-based `transformAutoReturn()` handles last-expression returns safely. |
+| **Tool Filtering**          | `parseToolFilter()` parses `--tool-filter` string → whitelist/blacklist. `codemode` auto-injected. Supports meta-groups (`starter`, `dba-monitor`, etc.).                                                                                                                                                                                                                                     |
 | **Modular Schemas**         | All Zod schemas live in `adapters/mysql/schemas/` to keep bundle sizes optimized and isolate group dependencies.                                                                                                                                                                                                                                                                       |
 | **Dual-Schema Pattern**     | Tools use a plain `z.object()` Base schema for MCP parameter visibility. A `z.preprocess()` wrapper handles parsing. This supports aliases without breaking JSON Schema generation. |
 | **Dynamic Schema Extractor**| Help resources use the Zod 4 `~standard` StandardSchemaV1 interface to dynamically extract JSON schemas at runtime. This guarantees 1:1 parameter documentation parity without manual syncing. |
 | **O(1) Tool Filtering**     | Tool filter maps use pre-computed cached lookup tables (`getToolGroup`) instead of `O(N*M)` scans, guaranteeing instantaneous payload generation for massive resource endpoints. |
-| **Help Resources**          | Slim `INSTRUCTIONS` (~634 chars) + on-demand `mysql://help` resources replace old 53KB monolith. `mysql://help/{group}` filtered by `--tool-filter`. |
+| **Help Resources**          | Slim `INSTRUCTIONS` + on-demand `mysql://help` (`gotchas.md`) and `mysql://help/{group}` resources replace old 53KB monolith. `mysql://help/{group}` filtered by `--tool-filter`. |
 | **Barrel Re-exports**       | Import from `./module/index.js` (with `.js` extension for ESM).                                                                                                                                                                                                                                                                                                                        |
 | **Ecosystem Tools**         | Router, ProxySQL, Shell, and Cluster tools connect to external services on alternate ports (cluster: 3307).                                                                                                                                                                                                                                                                                                |
-| **OAuth Scope Enforcement** | Per-tool scope enforcement on `tools/call` JSON-RPC requests. Both Streamable HTTP (`/mcp`) and Legacy SSE (`/messages`) transports intercept and validate `requireToolScope`. Uses `scope-map.ts` for O(1) tool→scope lookup.                                                                                                                                                         |
+| **OAuth Scope Enforcement** | Per-tool scope enforcement on `tools/call` JSON-RPC requests (including `Array.isArray(body)` batch arrays) via Streamable HTTP (`/mcp`) using live `runWithAuthContext` claims, `checkToolScope`, and `scope-map.ts` (derived from `ToolDefinition.requiredScopes` with fail-closed unknown-tool default). |
 | **Admin Maintenance**       | `optimize_table`, `analyze_table`, `check_table`, `repair_table` use `rawQuery` (not `executeQuery`) to avoid prepared-statement corruption of multi-result-set DDL responses. `extractMaintenanceError()` parses domain errors from multi-row results.                                                                                                                                |
-| **Shell Escaping**          | When executing JavaScript snippets via `mysqlsh` using `-f -` via stdin, Windows paths must be quadruple-escaped (`\\\\\\\\`) because Node.js parsing and the `mysqlsh` JS engine each consume a layer of escaping. `escapeForJS()` handles this automatically. Additionally, when passing host paths into Linux-based Docker containers (like `mysqlsh`), Windows backslashes must first be converted to forward slashes (`.replace(/\\\\/g, "/")`) so the container path resolution does not mistake them for escape characters. However, when `MYSQLSH_DOCKER_CONTAINER` is defined, `mysqlsh` executes entirely inside the container and cannot read/write files directly to the Windows host filesystem without a file transfer bridge. |
+| **Shell Escaping**          | When executing JavaScript snippets via `mysqlsh` using `-f -` via stdin or wrapper scripts, `escapeForJS()` uses `JSON.stringify(str).slice(1, -1)` and passes passwords via `MYSQL_PWD` (never in connection URIs). Additionally, when passing host paths into Linux-based Docker containers (`MYSQLSH_DOCKER_CONTAINER`), Windows backslashes are converted to forward slashes. |
 | **Audit Observability**     | `AuditInterceptor` wraps all tool handlers (scope-based filtering, tokenEstimate, redaction). `AuditLogger` writes JSONL with buffered flush + rotation. `BackupManager` captures DDL/data snapshots before destructive ops. `getAuditInterceptor()` exposes interceptor to Code Mode bridge for 100% sandbox audit coverage. Activated via `--audit-log`, `--audit-backup` CLI flags. |
 | **Skill Injection**         | AI prompts generating SQL dynamically inject a directive. This references the `mysql` agent skill via the `MYSQL_SKILL_PATH` environment variable. This ensures consuming agents strictly adhere to production rules (e.g., parameterization, connection pooling). |
 | **ProxySQL Compatibility**  | Queries against `information_schema` and `sys` can trigger ProxySQL hostgroup locking errors (`ProxySQL Error: connection is locked to hostgroup 1`). Tools should use `SHOW TABLES`, `SHOW SCHEMAS`, `SHOW COLUMNS`, and `SHOW KEYS` where possible for metadata discovery. If a `SELECT` on `sys` is required, wrap the query in parentheses `(SELECT ...)` to bypass ProxySQL's `^SELECT` regex matching and avoid incorrect reader routing. |

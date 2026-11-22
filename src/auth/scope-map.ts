@@ -34,10 +34,10 @@ for (const [toolName, scope] of Object.entries(TOOL_SCOPE_OVERRIDES)) {
 
 /**
  * Get the required scope for a tool by name (O(1) lookup).
- * Returns 'read' as safe default for unknown tools.
+ * Fails closed to 'admin' for unknown tools.
  */
 export function getRequiredScope(toolName: string): StandardScope {
-  return toolScopeMap.get(toolName) ?? SCOPES.READ;
+  return toolScopeMap.get(toolName) ?? SCOPES.ADMIN;
 }
 
 /**

@@ -5,7 +5,6 @@
  * with access to all MySQL tools via the mysql.* API.
  */
 
-import { z } from "zod";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -21,86 +20,21 @@ import { createMysqlApi } from "../../../../codemode/api/index.js";
 import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
 import { logger } from "../../../../utils/logger.js";
 
-import { ErrorResponseFields } from "../../schemas/error-response-fields.js";
-import { preprocessExecuteCodeParams } from "../../schemas/preprocess-utils.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { getAuthContext } from "../../../../auth/auth-context.js";
+import {
+  formatHandlerErrorResponse,
+} from "../core/error-helpers.js";
+import {
+  ExecuteCodeSchemaBase,
+  ExecuteCodeSchema,
+  ExecuteCodeOutputSchema,
+} from "./schemas.js";
 
-export const ExecuteCodeSchemaBase = z.object({
-  code: z
-    .string()
-    .optional()
-    .describe(
-      "TypeScript/JavaScript code to execute. Use mysql.{group}.{method}() for database operations. Note: Pass code, not script, javascript, or query.",
-    ),
-  script: z.string().optional().describe("Alias for code"),
-  query: z.string().optional().describe("Alias for code"),
-  sql: z.string().optional().describe("Alias for code"),
-  javascript: z.string().optional().describe("Alias for code"),
-  js: z.string().optional().describe("Alias for code"),
-  command: z.string().optional().describe("Alias for code"),
-  execute: z.string().optional().describe("Alias for code"),
-  eval: z.string().optional().describe("Alias for code"),
-  timeout: z
-    .number()
-    .optional()
-    .describe("Execution timeout in milliseconds (max 30000, default 30000)"),
-  readonly: z
-    .boolean()
-    .optional()
-    .describe(
-      "If true, restricts to read-only operations (also accepts readOnly / read_only aliases)",
-    ),
-  readOnly: z
-    .boolean()
-    .optional()
-    .describe("Compatibility alias for readonly"),
-  read_only: z
-    .boolean()
-    .optional()
-    .describe("Compatibility alias for readonly"),
-});
-
-export const ExecuteCodeSchema = z
-  .preprocess(preprocessExecuteCodeParams, ExecuteCodeSchemaBase)
-  .transform((data) => ({
-    code: data.code ?? "",
-    timeout: data.timeout,
-    readonly: data.readonly,
-  }))
-  .refine((data) => data.code !== "", {
-    message: "code (or alias like script/query) is required",
-  });
-
-// Schema for mysql_execute_code output
-export const ExecuteCodeOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the code executed successfully"),
-    result: z
-      .unknown()
-      .optional()
-      .describe("Return value from the executed code"),
-    error: z.string().optional().describe("Error message if execution failed"),
-    logs: z.array(z.string()).optional().describe("Captured console output from execution"),
-    metrics: z
-      .object({
-        wallTimeMs: z
-          .number()
-          .describe("Wall clock execution time in milliseconds"),
-        cpuTimeMs: z.number().describe("CPU time used in milliseconds"),
-        memoryUsedMb: z.number().describe("Memory used in megabytes"),
-        tokenEstimate: z
-          .number()
-          .optional()
-          .describe("Estimated token count of the result (~4 bytes per token)"),
-      })
-      .optional()
-      .describe("Execution performance metrics"),
-    hint: z
-      .string()
-      .optional()
-      .describe("Helpful tip or additional information"),
-  })
-  .extend(ErrorResponseFields.shape);
+export {
+  ExecuteCodeSchemaBase,
+  ExecuteCodeSchema,
+  ExecuteCodeOutputSchema,
+};
 
 // Singleton instances (initialized on first use)
 let sandboxPool: ISandboxPool | null = null;
@@ -128,6 +62,223 @@ async function ensureInitialized(): Promise<{
   await sandboxPool.initialize();
   securityManager ??= new CodeModeSecurityManager();
   return { pool: sandboxPool, security: securityManager };
+}
+
+const TX_BEGIN_METHODS = new Set(["transactionBegin", "begin", "start"]);
+const TX_END_METHODS = new Set([
+  "transactionCommit",
+  "commit",
+  "end",
+  "finish",
+  "transactionRollback",
+  "rollback",
+  "cancel",
+  "stop",
+  "abort",
+]);
+
+function extractTxIdArg(args: unknown[]): string | undefined {
+  const first = args[0];
+  if (typeof first === "string" && first !== "") {
+    return first;
+  }
+  if (typeof first === "object" && first !== null && !Array.isArray(first)) {
+    const id = (first as Record<string, unknown>)["transactionId"];
+    if (typeof id === "string" && id !== "") {
+      return id;
+    }
+  }
+  return undefined;
+}
+
+function wrapTxMethod(
+  fn: (...args: unknown[]) => Promise<unknown>,
+  methodName: string,
+  executionTxIds: Set<string>,
+  wrappedMap: WeakMap<(...args: unknown[]) => Promise<unknown>, (...args: unknown[]) => Promise<unknown>>,
+): (...args: unknown[]) => Promise<unknown> {
+  const existing = wrappedMap.get(fn);
+  if (existing !== undefined) {
+    return existing;
+  }
+  let wrapped: (...args: unknown[]) => Promise<unknown>;
+  if (TX_BEGIN_METHODS.has(methodName)) {
+    wrapped = async (...args: unknown[]): Promise<unknown> => {
+      const res = await fn(...args);
+      if (typeof res === "object" && res !== null) {
+        const data = (res as Record<string, unknown>)["data"];
+        if (typeof data === "object" && data !== null) {
+          const txId = (data as Record<string, unknown>)["transactionId"];
+          if (typeof txId === "string" && txId !== "") {
+            executionTxIds.add(txId);
+          }
+        }
+      }
+      return res;
+    };
+  } else {
+    wrapped = async (...args: unknown[]): Promise<unknown> => {
+      const res = await fn(...args);
+      const txId = extractTxIdArg(args);
+      if (txId !== undefined) {
+        executionTxIds.delete(txId);
+      }
+      return res;
+    };
+  }
+  wrappedMap.set(fn, wrapped);
+  return wrapped;
+}
+
+function trackExecutionTransactions(
+  bindings: Record<string, unknown>,
+  executionTxIds: Set<string>,
+): void {
+  const wrappedMap = new WeakMap<
+    (...args: unknown[]) => Promise<unknown>,
+    (...args: unknown[]) => Promise<unknown>
+  >();
+  const wrapTarget = (obj: Record<string, unknown>): void => {
+    for (const key of Object.keys(obj)) {
+      if (!TX_BEGIN_METHODS.has(key) && !TX_END_METHODS.has(key)) continue;
+      const fn = obj[key];
+      if (typeof fn === "function") {
+        obj[key] = wrapTxMethod(
+          fn as (...args: unknown[]) => Promise<unknown>,
+          key,
+          executionTxIds,
+          wrappedMap,
+        );
+      }
+    }
+  };
+  const txGroup = bindings["transactions"];
+  if (typeof txGroup === "object" && txGroup !== null) {
+    wrapTarget(txGroup as Record<string, unknown>);
+  }
+  wrapTarget(bindings);
+}
+
+async function cleanupExecutionTransactions(
+  adapter: MySQLAdapter,
+  executionTxIds: Set<string>,
+): Promise<void> {
+  if (executionTxIds.size === 0) return;
+  const active = new Set(adapter.getActiveTransactionIds());
+  for (const txId of executionTxIds) {
+    if (!active.has(txId)) continue;
+    try {
+      await adapter.rollbackTransaction(txId);
+    } catch {
+      // Best-effort cleanup
+    }
+  }
+}
+
+function buildValidatedCodemodeBindings(
+  adapter: MySQLAdapter,
+  readonly: boolean | undefined,
+  context: RequestContext,
+): Record<string, unknown> | null {
+  const mysqlApi = createMysqlApi(adapter, readonly, context);
+  const bindings = mysqlApi.createSandboxBindings();
+  const totalMethods = Object.values(bindings).reduce((sum: number, group) => {
+    if (typeof group === "object" && group !== null) {
+      return sum + Object.keys(group).length;
+    }
+    return sum;
+  }, 0);
+  return totalMethods === 0 ? null : bindings;
+}
+
+function finalizeCodemodeResult(
+  code: string,
+  result: Awaited<ReturnType<ISandboxPool["execute"]>>,
+  readonly: boolean | undefined,
+  clientId: string,
+  security: CodeModeSecurityManager,
+): Record<string, unknown> {
+  if (result.success && result.result !== undefined) {
+    result.result = security.sanitizeResult(result.result);
+  }
+  const record = security.createExecutionRecord(code, result, readonly ?? false, clientId);
+  security.auditLog(record);
+
+  const tokenPayload = JSON.stringify({
+    result: result.result ?? null,
+    logs: result.logs ?? [],
+  });
+  const tokenEstimate = Math.ceil(Buffer.byteLength(tokenPayload, "utf8") / 4);
+
+  return {
+    ...result,
+    metrics: result.metrics != null ? { ...result.metrics, tokenEstimate } : undefined,
+    hint: "Tip: Use mysql.help() to list all groups, or mysql.core.help() for group-specific methods.",
+  };
+}
+
+async function runExecuteCode(
+  adapter: MySQLAdapter,
+  params: unknown,
+  context: RequestContext,
+): Promise<unknown> {
+  try {
+    const { code, readonly, timeout } = ExecuteCodeSchema.parse(params);
+    const { pool, security } = await ensureInitialized();
+
+    const validation = security.validateCode(code);
+    if (!validation.valid) {
+      return {
+        success: false,
+        error: `Code validation failed: ${validation.errors.join("; ")}`,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+        metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+      };
+    }
+
+    const clientId = getAuthContext()?.claims?.sub ?? context.requestId ?? "default";
+    if (!(await security.checkRateLimit(clientId))) {
+      return {
+        success: false,
+        error: "Rate limit exceeded. Please wait before executing more code.",
+        code: "RATE_LIMIT_ERROR",
+        category: "rate_limit",
+        recoverable: true,
+        metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+      };
+    }
+
+    const bindings = buildValidatedCodemodeBindings(adapter, readonly, context);
+    if (!bindings) {
+      return {
+        success: false,
+        error:
+          "mysql.* API not available: no tool bindings were created. Ensure adapter.getToolDefinitions() returns valid tools.",
+        code: "INTERNAL_ERROR",
+        category: "internal",
+        recoverable: false,
+        metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+      };
+    }
+
+    const executionTxIds = new Set<string>();
+    trackExecutionTransactions(bindings, executionTxIds);
+
+    let result;
+    try {
+      result = readonly === true
+        ? await runInReadonlyContext(true, () => pool.execute(code, bindings, timeout))
+        : await pool.execute(code, bindings, timeout);
+    } finally {
+      await cleanupExecutionTransactions(adapter, executionTxIds);
+    }
+
+    return finalizeCodemodeResult(code, result, readonly, clientId, security);
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
 }
 
 /**
@@ -162,6 +313,11 @@ Available API groups:
 - mysql.roles: roleCreate, roleGrant, roleAssign, roleList (8 methods)
 - mysql.docstore: docCreateCollection, docFind, docAdd, docModify (9 methods)
 - mysql.router: routerStatus, routerRoutes, routerRouteHealth (9 methods)
+- mysql.proxysql: status, runtimeStatus, servers, connectionPool, queryRules, commands (11 methods)
+- mysql.shell: version, checkUpgrade, runScript, exportTable, importTable, dumpInstance (10 methods)
+- mysql.introspection: dependencyGraph, topologicalSort, cascadeSimulator, migrationRisks (6 methods)
+- mysql.migration: init, record, apply, rollback, history, status (6 methods)
+- mysql.vector: vectorStore, vectorSearch, vectorHybridSearch, vectorCreateIndex (11 methods)
 
 Example:
 \`\`\`javascript
@@ -184,127 +340,8 @@ return results;
       openWorldHint: true,
       sensitiveHint: true,
     },
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { code, readonly, timeout } = ExecuteCodeSchema.parse(params);
-
-      // Initialize infrastructure
-      const { pool, security } = await ensureInitialized();
-
-      // Validate code
-      const validation = security.validateCode(code);
-      if (!validation.valid) {
-        return {
-          success: false,
-          error: `Code validation failed: ${validation.errors.join("; ")}`,
-          code: "VALIDATION_ERROR",
-          category: "validation",
-          recoverable: false,
-          metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-        };
-      }
-
-      // Check rate limit
-      const clientId = "default";
-      if (!(await security.checkRateLimit(clientId))) {
-        return {
-          success: false,
-          error: "Rate limit exceeded. Please wait before executing more code.",
-          code: "RATE_LIMIT_ERROR",
-          category: "rate_limit",
-          recoverable: true,
-          metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-        };
-      }
-
-      // Create mysql API bindings (readonly filtering applied when readonly: true)
-      const mysqlApi = createMysqlApi(adapter, readonly, _context);
-      const bindings = mysqlApi.createSandboxBindings();
-
-      // Validate bindings are populated
-      const totalMethods = Object.values(bindings).reduce(
-        (sum: number, group) => {
-          if (typeof group === "object" && group !== null) {
-            return sum + Object.keys(group).length;
-          }
-          return sum;
-        },
-        0,
-      );
-      if (totalMethods === 0) {
-        return {
-          success: false,
-          error:
-            "mysql.* API not available: no tool bindings were created. Ensure adapter.getToolDefinitions() returns valid tools.",
-          code: "INTERNAL_ERROR",
-          category: "internal",
-          recoverable: false,
-          metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-        };
-      }
-
-      // Capture active transactions before execution for cleanup on error
-      const transactionsBefore = new Set(adapter.getActiveTransactionIds());
-
-      // Execute in sandbox (wrapped in AsyncLocalStorage readonly context when readonly is active)
-      const isReadonlyExec = readonly === true;
-      const result = isReadonlyExec
-        ? await runInReadonlyContext(true, () =>
-            pool.execute(code, bindings, timeout),
-          )
-        : await pool.execute(code, bindings, timeout);
-
-      // Always cleanup orphaned transactions (uncommitted txns from any execution)
-      const transactionsAfter = adapter.getActiveTransactionIds();
-      const orphanedTransactions = transactionsAfter.filter(
-        (txId: string) => !transactionsBefore.has(txId),
-      );
-
-      for (const txId of orphanedTransactions) {
-        try {
-          await adapter.rollbackTransaction(txId);
-        } catch {
-          // Best-effort cleanup
-        }
-      }
-
-      // Sanitize result
-      if (result.success && result.result !== undefined) {
-        result.result = security.sanitizeResult(result.result);
-      }
-
-      // Audit log
-      const record = security.createExecutionRecord(
-        code,
-        result,
-        readonly ?? false,
-        clientId,
-      );
-      security.auditLog(record);
-
-      // Compute token estimate for Code Mode responses
-      const resultJson = JSON.stringify(result.result ?? null);
-      const tokenEstimate = Math.ceil(
-        Buffer.byteLength(resultJson, "utf8") / 4,
-      );
-
-      // Add help hint for discoverability
-      const helpHint =
-        "Tip: Use mysql.help() to list all groups, or mysql.core.help() for group-specific methods.";
-
-        // Include hint and enriched metrics in response
-        return {
-          ...result,
-          metrics:
-            result.metrics != null
-              ? { ...result.metrics, tokenEstimate }
-              : undefined,
-          hint: helpHint,
-        };
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: (params: unknown, context: RequestContext) =>
+      runExecuteCode(adapter, params, context),
   };
 }
 
@@ -322,5 +359,9 @@ export function cleanupCodeMode(): void {
   if (sandboxPool) {
     sandboxPool.dispose();
     sandboxPool = null;
+  }
+  if (securityManager) {
+    securityManager.destroy();
+    securityManager = null;
   }
 }

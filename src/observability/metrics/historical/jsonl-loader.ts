@@ -1,0 +1,255 @@
+/**
+ * mysql-mcp — Historical Metrics JSONL Fallback Loader
+ *
+ * Extracted from historical.ts for modularity and newline-boundary offset safety.
+ */
+
+import * as fs from "fs";
+import { findSuggestion, heuristicCategorize } from "../../../utils/error-suggestions.js";
+import { ResourceMetric } from "../models.js";
+import type { CacheMetric } from "../models.js";
+import type { JsonlState } from "../types.js";
+import type { LiveCategoryRow, LiveMetricRow } from "./sqlite-loader.js";
+
+function processResourceEntry(
+  entry: Record<string, unknown>,
+  toolName: string,
+  jsonlState: JsonlState,
+): void {
+  if (toolName === "mysql://pool/stats" && entry["args"] !== undefined) {
+    const args = entry["args"] as Record<string, number>;
+    const pid = args["pid"] ?? 0;
+    const current = jsonlState.poolStatsByPid.get(pid) ?? {
+      total: 0,
+      active: 0,
+      idle: 0,
+      waiting: 0,
+      totalQueries: 0,
+    };
+    jsonlState.poolStatsByPid.set(pid, {
+      total: args["total"] ?? current.total,
+      active: args["active"] ?? current.active,
+      idle: args["idle"] ?? current.idle,
+      waiting: args["waiting"] ?? current.waiting,
+      totalQueries: Math.max(current.totalQueries, args["totalQueries"] ?? 0),
+    });
+    return;
+  }
+
+  const stat = jsonlState.resourceStats.get(toolName) ?? {
+    reads: 0,
+    readBytes: 0,
+  };
+  stat.reads++;
+  jsonlState.resourceStats.set(toolName, stat);
+}
+
+function recordJsonlErrorStats(
+  entry: Record<string, unknown>,
+  stats: NonNullable<ReturnType<JsonlState["toolStats"]["get"]>>,
+): void {
+  stats.errors++;
+  const errStr =
+    typeof entry["error"] === "string" ? entry["error"] : "unknown error";
+  let eType =
+    typeof entry["errorType"] === "string" ? entry["errorType"] : undefined;
+  let eCat =
+    typeof entry["errorCategory"] === "string"
+      ? entry["errorCategory"]
+      : undefined;
+
+  if (!eType || !eCat) {
+    const match = findSuggestion(errStr);
+    if (match) {
+      eType = eType ?? match.code;
+      eCat = eCat ?? match.category;
+    }
+  }
+  if (!eType || !eCat) {
+    const fallback = heuristicCategorize(errStr);
+    eType = eType ?? fallback.type;
+    eCat = eCat ?? fallback.category;
+  }
+  const tKey = eType ?? "unknown";
+  const cKey = eCat ?? "unknown";
+  stats.errorTypes[tKey] = (stats.errorTypes[tKey] ?? 0) + 1;
+  stats.errorCategories[cKey] = (stats.errorCategories[cKey] ?? 0) + 1;
+}
+
+function processJsonlEntry(
+  entry: Record<string, unknown>,
+  jsonlState: JsonlState,
+  since: string,
+): void {
+  const category =
+    typeof entry["category"] === "string" ? entry["category"] : undefined;
+  const entryType =
+    typeof entry["type"] === "string" ? entry["type"] : undefined;
+  const toolName =
+    typeof entry["tool"] === "string"
+      ? entry["tool"]
+      : typeof entry["name"] === "string"
+        ? entry["name"]
+        : undefined;
+
+  if (entryType !== "tool" && toolName === undefined) return;
+  if (toolName === undefined || toolName === "") return;
+
+  const entryTimestamp =
+    typeof entry["timestamp"] === "string" ? entry["timestamp"] : undefined;
+  if (entryTimestamp !== undefined && entryTimestamp <= since) return;
+
+  if (category === "resource") {
+    processResourceEntry(entry, toolName, jsonlState);
+    return;
+  }
+
+  const stats = jsonlState.toolStats.get(toolName) ?? {
+    calls: 0,
+    errors: 0,
+    tokens: 0,
+    completionTokens: 0,
+    durations: [],
+    errorTypes: {},
+    errorCategories: {},
+  };
+
+  if (typeof entry["durationMs"] === "number") {
+    stats.durations.push(entry["durationMs"]);
+    if (stats.durations.length > 10000) stats.durations.shift();
+  }
+  jsonlState.toolStats.set(toolName, stats);
+  stats.calls++;
+
+  if (entry["success"] === false) {
+    recordJsonlErrorStats(entry, stats);
+  }
+  if (typeof entry["tokenEstimate"] === "number") {
+    stats.tokens += entry["tokenEstimate"];
+  }
+  if (typeof entry["completionTokens"] === "number") {
+    stats.completionTokens += entry["completionTokens"];
+  }
+}
+
+function ingestJsonlContent(
+  content: string,
+  jsonlState: JsonlState,
+  since: string,
+): void {
+  for (const line of content.split("\n")) {
+    if (line === "") continue;
+    try {
+      const entry = JSON.parse(line) as Record<string, unknown>;
+      processJsonlEntry(entry, jsonlState, since);
+    } catch {
+      // Ignore malformed individual lines
+    }
+  }
+}
+
+/**
+ * Incrementally parse complete newline-terminated lines from the JSONL audit log.
+ * Leaves partial trailing lines unconsumed until the next newline arrives.
+ */
+export function parseJsonlFile(
+  jsonlPath: string,
+  jsonlState: JsonlState,
+  since: string,
+): void {
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(jsonlPath, "r");
+    const stat = fs.fstatSync(fd);
+    if (stat.size < jsonlState.offset) {
+      jsonlState.offset = 0;
+    }
+    if (stat.size <= jsonlState.offset) return;
+
+    const length = stat.size - jsonlState.offset;
+    const buffer = Buffer.alloc(length);
+    fs.readSync(fd, buffer, 0, length, jsonlState.offset);
+    fs.closeSync(fd);
+    fd = undefined;
+
+    const lastNewline = buffer.lastIndexOf(0x0a);
+    if (lastNewline === -1) return;
+    jsonlState.offset += lastNewline + 1;
+    ingestJsonlContent(buffer.subarray(0, lastNewline).toString("utf8"), jsonlState, since);
+  } catch (e: unknown) {
+    if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT") {
+      throw e;
+    }
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+function applyJsonlResourceStats(
+  jsonlState: JsonlState,
+  resources: Map<string, ResourceMetric>,
+  cache: CacheMetric,
+): void {
+  for (const [uri, stat] of jsonlState.resourceStats.entries()) {
+    if (uri === "mysql://cache/hit") {
+      cache.hits = Math.max(cache.hits, stat.reads);
+      continue;
+    }
+    if (uri === "mysql://cache/miss") {
+      cache.misses = Math.max(cache.misses, stat.reads);
+      continue;
+    }
+    if (uri === "mysql://pool/stats") continue;
+
+    let metric = resources.get(uri);
+    if (!metric) {
+      metric = new ResourceMetric();
+      resources.set(uri, metric);
+    }
+    metric.reads = Math.max(metric.reads, stat.reads);
+  }
+}
+
+/**
+ * Populate live tool/category/resource stats from the JSONL fallback file when SQLite is empty.
+ */
+export function loadJsonlFallback(
+  jsonlState: JsonlState,
+  resources: Map<string, ResourceMetric>,
+  cache: CacheMetric,
+  since: string,
+): { liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[] } {
+  const liveRows: LiveMetricRow[] = [];
+  const categoryRows: LiveCategoryRow[] = [];
+  try {
+    const auditLogArgIndex = process.argv.indexOf("--audit-log");
+    const jsonlPath =
+      process.env["AUDIT_LOG_PATH"] ??
+      (auditLogArgIndex !== -1 ? process.argv[auditLogArgIndex + 1] : undefined);
+    if (jsonlPath === undefined || jsonlPath === "") {
+      return { liveRows, categoryRows };
+    }
+
+    parseJsonlFile(jsonlPath, jsonlState, since);
+    for (const [tool, stats] of jsonlState.toolStats.entries()) {
+      liveRows.push({
+        tool,
+        live_calls: stats.calls,
+        live_errors: stats.errors,
+        live_tokens: stats.tokens,
+        live_completion_tokens: stats.completionTokens,
+        durations: stats.durations,
+      });
+      for (const [type, count] of Object.entries(stats.errorTypes)) {
+        categoryRows.push({ tool, category: "unknown", cat_errors: count, type });
+      }
+      for (const [cat, count] of Object.entries(stats.errorCategories)) {
+        categoryRows.push({ tool, category: cat, cat_errors: count, type: "unknown" });
+      }
+    }
+    applyJsonlResourceStats(jsonlState, resources, cache);
+  } catch {
+    // Ignore fallback errors
+  }
+  return { liveRows, categoryRows };
+}

@@ -1,0 +1,201 @@
+/**
+ * mysql-mcp - System & Dynamic MCP Resources
+ *
+ * Extracted from resources.ts to keep modules modular and under 450 lines.
+ */
+
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  ResourceTemplate,
+} from "@modelcontextprotocol/server";
+import type {
+  McpServer as SdkMcpServer,
+  Variables,
+} from "@modelcontextprotocol/server";
+import type { McpServer } from "./mcp-server.js";
+import { metrics } from "../../observability/metrics/index.js";
+import { logger } from "../../utils/logger.js";
+import type { AuditLogger } from "../../audit/logger.js";
+import type { BackupManager } from "../../audit/backup-manager/index.js";
+import { getAuthContext } from "../../auth/auth-context.js";
+import { hasScope, SCOPES } from "../../auth/scopes.js";
+import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
+
+const VALID_TABLE_NAME_RE = /^(?:[a-zA-Z0-9_$]+\.)?[a-zA-Z0-9_$]+$/;
+
+/**
+ * Register mysql://table/{name} dynamic template resource.
+ */
+export function registerDynamicTableResource(
+  server: McpServer,
+  targetSdkServer?: SdkMcpServer,
+): void {
+  const sdkServer = targetSdkServer ?? server.getSdkServer();
+  const template = new ResourceTemplate("mysql://table/{name}", {
+    list: undefined,
+  });
+
+  sdkServer.registerResource(
+    "mysql_table_schema",
+    template,
+    {
+      description:
+        "Detailed column and index schema for a specific table (table or db.table)",
+      mimeType: "application/json",
+    },
+    async (uri: URL, variables: Variables) => {
+      const rawName = variables["name"];
+      const tableName = typeof rawName === "string" ? rawName.trim() : "";
+      if (!VALID_TABLE_NAME_RE.test(tableName)) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
+          "Invalid table identifier",
+        );
+      }
+
+      const adapter = server.getAdapters().values().next().value;
+      if (adapter === undefined) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          "No database adapter registered",
+        );
+      }
+
+      const authCtx = getAuthContext();
+      if (authCtx !== undefined) {
+        const authResult = authorizeToolCallScope(
+          authCtx.scopes,
+          "mysql_describe_table",
+          { table: tableName },
+          adapter.getDefaultDatabase(),
+        );
+        if (!authResult.allowed) {
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidRequest,
+            authResult.reason ?? "Forbidden: Insufficient scope for table",
+          );
+        }
+      }
+
+      metrics.recordResourceRead(`mysql://table/${tableName}`);
+      const tableInfo = await adapter.describeTable(tableName);
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: "application/json",
+            text: JSON.stringify(tableInfo, null, 2),
+          },
+        ],
+        ttlMs: 60000,
+        cacheScope: "private" as const,
+      };
+    },
+  );
+}
+
+/**
+ * Register mysql://audit resource for forensic trail and snapshots.
+ */
+export function registerAuditResource(
+  server: SdkMcpServer,
+  auditLogger: AuditLogger | null,
+  backupManager: BackupManager | null,
+): void {
+  if (!auditLogger) return;
+
+  server.registerResource(
+    "mysql_audit",
+    "mysql://audit",
+    {
+      description:
+        "Recent forensic audit trail and pre-mutation snapshot stats",
+      mimeType: "application/json",
+    },
+    async () => {
+      const authCtx = getAuthContext();
+      if (authCtx !== undefined && !hasScope(authCtx.scopes, SCOPES.ADMIN)) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
+          "Forbidden: mysql://audit requires admin scope",
+        );
+      }
+
+      metrics.recordResourceRead("mysql://audit");
+      const recent = await auditLogger.recent(100);
+      const backupStats =
+        backupManager !== null ? await backupManager.getStats() : undefined;
+
+      let tokenEstimate = 0;
+      let errors = 0;
+      const tools: Record<string, number> = {};
+
+      for (const entry of recent) {
+        if (entry.tokenEstimate != null) tokenEstimate += entry.tokenEstimate;
+        if (entry.completionTokens != null)
+          tokenEstimate += entry.completionTokens;
+        if (!entry.success) errors++;
+
+        if (!entry.tool.startsWith("mysql://")) {
+          tools[entry.tool] = (tools[entry.tool] ?? 0) + 1;
+        }
+      }
+
+      const summary = {
+        entries: recent.length,
+        errors,
+        tokenEstimate,
+        topTools: Object.entries(tools)
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5)
+          .map(([name, count]) => ({ name, count })),
+        ...(backupStats && { backups: backupStats }),
+      };
+
+      return {
+        contents: [
+          {
+            uri: "mysql://audit",
+            mimeType: "application/json",
+            text: JSON.stringify({ summary, recent }, null, 2),
+          },
+        ],
+        ttlMs: 0,
+        cacheScope: "private" as const,
+      };
+    },
+  );
+  logger.info("Registered audit resource: mysql://audit");
+}
+
+/**
+ * Register mysql://metrics resource for in-memory telemetry.
+ */
+export function registerObservabilityResource(server: SdkMcpServer): void {
+  server.registerResource(
+    "mysql_metrics",
+    "mysql://metrics",
+    {
+      description:
+        "In-memory streaming metrics including p50/p95/p99 latency and token usage",
+      mimeType: "application/json",
+    },
+    () => {
+      metrics.recordResourceRead("mysql://metrics");
+      const summary = metrics.getSummary();
+      return {
+        contents: [
+          {
+            uri: "mysql://metrics",
+            mimeType: "application/json",
+            text: JSON.stringify(summary, null, 2),
+          },
+        ],
+        ttlMs: 0,
+        cacheScope: "private" as const,
+      };
+    },
+  );
+  logger.info("Registered observability resource: mysql://metrics");
+}

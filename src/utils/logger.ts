@@ -12,6 +12,11 @@
  * RFC 5424 syslog severity levels
  * @see https://datatracker.ietf.org/doc/html/rfc5424#section-6.2.1
  */
+import {
+  sanitizeLogText,
+  safeSanitizedJsonStringify,
+} from "./log-sanitizer.js";
+
 export type LogLevel =
   | "debug" // 7 - Debug-level messages
   | "info" // 6 - Informational messages
@@ -69,146 +74,6 @@ interface LogEntry {
   message: string;
   timestamp: string;
   context?: LogContext | undefined;
-}
-
-/**
- * Sensitive patterns to redact from logs
- * Note: Patterns are designed to avoid ReDoS by using non-overlapping character classes
- * and avoiding nested quantifiers on ambiguous patterns.
- */
-const SENSITIVE_PATTERNS = [
-  // Use word boundaries and specific character classes to avoid backtracking
-  /\bpassword[=:]\s*[^\s,;]{1,100}/gi,
-  /\bsecret[=:]\s*[^\s,;]{1,100}/gi,
-  /\btoken[=:]\s*[^\s,;]{1,100}/gi,
-  /\bauthorization:\s*bearer\s+\S{1,500}/gi,
-  // MySQL connection string - use specific pattern with length limits
-  /mysql:\/\/[^:]{1,50}:[^@]{1,100}@/gi,
-];
-
-/**
- * Maximum length of input to process with regex
- * Prevents ReDoS on extremely long strings
- */
-const MAX_REDACT_LENGTH = 10000;
-
-/**
- * Redact sensitive information from a string
- */
-function redactSensitive(input: string): string {
-  // Limit input length to prevent ReDoS attacks
-  if (input.length > MAX_REDACT_LENGTH) {
-    // For very long strings, truncate and add indicator
-    // codeql[js/polynomial-redos] - Input is length-limited before regex processing
-    return (
-      redactSensitive(input.substring(0, MAX_REDACT_LENGTH)) + "...[TRUNCATED]"
-    );
-  }
-
-  let result = input;
-  for (const pattern of SENSITIVE_PATTERNS) {
-    result = result.replace(pattern, (match) => {
-      // Keep the key part, redact the value
-      const colonIndex = match.indexOf(":");
-      const equalIndex = match.indexOf("=");
-      const delimiterIndex = colonIndex >= 0 ? colonIndex : equalIndex;
-
-      if (delimiterIndex >= 0) {
-        return match.substring(0, delimiterIndex + 1) + "[REDACTED]";
-      }
-      return "[REDACTED]";
-    });
-  }
-  return result;
-}
-
-/**
- * Sensitive keys to redact from context objects
- */
-const SENSITIVE_KEYS = new Set([
-  "password",
-  "secret",
-  "token",
-  "authorization",
-  "apikey",
-  "api_key",
-  "accesstoken",
-  "access_token",
-  "refreshtoken",
-  "refresh_token",
-  "credential",
-  "credentials",
-  "issuer",
-  "audience",
-  "jwksuri",
-  "jwks_uri",
-  "client_secret",
-  "clientsecret",
-]);
-
-/**
- * Pre-compiled regex for substring matching of sensitive keys.
- * Avoids O(n×m) spread-and-some on every context key.
- */
-const SENSITIVE_KEY_PATTERN = new RegExp(
-  [...SENSITIVE_KEYS]
-    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .join("|"),
-);
-
-function isLogContext(value: unknown): value is LogContext {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Sanitize log context by redacting sensitive values
- */
-function sanitizeContext(context: LogContext): LogContext {
-  const result: LogContext = {};
-
-  for (const [key, value] of Object.entries(context)) {
-    const lowerKey = key.toLowerCase();
-
-    const isSensitive =
-      SENSITIVE_KEYS.has(lowerKey) || SENSITIVE_KEY_PATTERN.test(lowerKey);
-
-    if (isSensitive && value !== undefined && value !== null) {
-      result[key] = "[REDACTED]";
-    } else if (typeof value === "string") {
-      result[key] = redactSensitive(value);
-    } else if (isLogContext(value)) {
-      result[key] = sanitizeContext(value);
-    } else {
-      result[key] = value;
-    }
-  }
-
-  return result;
-}
-
-/**
- * Remove control characters from log messages to prevent log injection
- */
-// Pre-compiled regex for control character removal.
-// Matches: 0x00-0x08, 0x0B, 0x0C, 0x0E-0x1F, 0x7F (excludes \t 0x09, \n 0x0A, \r 0x0D)
-// Built dynamically to avoid eslint no-control-regex rule
-const CONTROL_CHAR_PATTERN = new RegExp(
-  "[" +
-    String.fromCharCode(0) +
-    "-" +
-    String.fromCharCode(8) +
-    String.fromCharCode(11) +
-    String.fromCharCode(12) +
-    String.fromCharCode(14) +
-    "-" +
-    String.fromCharCode(31) +
-    String.fromCharCode(127) +
-    "]",
-  "g"
-);
-
-function sanitizeMessage(message: string): string {
-  return message.replace(CONTROL_CHAR_PATTERN, "");
 }
 
 /**
@@ -311,8 +176,7 @@ class Logger {
         }
       }
       if (Object.keys(restContext).length > 0) {
-        const sanitizedContext = sanitizeContext(restContext);
-        parts.push(JSON.stringify(sanitizedContext));
+        parts.push(safeSanitizedJsonStringify(restContext));
       }
     }
 
@@ -327,7 +191,7 @@ class Logger {
       return;
     }
 
-    const sanitizedMessage = sanitizeMessage(redactSensitive(message));
+    const sanitizedMessage = sanitizeLogText(message);
 
     const entry: LogEntry = {
       level,
@@ -450,12 +314,20 @@ class ModuleLogger {
 
 export const logger = new Logger();
 
-function isLogLevel(level: string): level is LogLevel {
-  return level in LEVEL_PRIORITY;
+function resolveLogLevel(rawLevel: string): LogLevel | null {
+  if (rawLevel === "warn") {
+    return "warning";
+  }
+  return Object.hasOwn(LEVEL_PRIORITY, rawLevel)
+    ? (rawLevel as LogLevel)
+    : null;
 }
 
 // Initialize log level from environment
 const envLevel = process.env["LOG_LEVEL"]?.toLowerCase();
-if (envLevel && isLogLevel(envLevel)) {
-  logger.setLevel(envLevel);
+if (envLevel !== undefined && envLevel !== "") {
+  const resolved = resolveLogLevel(envLevel);
+  if (resolved !== null) {
+    logger.setLevel(resolved);
+  }
 }

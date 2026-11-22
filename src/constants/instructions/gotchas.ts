@@ -2,12 +2,10 @@ export const GOTCHAS_HELP = `# Critical Gotchas & Always-Available Reference
 
 ## Server Identity
 
-- **Server Name**: This primary server is identified as \`user-mysql\` in MCP client configurations.
-- **Ecosystem Server**: Ecosystem tools (Cluster, ProxySQL, Router, Shell) require the \`mysql-ecosystem\` server connection. If you are targeting these specific tools, use \`mysql-ecosystem\` instead of \`user-mysql\`.
-- **Tool Invocation**: When calling tools via MCP, they are prefixed with the server name (e.g., \`user-mysql-mysql_json_extract\`, \`mysql-ecosystem-mysqlsh_version\`).
+- **Primary vs. Ecosystem Tools**: Use \`--tool-filter\` to expose the database toolsets you need (for example \`starter\` for core SQL/schema operations or adding \`cluster\`, \`proxysql\`, \`router\`, \`shell\` for ecosystem administration).
 - **Resources**:
-  - Resources use the \`mysql://\` URI scheme (e.g., \`mysql://capabilities\`, \`mysql://schema\`).
-  - When listing or fetching resources, use the corresponding server name (e.g., \`fetch_mcp_resource(server: "user-mysql", uri: "mysql://schema")\`).
+  - Resources use the \`mysql://\` URI scheme (e.g., \`mysql://capabilities\`, \`mysql://schema\`, \`mysql://help\`).
+  - Read \`mysql://help\` for critical gotchas or \`mysql://help/{group}\` for per-group tool guidance.
 
 ## Code Mode
 

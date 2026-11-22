@@ -14,7 +14,6 @@
 
 import type { SystemDb } from "../system-db.js";
 import type { AuditLogger } from "../../audit/logger.js";
-import type { AuditEntry } from "../../audit/types.js";
 import { logger } from "../../utils/logger.js";
 import { TOOL_GROUPS } from "../../filtering/tool-constants.js";
 import type { Histogram, Counter } from "@opentelemetry/api";
@@ -23,7 +22,7 @@ import { ToolMetric, ResourceMetric, CacheMetric, RedisMetric } from "./models.j
 import type { JsonlState, PoolStats, MetricSummary, ResourceMetricSummary } from "./types.js";
 import { loadHistorical } from "./historical.js";
 import { formatPrometheus } from "./prometheus.js";
-import { getMeter } from "../tracing.js";
+import { createOtelInstruments } from "./otel-instruments.js";
 
 // ---------------------------------------------------------------------------
 // MetricsRegistry
@@ -46,6 +45,8 @@ export class MetricsRegistry {
   };
   private systemDb: SystemDb | null = null;
   private auditLogger: AuditLogger | null = null;
+  private syncDelayTimer: ReturnType<typeof setTimeout> | null = null;
+  private historicalSyncTimer: ReturnType<typeof setInterval> | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private readonly startedAt = Date.now();
   private poolStatsProvider: (() => PoolStats) | null = null;
@@ -104,43 +105,26 @@ export class MetricsRegistry {
   }
 
   private initOtelInstruments(): void {
-    const meter = getMeter();
-    this.otelToolDuration = meter.createHistogram(
-      "gen_ai.server.request.duration",
-      {
-        description: "MCP tool execution duration",
-        unit: "s",
-        advice: {
-          explicitBucketBoundaries: [
-            0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5, 10,
-          ],
-        },
-      },
-    );
-    this.otelToolCalls = meter.createCounter(
-      "gen_ai.server.request.count",
-      {
-        description: "Total MCP tool call count",
-        unit: "{call}",
-      },
-    );
-    this.otelTokenUsage = meter.createCounter(
-      "gen_ai.server.token.usage",
-      {
-        description: "Total token usage across MCP tool calls",
-        unit: "{token}",
-      },
-    );
+    const instruments = createOtelInstruments();
+    this.otelToolDuration = instruments.toolDuration;
+    this.otelToolCalls = instruments.toolCalls;
+    this.otelTokenUsage = instruments.tokenUsage;
   }
 
   setSystemDb(systemDb: SystemDb): void {
     this.systemDb = systemDb;
+    if (this.syncDelayTimer) {
+      clearTimeout(this.syncDelayTimer);
+      this.syncDelayTimer = null;
+    }
     // Defer the historical sync to ensure the MCP handshake completes first
     // without blocking the event loop during startup.
-    setTimeout(() => {
+    this.syncDelayTimer = setTimeout(() => {
+      this.syncDelayTimer = null;
       this.startHistoricalSync();
       this.startFlushTimer();
-    }, 2000).unref();
+    }, 2000);
+    this.syncDelayTimer.unref();
   }
 
   setAuditLogger(auditLogger: AuditLogger): void {
@@ -148,14 +132,15 @@ export class MetricsRegistry {
   }
 
   private startHistoricalSync(): void {
-    // Initial load
     this.runHistoricalLoad();
 
-    // Sync continuously so the background metrics server picks up tool calls
-    // made by short-lived stdio processes
-    setInterval(() => {
+    if (this.historicalSyncTimer) {
+      clearInterval(this.historicalSyncTimer);
+    }
+    this.historicalSyncTimer = setInterval(() => {
       this.runHistoricalLoad();
-    }, 5000).unref();
+    }, 5000);
+    this.historicalSyncTimer.unref();
   }
 
   private runHistoricalLoad(): void {
@@ -171,7 +156,6 @@ export class MetricsRegistry {
 
   private startFlushTimer(): void {
     if (this.flushTimer) clearInterval(this.flushTimer);
-    // Flush metrics every 15 seconds to match Datadog scrape interval
     this.flushTimer = setInterval(
       () => {
         this.flushToDb();
@@ -181,11 +165,54 @@ export class MetricsRegistry {
     this.flushTimer.unref();
   }
 
+  private writeSnapshots(timestamp: string): void {
+    if (!this.systemDb) return;
+    const db = this.systemDb.getDb();
+    const stmt = db.prepare(`
+      INSERT INTO metrics_snapshots (timestamp, tool, calls, errors, p50, p95, p99, tokens, completion_tokens, categories_json, errors_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    const cacheStmt = db.prepare(`
+      INSERT INTO cache_metrics_snapshots (timestamp, hits, misses)
+      VALUES (?, ?, ?)
+    `);
+    const resourceStmt = db.prepare(`
+      INSERT INTO resource_metrics_snapshots (timestamp, uri, reads)
+      VALUES (?, ?, ?)
+    `);
+    const transaction = db.transaction(() => {
+      for (const [name, metric] of this.tools.entries()) {
+        const summary = metric.getSummary();
+        const totalErrors = Object.values(summary.errors).reduce(
+          (sum, val) => sum + val,
+          0,
+        );
+        stmt.run(
+          timestamp,
+          name,
+          summary.calls,
+          totalErrors,
+          summary.p50,
+          summary.p95,
+          summary.p99,
+          summary.tokens,
+          summary.completionTokens,
+          JSON.stringify(metric.errorCategories),
+          JSON.stringify(metric.errors),
+        );
+      }
+      const cacheSummary = this.cache.getSummary();
+      cacheStmt.run(timestamp, cacheSummary.hits, cacheSummary.misses);
+      for (const [uri, metric] of this.resources.entries()) {
+        const summary = metric.getSummary();
+        resourceStmt.run(timestamp, uri, summary.reads);
+      }
+    });
+    transaction();
+  }
+
   private flushToDb(): void {
     if (!this.systemDb) return;
-    // Skip writing snapshots if this process has not handled any tool calls or resource reads.
-    // The exporter container reads from the shared DB but never processes calls,
-    // so flushing would overwrite valid IDE-written p50/p95/p99 with zeros.
     const hasLocalCalls = [...this.tools.values()].some((m) =>
       m.hasLocalActivity(),
     );
@@ -202,6 +229,8 @@ export class MetricsRegistry {
           tool: "mysql://pool/stats",
           category: "resource",
           scope: "read",
+          user: null,
+          scopes: [],
           durationMs: 0,
           success: true,
           status: "info",
@@ -213,7 +242,7 @@ export class MetricsRegistry {
             waiting: poolStats.waiting,
             totalQueries: poolStats.totalQueries,
           },
-        } as unknown as AuditEntry);
+        });
       } catch (err) {
         logger.warn("Failed to log pool stats", {
           error: err instanceof Error ? err.message : String(err),
@@ -222,51 +251,7 @@ export class MetricsRegistry {
     }
 
     try {
-      const db = this.systemDb.getDb();
-      const stmt = db.prepare(`
-        INSERT INTO metrics_snapshots (timestamp, tool, calls, errors, p50, p95, p99, tokens, completion_tokens, categories_json, errors_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      const timestamp = new Date().toISOString();
-      const transaction = db.transaction(() => {
-        for (const [name, metric] of this.tools.entries()) {
-          const summary = metric.getSummary();
-          const totalErrors = Object.values(summary.errors).reduce(
-            (sum, val) => sum + val,
-            0,
-          );
-          stmt.run(
-            timestamp,
-            name,
-            summary.calls,
-            totalErrors,
-            summary.p50,
-            summary.p95,
-            summary.p99,
-            summary.tokens,
-            summary.completionTokens,
-            JSON.stringify(metric.errorCategories),
-            JSON.stringify(metric.errors),
-          );
-        }
-
-        const cacheSummary = this.cache.getSummary();
-        const cacheStmt = db.prepare(`
-          INSERT INTO cache_metrics_snapshots (timestamp, hits, misses)
-          VALUES (?, ?, ?)
-        `);
-        cacheStmt.run(timestamp, cacheSummary.hits, cacheSummary.misses);
-
-        const resourceStmt = db.prepare(`
-          INSERT INTO resource_metrics_snapshots (timestamp, uri, reads)
-          VALUES (?, ?, ?)
-        `);
-        for (const [uri, metric] of this.resources.entries()) {
-          const summary = metric.getSummary();
-          resourceStmt.run(timestamp, uri, summary.reads);
-        }
-      });
-      transaction();
+      this.writeSnapshots(new Date().toISOString());
     } catch (err) {
       logger.warn("Failed to flush metrics to db", {
         error: err instanceof Error ? err.message : String(err),
@@ -275,16 +260,20 @@ export class MetricsRegistry {
   }
 
   close(): void {
+    if (this.syncDelayTimer) {
+      clearTimeout(this.syncDelayTimer);
+      this.syncDelayTimer = null;
+    }
+    if (this.historicalSyncTimer) {
+      clearInterval(this.historicalSyncTimer);
+      this.historicalSyncTimer = null;
+    }
     if (this.flushTimer) {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
     this.flushToDb();
   }
-
-  // ---------------------------------------------------------------------------
-  // Recording Methods
-  // ---------------------------------------------------------------------------
 
   recordToolCall(
     toolName: string,
@@ -302,7 +291,6 @@ export class MetricsRegistry {
     }
     metric.record(durationMs, success, tokens, completionTokens, errorType, errorCategory);
 
-    // OTel observations — no-ops when no MeterProvider is registered
     const attributes = { tool: toolName, success: String(success) };
     this.otelToolDuration?.record(durationMs / 1000, attributes);
     this.otelToolCalls?.add(1, attributes);
@@ -326,10 +314,12 @@ export class MetricsRegistry {
         tool: uri,
         category: "resource",
         scope: "read",
+        user: null,
+        scopes: [],
         durationMs: 0,
         success: true,
         status: "info",
-      } as unknown as AuditEntry);
+      });
     }
   }
 
@@ -342,10 +332,12 @@ export class MetricsRegistry {
         tool: "mysql://cache/hit",
         category: "resource",
         scope: "read",
+        user: null,
+        scopes: [],
         durationMs: 0,
         success: true,
         status: "info",
-      } as unknown as AuditEntry);
+      });
     }
   }
 
@@ -358,10 +350,12 @@ export class MetricsRegistry {
         tool: "mysql://cache/miss",
         category: "resource",
         scope: "read",
+        user: null,
+        scopes: [],
         durationMs: 0,
         success: true,
         status: "info",
-      } as unknown as AuditEntry);
+      });
     }
   }
 

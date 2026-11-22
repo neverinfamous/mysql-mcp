@@ -15,6 +15,16 @@ vi.mock("../../../../auth/scope-map.js", () => ({
 
 vi.mock("../../../../auth/scopes.js", () => ({
   hasScope: vi.fn(),
+  SCOPES: {
+    READ: "read",
+    WRITE: "write",
+    ADMIN: "admin",
+    FULL: "full",
+  },
+  SCOPE_PATTERNS: {
+    DATABASE: /^db:.+$/,
+    TABLE: /^table:.+:.+$/,
+  },
 }));
 
 vi.mock("../../../../utils/logger.js", () => ({

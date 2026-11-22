@@ -16,6 +16,7 @@ const mockRawQuery = vi.fn().mockImplementation(async (sql) => {
 
 const mockAdapter = {
   executeQuery: mockExecuteQuery,
+  executeReadQuery: mockExecuteQuery,
   rawQuery: mockRawQuery,
   getHealth: vi.fn().mockResolvedValue({ version: "9.1.0" }),
   describeTable: vi.fn().mockResolvedValue({ columns: [{ name: "v1", type: "vector(3)" }, { name: "id", type: "int" }] }),
@@ -148,6 +149,7 @@ describe("Vector Tools", () => {
       );
       const successAdapter = {
         executeQuery: mockExecuteQuery,
+        executeReadQuery: mockExecuteQuery,
         rawQuery: mockRawQuery,
         getHealth: vi.fn().mockResolvedValue({ version: "9.1.0" }),
         describeTable: vi.fn().mockResolvedValue({ columns: [{ name: "v1", type: "vector(3)" }] }),
@@ -184,7 +186,7 @@ describe("Vector Tools", () => {
         if (sql.includes("SHOW COLUMNS")) return { rows: [{ Field: 'id' }, { Field: 'v1', Type: 'vector(3)' }] };
         return { rows: [] };
       });
-      mockAdapter.executeQuery = vi.fn().mockImplementation(async (_sql) => {
+      mockAdapter.executeReadQuery = vi.fn().mockImplementation(async (_sql) => {
         throw new Error("Can't find FULLTEXT index");
       });
       
@@ -205,7 +207,7 @@ describe("Vector Tools", () => {
         if (sql.includes("SHOW COLUMNS")) return { rows: [{ Field: 'id' }, { Field: 'v1', Type: 'vector(3)' }] };
         return { rows: [] };
       });
-      mockAdapter.executeQuery = vi.fn().mockImplementation(async (_sql) => {
+      mockAdapter.executeReadQuery = vi.fn().mockImplementation(async (_sql) => {
         throw new Error("Table 't1' does not exist");
       });
       
@@ -225,7 +227,7 @@ describe("Vector Tools", () => {
         if (sql.includes("SHOW COLUMNS")) return { rows: [{ Field: 'id' }, { Field: 'v1', Type: 'vector(3)' }] };
         return { rows: [] };
       });
-      mockAdapter.executeQuery = vi.fn().mockImplementation(async (_sql) => {
+      mockAdapter.executeReadQuery = vi.fn().mockImplementation(async (_sql) => {
         return { rows: [{ id: 1, v1: '[0.1, 0.2]', text: 'hello', combined_score: 1.0 }] };
       });
       

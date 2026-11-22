@@ -1,0 +1,321 @@
+/**
+ * JSON column and Docstore parameter preprocessors.
+ */
+
+import {
+  escapeIdentifier,
+  validateIdentifier,
+} from "../../../../utils/validators.js";
+import { ensureJsonPath } from "./core.js";
+
+function escapeSqlString(raw: string): string {
+  return `'${raw.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+}
+
+function formatFilterPredicate(column: string, rawVal: unknown): string {
+  validateIdentifier(column, "column");
+  const safeCol = `\`${escapeIdentifier(column)}\``;
+  if (rawVal === null) {
+    return `${safeCol} IS NULL`;
+  }
+  if (typeof rawVal === "string") {
+    return `${safeCol} = ${escapeSqlString(rawVal)}`;
+  }
+  if (typeof rawVal === "number" && Number.isFinite(rawVal)) {
+    return `${safeCol} = ${String(rawVal)}`;
+  }
+  if (typeof rawVal === "boolean") {
+    return `${safeCol} = ${String(rawVal)}`;
+  }
+  return `${safeCol} = ${escapeSqlString(JSON.stringify(rawVal) ?? "")}`;
+}
+
+function resolveWhereParam(v: Record<string, unknown>): unknown {
+  let where = v["where"] ?? v["filter"] ?? v["condition"] ?? v["query"] ?? v["sql"];
+  if (where !== undefined && typeof where === "object" && where !== null && !Array.isArray(where)) {
+    const obj = where as Record<string, unknown>;
+    const conditions: string[] = [];
+    for (const k of Object.keys(obj)) {
+      conditions.push(formatFilterPredicate(k, obj[k]));
+    }
+    if (conditions.length > 0) {
+      where = conditions.join(" AND ");
+    }
+  }
+
+  if (where === undefined && (v["rowId"] !== undefined || v["id"] !== undefined)) {
+    const rawIdCol = v["idColumn"];
+    const idCol = typeof rawIdCol === "string" && rawIdCol !== "" ? rawIdCol : "id";
+    const rowId = v["rowId"] ?? v["id"];
+    where = formatFilterPredicate(idCol, rowId);
+  }
+  return where;
+}
+
+function coerceString(val: unknown, isWhere = false): unknown {
+  if (val === undefined || val === null) return undefined;
+  if (typeof val === "string") return val;
+  if (typeof val === "object") return JSON.stringify(val);
+  if (isWhere && (typeof val === "number" || typeof val === "boolean" || typeof val === "bigint")) {
+    return val;
+  }
+  if (typeof val === "number" || typeof val === "boolean" || typeof val === "bigint") {
+    return val.toString();
+  }
+  return val;
+}
+
+export function preprocessJsonColumnParams(val: unknown): unknown {
+  if (val == null || typeof val !== "object") return val ?? {};
+  const v = val as Record<string, unknown>;
+  const where = resolveWhereParam(v);
+
+  const rawTable = v["table"] ?? v["tableName"] ?? v["name"] ?? v["tbl"] ?? v["table_name"];
+  const rawColumn = v["column"] ?? v["col"] ?? v["columnName"] ?? v["valueColumn"] ?? v["fieldName"] ?? v["c"];
+  const rawPath = v["path"] ?? v["json_path"] ?? v["jsonPath"] ?? v["key"] ?? (Array.isArray(v["keys"]) ? undefined : v["keys"]);
+  const rawSearchValue =
+    v["searchValue"] ??
+    v["searchString"] ??
+    v["searchStr"] ??
+    v["value"] ??
+    v["val"] ??
+    v["search"] ??
+    v["text"] ??
+    v["content"] ??
+    v["keyword"];
+
+  const rawPaths = v["paths"] ?? v["keys"];
+  let finalPaths: unknown = rawPaths;
+  if (rawPaths !== undefined) {
+    finalPaths = Array.isArray(rawPaths)
+      ? rawPaths.map((p) => ensureJsonPath((coerceString(p) as string | undefined) ?? ""))
+      : ensureJsonPath((coerceString(rawPaths) as string | undefined) ?? "");
+  }
+
+  const result: Record<string, unknown> = {
+    ...v,
+    table: coerceString(rawTable),
+    column: coerceString(rawColumn),
+    path: ensureJsonPath(coerceString(rawPath) as string | undefined),
+    paths: finalPaths,
+    where: coerceString(where, true),
+    searchValue: coerceString(rawSearchValue),
+  };
+
+  result["filter"] = undefined;
+  result["condition"] = undefined;
+  result["query"] = undefined;
+  result["sql"] = undefined;
+  return result;
+}
+
+function normalizeCollectionDocs(docs: unknown): unknown {
+  if (typeof docs === "string") {
+    try {
+      const parsed = JSON.parse(docs) as unknown;
+      return Array.isArray(parsed) ? parsed : [parsed];
+    } catch {
+      return docs;
+    }
+  }
+  if (!Array.isArray(docs)) return docs;
+  return docs.map((d: unknown) => {
+    if (typeof d === "string") {
+      try {
+        return JSON.parse(d) as unknown;
+      } catch {
+        return d;
+      }
+    }
+    return d;
+  });
+}
+
+function coerceDocStringField(val: unknown): unknown {
+  if (val === undefined || typeof val === "string") return val;
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  if (typeof val === "object") return JSON.stringify(val);
+  return val;
+}
+
+export function preprocessDocCollectionParams(input: unknown): unknown {
+  if (typeof input !== "object" || input === null) return input;
+  const result = { ...(input as Record<string, unknown>) };
+  result["name"] ??=
+    result["collection"] ??
+    result["collectionName"] ??
+    result["table"] ??
+    result["tableName"] ??
+    result["tbl"];
+  if (result["collection"] === undefined && result["name"] !== undefined) {
+    result["collection"] = result["name"];
+  }
+  if (result["schema"] === undefined && result["database"] !== undefined) {
+    result["schema"] = result["database"];
+  }
+  if (result["documents"] === undefined) {
+    const rawDoc = result["document"] ?? result["data"] ?? result["items"];
+    if (rawDoc !== undefined) {
+      result["documents"] = Array.isArray(rawDoc) ? rawDoc : [rawDoc];
+    }
+  }
+  if (result["documents"] !== undefined) {
+    result["documents"] = normalizeCollectionDocs(result["documents"]);
+  }
+  if (result["name"] !== undefined) {
+    result["name"] = coerceDocStringField(result["name"]);
+  }
+  if (result["collection"] !== undefined) {
+    result["collection"] = coerceDocStringField(result["collection"]);
+  }
+  if (typeof result["schema"] === "number" || typeof result["schema"] === "boolean") {
+    result["schema"] = String(result["schema"]);
+  }
+  if (typeof result["ifNotExists"] === "string") {
+    result["ifNotExists"] = result["ifNotExists"].toLowerCase() === "true";
+  }
+  if (typeof result["ifExists"] === "string") {
+    result["ifExists"] = result["ifExists"].toLowerCase() === "true";
+  }
+  for (const k of ["collectionName", "table", "tableName", "tbl", "database", "document", "data", "items"]) {
+    Reflect.deleteProperty(result, k);
+  }
+  return result;
+}
+
+function extractFilterAlias(result: Record<string, unknown>): unknown {
+  if (result["documentId"] !== undefined) {
+    const docId = result["documentId"];
+    if (typeof docId === "string") return docId;
+    if (typeof docId === "number" || typeof docId === "boolean") return String(docId);
+    return JSON.stringify(docId);
+  }
+  for (const key of ["criteria", "condition", "query", "sql", "where", "search"] as const) {
+    const val = result[key];
+    if (val !== undefined) {
+      return typeof val === "object" && val !== null ? JSON.stringify(val) : val;
+    }
+  }
+  return undefined;
+}
+
+function parseJsonOrCsvList(raw: string): unknown[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch {
+    return raw.includes(",") ? raw.split(",").map((s) => s.trim()) : [raw];
+  }
+}
+
+export function preprocessDocFilterParams(val: unknown): unknown {
+  if (val == null || typeof val !== "object") return val ?? {};
+  const result = { ...(preprocessDocCollectionParams(val) as Record<string, unknown>) };
+
+  if (result["schema"] === undefined && result["database"] !== undefined) {
+    result["schema"] = result["database"];
+  }
+  const filterAlias = extractFilterAlias(result);
+  if (result["filter"] === undefined && filterAlias !== undefined) {
+    result["filter"] = filterAlias;
+  }
+  const setAlias = result["patch"] ?? result["update"];
+  if (result["set"] === undefined && setAlias !== undefined) {
+    result["set"] = setAlias;
+  }
+
+  if (typeof result["set"] === "string") {
+    try {
+      const parsed = JSON.parse(result["set"]) as unknown;
+      if (typeof parsed === "object" && parsed !== null) result["set"] = parsed;
+    } catch {
+      // Ignore
+    }
+  }
+  if (typeof result["unset"] === "string") {
+    result["unset"] = parseJsonOrCsvList(result["unset"]);
+  } else if (result["unset"] !== undefined && !Array.isArray(result["unset"])) {
+    result["unset"] = [result["unset"]];
+  }
+
+  if (result["filter"] !== undefined) {
+    if (typeof result["filter"] !== "string") {
+      result["filter"] = JSON.stringify(result["filter"]);
+    }
+    if (["{}", "[]", '""', ""].includes(result["filter"] as string)) {
+      result["filter"] = undefined;
+    }
+  }
+  if (typeof result["arrayAppend"] === "string") {
+    try {
+      result["arrayAppend"] = JSON.parse(result["arrayAppend"]) as unknown;
+    } catch {
+      // Ignore
+    }
+  }
+  for (const numKey of ["limit", "offset"] as const) {
+    const raw = result[numKey];
+    if (typeof raw === "string") {
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isNaN(parsed)) result[numKey] = parsed;
+    }
+  }
+  if (typeof result["fields"] === "string") {
+    result["fields"] = parseJsonOrCsvList(result["fields"]);
+  } else if (result["fields"] !== undefined && !Array.isArray(result["fields"])) {
+    result["fields"] = [result["fields"]];
+  }
+
+  for (const k of ["criteria", "condition", "update", "query", "sql", "where", "documentId", "search", "patch"]) {
+    Reflect.deleteProperty(result, k);
+  }
+  return result;
+}
+
+export function preprocessDocIndexParams(val: unknown): unknown {
+  if (val == null || typeof val !== "object") return val ?? {};
+  const result = { ...(val as Record<string, unknown>) };
+
+  result["collection"] ??=
+    result["collectionName"] ?? result["table"] ?? result["tableName"] ?? result["tbl"];
+  if (result["schema"] === undefined && result["database"] !== undefined) {
+    result["schema"] = result["database"];
+  }
+  result["name"] ??= result["indexName"] ?? result["index"];
+
+  if (typeof result["fields"] === "string") {
+    try {
+      const parsed = JSON.parse(result["fields"]) as unknown;
+      result["fields"] = Array.isArray(parsed) ? parsed : [parsed];
+    } catch {
+      result["fields"] = [{ path: result["fields"] }];
+    }
+  } else if (typeof result["fields"] === "object" && result["fields"] !== null && !Array.isArray(result["fields"])) {
+    result["fields"] = [result["fields"]];
+  }
+
+  if (Array.isArray(result["fields"])) {
+    result["fields"] = result["fields"].map((f: unknown) => {
+      if (typeof f === "string") return { path: ensureJsonPath(f) };
+      if (typeof f !== "object" || f === null) return f;
+      const fieldObj = { ...(f as Record<string, unknown>) };
+      if (fieldObj["path"] === undefined && fieldObj["field"] !== undefined) {
+        fieldObj["path"] = fieldObj["field"];
+        delete fieldObj["field"];
+      }
+      if (typeof fieldObj["path"] === "string") {
+        fieldObj["path"] = ensureJsonPath(fieldObj["path"]);
+      }
+      if (typeof fieldObj["type"] === "string") {
+        const upType = fieldObj["type"].toUpperCase();
+        fieldObj["type"] = upType === "INTEGER" ? "INT" : upType;
+      }
+      return fieldObj;
+    });
+  }
+
+  for (const k of ["collectionName", "table", "tableName", "tbl", "database", "indexName", "index"]) {
+    Reflect.deleteProperty(result, k);
+  }
+  return result;
+}

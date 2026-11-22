@@ -1,0 +1,314 @@
+import { z } from "zod";
+import { preprocessSpatialParams } from "../preprocess-utils.js";
+import {
+  hasValidWgs84WktCoords,
+  isValidSrid,
+  isValidWKT,
+  parseSpatialNumber,
+} from "./setup.js";
+
+function validatePolygonRings(coords: number[][][]): boolean {
+  if (coords.length === 0) return false;
+  for (const ring of coords) {
+    if (ring.length < 4) return false;
+    const first = ring[0];
+    const last = ring[ring.length - 1];
+    if (!first || !last || first[0] !== last[0] || first[1] !== last[1]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function validatePolygonWktString(wktRaw: string): boolean {
+  const wkt = wktRaw.trim().toUpperCase();
+  if (!wkt.startsWith("POLYGON")) return false;
+  const match = /POLYGON\s*\(\s*(.*)\s*\)/.exec(wkt);
+  if (!match?.[1]) return false;
+  const innerContent = match[1].trim();
+  if (!innerContent.startsWith("(") || !innerContent.endsWith(")")) {
+    return false;
+  }
+  for (let ring of innerContent.split(/\)\s*,\s*\(/)) {
+    ring = ring.replace(/[()]/g, "").trim();
+    const points = ring.split(",").map((p) => p.trim());
+    if (points.length < 4 || points[0] !== points[points.length - 1]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export const PointSchemaBase = z.object({
+  longitude: z.unknown().optional().describe("Longitude coordinate"),
+  lon: z.unknown().optional(),
+  lng: z.unknown().optional(),
+  latitude: z.unknown().optional().describe("Latitude coordinate"),
+  lat: z.unknown().optional(),
+  point: z
+    .unknown()
+    .optional()
+    .describe("WKT POINT string or coordinate array"),
+  wkt: z.unknown().optional(),
+  coordinates: z.unknown().optional(),
+  srid: z.unknown().optional().describe("SRID (default: 4326)"),
+});
+
+export const PointSchema = z
+  .preprocess(
+    (val: unknown) => {
+      if (typeof val !== "object" || val === null) return val ?? {};
+      const data = { ...(val as Record<string, unknown>) };
+
+      let lon = data["longitude"];
+      let lat = data["latitude"];
+      if (lon === undefined || lon === null || lon === "") {
+        lon =
+          data["lon"] !== undefined && data["lon"] !== null && data["lon"] !== ""
+            ? data["lon"]
+            : data["lng"];
+      }
+      if (lat === undefined || lat === null || lat === "") {
+        lat = data["lat"];
+      }
+
+      const pt = data["point"] ?? data["wkt"];
+      if ((lon === undefined || lat === undefined) && typeof pt === "string") {
+        const match = /POINT\s*\(\s*([-\d.]+)\s+([-\d.]+)\s*\)/i.exec(pt);
+        if (match) {
+          lon = Number(match[1]);
+          lat = Number(match[2]);
+        }
+      }
+      const coords = data["coordinates"] ?? data["point"];
+      if (
+        (lon === undefined || lat === undefined) &&
+        Array.isArray(coords) &&
+        coords.length >= 2
+      ) {
+        lon = Number(coords[0]);
+        lat = Number(coords[1]);
+      }
+      return { ...data, longitude: lon, latitude: lat };
+    },
+    z.object({
+      longitude: z.unknown().optional(),
+      latitude: z.unknown().optional(),
+      srid: z.unknown().optional(),
+    }),
+  )
+  .transform((data) => ({
+    longitude: parseSpatialNumber(data.longitude),
+    latitude: parseSpatialNumber(data.latitude),
+    srid: data.srid !== undefined ? parseSpatialNumber(data.srid) : 4326,
+  }))
+  .refine(
+    (data) => Number.isFinite(data.longitude) && Number.isFinite(data.latitude),
+    { message: "longitude and latitude must be valid numbers" },
+  )
+  .refine(
+    (data) =>
+      data.srid !== 4326 || (data.latitude >= -90 && data.latitude <= 90),
+    { message: "latitude must be between -90 and 90 degrees for SRID 4326" },
+  )
+  .refine(
+    (data) =>
+      data.srid !== 4326 || (data.longitude >= -180 && data.longitude <= 180),
+    { message: "longitude must be between -180 and 180 degrees for SRID 4326" },
+  )
+  .refine((data) => isValidSrid(data.srid), {
+    message: "srid must be a valid positive integer (0 to 4294967295)",
+  });
+
+export const PolygonSchemaBase = z.object({
+  coordinates: z
+    .unknown()
+    .optional()
+    .describe(
+      "Polygon coordinates as array of rings, each ring is array of [lon, lat] pairs. Note: Pass coordinates, not points or coords.",
+    ),
+  points: z.unknown().optional(),
+  coords: z.unknown().optional(),
+  polygon: z.unknown().optional().describe("Polygon WKT"),
+  geometry: z.unknown().optional(),
+  wkt: z.unknown().optional(),
+  srid: z.unknown().optional().describe("SRID (default: 4326)"),
+});
+
+export const PolygonSchema = z
+  .preprocess(
+    (val: unknown) => {
+      if (typeof val !== "object" || val === null) return val;
+      const data = val as Record<string, unknown>;
+      const poly = data["polygon"] ?? data["wkt"] ?? data["geometry"];
+      let coords = data["coordinates"] ?? data["coords"] ?? data["points"];
+
+      if (
+        typeof data["table"] === "string" &&
+        isValidWKT(data["table"]) &&
+        data["table"].trim().toUpperCase().startsWith("POLYGON")
+      ) {
+        coords = data["table"];
+      } else if (Array.isArray(data["table"])) {
+        coords = data["table"];
+      }
+
+      if (
+        Array.isArray(coords) &&
+        coords.length > 0 &&
+        Array.isArray(coords[0])
+      ) {
+        const firstElement = (coords as unknown[])[0];
+        if (Array.isArray(firstElement) && firstElement.length > 0) {
+          const firstPoint = firstElement[0] as unknown;
+          if (
+            typeof firstPoint === "number" ||
+            typeof firstPoint === "string" ||
+            !Number.isNaN(Number(firstPoint))
+          ) {
+            coords = [coords];
+          }
+        }
+        coords = (coords as unknown[]).map((ring: unknown) =>
+          Array.isArray(ring)
+            ? ring.map((pt: unknown) =>
+                Array.isArray(pt)
+                  ? pt.map((n: unknown) => (typeof n === "string" ? Number(n) : n))
+                  : pt,
+              )
+            : ring,
+        );
+      }
+      return { ...data, coordinates: coords, polygon: poly };
+    },
+    z.object({
+      coordinates: z
+        .union([z.array(z.array(z.array(z.number()).min(2).max(2))), z.string()])
+        .optional(),
+      polygon: z.string().optional(),
+      srid: z
+        .unknown()
+        .optional()
+        .transform((v) => (v !== undefined ? parseSpatialNumber(v) : 4326)),
+    }),
+  )
+  .transform((data) => {
+    let polygonWkt = data.polygon;
+    let coords = data.coordinates;
+    if (!polygonWkt && typeof coords === "string") {
+      const t = coords.trim();
+      if (t.startsWith("[") && t.endsWith("]")) {
+        try {
+          const parsed: unknown = JSON.parse(t);
+          if (Array.isArray(parsed)) coords = parsed;
+        } catch {
+          // Keep raw string for WKT validation below
+        }
+      }
+      if (typeof coords === "string") {
+        polygonWkt = coords;
+        coords = undefined;
+      }
+    }
+    return {
+      ...data,
+      coordinates: Array.isArray(coords) ? coords : undefined,
+      polygon: polygonWkt,
+    };
+  })
+  .refine((data) => data.coordinates ?? data.polygon, {
+    message: "Either coordinates or polygon WKT must be provided",
+  })
+  .refine(
+    (data) => {
+      if (Array.isArray(data.coordinates)) {
+        return validatePolygonRings(data.coordinates);
+      }
+      return data.polygon ? validatePolygonWktString(data.polygon) : true;
+    },
+    {
+      message:
+        "polygon WKT or coordinates must contain closed rings with at least 4 points each",
+    },
+  )
+  .refine(
+    (data) => {
+      if (data.srid !== 4326) return true;
+      if (Array.isArray(data.coordinates)) {
+        for (const ring of data.coordinates) {
+          for (const point of ring) {
+            if (point[0] !== undefined && (point[0] < -180 || point[0] > 180)) {
+              return false;
+            }
+            if (point[1] !== undefined && (point[1] < -90 || point[1] > 90)) {
+              return false;
+            }
+          }
+        }
+      } else if (data.polygon) {
+        return hasValidWgs84WktCoords(data.polygon);
+      }
+      return true;
+    },
+    {
+      message:
+        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+    },
+  )
+  .refine((data) => isValidSrid(data.srid), {
+    message: "srid must be a valid positive integer (0 to 4294967295)",
+  });
+
+export const IntersectionSchemaBase = z.object({
+  geometry1: z.unknown().optional().describe("First WKT geometry"),
+  geometry2: z.unknown().optional().describe("Second WKT geometry"),
+  geomColumn1: z.unknown().optional(),
+  geomColumn2: z.unknown().optional(),
+  "0": z.unknown().optional(),
+  "1": z.unknown().optional(),
+  srid: z.unknown().optional().describe("SRID (default: 0)"),
+});
+
+export const IntersectionSchema = z
+  .preprocess(
+    preprocessSpatialParams,
+    z
+      .object({
+        geometry1: z.string(),
+        geometry2: z.string(),
+        srid: z.unknown().optional(),
+      })
+      .transform((data) => ({
+        geometry1: data.geometry1,
+        geometry2: data.geometry2,
+        srid: data.srid !== undefined ? parseSpatialNumber(data.srid) : 0,
+      })),
+  )
+  .refine(
+    (data) => {
+      if (
+        data.geometry1.toUpperCase().includes("EMPTY") ||
+        data.geometry2.toUpperCase().includes("EMPTY")
+      ) {
+        return false;
+      }
+      return isValidWKT(data.geometry1) && isValidWKT(data.geometry2);
+    },
+    {
+      message:
+        "both geometries must be valid WKT strings (e.g. POINT(1 1)). EMPTY geometries are not supported.",
+    },
+  )
+  .refine((data) => isValidSrid(data.srid), {
+    message: "srid must be a valid positive integer (0 to 4294967295)",
+  })
+  .refine(
+    (data) =>
+      data.srid !== 4326 ||
+      (hasValidWgs84WktCoords(data.geometry1) &&
+        hasValidWgs84WktCoords(data.geometry2)),
+    {
+      message:
+        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+    },
+  );

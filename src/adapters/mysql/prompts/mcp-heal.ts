@@ -56,28 +56,23 @@ When an agent hallucinates CLI flags or usage patterns for standalone scripts or
 * **Actionable Errors:** Prefix CLI validation failures with \`🛠️ AUTONOMOUS HEALING: \` to prevent agent loop retries.
 
 ### Layer 6: Environment & Tooling Guardrails (The Meta-Trap)
-Agents often run into environment-level interceptors (like global PowerShell profiles or Git hooks) that throw hallucinatory errors.
+When healing around host or shell edge cases:
 
-* **Fragile Native Tools:** When attempting to heal global environment files, **DO NOT** use the agent-native \`replace_file_content\` tool on large code blocks, as it uses loose heuristics that can permanently butcher files. Use \`multi_replace_file_content\` for single lines, or a deterministic script.
-* **Native Tool Priority:** If you trigger a system interceptor for using shell commands like \`cat\`, \`grep\`, or \`ls\`, you MUST autonomously switch to native tools (\`view_file\`, \`grep_search\`, \`list_dir\`). DO NOT ask the user for help.
-* **Transient IDE Errors:** If shifting lines triggers IDE typing errors, ALWAYS verify with \`tsc --noEmit\` before refactoring, as it may just be a stale ESLint cache.
-* **Interceptor Awareness:** If an agent encounters a global interceptor that contradicts autonomous healing, that profile itself must be healed to instruct the agent to autonomously recover.
-* **Command Verification Trap (lib-agent-exec):** In PowerShell utilizing \`lib-agent-exec\` proxy functions, tools (\`git\`, \`bun\`, \`pnpm\`) exist as Aliases/Functions. DO NOT use \`Get-Command <tool> -CommandType Application\` as this explicitly filters out aliases. Use \`Get-Command <tool>\` without the filter.
-* **&& Pipeline Chaining:** PowerShell natively DOES NOT support \`&&\`. Always use \`;\` or route commands through \`agent-exec\` with \`target: "wsl2"\` if Unix pipelines are required.
-* **Coordinator Guidelines:** Halt execution immediately on \`FAILED_FILE_NOT_FOUND\` rather than retrying unknown paths. Use \`list_dir\` proactively.
-* **Audit Tool Payload Bloat:** The audit tool MUST receive at least one filter. If an agent hallucinates a blank audit call, the tool should reject it or the schema should enforce it.
+* **Native Tool Priority:** Prefer declared file reading/editing tools over ad-hoc shell string replacement for structural edits.
+* **Transient Type Errors:** Always verify with \`tsc --noEmit\` after refactoring imports or splits.
+* **Coordinator Guidelines:** Halt execution immediately on missing files rather than retrying unknown paths.
+* **Audit Tool Payload Bloat:** The audit tool MUST receive at least one filter. If an agent hallucinates a blank audit call, the tool should reject it via schema validation.
 
 ## 2. Phase 2: Implementation
 
 1. Update the necessary files (schemas, instructions, normalizers, aliases).
-2. Validate the integrity of your changes by running \`pnpm run check\` (linting, typechecking, E2E tests).
-3. **Agent-First Validation (CRITICAL):** Programmatic tests cannot verify if an AI agent is actually healed. You MUST verify the fix against an actual agent by running the usability coordinator workflows (\`test-server/test-usability/coordinator-workflow.md\`).
+2. Validate the integrity of your changes by running \`pnpm run lint\`, \`pnpm run typecheck\`, and \`pnpm run test\`.
+3. Verify the fix with targeted tests or Playwright E2E workflows.
 4. Commit the changes locally.
 
 ## 3. Review Important References
-- **CLI Wrapper Library (\`lib-agent-exec\`):** Load the \`lib-agent-exec\` skill for execution bridge boundaries and safety rules.
-- **MySQL Skill:** Load the \`/mysql\` skill for enterprise production rules, query safety, and schema configurations.
-- **MySQL MCP Skill:** Load the \`/mysql-mcp\` skill for architecture and tool usage.
+- **MySQL Skill:** Load the \`mysql\` skill for enterprise production rules, query safety, and schema configurations.
+- **MySQL MCP Skill:** Load the \`mysql-mcp\` skill for architecture and tool usage.
 `);
     },
   };

@@ -1,0 +1,196 @@
+/**
+ * mysql-mcp - JavaScript Comment Stripper
+ *
+ * Single-pass lexical scanner that strips JavaScript line and block comments
+ * while preserving string literals, regex literals, and template expressions.
+ */
+
+function copyQuotedLiteral(
+  source: string,
+  start: number,
+  quote: string,
+): { text: string; nextPos: number } {
+  let out = quote;
+  let i = start + 1;
+  while (i < source.length) {
+    const c = source[i] ?? "";
+    out += c;
+    i++;
+    if (c === "\\" && i < source.length) {
+      out += source[i] ?? "";
+      i++;
+      continue;
+    }
+    if (c === quote) {
+      break;
+    }
+  }
+  return { text: out, nextPos: i };
+}
+
+function copyTemplateBody(
+  source: string,
+  start: number,
+  braceDepthStack: number[],
+): { text: string; nextPos: number } {
+  let out = "";
+  let i = start;
+  while (i < source.length) {
+    const ch = source[i] ?? "";
+    if (ch === "\\") {
+      out += ch;
+      i++;
+      if (i < source.length) {
+        out += source[i] ?? "";
+        i++;
+      }
+      continue;
+    }
+    if (ch === "`") {
+      return { text: out + ch, nextPos: i + 1 };
+    }
+    if (ch === "$" && source[i + 1] === "{") {
+      braceDepthStack.push(1);
+      return { text: out + "${", nextPos: i + 2 };
+    }
+    out += ch;
+    i++;
+  }
+  return { text: out, nextPos: i };
+}
+
+function isRegexStart(preceding: string): boolean {
+  const trimmed = preceding.trimEnd();
+  if (trimmed === "") return true;
+  const last = trimmed[trimmed.length - 1] ?? "";
+  if ("([,{;:?!=&|^~+-*/%<>".includes(last)) {
+    return true;
+  }
+  return /(?:^|[^a-zA-Z0-9_$])(?:return|throw|case|in|of|typeof|void|delete|await|yield|else|do)$/.test(
+    trimmed,
+  );
+}
+
+function copyRegexLiteral(
+  source: string,
+  start: number,
+): { text: string; nextPos: number } {
+  let out = "/";
+  let i = start + 1;
+  let inClass = false;
+  while (i < source.length) {
+    const ch = source[i] ?? "";
+    out += ch;
+    i++;
+    if (ch === "\\" && i < source.length) {
+      out += source[i] ?? "";
+      i++;
+      continue;
+    }
+    if (ch === "[") {
+      inClass = true;
+      continue;
+    }
+    if (ch === "]") {
+      inClass = false;
+      continue;
+    }
+    if (ch === "/" && !inClass) {
+      while (i < source.length && /[a-zA-Z]/.test(source[i] ?? "")) {
+        out += source[i] ?? "";
+        i++;
+      }
+      break;
+    }
+    if (ch === "\n" || ch === "\r") break;
+  }
+  return { text: out, nextPos: i };
+}
+
+function advanceTemplateBrace(
+  source: string,
+  pos: number,
+  ch: string,
+  braceDepthStack: number[],
+): { text: string; nextPos: number } | null {
+  if (braceDepthStack.length === 0) return null;
+  const topIdx = braceDepthStack.length - 1;
+  const depth = braceDepthStack[topIdx] ?? 1;
+  if (ch === "{") {
+    braceDepthStack[topIdx] = depth + 1;
+    return { text: ch, nextPos: pos + 1 };
+  }
+  if (ch !== "}") return null;
+  if (depth > 1) {
+    braceDepthStack[topIdx] = depth - 1;
+    return { text: ch, nextPos: pos + 1 };
+  }
+  braceDepthStack.pop();
+  const res = copyTemplateBody(source, pos + 1, braceDepthStack);
+  return { text: ch + res.text, nextPos: res.nextPos };
+}
+
+function skipJsBlockComment(source: string, start: number): { text: string; nextPos: number } {
+  let out = "";
+  let i = start + 2;
+  while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
+    if (source[i] === "\n") out += "\n";
+    i++;
+  }
+  return { text: out + " ", nextPos: i + 2 };
+}
+
+/**
+ * Strip JavaScript block and line comments via a single-pass lexical scanner
+ * preserving string literals, regex literals, and `${...}` template expressions.
+ */
+export function stripJsCommentsPreserveStrings(source: string): string {
+  let out = "";
+  const len = source.length;
+  let i = 0;
+  const braceDepthStack: number[] = [];
+
+  while (i < len) {
+    const ch = source[i] ?? "";
+    const next = source[i + 1] ?? "";
+    const templateStep = advanceTemplateBrace(source, i, ch, braceDepthStack);
+    if (templateStep !== null) {
+      out += templateStep.text;
+      i = templateStep.nextPos;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const res = copyQuotedLiteral(source, i, ch);
+      out += res.text;
+      i = res.nextPos;
+      continue;
+    }
+    if (ch === "`") {
+      const res = copyTemplateBody(source, i + 1, braceDepthStack);
+      out += "`" + res.text;
+      i = res.nextPos;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const res = skipJsBlockComment(source, i);
+      out += res.text;
+      i = res.nextPos;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < len && source[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && isRegexStart(out)) {
+      const res = copyRegexLiteral(source, i);
+      out += res.text;
+      i = res.nextPos;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+
+  return out;
+}

@@ -290,6 +290,13 @@ export abstract class DatabaseAdapter extends EventEmitter {
   }
 
   /**
+   * Return the configured default database/schema name, if any.
+   */
+  getDefaultDatabase(): string | undefined {
+    return undefined;
+  }
+
+  /**
    * Create a request context for tool execution
    */
   createContext(

@@ -104,15 +104,108 @@ export const TOOL_GROUP_SCOPES: Record<ToolGroup, StandardScope> = {
  * Some tools in a group may require different scopes than the group default.
  */
 export const TOOL_SCOPE_OVERRIDES: Record<string, StandardScope> = {
-  // Read-only tools in the core group
+  // Core group (default: write)
   mysql_read_query: SCOPES.READ,
   mysql_list_tables: SCOPES.READ,
   mysql_describe_table: SCOPES.READ,
   mysql_get_indexes: SCOPES.READ,
   mysql_check_version: SCOPES.READ,
-
-  // Destructive tools in the core group
   mysql_drop_table: SCOPES.ADMIN,
+  mysql_enable_versioning: SCOPES.ADMIN,
+  mysql_disable_versioning: SCOPES.ADMIN,
+
+  // Admin group (default: admin)
+  mysql_check_table: SCOPES.READ,
+  mysql_append_insight: SCOPES.WRITE,
+
+  // Backup group (default: admin)
+  mysql_audit_list_backups: SCOPES.READ,
+  mysql_audit_diff_backup: SCOPES.READ,
+  mysql_export_table: SCOPES.READ,
+  mysql_import_data: SCOPES.WRITE,
+
+  // Replication group (default: admin; status tools are read-only)
+  mysql_master_status: SCOPES.READ,
+  mysql_slave_status: SCOPES.READ,
+  mysql_binlog_events: SCOPES.READ,
+  mysql_gtid_status: SCOPES.READ,
+  mysql_replication_lag: SCOPES.READ,
+
+  // Partitioning group (default: admin)
+  mysql_partition_info: SCOPES.READ,
+
+  // Shell group (default: admin)
+  mysqlsh_version: SCOPES.READ,
+  mysqlsh_check_upgrade: SCOPES.READ,
+  mysqlsh_import_table: SCOPES.WRITE,
+  mysqlsh_import_json: SCOPES.WRITE,
+
+  // Events group (default: admin)
+  mysql_event_list: SCOPES.READ,
+  mysql_event_status: SCOPES.READ,
+  mysql_scheduler_status: SCOPES.READ,
+
+  // Roles group (default: admin)
+  mysql_role_list: SCOPES.READ,
+  mysql_role_grants: SCOPES.READ,
+  mysql_user_roles: SCOPES.READ,
+
+  // Security group (default: admin)
+  mysql_security_firewall_status: SCOPES.READ,
+  mysql_security_mask_data: SCOPES.READ,
+  mysql_security_sensitive_tables: SCOPES.READ,
+  mysql_security_ssl_status: SCOPES.READ,
+  mysql_security_password_validate: SCOPES.READ,
+
+  // ProxySQL group (default: read)
+  proxysql_commands: SCOPES.ADMIN,
+
+  // JSON group (default: read)
+  mysql_json_set: SCOPES.WRITE,
+  mysql_json_insert: SCOPES.WRITE,
+  mysql_json_replace: SCOPES.WRITE,
+  mysql_json_remove: SCOPES.WRITE,
+  mysql_json_array_append: SCOPES.WRITE,
+  mysql_json_update: SCOPES.WRITE,
+
+  // Fulltext group (default: read)
+  mysql_fulltext_create: SCOPES.WRITE,
+  mysql_fulltext_drop: SCOPES.WRITE,
+
+  // Spatial group (default: read)
+  mysql_spatial_create_column: SCOPES.WRITE,
+  mysql_spatial_create_index: SCOPES.WRITE,
+
+  // Stats group (default: read)
+  mysql_stats_histogram: SCOPES.ADMIN,
+
+  // Schema group (default: read)
+  mysql_create_schema: SCOPES.ADMIN,
+  mysql_drop_schema: SCOPES.ADMIN,
+  mysql_create_trigger: SCOPES.WRITE,
+  mysql_drop_trigger: SCOPES.WRITE,
+  mysql_create_view: SCOPES.WRITE,
+  mysql_drop_view: SCOPES.WRITE,
+
+  // Docstore group (default: write)
+  mysql_doc_list_collections: SCOPES.READ,
+  mysql_doc_collection_info: SCOPES.READ,
+  mysql_doc_find: SCOPES.READ,
+  mysql_doc_drop_collection: SCOPES.ADMIN,
+
+  // Migration group (default: write)
+  mysql_migration_history: SCOPES.READ,
+  mysql_migration_status: SCOPES.READ,
+  mysql_migration_apply: SCOPES.ADMIN,
+  mysql_migration_rollback: SCOPES.ADMIN,
+
+  // Vector group (default: write)
+  mysql_vector_info: SCOPES.READ,
+  mysql_vector_stats: SCOPES.READ,
+  mysql_vector_search: SCOPES.READ,
+  mysql_vector_range_search: SCOPES.READ,
+  mysql_vector_hybrid_search: SCOPES.READ,
+  mysql_vector_get: SCOPES.READ,
 };
 
 // =============================================================================

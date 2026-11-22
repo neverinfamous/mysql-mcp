@@ -4,10 +4,213 @@ import { isInitializeRequest } from "@modelcontextprotocol/server";
 import type { Transport } from "@modelcontextprotocol/server";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import type { AuthenticatedContext } from "../../../auth/middleware.js";
-import { readBody } from "../security.js";
+import { runWithAuthContext } from "../../../auth/auth-context.js";
+import { logger } from "../../../utils/logger.js";
+import { PayloadTooLargeError, readBody } from "../security.js";
 import { SESSION_ABSOLUTE_TTL_MS } from "../types.js";
 import type { SessionManager } from "../session-manager.js";
 import { checkToolScope } from "./utils.js";
+
+/** Optional hooks and limits for streamable/stateless HTTP handling */
+export interface StreamableRequestOptions {
+  maxBodySize?: number;
+  defaultDatabase?: string;
+  onSessionClose?: (sessionId: string) => void;
+}
+
+function writeJsonRpcError(
+  res: ServerResponse,
+  status: number,
+  code: number,
+  message: string,
+): void {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: { code, message },
+      id: null,
+    }),
+  );
+}
+
+function runWithOptionalAuth<T>(
+  authContext: AuthenticatedContext | undefined,
+  fn: () => Promise<T>,
+): Promise<T> {
+  if (authContext !== undefined) {
+    return runWithAuthContext(authContext, fn);
+  }
+  return fn();
+}
+
+async function parseJsonBodyOrRespond(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBodySize?: number,
+): Promise<{ ok: true; body: unknown } | { ok: false }> {
+  try {
+    const body = await readBody(req, maxBodySize);
+    return { ok: true, body };
+  } catch (err: unknown) {
+    if (err instanceof PayloadTooLargeError) {
+      writeJsonRpcError(res, 413, -32000, "Payload Too Large");
+      return { ok: false };
+    }
+    writeJsonRpcError(res, 400, -32700, "Parse error: Invalid JSON");
+    return { ok: false };
+  }
+}
+
+function handleStreamableDelete(
+  res: ServerResponse,
+  sessionManager: SessionManager,
+  sessionId: string | undefined,
+  onSessionClose?: (sessionId: string) => void,
+): void {
+  if (sessionId !== undefined && sessionId !== "") {
+    if (sessionManager.get(sessionId)) {
+      void sessionManager.close(sessionId);
+      onSessionClose?.(sessionId);
+    }
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  writeJsonRpcError(
+    res,
+    400,
+    -32000,
+    "Bad Request: No valid session ID provided",
+  );
+}
+
+async function dispatchToSessionTransport(
+  req: IncomingMessage,
+  res: ServerResponse,
+  sessionManager: SessionManager,
+  sessionId: string,
+  authContext?: AuthenticatedContext,
+  body?: unknown,
+): Promise<void> {
+  const session = sessionManager.get(sessionId);
+  if (!session) {
+    writeJsonRpcError(
+      res,
+      400,
+      -32000,
+      "Bad Request: Session not found or invalid session ID",
+    );
+    return;
+  }
+  if (!(session.transport instanceof NodeStreamableHTTPServerTransport)) {
+    writeJsonRpcError(
+      res,
+      400,
+      -32000,
+      "Bad Request: Session exists but uses a different transport protocol",
+    );
+    return;
+  }
+  if (Date.now() - session.createdAt > SESSION_ABSOLUTE_TTL_MS) {
+    writeJsonRpcError(
+      res,
+      401,
+      -32000,
+      "Unauthorized: Session absolute TTL expired",
+    );
+    return;
+  }
+  sessionManager.touch(sessionId);
+  sessionManager.incrementInFlight(sessionId);
+  try {
+    await runWithOptionalAuth(authContext, () =>
+      body !== undefined
+        ? session.transport.handleRequest(req, res, body)
+        : session.transport.handleRequest(req, res),
+    );
+  } finally {
+    sessionManager.decrementInFlight(sessionId);
+    sessionManager.touch(sessionId);
+  }
+}
+
+async function handleInitializePost(
+  req: IncomingMessage,
+  res: ServerResponse,
+  sessionManager: SessionManager,
+  body: unknown,
+  authContext?: AuthenticatedContext,
+  onConnect?: (transport: Transport) => void | Promise<void>,
+  onSessionClose?: (sessionId: string) => void,
+): Promise<void> {
+  const generatedSessionId = randomUUID();
+  const newTransport = new NodeStreamableHTTPServerTransport({
+    sessionIdGenerator: () => generatedSessionId,
+  });
+  sessionManager.register(generatedSessionId, newTransport);
+
+  newTransport.onclose = () => {
+    const sid = newTransport.sessionId ?? generatedSessionId;
+    if (sid && sessionManager.get(sid)) {
+      void sessionManager.close(sid);
+    }
+    if (sid) {
+      onSessionClose?.(sid);
+    }
+  };
+
+  if (onConnect) {
+    await onConnect(newTransport);
+  }
+
+  res.setHeader("Mcp-Session-Id", generatedSessionId);
+  sessionManager.incrementInFlight(generatedSessionId);
+
+  try {
+    await runWithOptionalAuth(authContext, () =>
+      newTransport.handleRequest(req, res, body),
+    );
+  } finally {
+    sessionManager.decrementInFlight(generatedSessionId);
+    sessionManager.touch(generatedSessionId);
+  }
+}
+
+async function handleStreamablePost(
+  req: IncomingMessage,
+  res: ServerResponse,
+  sessionManager: SessionManager,
+  sessionId: string | undefined,
+  authContext: AuthenticatedContext | undefined,
+  onConnect: ((transport: Transport) => void | Promise<void>) | undefined,
+  options: StreamableRequestOptions | undefined,
+): Promise<void> {
+  const parsed = await parseJsonBodyOrRespond(req, res, options?.maxBodySize);
+  if (!parsed.ok) return;
+  const body = parsed.body;
+
+  if (
+    authContext !== undefined &&
+    !checkToolScope(body, authContext, res, options?.defaultDatabase)
+  ) {
+    return;
+  }
+
+  if (sessionId !== undefined && sessionId !== "") {
+    await dispatchToSessionTransport(req, res, sessionManager, sessionId, authContext, body);
+    return;
+  }
+
+  if (!sessionId && isInitializeRequest(body)) {
+    await handleInitializePost(
+      req, res, sessionManager, body, authContext, onConnect, options?.onSessionClose,
+    );
+    return;
+  }
+
+  writeJsonRpcError(res, 400, -32000, "Bad Request: No valid session ID provided");
+}
 
 /**
  * Handle streamable HTTP requests (Protocol 2025-03-26)
@@ -18,212 +221,26 @@ export async function handleStreamableRequest(
   sessionManager: SessionManager,
   authContext?: AuthenticatedContext,
   onConnect?: (transport: Transport) => void | Promise<void>,
+  options?: StreamableRequestOptions,
 ): Promise<void> {
   const sessionId = req.headers["mcp-session-id"] as string | undefined;
 
   if (req.method === "DELETE") {
-    if (sessionId) {
-      if (sessionManager.get(sessionId)) {
-        void sessionManager.close(sessionId);
-      }
-      res.writeHead(204);
-      res.end();
-    } else {
-      res.writeHead(400, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          error: { code: -32000, message: "Bad Request: No valid session ID provided" },
-          id: null,
-        }),
-      );
-    }
+    handleStreamableDelete(res, sessionManager, sessionId, options?.onSessionClose);
     return;
   }
 
-  if (req.method !== "POST") {
-    if (sessionId) {
-      const session = sessionManager.get(sessionId);
-      if (!session) {
-        res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            error: {
-              code: -32000,
-              message: "Bad Request: Session not found or invalid session ID",
-            },
-            id: null,
-          }),
-        );
-        return;
-      }
-      if (session.transport instanceof NodeStreamableHTTPServerTransport) {
-        if (Date.now() - session.createdAt > SESSION_ABSOLUTE_TTL_MS) {
-          res.writeHead(401, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              jsonrpc: "2.0",
-              error: { code: -32000, message: "Unauthorized: Session absolute TTL expired" },
-              id: null,
-            }),
-          );
-          return;
-        }
-        sessionManager.touch(sessionId);
-        sessionManager.incrementInFlight(sessionId);
-        try {
-          await session.transport.handleRequest(req, res);
-        } finally {
-          sessionManager.decrementInFlight(sessionId);
-          sessionManager.touch(sessionId);
-        }
-        return;
-      }
-      
-      res.writeHead(400, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          error: {
-            code: -32000,
-            message:
-              "Bad Request: Session exists but uses a different transport protocol",
-          },
-          id: null,
-        }),
-      );
-      return;
-    }
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: {
-          code: -32000,
-          message: "Bad Request: No valid session ID provided",
-        },
-        id: null,
-      }),
-    );
+  if (req.method === "POST") {
+    await handleStreamablePost(req, res, sessionManager, sessionId, authContext, onConnect, options);
     return;
   }
 
-  let body: unknown;
-  try {
-    body = await readBody(req);
-  } catch {
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32700, message: "Parse error: Invalid JSON" },
-        id: null,
-      }),
-    );
+  if (sessionId !== undefined && sessionId !== "") {
+    await dispatchToSessionTransport(req, res, sessionManager, sessionId, authContext);
     return;
   }
 
-  if (authContext && !checkToolScope(body, authContext, res)) {
-    return;
-  }
-
-  if (sessionId) {
-    const session = sessionManager.get(sessionId);
-    if (!session) {
-      res.writeHead(400, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          error: {
-            code: -32000,
-            message: "Bad Request: Session not found or invalid session ID",
-          },
-          id: null,
-        }),
-      );
-      return;
-    }
-    
-    if (session.transport instanceof NodeStreamableHTTPServerTransport) {
-      if (Date.now() - session.createdAt > SESSION_ABSOLUTE_TTL_MS) {
-        res.writeHead(401, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            error: { code: -32000, message: "Unauthorized: Session absolute TTL expired" },
-            id: null,
-          }),
-        );
-        return;
-      }
-      sessionManager.touch(sessionId);
-      sessionManager.incrementInFlight(sessionId);
-      try {
-        await session.transport.handleRequest(req, res, body);
-      } finally {
-        sessionManager.decrementInFlight(sessionId);
-        sessionManager.touch(sessionId);
-      }
-      return;
-    }
-    
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: {
-          code: -32000,
-          message:
-            "Bad Request: Session exists but uses a different transport protocol",
-        },
-        id: null,
-      }),
-    );
-    return;
-  }
-
-  if (!sessionId && isInitializeRequest(body)) {
-    const generatedSessionId = randomUUID();
-    const newTransport = new NodeStreamableHTTPServerTransport({
-      sessionIdGenerator: () => generatedSessionId,
-    });
-    sessionManager.register(generatedSessionId, newTransport);
-
-    newTransport.onclose = () => {
-      const sid = newTransport.sessionId ?? generatedSessionId;
-      if (sid && sessionManager.get(sid)) {
-        void sessionManager.close(sid);
-      }
-    };
-
-    if (onConnect) {
-      await onConnect(newTransport);
-    }
-
-    res.setHeader("Mcp-Session-Id", generatedSessionId);
-    sessionManager.incrementInFlight(generatedSessionId);
-    
-    try {
-      await newTransport.handleRequest(req, res, body);
-    } finally {
-      sessionManager.decrementInFlight(generatedSessionId);
-      sessionManager.touch(generatedSessionId);
-    }
-    return;
-  }
-
-  res.writeHead(400, { "Content-Type": "application/json" });
-  res.end(
-    JSON.stringify({
-      jsonrpc: "2.0",
-      error: {
-        code: -32000,
-        message: "Bad Request: No valid session ID provided",
-      },
-      id: null,
-    }),
-  );
+  writeJsonRpcError(res, 400, -32000, "Bad Request: No valid session ID provided");
 }
 
 /**
@@ -234,6 +251,7 @@ export async function handleStatelessRequest(
   res: ServerResponse,
   authContext?: AuthenticatedContext,
   onConnect?: (transport: Transport) => void | Promise<void>,
+  options?: StreamableRequestOptions,
 ): Promise<void> {
   if (req.method === "GET") {
     res.writeHead(405, { "Content-Type": "application/json" });
@@ -259,22 +277,16 @@ export async function handleStatelessRequest(
     return;
   }
 
-  let body: unknown;
-  try {
-    body = await readBody(req);
-  } catch {
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32700, message: "Parse error: Invalid JSON" },
-        id: null,
-      }),
-    );
+  const parsed = await parseJsonBodyOrRespond(req, res, options?.maxBodySize);
+  if (!parsed.ok) {
     return;
   }
+  const body = parsed.body;
 
-  if (authContext && !checkToolScope(body, authContext, res)) {
+  if (
+    authContext !== undefined &&
+    !checkToolScope(body, authContext, res, options?.defaultDatabase)
+  ) {
     return;
   }
 
@@ -285,10 +297,20 @@ export async function handleStatelessRequest(
   }
 
   try {
-    await transport.handleRequest(req, res, body);
-  } catch {
-    // Ignore transport closure errors
+    await runWithOptionalAuth(authContext, () =>
+      transport.handleRequest(req, res, body),
+    );
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.error("Stateless transport error", {
+      module: "TRANSPORT",
+      operation: "stateless-request",
+      error: message,
+    });
+    if (!res.headersSent) {
+      writeJsonRpcError(res, 500, -32603, "Internal server error");
+    }
+  } finally {
+    await transport.close();
   }
-  
-  await transport.close();
 }

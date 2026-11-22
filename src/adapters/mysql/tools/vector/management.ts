@@ -126,13 +126,14 @@ export function createVectorCreateIndexTool(adapter: MySQLAdapter): ToolDefiniti
         `;
 
         await adapter.executeQuery(query);
+        adapter.clearSchemaCache();
 
         return withTokenEstimate({
           success: true,
           data: {
             created: true,
             table: validated.table,
-            column: validated.column,
+            column: targetColumn,
             indexName
           }
         });

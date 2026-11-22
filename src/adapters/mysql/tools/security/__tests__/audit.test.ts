@@ -188,7 +188,7 @@ describe("Security Audit Tools", () => {
       );
     });
 
-    it("should handle error when checking audit log", async () => {
+    it("should handle access denied error when checking audit log", async () => {
       mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = createSecurityAuditTool(
@@ -196,11 +196,13 @@ describe("Security Audit Tools", () => {
       );
       const result = (await tool.handler({ user: "test" }, mockContext)) as {
         success: boolean;
+        code: string;
         error: string;
       };
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("is not installed or enabled");
+      expect(result.code).toBe("AUTHORIZATION_ERROR");
+      expect(result.error).toContain("Access denied");
     });
 
     it("should not include duplicated message field in error response", async () => {

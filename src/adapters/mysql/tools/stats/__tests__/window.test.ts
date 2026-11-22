@@ -20,7 +20,7 @@ describe("Window Function Tools", () => {
     mockAdapter = createMockMySQLAdapter();
     mockContext = createMockRequestContext();
 
-    mockAdapter.executeQuery.mockImplementation(async () => {
+    mockAdapter.executeReadQuery.mockImplementation(async () => {
       return createMockQueryResult([
         {
           id: 1,
@@ -51,7 +51,7 @@ describe("Window Function Tools", () => {
 
       expect((result as Record<string, unknown>).success).toBe(true);
 
-      const sql = mockAdapter.executeQuery.mock.calls[0]?.[0];
+      const sql = mockAdapter.executeReadQuery.mock.calls[0]?.[0];
       expect(sql).toContain("ROW_NUMBER() OVER( ORDER BY score DESC)");
     });
 
@@ -74,7 +74,7 @@ describe("Window Function Tools", () => {
     });
 
     it("should handle table not found error", async () => {
-      mockAdapter.executeQuery.mockRejectedValueOnce(
+      mockAdapter.executeReadQuery.mockRejectedValueOnce(
         new Error("Table 'unknown' does not exist"),
       );
       const result = await tool.handler(
@@ -101,7 +101,7 @@ describe("Window Function Tools", () => {
 
       expect((result as Record<string, unknown>).success).toBe(true);
 
-      const sql = mockAdapter.executeQuery.mock.calls[0]?.[0];
+      const sql = mockAdapter.executeReadQuery.mock.calls[0]?.[0];
       expect(sql).toContain("DENSE_RANK() OVER( ORDER BY score DESC)");
     });
   });
@@ -126,7 +126,7 @@ describe("Window Function Tools", () => {
 
       expect((result as Record<string, unknown>).success).toBe(true);
 
-      const sql = mockAdapter.executeQuery.mock.calls[0]?.[0];
+      const sql = mockAdapter.executeReadQuery.mock.calls[0]?.[0];
       expect(sql).toContain("LAG(`amount`, 2) OVER( ORDER BY date)");
     });
 
@@ -144,7 +144,7 @@ describe("Window Function Tools", () => {
     });
 
     it("should handle unknown column error", async () => {
-      mockAdapter.executeQuery.mockRejectedValueOnce(
+      mockAdapter.executeReadQuery.mockRejectedValueOnce(
         new Error("Unknown column 'missing_col'"),
       );
       const result = await tool.handler(
@@ -179,7 +179,7 @@ describe("Window Function Tools", () => {
 
       expect((result as Record<string, unknown>).success).toBe(true);
 
-      const sql = mockAdapter.executeQuery.mock.calls[0]?.[0];
+      const sql = mockAdapter.executeReadQuery.mock.calls[0]?.[0];
       expect(sql).toContain(
         "SUM(`amount`) OVER( ORDER BY date ROWS UNBOUNDED PRECEDING)",
       );
@@ -201,7 +201,7 @@ describe("Window Function Tools", () => {
 
       expect((result as Record<string, unknown>).success).toBe(true);
 
-      const sql = mockAdapter.executeQuery.mock.calls[0]?.[0];
+      const sql = mockAdapter.executeReadQuery.mock.calls[0]?.[0];
       expect(sql).toContain(
         "AVG(`amount`) OVER( ORDER BY date ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)",
       );
@@ -223,7 +223,7 @@ describe("Window Function Tools", () => {
 
       expect((result as Record<string, unknown>).success).toBe(true);
 
-      const sql = mockAdapter.executeQuery.mock.calls[0]?.[0];
+      const sql = mockAdapter.executeReadQuery.mock.calls[0]?.[0];
       expect(sql).toContain("NTILE(4) OVER( ORDER BY score DESC)");
     });
   });

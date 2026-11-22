@@ -39,7 +39,7 @@ Error logic leverages the `MySQLMcpError` hierarchy (multiple distinct categorie
 
 - ✅ **Zod schemas** — Validate all tool inputs at tool boundaries before database operations
 - ✅ **Parameterized queries** — Use parameterized queries throughout — never string interpolation
-- ✅ **Audit filters required** — Audit log queries must provide at least one filter to prevent mass data extraction
+- ✅ **Audit filters required** — `mysql_security_audit` requires at least one non-empty filter (`user`, `eventType`, or `startTime`) to prevent unbounded log scans and mass data extraction
 - ✅ **Data masking aliases** — Validate aliases strictly at the MCP boundary to prevent evasion
 - ✅ **Identifier sanitization** — Validate table, column, schema, and index names against injection
 
@@ -48,9 +48,9 @@ Error logic leverages the `MySQLMcpError` hierarchy (multiple distinct categorie
 A dedicated security sandbox strictly confines all file I/O operations exposed by the server. This includes MySQL Shell operations and Audit Subsystem snapshots.
 
 - ✅ **`ALLOWED_IO_ROOTS` Enforcement** — operations must target absolute paths within administrator-configured directories. HTTP transports hard-fail on startup if omitted.
-- ✅ **Path Traversal Prevention** — blocks traversal sequences (`..`), null bytes, and query parameters.
+- ✅ **Path Traversal Prevention** — blocks traversal sequences (`..`), null bytes, URL query parameters, and Windows Alternate Data Streams (`:`).
 - ✅ **Symlink Awareness** — resolves and asserts `realpath` to prevent escaping the sandbox via symlink targets.
-- ✅ **Hidden Files Protection** — rejects dotfiles and hidden directories unless explicitly authorized.
+- ✅ **Hidden Files Protection** — rejects dotfiles and hidden directory segments (`/.git/...`, `/.ssh/...`, etc.) throughout the path unless explicitly authorized.
 - ✅ **Drive Letter Validation** — cross-platform compatible with strict Windows drive letter and UNC path checking.
 
 ## 🧪 Isolate Threats in Code Mode Sandbox
@@ -72,8 +72,8 @@ Code Mode executes user-provided JavaScript in a hardened `isolated-vm` sandbox.
 ### Protect the Runtime
 
 - ✅ **RPC Quotas** — caps RPC API calls per execution (1,000 calls) to prevent unbounded host flooding.
-- ✅ **Execution timeout** — enforces wall-clock and isolate timeouts to prevent resource exhaustion (configurable via `timeout`).
-- ✅ **Egress boundary enforcement** — caps serialized result payloads and redacts sensitive preview tokens.
+- ✅ **Execution timeout** — clamps `timeout` (`1..30000` ms) and unconditionally calls `isolate.dispose()` on timeout to prevent unbounded isolate leaks.
+- ✅ **Egress boundary enforcement** — caps serialized result payloads and `console.log` host-heap buffers (`maxResultSize`) while redacting sensitive tokens in outputs and error messages.
 - ✅ **Rate limiting** — enforces per-client rate limits (`CODEMODE_RATE_LIMIT_MAX`), backed by Redis with automatic in-memory fallback.
 - ✅ **Fail-closed readonly enforcement & adapter barrier** — when `readonly: true` (or `readOnly: true` / `read_only: true` with fail-safe OR semantics), write methods are derived dynamically from `readOnlyHint !== true` across all canonical methods, `METHOD_ALIASES`, `versioning`, and top-level bindings (verified by a fail-closed function-reference sweep), backed by an independent execution-scoped `AsyncLocalStorage` write barrier in `QueryExecutor` and `TransactionManager`.
 - ✅ **Host process protection** — sandbox execution errors and exit shims return structured execution errors and can never invoke `process.exit()` on the host MCP server.
@@ -87,7 +87,7 @@ When running in HTTP mode (`--transport http`), the following security measures 
 
 ### Add Security Headers
 
-- ✅ **DNS Rebinding Protection** — `validateHostHeader()` strictly validates `Host` headers
+- ✅ **DNS Rebinding Protection** — `validateHostHeader()` is actively enforced on incoming HTTP requests
 - ✅ **X-Content-Type-Options: nosniff** — prevents MIME sniffing
 - ✅ **X-Frame-Options: DENY** — prevents clickjacking
 - ✅ **Content-Security-Policy: default-src 'none'; frame-ancestors 'none'** — prevents XSS and framing
@@ -102,7 +102,7 @@ When running in HTTP mode (`--transport http`), the following security measures 
 
 ### Configure CORS
 
-- ✅ **Origin whitelist** with `Vary: Origin` header for caching
+- ✅ **Origin whitelist (fail-closed default `[]`)** — default `corsOrigins` is `[]` (no wildcard `*`), with `Vary: Origin` header for caching
 - ✅ **Optional credentials support** (`corsAllowCredentials`)
 - ✅ **MCP-specific headers** allowed (`X-Session-ID`, `mcp-session-id`)
 
@@ -117,7 +117,7 @@ When running in HTTP mode (`--transport http`), the following security measures 
 
 ### Restrict Request Limits
 
-- ✅ **Memory Exhaustion Protection** — Strict request bounds prevent memory exhaustion DoS
+- ✅ **Memory Exhaustion Protection** — Streaming `maxBodySize` limits protect both Content-Length and chunked HTTP requests against memory exhaustion DoS
 
 ## 🔑 Control Access via OAuth 2.1 & Bearer Tokens
 
@@ -127,9 +127,9 @@ The server supports full OAuth 2.1 for production multi-tenant deployments. **Th
 - ✅ **RFC 8414** Authorization Server Discovery with caching
 - ✅ **RFC 7591** OAuth 2.1 Dynamic Client Registration
 - ✅ **JWT validation** with JWKS support (TTL: 1 hour)
-- ✅ **MySQL-specific scopes**: `read`, `write`, `admin`, `full`, `db:{name}`, `table:{db}:{table}`
-- ✅ **Per-tool scope enforcement** via `AsyncLocalStorage` context threading
-- ✅ **Bearer Token Auth**: Use `MCP_AUTH_TOKEN` for straightforward token authentication to avoid OAuth overhead.
+- ✅ **MySQL-specific scopes**: `read`, `write`, `admin`, `full`, with runtime `db:{name}` (`hasDatabaseScope`) and `table:{db}:{table}` (`hasTableScope`) enforcement
+- ✅ **Per-tool & batch scope enforcement** — `scope-map.ts` derives tool scopes from `ToolDefinition.requiredScopes` (fail-closed default for unknown tools), enforces JSON-RPC 2.0 batch-array `tools/call` items (`Array.isArray(body)`), and propagates live auth claims via `runWithAuthContext`
+- ✅ **Bearer Token Auth**: Use `MCP_AUTH_TOKEN` with constant-time `timingSafeEqual` comparison executed after rate limiting.
 
 > **⚠️ HTTP without Authentication:** Exposing HTTP transport without authentication grants unrestricted access to all clients.
 
@@ -179,12 +179,12 @@ docker run -i --memory=1g --cpus=1 -v ./data:/app/data:rw -e ALLOWED_IO_ROOTS=/a
 
 ### Redact Credentials
 
-- ✅ **Redact Sensitive Fields** — The `--audit-redact` flag redacts sensitive data in logs.
+- ✅ **Redact Sensitive Fields** — Both `Logger` and `AuditLogger` (`--audit-redact`) redact sensitive credentials across args, errors, user identifiers, and headers.
 - ✅ **Recursive sanitization** for nested objects
 
 ### Prevent Log Injection
 
-- ✅ **Control character sanitization** (ASCII 0x00-0x1F except tab/newline, 0x7F, C1 characters)
+- ✅ **Control character sanitization** — Both `Logger` and `AuditLogger` strip C0/C1 control characters and escape sequences across logged entries.
 - ✅ **Prevents log forging** and escape sequence attacks
 
 ## 🔄 Automate Security in CI/CD Pipelines

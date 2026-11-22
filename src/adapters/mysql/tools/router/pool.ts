@@ -5,7 +5,7 @@ import {
   ConnectionPoolNameInputSchemaBase,
   RouterPoolStatusOutputSchema,
 } from "../../schemas/router.js";
-import { safeRouterFetch } from "./utils.js";
+import { safeRouterFetch, validateRouterSegment } from "./utils.js";
 
 export function createRouterPoolStatusTool(): ToolDefinition {
   return {
@@ -27,6 +27,7 @@ export function createRouterPoolStatusTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { poolName } = ConnectionPoolNameInputSchema.parse(params);
+        validateRouterSegment(poolName, "poolName");
         const result = await safeRouterFetch(
           `/connection_pool/${encodeURIComponent(poolName)}/status`,
         );

@@ -61,7 +61,27 @@ describe("Vector Tools", () => {
       return { rows: [] };
     });
 
-    adapter.executeReadQuery.mockImplementation(async (_query: string) => {
+    adapter.executeReadQuery.mockImplementation(async (query: string) => {
+      if (query.includes("@@version") || query.includes("SHOW VARIABLES LIKE 'version'")) {
+        return { rows: [{ "@@version": "9.1.0", Value: "9.1.0" }] };
+      }
+      if (query.includes("SHOW COLUMNS")) {
+        return { rows: [
+          { Field: "vec", Type: "vector(1536)", Null: "YES", Default: null, Extra: "" }
+        ] };
+      }
+      if (query.includes("count(*)") || query.includes("COUNT(*)")) {
+        return { rows: [{ total_rows: 10, non_null_count: 8, null_count: 2, min_dimensions: 1536, max_dimensions: 1536 }] };
+      }
+      if (query.includes("VECTOR_TO_STRING")) {
+        return { rows: [{ vector_str: "[0.1, 0.2]", id: 1 }] };
+      }
+      if (query.includes("distance") || query.includes("DISTANCE") || query.includes("VECTOR_DISTANCE")) {
+        return { rows: [{ id: 1, distance: 0.1 }] };
+      }
+      if (query.includes("SELECT") && query.includes("FROM")) {
+        return { rows: [{ id: 1, distance: 0.1 }] };
+      }
       return { rows: [] };
     });
 

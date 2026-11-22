@@ -43,13 +43,11 @@ export function handleRootInfo(res: ServerResponse): void {
   res.end(
     JSON.stringify({
       name: "mysql-mcp",
-      description: "MySQL MCP Server with dual HTTP transport",
+      description: "MySQL MCP Server with Streamable HTTP transport",
       endpoints: {
         "POST /mcp": "JSON-RPC requests (Streamable HTTP, MCP 2025-03-26)",
         "GET /mcp": "SSE stream for server-to-client notifications",
         "DELETE /mcp": "Session termination",
-        "GET /sse": "Legacy SSE connection (MCP 2024-11-05)",
-        "POST /messages": "Legacy SSE message endpoint",
         "GET /health": "Health check",
       },
       documentation: "https://github.com/neverinfamous/mysql-mcp",

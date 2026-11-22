@@ -107,14 +107,15 @@ describe("Security Tools", () => {
       );
     });
 
-    it("should include error field in access-denied response", async () => {
+    it("should return authorization error for access-denied response", async () => {
       mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = tools.find((t) => t.name === "mysql_security_audit");
       const result = (await tool?.handler({ user: "root" }, mockContext));
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("is not installed or enabled");
+      expect(result.code).toBe("AUTHORIZATION_ERROR");
+      expect(result.error).toContain("Access denied");
     });
   });
 
@@ -163,7 +164,7 @@ describe("Security Tools", () => {
       expect(call).toContain("MODE = ?");
     });
 
-    it("should handle firewall tables access error", async () => {
+    it("should handle firewall tables access denied error", async () => {
       mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = tools.find(
@@ -172,7 +173,8 @@ describe("Security Tools", () => {
       const result = (await tool?.handler({}, mockContext));
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("is not installed or enabled");
+      expect(result.code).toBe("AUTHORIZATION_ERROR");
+      expect(result.error).toContain("Access denied");
     });
   });
 
@@ -299,10 +301,21 @@ describe("Security Tools", () => {
       expect(result.data.masked).toBe("1234-****-****-3456");
     });
 
+    it("should omit original by default when masking", async () => {
+      const tool = tools.find((t) => t.name === "mysql_security_mask_data");
+      const result = await tool?.handler(
+        { value: "123", type: "credit_card" },
+        mockContext,
+      );
+
+      expect(result.data.original).toBeUndefined();
+      expect(result.data.masked).toBe("***");
+    });
+
     it("should fully mask short credit card values with warning", async () => {
       const tool = tools.find((t) => t.name === "mysql_security_mask_data");
       const result = (await tool?.handler(
-        { value: "123", type: "credit_card" },
+        { value: "123", type: "credit_card", includeOriginal: true },
         mockContext,
       ));
 
@@ -315,7 +328,7 @@ describe("Security Tools", () => {
     it("should fully mask 8-digit credit card values with warning", async () => {
       const tool = tools.find((t) => t.name === "mysql_security_mask_data");
       const result = (await tool?.handler(
-        { value: "12345678", type: "credit_card" },
+        { value: "12345678", type: "credit_card", includeOriginal: true },
         mockContext,
       ));
 
@@ -328,7 +341,7 @@ describe("Security Tools", () => {
     it("should return warning when partial masking is ineffective", async () => {
       const tool = tools.find((t) => t.name === "mysql_security_mask_data");
       const result = (await tool?.handler(
-        { value: "AB", type: "partial", keepFirst: 5, keepLast: 5 },
+        { value: "AB", type: "partial", keepFirst: 5, keepLast: 5, includeOriginal: true },
         mockContext,
       ));
 
@@ -341,7 +354,7 @@ describe("Security Tools", () => {
     it("should return warning for empty string partial masking", async () => {
       const tool = tools.find((t) => t.name === "mysql_security_mask_data");
       const result = (await tool?.handler(
-        { value: "", type: "partial", keepFirst: 0, keepLast: 0 },
+        { value: "", type: "partial", keepFirst: 0, keepLast: 0, includeOriginal: true },
         mockContext,
       ));
 

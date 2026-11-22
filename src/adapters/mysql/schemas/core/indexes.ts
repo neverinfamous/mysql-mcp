@@ -1,0 +1,175 @@
+import { z } from "zod";
+import { BaseOutputSchema } from "../output-schemas.js";
+import {
+  preprocessIndexParams,
+  preprocessTableParams,
+} from "../preprocess-utils.js";
+
+// --- CreateIndex ---
+
+export const CreateIndexSchemaBase = z.object({
+  name: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Index name"),
+  indexName: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for name"),
+  index_name: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for name"),
+  table: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Table name"),
+  tableName: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for table"),
+  tbl: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for table"),
+  table_name: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for table"),
+  columns: z
+    .union([z.array(z.unknown()), z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe(
+      "Columns to index. Anti-Hallucination Hint: Must be an array of strings (e.g. ['id', 'status']), not a single string or an array of objects.",
+    ),
+  column: z
+    .union([z.array(z.unknown()), z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for columns"),
+  unique: z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .default(false)
+    .describe("Create unique index"),
+  type: z
+    .preprocess(
+      (val) => (typeof val === "string" ? val.toUpperCase() : val),
+      z.enum(["BTREE", "HASH", "FULLTEXT", "SPATIAL"]),
+    )
+    .optional()
+    .describe("Index type"),
+  indexType: z
+    .preprocess(
+      (val) => (typeof val === "string" ? val.toUpperCase() : val),
+      z.enum(["BTREE", "HASH", "FULLTEXT", "SPATIAL"]),
+    )
+    .optional()
+    .describe("Alias for type"),
+  ifNotExists: z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .default(false)
+    .describe("Add IF NOT EXISTS clause"),
+});
+
+export const CreateIndexSchema = z
+  .preprocess(preprocessIndexParams, CreateIndexSchemaBase)
+  .transform((data) => ({
+    name:
+      (data.name as string | undefined) ??
+      (data.indexName as string | undefined) ??
+      (data.index_name as string | undefined),
+    table:
+      (data.table as string | undefined) ??
+      (data.tableName as string | undefined) ??
+      (data.tbl as string | undefined) ??
+      (data.table_name as string | undefined) ??
+      "",
+    columns: Array.isArray(data.columns)
+      ? (data.columns as string[])
+      : typeof data.columns === "string"
+        ? [data.columns]
+        : undefined,
+    unique:
+      typeof data.unique === "string"
+        ? data.unique.toLowerCase() === "true"
+        : (data.unique ?? undefined),
+    type: data.type ?? data.indexType,
+    ifNotExists:
+      typeof data.ifNotExists === "string"
+        ? data.ifNotExists.toLowerCase() === "true"
+        : (data.ifNotExists ?? undefined),
+  }))
+  .refine((data) => data.name !== undefined && data.name !== "", {
+    message: "name (or indexName alias) is required",
+  })
+  .refine((data) => data.table !== "", {
+    message: "table (or tableName alias) is required",
+  })
+  .refine((data) => data.columns !== undefined && data.columns.length > 0, {
+    message: "columns array is required and must not be empty",
+  })
+  .refine(
+    (data) => !(data.unique && (data.type === "FULLTEXT" || data.type === "SPATIAL")),
+    { message: "FULLTEXT and SPATIAL indexes cannot be unique" },
+  );
+
+export const CreateIndexOutputSchema = BaseOutputSchema.extend({
+  data: z
+    .object({
+      indexName: z.string(),
+      skipped: z.boolean().optional(),
+      reason: z.string().optional(),
+      warning: z.string().optional(),
+    })
+    .loose()
+    .optional(),
+});
+
+// --- GetIndexes ---
+
+export const GetIndexesSchemaBase = z.object({
+  table: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Table name"),
+  tableName: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for table"),
+  name: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for table"),
+  tbl: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for table"),
+  table_name: z
+    .union([z.string(), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for table"),
+});
+
+export const GetIndexesSchema = z
+  .preprocess(preprocessTableParams, GetIndexesSchemaBase)
+  .transform((data) => ({
+    table:
+      (data.table as string | undefined) ??
+      (data.tableName as string | undefined) ??
+      (data.name as string | undefined) ??
+      "",
+  }))
+  .refine((data) => data.table !== "", {
+    message: "table (or tableName/name alias) is required",
+  });
+
+export const GetIndexesOutputSchema = BaseOutputSchema.extend({
+  data: z
+    .object({
+      exists: z.boolean(),
+      indexes: z.array(z.record(z.string(), z.unknown())),
+    })
+    .loose()
+    .optional(),
+});

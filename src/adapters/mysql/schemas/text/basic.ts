@@ -53,7 +53,7 @@ export const RegexpMatchSchema = z
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
+      limit: z.coerce.number().int().positive().optional(),
     }),
   )
   .transform((data) => ({
@@ -128,7 +128,7 @@ export const LikeSearchSchema = z
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
+      limit: z.coerce.number().int().positive().optional(),
     }),
   )
   .transform((data) => ({
@@ -201,7 +201,7 @@ export const SoundexSchema = z
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
+      limit: z.coerce.number().int().positive().optional(),
     }),
   )
   .transform((data) => ({
@@ -276,7 +276,7 @@ export const SubstringSchema = z
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
+      limit: z.coerce.number().int().positive().optional(),
     }),
   )
   .transform((data) => ({
@@ -362,7 +362,7 @@ export const ConcatSchema = z
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumns: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
+      limit: z.coerce.number().int().positive().optional(),
     }),
   )
   .transform((data) => ({

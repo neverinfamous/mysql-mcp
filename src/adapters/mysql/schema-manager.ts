@@ -7,18 +7,25 @@ import type {
 } from "../../types/index.js";
 import { metrics } from "../../observability/metrics/index.js";
 import { ValidationError } from "../../types/index.js";
+import { escapeLikeLiteral } from "../../utils/validators.js";
 
 export interface QueryExecutor {
   executeQuery(sql: string, params?: unknown[]): Promise<QueryResult>;
 }
 
+const MAX_CACHE_ENTRIES = 500;
+
 /**
  * Default cache TTL in milliseconds (configurable via METADATA_CACHE_TTL_MS env var)
  */
-const DEFAULT_CACHE_TTL_MS = parseInt(
+const parsedCacheTtl = Number.parseInt(
   process.env["METADATA_CACHE_TTL_MS"] ?? "30000",
   10,
 );
+const DEFAULT_CACHE_TTL_MS =
+  Number.isFinite(parsedCacheTtl) && parsedCacheTtl >= 0
+    ? parsedCacheTtl
+    : 30000;
 
 interface CacheEntry<T> {
   data: T;
@@ -29,10 +36,18 @@ export class SchemaManager {
   private metadataCache = new Map<string, CacheEntry<unknown>>();
   private cacheTtlMs = DEFAULT_CACHE_TTL_MS;
 
-  constructor(private executor: QueryExecutor) {}
+  constructor(
+    private executor: QueryExecutor,
+    private getDefaultDatabase?: () => string | undefined,
+  ) {}
+
+  private getDbNamespace(): string {
+    const db = this.getDefaultDatabase?.();
+    return db !== undefined && db !== "" ? db : "default";
+  }
 
   /**
-   * Get cached value if not expired
+   * Get cached value if not expired, refreshing LRU recency.
    */
   private getCached(key: string): unknown {
     const entry = this.metadataCache.get(key);
@@ -47,14 +62,25 @@ export class SchemaManager {
       metrics.recordCacheMiss();
       return undefined;
     }
+    this.metadataCache.delete(key);
+    this.metadataCache.set(key, entry);
     metrics.recordCacheHit();
     return entry.data;
   }
 
   /**
-   * Set cache value
+   * Set cache value with bounded LRU eviction.
    */
   private setCache(key: string, data: unknown): void {
+    if (this.metadataCache.has(key)) {
+      this.metadataCache.delete(key);
+    }
+    while (this.metadataCache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = this.metadataCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.metadataCache.delete(oldestKey);
+      metrics.recordCacheEviction();
+    }
     this.metadataCache.set(key, { data, timestamp: Date.now() });
     metrics.setCacheItems(this.metadataCache.size);
   }
@@ -95,8 +121,8 @@ export class SchemaManager {
    * Performance optimization: eliminates N+1 query pattern
    */
   private async getAllIndexes(): Promise<IndexInfo[]> {
-    // Check cache first
-    const cached = this.getCached("all_indexes") as IndexInfo[] | undefined;
+    const cacheKey = `all_indexes:${this.getDbNamespace()}`;
+    const cached = this.getCached(cacheKey) as IndexInfo[] | undefined;
     if (cached) return cached;
 
     const result = await this.executor.executeQuery(`
@@ -139,7 +165,7 @@ export class SchemaManager {
     }
 
     const indexes = Array.from(indexMap.values());
-    this.setCache("all_indexes", indexes);
+    this.setCache(cacheKey, indexes);
     return indexes;
   }
 
@@ -148,8 +174,8 @@ export class SchemaManager {
    * Performance optimization: eliminates N+1 query pattern
    */
   private async getAllColumns(): Promise<Map<string, ColumnInfo[]>> {
-    // Check cache first
-    const cached = this.getCached("all_columns") as
+    const cacheKey = `all_columns:${this.getDbNamespace()}`;
+    const cached = this.getCached(cacheKey) as
       | Map<string, ColumnInfo[]>
       | undefined;
     if (cached) return cached;
@@ -194,12 +220,12 @@ export class SchemaManager {
       }
     }
 
-    this.setCache("all_columns", columnMap);
+    this.setCache(cacheKey, columnMap);
     return columnMap;
   }
 
   async listTables(databaseName?: string): Promise<TableInfo[]> {
-    const cacheKey = `tables:${databaseName ?? "default"}`;
+    const cacheKey = `tables:${databaseName ?? this.getDbNamespace()}`;
     const cached = this.getCached(cacheKey) as TableInfo[] | undefined;
     if (cached) return cached;
 
@@ -254,7 +280,7 @@ export class SchemaManager {
       throw new ValidationError("Invalid table name");
     }
 
-    const cacheKey = `describe:${tableName}`;
+    const cacheKey = `describe:${tableName.includes(".") ? tableName : `${this.getDbNamespace()}.${tableName}`}`;
     const cached = this.getCached(cacheKey) as TableInfo | undefined;
     if (cached) return cached;
 
@@ -276,7 +302,7 @@ export class SchemaManager {
 
     const [columnsResult, tableResult] = await Promise.all([
       this.executor.executeQuery(`SHOW FULL COLUMNS FROM ${qualifiedTable}`),
-      this.executor.executeQuery(`SHOW TABLE STATUS ${escapedSchema ? `FROM ${escapedSchema} ` : ''}LIKE '${shortTableName.replace(/'/g, "''").replace(/\\/g, "\\\\")}'`),
+      this.executor.executeQuery(`SHOW TABLE STATUS ${escapedSchema ? `FROM ${escapedSchema} ` : ''}LIKE '${escapeLikeLiteral(shortTableName)}'`),
     ]);
 
     const columns: ColumnInfo[] = (columnsResult.rows ?? []).map((row) => ({

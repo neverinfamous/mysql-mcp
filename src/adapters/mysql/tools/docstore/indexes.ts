@@ -51,29 +51,29 @@ export function getTools(adapter: MySQLAdapter): ToolDefinition[] {
           // Pre-checks removed to prevent ProxySQL hostgroup locking (HG1 poisoning)
           // adapter will throw ER_NO_SUCH_TABLE mapped to TABLE_NOT_FOUND
 
+          const SINGLE_TYPE_RE =
+            /^(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|FLOAT|DOUBLE|DECIMAL|CHAR|VARCHAR|DATE|DATETIME|TIMESTAMP|TIME|YEAR|TEXT|STRING|BOOLEAN|JSON|BINARY|VARBINARY)(?:\(\d+(?:,\s*\d+)?\))?$/i;
+
           const tableRef = escapeTableRef(collection, schema);
           for (const field of fields) {
             const cleanPath = field.path.replace(/^\$\.?/, "");
             if (!/^[a-zA-Z0-9_.]+$/.test(cleanPath)) {
               throw new ValidationError(`Invalid field path: "${field.path}". Paths must contain only letters, digits, underscores, and dots.`);
             }
-            if (!/^[a-zA-Z0-9_(), ]+$/.test(field.type)) {
-              throw new ValidationError(`Invalid field type format: "${field.type}". Type must contain only alphanumeric characters, parentheses, spaces, and underscores.`);
-            }
-            const baseType = field.type.toUpperCase().replace(/\(.*$/, "");
-            const validTypes = ["INT", "BIGINT", "TINYINT", "SMALLINT", "MEDIUMINT", "FLOAT", "DOUBLE", "DECIMAL", "DATE", "DATETIME", "TIMESTAMP", "TIME", "YEAR", "CHAR", "VARCHAR", "TEXT", "STRING", "BOOLEAN", "JSON"];
-            if (!validTypes.includes(baseType)) {
-              throw new ValidationError(`Invalid field type: "${field.type}". Type must be a valid MySQL data type.`);
+            const trimmedType = field.type.trim();
+            if (!SINGLE_TYPE_RE.test(trimmedType)) {
+              throw new ValidationError(`Invalid field type: "${field.type}". Type must be a single valid MySQL column data type.`);
             }
             const colName = `_idx_${cleanPath.replace(/\./g, "_")}`;
-            const typeUpper = field.type.toUpperCase();
-            const cast = (typeUpper === "TEXT" || typeUpper === "STRING" || typeUpper === "VARCHAR") 
-              ? "VARCHAR(255)" 
+            const typeUpper = trimmedType.toUpperCase();
+            const cast = (typeUpper === "TEXT" || typeUpper === "STRING" || typeUpper === "VARCHAR")
+              ? "VARCHAR(255)"
               : typeUpper.replace(/^(TEXT|STRING)\(/, "VARCHAR(");
+            const nullability = field.required ? " NOT NULL" : "";
             try {
               await adapter.executeQuery(
                 `ALTER TABLE ${tableRef} ADD COLUMN \`${colName}\` ${cast}
-                             GENERATED ALWAYS AS (JSON_UNQUOTE(JSON_EXTRACT(doc, '$.${cleanPath}'))) STORED`,
+                             GENERATED ALWAYS AS (JSON_UNQUOTE(JSON_EXTRACT(doc, '$.${cleanPath}'))) STORED${nullability}`,
               );
             } catch (colError: unknown) {
               const colMessage = colError instanceof Error ? colError.message : String(colError);

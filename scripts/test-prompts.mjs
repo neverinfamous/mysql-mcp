@@ -258,5 +258,10 @@ async function main() {
 
 main().catch((err) => {
   console.error(err);
+  try {
+    proc.kill();
+  } catch {
+    // ignore
+  }
   process.exit(1);
 });

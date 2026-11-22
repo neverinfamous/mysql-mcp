@@ -80,7 +80,7 @@ export const CollationConvertSchema = z
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
+      limit: z.coerce.number().int().positive().optional(),
     }),
   )
   .transform((data) => ({

@@ -33,8 +33,45 @@ import {
   ensureTrackingTable,
   checkDuplicateHash,
   formatRecord,
+  makeMigrationResponse,
+  resolveMigrationTarget,
 } from "./helpers.js";
 import { WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
+
+async function recordFailedApply(
+  adapter: MySQLAdapter,
+  qualifiedTable: string,
+  parsed: {
+    version: string;
+    description?: string | undefined;
+    appliedBy?: string | undefined;
+    migrationSql: string;
+    sourceSystem?: string | undefined;
+    rollbackSql?: string | undefined;
+  },
+  migrationHash: string,
+  message: string,
+): Promise<void> {
+  try {
+    await adapter.executeWriteQuery(
+      `INSERT INTO ${qualifiedTable}
+       (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status, error_information)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'failed', ?)`,
+      [
+        parsed.version,
+        parsed.description ?? null,
+        parsed.appliedBy ?? null,
+        migrationHash,
+        parsed.migrationSql,
+        parsed.sourceSystem ?? null,
+        parsed.rollbackSql ?? null,
+        message,
+      ],
+    );
+  } catch {
+    // Best-effort: if we can't record the failure, still return the error
+  }
+}
 
 // =============================================================================
 // mysql_migration_init
@@ -48,22 +85,18 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
       "Initialize or verify the schema version tracking table (_mcp_schema_versions). " +
       "Idempotent — safe to call repeatedly. Returns current tracking state.",
     group: "migration",
+    requiredScopes: ["write"],
     inputSchema: MigrationInitSchemaBase,
     outputSchema: MigrationInitOutputSchema,
     annotations: WRITE,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = MigrationInitSchema.parse(params);
-
-        let targetSchema = parsed.database;
-        if (!targetSchema) {
-          const dbRow = (
-            await adapter.executeReadQuery("SELECT DATABASE() as db")
-          ).rows?.[0];
-          targetSchema = (dbRow?.["db"] as string) || "mysql";
+        const resolved = await resolveMigrationTarget(adapter, parsed.database);
+        if ("errorResponse" in resolved) {
+          return withTokenEstimate(resolved.errorResponse);
         }
-
-        const qualifiedTable = `\`${targetSchema}\`.\`${TRACKING_TABLE}\``;
+        const { targetSchema, qualifiedTable } = resolved;
 
         const check = await adapter.executeReadQuery(
           `SELECT EXISTS (
@@ -89,18 +122,16 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
         const countRow = (countResult.rows ?? [])[0];
         const existingRecords = Number(countRow?.["count"]) || 0;
 
-        const response = {
-          success: true as const,
-          data: {
-            tableCreated: !existed,
-            tableName: qualifiedTable,
-            existingRecords,
-          },
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+        return withTokenEstimate(
+          makeMigrationResponse({
+            success: true as const,
+            data: {
+              tableCreated: !existed,
+              tableName: qualifiedTable,
+              existingRecords,
+            },
+          }),
         );
-        return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);
       }
@@ -124,6 +155,7 @@ export function createMigrationRecordTool(
       "Auto-provisions the tracking table on first use. " +
       "Computes SHA-256 hash for idempotency detection.",
     group: "migration",
+    requiredScopes: ["write"],
     inputSchema: MigrationRecordSchemaBase,
     outputSchema: MigrationRecordOutputSchema,
     annotations: WRITE,
@@ -140,14 +172,11 @@ export function createMigrationRecordTool(
         );
         if (duplicateError) return withTokenEstimate(duplicateError);
 
-        let targetSchema = parsed.database;
-        if (!targetSchema) {
-          const dbRow = (
-            await adapter.executeReadQuery("SELECT DATABASE() as db")
-          ).rows?.[0];
-          targetSchema = (dbRow?.["db"] as string) || "mysql";
+        const resolved = await resolveMigrationTarget(adapter, parsed.database);
+        if ("errorResponse" in resolved) {
+          return withTokenEstimate(resolved.errorResponse);
         }
-        const qualifiedTable = `\`${targetSchema}\`.\`${TRACKING_TABLE}\``;
+        const { qualifiedTable } = resolved;
 
         await adapter.executeWriteQuery(
           `INSERT INTO ${qualifiedTable}
@@ -172,29 +201,23 @@ export function createMigrationRecordTool(
 
         const resultRows = result.rows ?? [];
         if (resultRows.length === 0) {
-          const errorResponse = {
-            success: false as const,
-            error: "Failed to insert migration record.",
-            code: "INTERNAL_ERROR",
-            category: "system",
-            recoverable: false,
-          };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(errorResponse), "utf8") / 4,
+          return withTokenEstimate(
+            makeMigrationResponse({
+              success: false as const,
+              error: "Failed to insert migration record.",
+              code: "INTERNAL_ERROR",
+              category: "system",
+              recoverable: false,
+            }),
           );
-          return withTokenEstimate({ ...errorResponse, metrics: { tokenEstimate } });
         }
         const row = resultRows[0] ?? {};
-        const response = {
-          success: true as const,
-          data: {
-            record: formatRecord(row),
-          },
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+        return withTokenEstimate(
+          makeMigrationResponse({
+            success: true as const,
+            data: { record: formatRecord(row) },
+          }),
         );
-        return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);
       }
@@ -217,6 +240,7 @@ export function createMigrationApplyTool(
       "Auto-provisions the tracking table on first use. " +
       "Use mysql_migration_record instead if you only need to log an already-applied migration.",
     group: "migration",
+    requiredScopes: ["admin"],
     inputSchema: MigrationApplySchemaBase,
     outputSchema: MigrationApplyOutputSchema,
     annotations: DESTRUCTIVE,
@@ -233,22 +257,15 @@ export function createMigrationApplyTool(
         );
         if (duplicateError) return withTokenEstimate(duplicateError);
 
-        let targetSchema = parsed.database;
-        if (!targetSchema) {
-          const dbRow = (
-            await adapter.executeReadQuery("SELECT DATABASE() as db")
-          ).rows?.[0];
-          targetSchema = (dbRow?.["db"] as string) || "mysql";
+        const resolved = await resolveMigrationTarget(adapter, parsed.database);
+        if ("errorResponse" in resolved) {
+          return withTokenEstimate(resolved.errorResponse);
         }
-        const qualifiedTable = `\`${targetSchema}\`.\`${TRACKING_TABLE}\``;
+        const { qualifiedTable } = resolved;
 
-        // We do not use transactions for DDL in MySQL because MySQL DDL commits implicitly
-        // We will just execute it, and if it succeeds, write the record.
+        // Do not wrap DDL in a transaction since MySQL DDL commits implicitly.
         try {
-          // Execute the migration SQL
           await adapter.executeWriteQuery(parsed.migrationSql);
-
-          // Record in tracking table
           await adapter.executeWriteQuery(
             `INSERT INTO ${qualifiedTable}
            (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status)
@@ -268,68 +285,43 @@ export function createMigrationApplyTool(
             `SELECT * FROM ${qualifiedTable} WHERE version = ? AND migration_hash = ? ORDER BY id DESC LIMIT 1`,
             [parsed.version, migrationHash],
           );
-
           const resultRows = result.rows ?? [];
           if (resultRows.length === 0) {
-            const errorResponse = {
-              success: false as const,
-              error:
-                "Migration was applied but failed to insert tracking record.",
-              code: "INTERNAL_ERROR",
-              category: "system",
-              recoverable: false,
-            };
-            const tokenEstimate = Math.ceil(
-              Buffer.byteLength(JSON.stringify(errorResponse), "utf8") / 4,
+            return withTokenEstimate(
+              makeMigrationResponse({
+                success: false as const,
+                error:
+                  "Migration was applied but failed to insert tracking record.",
+                code: "INTERNAL_ERROR",
+                category: "system",
+                recoverable: false,
+              }),
             );
-            return withTokenEstimate({ ...errorResponse, metrics: { tokenEstimate } });
           }
-          const row = resultRows[0] ?? {};
-          const response = {
-            success: true as const,
-            data: {
-              record: formatRecord(row),
-            },
-          };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+          return withTokenEstimate(
+            makeMigrationResponse({
+              success: true as const,
+              data: { record: formatRecord(resultRows[0] ?? {}) },
+            }),
           );
-          return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
-
-          // Record a 'failed' entry
-          try {
-            await adapter.executeWriteQuery(
-              `INSERT INTO ${qualifiedTable}
-             (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status, error_information)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'failed', ?)`,
-              [
-                parsed.version,
-                parsed.description ?? null,
-                parsed.appliedBy ?? null,
-                migrationHash,
-                parsed.migrationSql,
-                parsed.sourceSystem ?? null,
-                parsed.rollbackSql ?? null,
-                message,
-              ],
-            );
-          } catch {
-            // Best-effort: if we can't record the failure, still return the error
-          }
-
-          const errorResponse = {
-            success: false as const,
-            error: `Migration "${parsed.version}" failed: ${message}. Warning: If this was a DDL statement, partial changes may exist.`,
-            code: "QUERY_ERROR",
-            category: "query",
-            recoverable: false,
-          };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(errorResponse), "utf8") / 4,
+          await recordFailedApply(
+            adapter,
+            qualifiedTable,
+            parsed,
+            migrationHash,
+            message,
           );
-          return withTokenEstimate({ ...errorResponse, metrics: { tokenEstimate } });
+          return withTokenEstimate(
+            makeMigrationResponse({
+              success: false as const,
+              error: `Migration "${parsed.version}" failed: ${message}. Warning: If this was a DDL statement, partial changes may exist.`,
+              code: "QUERY_ERROR",
+              category: "query",
+              recoverable: false,
+            }),
+          );
         }
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);

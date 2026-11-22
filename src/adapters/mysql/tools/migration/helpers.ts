@@ -6,12 +6,105 @@
 
 import { createHash } from "node:crypto";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
+import {
+  escapeIdentifier,
+  validateIdentifier,
+} from "../../../../utils/validators.js";
 
 // =============================================================================
 // Migration tracking — shared helpers
 // =============================================================================
 
 export const TRACKING_TABLE = "_mcp_schema_versions";
+
+export interface MigrationErrorPayload {
+  [key: string]: unknown;
+  success: false;
+  error: string;
+  code: string;
+  category: string;
+  suggestion?: string;
+  recoverable: boolean;
+  metrics: { tokenEstimate: number };
+}
+
+/**
+ * Attach UTF-8 byte-based token estimate to any migration response object.
+ */
+export function makeMigrationResponse<T extends Record<string, unknown>>(
+  payload: T,
+): T & { metrics: { tokenEstimate: number } } {
+  const tokenEstimate = Math.ceil(
+    Buffer.byteLength(JSON.stringify(payload), "utf8") / 4,
+  );
+  return { ...payload, metrics: { tokenEstimate } };
+}
+
+/**
+ * Resolve target schema name, qualified table name, and optional schema existence check.
+ */
+export async function resolveMigrationTarget(
+  adapter: MySQLAdapter,
+  database: string | undefined,
+  verifySchemaExists = false,
+): Promise<
+  | { targetSchema: string; qualifiedTable: string; trackingExists?: boolean }
+  | { errorResponse: MigrationErrorPayload }
+> {
+  if (typeof database === "string") {
+    validateIdentifier(database, "schema");
+  }
+  let targetSchema = database;
+  if (!targetSchema) {
+    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
+      .rows?.[0];
+    targetSchema = (dbRow?.["db"] as string) || "mysql";
+  }
+  if (verifySchemaExists && typeof database === "string") {
+    const schemaCheck = await adapter.executeReadQuery(
+      "SELECT EXISTS(SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?) AS schema_exists",
+      [database],
+    );
+    const schemaRow = (schemaCheck.rows ?? [])[0];
+    const schemaExists =
+      schemaRow?.["schema_exists"] === 1 || schemaRow?.["schema_exists"] === true;
+    if (!schemaExists) {
+      return {
+        errorResponse: makeMigrationResponse({
+          success: false as const,
+          error: `Database '${database}' does not exist.`,
+          code: "DATABASE_NOT_FOUND",
+          category: "resource",
+          suggestion:
+            "Database not found. Use mysql_list_schemas to see available databases.",
+          recoverable: true,
+        }),
+      };
+    }
+  }
+  const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
+  return { targetSchema, qualifiedTable };
+}
+
+/**
+ * Check whether the _mcp_schema_versions tracking table exists in targetSchema.
+ */
+export async function trackingTableExists(
+  adapter: MySQLAdapter,
+  targetSchema: string,
+): Promise<boolean> {
+  const check = await adapter.executeReadQuery(
+    `SELECT EXISTS (
+      SELECT 1 FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+    ) AS table_exists`,
+    [targetSchema, TRACKING_TABLE],
+  );
+  const firstRow = (check.rows ?? [])[0];
+  return (
+    firstRow?.["table_exists"] === 1 || firstRow?.["table_exists"] === true
+  );
+}
 
 /**
  * Build the CREATE TABLE DDL for the tracking table.
@@ -43,6 +136,9 @@ export async function ensureTrackingTable(
   adapter: MySQLAdapter,
   database?: string,
 ): Promise<boolean> {
+  if (typeof database === "string") {
+    validateIdentifier(database, "schema");
+  }
   let targetSchema = database;
   if (!targetSchema) {
     const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
@@ -63,7 +159,7 @@ export async function ensureTrackingTable(
     firstRow?.["table_exists"] === 1 || firstRow?.["table_exists"] === true;
 
   if (!existed) {
-    const qualifiedTable = `\`${targetSchema}\`.\`${TRACKING_TABLE}\``;
+    const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
     await adapter.executeWriteQuery(
       buildCreateTrackingTableSql(qualifiedTable),
     );
@@ -95,13 +191,16 @@ export async function checkDuplicateHash(
     metrics?: { tokenEstimate: number };
   };
 }> {
+  if (typeof database === "string") {
+    validateIdentifier(database, "schema");
+  }
   let targetSchema = database;
   if (!targetSchema) {
     const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
       .rows?.[0];
     targetSchema = (dbRow?.["db"] as string) || "mysql";
   }
-  const qualifiedTable = `\`${targetSchema}\`.\`${TRACKING_TABLE}\``;
+  const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
 
   const migrationHash = hashMigrationSql(migrationSql);
 

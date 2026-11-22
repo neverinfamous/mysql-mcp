@@ -94,7 +94,7 @@ describe("HttpTransport", () => {
       req = {
         method: "GET",
         url: "/",
-        headers: {},
+        headers: { host: "localhost" },
         socket: { remoteAddress: "127.0.0.1" },
         on: vi.fn(),
       };
@@ -148,9 +148,11 @@ describe("HttpTransport", () => {
       const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
       
       req.url = "/metrics";
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      });
       expect((res as any)._endSpy).toHaveBeenCalledWith(expect.stringContaining(""));
       await metricsTransport.stop();
     });
@@ -161,9 +163,11 @@ describe("HttpTransport", () => {
       
       req.url = "/";
       req.method = "GET";
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      });
     });
 
     it("should handle /mcp", async () => {
@@ -172,9 +176,11 @@ describe("HttpTransport", () => {
       
       req.url = "/mcp";
       req.method = "POST";
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(handleStreamableRequest).toHaveBeenCalled();
+      await vi.waitFor(() => {
+        expect(handleStreamableRequest).toHaveBeenCalled();
+      });
     });
 
     it("should handle 404 for unknown paths", async () => {
@@ -183,9 +189,11 @@ describe("HttpTransport", () => {
       
       req.url = "/unknown-path";
       req.method = "GET";
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(res.writeHead).toHaveBeenCalledWith(404);
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(404);
+      });
       expect((res as any)._endSpy).toHaveBeenCalledWith(expect.stringContaining("Not found"));
     });
 
@@ -195,9 +203,11 @@ describe("HttpTransport", () => {
       
       req.url = "/mcp";
       req.headers["content-length"] = "10000000"; // Exceeds default limit
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(res.writeHead).toHaveBeenCalledWith(413, expect.any(Object));
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(413, expect.any(Object));
+      });
     });
 
     describe("Simple Bearer Token auth", () => {
@@ -215,9 +225,11 @@ describe("HttpTransport", () => {
         const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
         
         req.url = "/mcp";
-        await requestHandler(req, res);
+        requestHandler(req, res);
         
-        expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+        await vi.waitFor(() => {
+          expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+        });
         expect((res as any)._endSpy).toHaveBeenCalledWith(expect.stringContaining("Bearer token required"));
       });
 
@@ -227,9 +239,11 @@ describe("HttpTransport", () => {
         
         req.url = "/mcp";
         req.headers.authorization = "Bearer wrong-token";
-        await requestHandler(req, res);
+        requestHandler(req, res);
         
-        expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+        await vi.waitFor(() => {
+          expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+        });
         expect((res as any)._endSpy).toHaveBeenCalledWith(expect.stringContaining("Invalid bearer token"));
       });
 
@@ -239,10 +253,12 @@ describe("HttpTransport", () => {
         
         req.url = "/mcp";
         req.headers.authorization = "Bearer secret-token";
-        await requestHandler(req, res);
+        requestHandler(req, res);
         
         // After auth, it continues to handleStreamableRequest since we mocked it
-        expect(handleStreamableRequest).toHaveBeenCalled();
+        await vi.waitFor(() => {
+          expect(handleStreamableRequest).toHaveBeenCalled();
+        });
       });
     });
 

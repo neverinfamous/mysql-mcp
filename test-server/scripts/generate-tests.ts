@@ -41,13 +41,20 @@ const DIRECTORY_CONFIGS: Record<TestDirectory, DirectoryConfig> = {
 
 function validateSSoT() {
   const allValidTools = new Set(Object.values(TOOL_GROUPS).flat());
-  
+  const manifestTools = new Set<string>();
+
   for (const entry of TEST_FILES) {
     for (const tool of entry.tools) {
       if (!allValidTools.has(tool)) {
         throw new Error(`SSoT Validation Failed: Tool '${tool}' in file '${entry.filename}' does not exist in TOOL_GROUPS.`);
       }
+      manifestTools.add(tool);
     }
+  }
+
+  const missingTools = [...allValidTools].filter((t) => !manifestTools.has(t));
+  if (missingTools.length > 0) {
+    throw new Error(`SSoT Validation Failed: TOOL_GROUPS tools missing from manifest: ${missingTools.join(', ')}`);
   }
 }
 
@@ -138,4 +145,7 @@ async function main() {
   console.log("Tests generated successfully.");
 }
 
-main().catch(console.error);
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

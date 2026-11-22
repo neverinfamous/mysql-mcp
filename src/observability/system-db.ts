@@ -12,6 +12,7 @@ export class SystemDb {
   private db: Database | null = null;
   private readonly config: SystemDbConfig;
   private pruneInterval: ReturnType<typeof setInterval> | null = null;
+  private initialPruneTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(config: SystemDbConfig) {
     this.config = config;
@@ -21,28 +22,8 @@ export class SystemDb {
     return this.config.dbPath === ":memory:";
   }
 
-  async init(): Promise<void> {
-    try {
-      const BetterSqlite3 = (await import("better-sqlite3")).default;
-
-      if (this.config.dbPath !== ":memory:") {
-        mkdirSync(dirname(this.config.dbPath), { recursive: true });
-      }
-
-      this.db = new BetterSqlite3(this.config.dbPath);
-
-      // Note: PRAGMA key is intentionally omitted. The Windows prebuild of
-      // better-sqlite3-multiple-ciphers treats it as a no-op, meaning all
-      // existing audit.sqlite files are plain (unencrypted) SQLite databases.
-      // Applying a key in the Alpine Docker build causes SQLCipher to attempt
-      // decryption of a plain file → "file is not a database". If real
-      // at-rest encryption is required in the future, migrate the database
-      // and set consistent cipher parameters across all platforms first.
-      this.db.pragma("journal_mode = TRUNCATE");
-      this.db.pragma("synchronous = NORMAL");
-
-
-      this.db.exec(`
+  private initializeSchemaAndMigrations(db: Database): void {
+    db.exec(`
         CREATE TABLE IF NOT EXISTS audit_logs (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           timestamp TEXT NOT NULL,
@@ -83,36 +64,23 @@ export class SystemDb {
 
         CREATE INDEX IF NOT EXISTS idx_metrics_snapshots_timestamp ON metrics_snapshots(timestamp);
         CREATE INDEX IF NOT EXISTS idx_metrics_snapshots_tool ON metrics_snapshots(tool);
-        
-        -- Migration for existing databases
-        BEGIN TRANSACTION;
-        -- Ignore errors if column already exists
-        PRAGMA user_version;
-        COMMIT;
       `);
-      
-      try {
-        this.db.exec("ALTER TABLE metrics_snapshots ADD COLUMN categories_json TEXT");
-      } catch {
-        // Column already exists
-      }
-      try {
-        this.db.exec("ALTER TABLE metrics_snapshots ADD COLUMN errors_json TEXT");
-      } catch {
-        // Column already exists
-      }
-      try {
-        this.db.exec("ALTER TABLE metrics_snapshots ADD COLUMN completion_tokens INTEGER DEFAULT 0");
-      } catch {
-        // Column already exists
-      }
-      try {
-        this.db.exec("ALTER TABLE audit_logs ADD COLUMN completionTokens INTEGER DEFAULT 0");
-      } catch {
-        // Column already exists
-      }
 
-      this.db.exec(`
+    const migrations = [
+      "ALTER TABLE metrics_snapshots ADD COLUMN categories_json TEXT",
+      "ALTER TABLE metrics_snapshots ADD COLUMN errors_json TEXT",
+      "ALTER TABLE metrics_snapshots ADD COLUMN completion_tokens INTEGER DEFAULT 0",
+      "ALTER TABLE audit_logs ADD COLUMN completionTokens INTEGER DEFAULT 0",
+    ];
+    for (const stmt of migrations) {
+      try {
+        db.exec(stmt);
+      } catch {
+        // Column already exists
+      }
+    }
+
+    db.exec(`
         CREATE TABLE IF NOT EXISTS cache_metrics_snapshots (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           timestamp TEXT NOT NULL,
@@ -130,24 +98,58 @@ export class SystemDb {
         CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_timestamp ON resource_metrics_snapshots(timestamp);
         CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_uri ON resource_metrics_snapshots(uri);
       `);
+  }
 
-      logger.info(`System database initialized at ${this.config.dbPath}`);
+  private schedulePruning(): void {
+    if (this.config.dbPath === ":memory:") return;
+    this.pruneInterval = setInterval(() => this.prune(), 5 * 60 * 1000);
+    this.pruneInterval.unref();
+    this.initialPruneTimer = setTimeout(() => {
+      this.initialPruneTimer = null;
+      this.prune();
+    }, 1000);
+    this.initialPruneTimer.unref();
+  }
+
+  private closeDbQuietly(): void {
+    if (!this.db) return;
+    try {
+      this.db.close();
+    } catch {
+      /* ignore close error */
+    }
+    this.db = null;
+  }
+
+  async init(): Promise<void> {
+    try {
+      const BetterSqlite3 = (await import("better-sqlite3")).default;
 
       if (this.config.dbPath !== ":memory:") {
-        this.pruneInterval = setInterval(() => this.prune(), 5 * 60 * 1000); // 5 minutes
-        this.pruneInterval.unref();
-        
-        // Run initial prune shortly after startup
-        setTimeout(() => this.prune(), 1000).unref();
+        mkdirSync(dirname(this.config.dbPath), { recursive: true });
       }
+
+      this.db = new BetterSqlite3(this.config.dbPath);
+
+      // Note: PRAGMA key is intentionally omitted. The Windows prebuild of
+      // better-sqlite3-multiple-ciphers treats it as a no-op, meaning all
+      // existing audit.sqlite files are plain (unencrypted) SQLite databases.
+      // Applying a key in the Alpine Docker build causes SQLCipher to attempt
+      // decryption of a plain file → "file is not a database". If real
+      // at-rest encryption is required in the future, migrate the database
+      // and set consistent cipher parameters across all platforms first.
+      this.db.pragma("journal_mode = TRUNCATE");
+      this.db.pragma("synchronous = NORMAL");
+      this.db.pragma("busy_timeout = 5000");
+
+      this.initializeSchemaAndMigrations(this.db);
+      logger.info(`System database initialized at ${this.config.dbPath}`);
+      this.schedulePruning();
     } catch (err) {
       logger.error("Failed to initialize SystemDb. better-sqlite3 may not be installed.", {
         error: err instanceof Error ? err.message : String(err),
       });
-      if (this.db) {
-        try { this.db.close(); } catch { /* ignore close error */ }
-        this.db = null;
-      }
+      this.closeDbQuietly();
       throw err;
     }
   }
@@ -164,6 +166,10 @@ export class SystemDb {
   }
 
   close(): void {
+    if (this.initialPruneTimer) {
+      clearTimeout(this.initialPruneTimer);
+      this.initialPruneTimer = null;
+    }
     if (this.pruneInterval) {
       clearInterval(this.pruneInterval);
       this.pruneInterval = null;
@@ -182,10 +188,10 @@ export class SystemDb {
     if (!this.db) return;
     try {
       this.db.exec(`
-        DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY timestamp DESC LIMIT 100000);
-        DELETE FROM metrics_snapshots WHERE id NOT IN (SELECT id FROM metrics_snapshots ORDER BY timestamp DESC LIMIT 10000);
-        DELETE FROM cache_metrics_snapshots WHERE id NOT IN (SELECT id FROM cache_metrics_snapshots ORDER BY timestamp DESC LIMIT 10000);
-        DELETE FROM resource_metrics_snapshots WHERE id NOT IN (SELECT id FROM resource_metrics_snapshots ORDER BY timestamp DESC LIMIT 10000);
+        DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT 100000);
+        DELETE FROM metrics_snapshots WHERE id NOT IN (SELECT id FROM metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
+        DELETE FROM cache_metrics_snapshots WHERE id NOT IN (SELECT id FROM cache_metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
+        DELETE FROM resource_metrics_snapshots WHERE id NOT IN (SELECT id FROM resource_metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
       `);
     } catch (err) {
       logger.error("Failed to prune SystemDb", {

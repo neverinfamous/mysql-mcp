@@ -2,61 +2,74 @@ import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import type { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
 import type { SubscriptionManager } from "../subscription-manager.js";
 
-export function setupSubscriptions(server: SdkMcpServer, subscriptionManager: SubscriptionManager): void {
-  // Handle subscribe request
-  server.server.setRequestHandler(
-    'resources/subscribe',
-    (request, ctx) => {
-      const uri = request.params.uri;
-      let sessionId =
-        ctx.sessionId ??
-        (typeof ctx.http?.req?.headers?.get === 'function' 
-          ? (ctx.http.req.headers.get("mcp-session-id") as string | undefined) 
-          : ((ctx.http?.req?.headers as unknown) as Record<string, string | undefined>)?.["mcp-session-id"]) ??
-        undefined;
+const VALID_TABLE_URI_RE =
+  /^mysql:\/\/table\/(?:[a-zA-Z0-9_$]+\.)?[a-zA-Z0-9_$]+$/;
 
-      sessionId ??= "default";
+function extractSessionId(ctx: {
+  sessionId?: string;
+  http?: { req?: { headers?: unknown } };
+}): string {
+  if (ctx.sessionId !== undefined && ctx.sessionId !== "") {
+    return ctx.sessionId;
+  }
+  const headers = ctx.http?.req?.headers;
+  if (
+    typeof headers === "object" &&
+    headers !== null &&
+    "get" in headers &&
+    typeof headers.get === "function"
+  ) {
+    const val = (headers as { get: (k: string) => string | null }).get(
+      "mcp-session-id",
+    );
+    if (val !== null && val !== "") {
+      return val;
+    }
+  } else if (typeof headers === "object" && headers !== null) {
+    const val = (headers as Record<string, string | undefined>)[
+      "mcp-session-id"
+    ];
+    if (val !== undefined && val !== "") {
+      return val;
+    }
+  }
+  return "default";
+}
 
-      // Allow subscriptions to schema, tables, health, and dynamic table URIs
-      if (
-        !["mysql://schema", "mysql://tables", "mysql://health"].includes(
-          uri,
-        ) &&
-        !uri.startsWith("mysql://table/")
-      ) {
-        throw new ProtocolError(
-          ProtocolErrorCode.InvalidParams,
-          `Resource ${uri} is not subscribable`,
-        );
-      }
+function isSubscribableUri(uri: string): boolean {
+  if (
+    uri === "mysql://schema" ||
+    uri === "mysql://tables" ||
+    uri === "mysql://health"
+  ) {
+    return true;
+  }
+  return VALID_TABLE_URI_RE.test(uri);
+}
 
-      subscriptionManager.subscribe(
-        uri,
-        sessionId,
+export function setupSubscriptions(
+  server: SdkMcpServer,
+  subscriptionManager: SubscriptionManager,
+): void {
+  server.server.setRequestHandler("resources/subscribe", (request, ctx) => {
+    const uri = request.params.uri;
+    const sessionId = extractSessionId(ctx);
+
+    if (!isSubscribableUri(uri)) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Resource ${uri} is not subscribable`,
       );
-      return {};
-    },
-  );
+    }
 
-  // Handle unsubscribe request
-  server.server.setRequestHandler(
-    'resources/unsubscribe',
-    (request, ctx) => {
-      const uri = request.params.uri;
-      let sessionId =
-        ctx.sessionId ??
-        (typeof ctx.http?.req?.headers?.get === 'function' 
-          ? (ctx.http.req.headers.get("mcp-session-id") as string | undefined) 
-          : ((ctx.http?.req?.headers as unknown) as Record<string, string | undefined>)?.["mcp-session-id"]) ??
-        undefined;
+    subscriptionManager.subscribe(uri, sessionId);
+    return {};
+  });
 
-      sessionId ??= "default";
-
-      subscriptionManager.unsubscribe(
-        uri,
-        sessionId,
-      );
-      return {};
-    },
-  );
+  server.server.setRequestHandler("resources/unsubscribe", (request, ctx) => {
+    const uri = request.params.uri;
+    const sessionId = extractSessionId(ctx);
+    subscriptionManager.unsubscribe(uri, sessionId);
+    return {};
+  });
 }

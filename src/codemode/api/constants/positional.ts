@@ -15,7 +15,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   dropTable: "table",
   listTables: "database",
   getIndexes: "table",
-  dropIndex: "name",
+  "core.createIndex": ["table", "name", "columns"],
   createTable: ["name", "columns"],
   createIndex: ["table", "name", "columns"],
   enableVersioning: "table",
@@ -32,7 +32,6 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   listStoredProcedures: "database",
   listTriggers: "table",
   listConstraints: "table",
-  listEvents: "pattern",
   createView: ["name", "sql"],
   dropView: "name",
 
@@ -155,7 +154,8 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
 
   // ============ BACKUP GROUP ============
   createDump: "database",
-  exportTable: ["table", "outputPath"],
+  "backup.exportTable": ["table", "format", "where"],
+  exportTable: ["table", "format", "where"],
   importData: ["table", "data"],
   restoreDump: ["filename", "database"],
   auditListBackups: "target",
@@ -279,10 +279,12 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
 
   // ============ SPATIAL GROUP ============
   createColumn: ["table", "column", "type"],
+  "spatial.createIndex": ["table", "column", "indexName"],
   distance: ["table", "spatialColumn"],
   distanceSphere: ["table", "spatialColumn"],
   point: ["longitude", "latitude"],
-  polygon: ["table", "spatialColumn", "coordinates"],
+  "spatial.polygon": ["polygon", "srid"],
+  polygon: ["polygon", "srid"],
   within: ["table", "spatialColumn", "geometry"],
   intersection: ["geometry1", "geometry2"],
   buffer: ["geometry", "distance"],
@@ -290,7 +292,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   geojson: "geometry",
 
   // ============ SHELL GROUP ============
-  // Note: exportTable omitted — conflicts with backup group's exportTable
+  "shell.exportTable": ["table", "outputPath", "schema"],
   version: "includeComponents",
   mysqlsh_version: "includeComponents",
   checkUpgrade: "targetVersion",

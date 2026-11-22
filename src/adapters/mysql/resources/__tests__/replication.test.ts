@@ -50,8 +50,12 @@ describe("Replication Resource", () => {
   });
 
   it("should return source role info correctly", async () => {
-    // SHOW REPLICA STATUS (fail)
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Not found"));
+    const syntaxErr = Object.assign(
+      new Error("You have an error in your SQL syntax near 'REPLICA'"),
+      { errno: 1064 },
+    );
+    // SHOW REPLICA STATUS (syntax error triggers legacy fallback)
+    mockAdapter.executeQuery.mockRejectedValueOnce(syntaxErr);
     // SHOW SLAVE STATUS (fail)
     mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Not found"));
 
@@ -101,18 +105,13 @@ describe("Replication Resource", () => {
       ]),
     );
 
-    // SHOW BINARY LOG STATUS (fail)
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Not source"));
-    // SHOW MASTER STATUS (fail)
+    // SHOW BINARY LOG STATUS (fail - non-syntax)
     mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Not source"));
 
     // GTID
     mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
-    // SHOW REPLICAS (fail)
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Not source"));
-
-    // SHOW SLAVE HOSTS (fail)
+    // SHOW REPLICAS (fail - non-syntax)
     mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Not source"));
 
     const resource = createReplicationResource(
@@ -158,9 +157,7 @@ describe("Replication Resource", () => {
   });
 
   it("should parse GTID information", async () => {
-    // SHOW REPLICA STATUS (fail - not a replica)
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Not a replica"));
-    // SHOW SLAVE STATUS (fail)
+    // SHOW REPLICA STATUS (non-syntax fail -> does not invoke SHOW SLAVE STATUS)
     mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Not a replica"));
 
     // SHOW BINARY LOG STATUS (source)
@@ -204,7 +201,7 @@ describe("Replication Resource", () => {
     );
 
     // SHOW BINARY LOG STATUS (fail)
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("fail"));
+    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Syntax error"));
     // SHOW MASTER STATUS (fail)
     mockAdapter.executeQuery.mockRejectedValueOnce(new Error("fail"));
 
@@ -212,7 +209,7 @@ describe("Replication Resource", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     // SHOW REPLICAS (fail)
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("fail"));
+    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Syntax error"));
     // SHOW SLAVE HOSTS (fail)
     mockAdapter.executeQuery.mockRejectedValueOnce(new Error("fail"));
 
@@ -229,13 +226,13 @@ describe("Replication Resource", () => {
   });
 
   it("should fallback to older syntax for source", async () => {
-    // SHOW REPLICA STATUS (fail)
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("fail"));
+    // SHOW REPLICA STATUS (syntax fail)
+    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Syntax error"));
     // SHOW SLAVE STATUS (fail)
     mockAdapter.executeQuery.mockRejectedValueOnce(new Error("fail"));
 
-    // SHOW BINARY LOG STATUS (fail)
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("fail"));
+    // SHOW BINARY LOG STATUS (syntax fail)
+    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Syntax error"));
 
     // SHOW MASTER STATUS
     mockAdapter.executeQuery.mockResolvedValueOnce(
@@ -245,8 +242,8 @@ describe("Replication Resource", () => {
     // GTID
     mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
-    // SHOW REPLICAS (fail)
-    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("fail"));
+    // SHOW REPLICAS (syntax fail)
+    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Syntax error"));
 
     // SHOW SLAVE HOSTS
     mockAdapter.executeQuery.mockResolvedValueOnce(

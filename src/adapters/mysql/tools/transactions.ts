@@ -368,19 +368,24 @@ function createTransactionExecuteTool(adapter: MySQLAdapter): ToolDefinition {
           },
         });
       } catch (error) {
+        let rolledBack = false;
         try {
           await adapter.rollbackTransaction(transactionId);
+          rolledBack = true;
         } catch {
-          // Ignore rollback errors to ensure the original error is returned
+          // Rollback failed; surface accurate rolledBack status below
         }
         const cleanMsg = formatMysqlError(error);
+        const prefix = rolledBack
+          ? "Transaction failed and was rolled back"
+          : "Transaction failed (rollback also failed)";
         return withTokenEstimate({
           success: false,
-          error: `Transaction failed and was rolled back: ${cleanMsg}`,
+          error: `${prefix}: ${cleanMsg}`,
           code: "EXECUTION_ERROR",
           category: "query",
           recoverable: false,
-          rolledBack: true,
+          rolledBack,
         });
       }
     },

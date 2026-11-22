@@ -19,7 +19,7 @@ const cliArgsSchema = z
     // Connection
     mysql: z.array(z.string()).optional(),
     "mysql-host": z.string().optional(),
-    "mysql-port": z.coerce.number().int().positive().optional(),
+    "mysql-port": z.coerce.number().int().min(1).max(65535).optional(),
     "mysql-user": z.string().optional(),
     "mysql-password": z.string().optional(),
     "mysql-database": z.string().optional(),
@@ -33,7 +33,7 @@ const cliArgsSchema = z
     config: z.string().optional(),
     "dump-config": z.boolean().optional(),
     transport: transportSchema.optional(),
-    port: z.coerce.number().int().positive().optional(),
+    port: z.coerce.number().int().min(1).max(65535).optional(),
     "server-host": z.string().optional(),
     "tool-filter": z.string().optional(),
     name: z.string().optional(),

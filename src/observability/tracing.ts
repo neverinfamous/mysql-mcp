@@ -11,9 +11,10 @@
 
 import { metrics as otelMetrics } from "@opentelemetry/api";
 import type { Meter } from "@opentelemetry/api";
+import { VERSION } from "../version.js";
 
 const INSTRUMENTATION_SCOPE = "mysql-mcp";
-const INSTRUMENTATION_VERSION = "5.1.2";
+const INSTRUMENTATION_VERSION = VERSION;
 
 let _meter: Meter | null = null;
 

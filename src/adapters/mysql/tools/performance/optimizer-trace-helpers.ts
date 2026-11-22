@@ -1,0 +1,317 @@
+/**
+ * MySQL Performance Tools - Optimizer Trace Helpers
+ *
+ * Extracted from optimizer-trace.ts to stay cleanly under file size limits.
+ */
+
+const MAX_TRACE_DEPTH = 20;
+const MAX_TRACE_BYTES = 256 * 1024;
+
+interface TraceSummaryDecision {
+  type: string;
+  table?: string;
+  method?: string;
+  index?: string;
+  accessType?: string;
+  estimatedRows?: number;
+  estimatedCost?: number;
+}
+
+interface TraceSummaryResult {
+  success?: boolean;
+  data?: {
+    query: string;
+    decisions: TraceSummaryDecision[];
+  };
+  error?: string;
+}
+
+interface OptRowsEstimationItem {
+  table?: string;
+  rows?: number;
+  cost?: number;
+  table_type?: string;
+  table_scan?: { rows: number; cost: number };
+  range_analysis?: {
+    table_scan?: { rows: number; cost: number };
+    chosen_range_access_summary?: {
+      range_access_plan?: { type: string; index: string; rows: number };
+      cost_for_plan?: number;
+      chosen?: boolean;
+    };
+  };
+}
+
+interface OptExecPlanItem {
+  table?: string;
+  best_access_path?: {
+    considered_access_paths?: {
+      access_type?: string;
+      index?: string;
+      rows?: number;
+      cost?: number;
+      chosen?: boolean;
+    }[];
+  };
+}
+
+interface OptimizerStep {
+  rows_estimation?: OptRowsEstimationItem[];
+  considered_execution_plans?: OptExecPlanItem[];
+}
+
+interface OptimizerTracePayload {
+  steps?: { join_optimization?: { steps?: OptimizerStep[] } }[];
+}
+
+function collectEstimationDecisions(
+  estimations: OptRowsEstimationItem[],
+  decisions: TraceSummaryDecision[],
+): void {
+  for (const est of estimations) {
+    if (est.table_type === "const") {
+      decisions.push({
+        type: "const_lookup",
+        table: est.table,
+        estimatedRows: est.rows,
+        estimatedCost: est.cost,
+      });
+    }
+    const rangeAnalysis = est.range_analysis;
+    if (rangeAnalysis?.chosen_range_access_summary?.chosen) {
+      const plan = rangeAnalysis.chosen_range_access_summary;
+      decisions.push({
+        type: "index_selection",
+        table: est.table,
+        method: plan.range_access_plan?.type,
+        index: plan.range_access_plan?.index,
+        estimatedRows: plan.range_access_plan?.rows,
+        estimatedCost: plan.cost_for_plan,
+      });
+    } else if (rangeAnalysis?.table_scan) {
+      decisions.push({
+        type: "table_scan",
+        table: est.table,
+        estimatedRows: rangeAnalysis.table_scan.rows,
+        estimatedCost: rangeAnalysis.table_scan.cost,
+      });
+    } else if (est.table_scan) {
+      decisions.push({
+        type: "table_scan",
+        table: est.table,
+        estimatedRows: est.table_scan.rows,
+        estimatedCost: est.table_scan.cost,
+      });
+    }
+  }
+}
+
+function collectPlanDecisions(
+  plans: OptExecPlanItem[],
+  decisions: TraceSummaryDecision[],
+): void {
+  for (const plan of plans) {
+    const chosen = plan.best_access_path?.considered_access_paths?.find(
+      (p) => p.chosen,
+    );
+    if (!chosen) continue;
+    decisions.push({
+      type: "access_path",
+      table: plan.table,
+      accessType: chosen.access_type,
+      index: chosen.index,
+      estimatedRows: chosen.rows,
+      estimatedCost: chosen.cost,
+    });
+  }
+}
+
+/**
+ * Extract key optimization decisions from full optimizer trace for summary mode.
+ */
+export function extractTraceSummary(
+  rows: Record<string, unknown>[] | undefined,
+  query: string,
+): TraceSummaryResult {
+  const decisions: TraceSummaryDecision[] = [];
+  const traceStr = rows?.[0]?.["TRACE"];
+  if (!rows || rows.length === 0) {
+    return {
+      success: false,
+      error: "No trace data available",
+      data: { query, decisions },
+    };
+  }
+  if (typeof traceStr !== "string") {
+    return {
+      success: false,
+      error: "Invalid trace format",
+      data: { query, decisions },
+    };
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(traceStr);
+    if (typeof parsed !== "object" || parsed === null) {
+      throw new Error("Invalid trace data");
+    }
+    const trace = parsed as OptimizerTracePayload;
+    for (const step of trace.steps ?? []) {
+      for (const optStep of step.join_optimization?.steps ?? []) {
+        if (optStep.rows_estimation) {
+          collectEstimationDecisions(optStep.rows_estimation, decisions);
+        }
+        if (optStep.considered_execution_plans) {
+          collectPlanDecisions(optStep.considered_execution_plans, decisions);
+        }
+      }
+    }
+  } catch {
+    return {
+      success: false,
+      error: "Failed to parse trace",
+      data: { query, decisions },
+    };
+  }
+  return { success: true, data: { query, decisions } };
+}
+
+const PRUNED_TRACE_KEYS = new Set([
+  "MISSING_BYTES_BEYOND_MAX_MEM_SIZE",
+  "INSUFFICIENT_PRIVILEGES",
+  "expanded_query",
+  "condition_processing",
+  "transformations_to_nested_joins",
+  "attaching_conditions_to_tables",
+  "ref_optimizer_key_uses",
+  "table_dependencies",
+  "finalizing_table_conditions",
+  "analyzing_range_alternatives",
+  "join_preparation",
+  "join_execution",
+  "potential_range_indexes",
+  "best_covering_index_scan",
+  "refine_plan",
+  "rest_of_plan",
+  "plan_prefix",
+]);
+
+function isRejectedTraceNode(val: unknown): boolean {
+  if (typeof val !== "object" || val === null || Array.isArray(val)) {
+    return false;
+  }
+  const r = val as Record<string, unknown>;
+  return (
+    r["usable"] === false ||
+    r["chosen"] === false ||
+    r["pruned_by_cost"] === true ||
+    r["pruned_by_heuristic"] === true
+  );
+}
+
+export function deepCleanTrace(obj: unknown, depth = 0): unknown {
+  if (depth >= MAX_TRACE_DEPTH) {
+    return { _truncated: true };
+  }
+  if (Array.isArray(obj)) {
+    const arr = obj
+      .filter((item) => !isRejectedTraceNode(item))
+      .map((item) => deepCleanTrace(item, depth + 1))
+      .filter((v) => v !== undefined);
+    return arr.length > 0 ? arr : undefined;
+  }
+  if (typeof obj !== "object" || obj === null) return obj;
+
+  const res: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (PRUNED_TRACE_KEYS.has(k)) continue;
+    if (k === "considered_access_paths" && Array.isArray(v) && v.length === 0) {
+      continue;
+    }
+    if ((k === "chosen" || k === "usable") && v === true) continue;
+    const cleaned = deepCleanTrace(v, depth + 1);
+    if (cleaned !== undefined && !isRejectedTraceNode(cleaned)) {
+      res[k] = cleaned;
+    }
+  }
+  return Object.keys(res).length > 0 ? res : undefined;
+}
+
+export function parseTraceRows(rows: unknown[]): unknown[] {
+  return rows.map((r) => {
+    if (typeof r !== "object" || r === null || !("TRACE" in r)) return r;
+    const rawTrace = (r as Record<string, unknown>)["TRACE"];
+    if (typeof rawTrace !== "string") return r;
+    try {
+      const parsed = JSON.parse(rawTrace) as unknown;
+      const newRow: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(r)) {
+        if (k === "TRACE") {
+          newRow[k] = deepCleanTrace(parsed);
+        } else if (
+          (k === "MISSING_BYTES_BEYOND_MAX_MEM_SIZE" ||
+            k === "INSUFFICIENT_PRIVILEGES") &&
+          v === 0
+        ) {
+          continue;
+        } else {
+          newRow[k] = v;
+        }
+      }
+      return newRow;
+    } catch {
+      return r;
+    }
+  });
+}
+
+/**
+ * Format summary or size-bounded full optimizer trace response with UTF-8 token estimate.
+ */
+export function buildTraceResponse(
+  rows: unknown,
+  query: string,
+  summary: boolean,
+): Record<string, unknown> {
+  if (summary) {
+    const traceRows: Record<string, unknown>[] = Array.isArray(rows)
+      ? rows.filter(
+          (r): r is Record<string, unknown> =>
+            typeof r === "object" && r !== null && !Array.isArray(r),
+        )
+      : [];
+    const response = extractTraceSummary(traceRows, query);
+    const tokenEstimate = Math.ceil(
+      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+    );
+    return { ...response, metrics: { tokenEstimate } };
+  }
+
+  let trace: unknown = Array.isArray(rows) ? parseTraceRows(rows) : rows;
+  let truncated = false;
+  if (
+    Buffer.byteLength(JSON.stringify(trace ?? null), "utf8") > MAX_TRACE_BYTES
+  ) {
+    truncated = true;
+    const summaryFallback = Array.isArray(rows)
+      ? rows.filter(
+          (r): r is Record<string, unknown> =>
+            typeof r === "object" && r !== null && !Array.isArray(r),
+        )
+      : undefined;
+    trace = {
+      _truncated: true,
+      maxBytes: MAX_TRACE_BYTES,
+      summary:
+        extractTraceSummary(summaryFallback, query).data?.decisions ?? [],
+    };
+  }
+  const response = {
+    success: true,
+    data: { query, trace, ...(truncated ? { _truncated: true } : {}) },
+  };
+  const tokenEstimate = Math.ceil(
+    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+  );
+  return { ...response, metrics: { tokenEstimate } };
+}

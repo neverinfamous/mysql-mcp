@@ -11,7 +11,15 @@ import {
   RouterRouteDestinationsOutputSchema,
   RouterRouteBlockedHostsOutputSchema,
 } from "../../schemas/router.js";
-import { safeRouterFetch } from "./utils.js";
+import { safeRouterFetch, validateRouterSegment } from "./utils.js";
+
+async function fetchRouteEndpoint(
+  routeName: string,
+  suffix: string,
+): Promise<ReturnType<typeof safeRouterFetch>> {
+  validateRouterSegment(routeName, "routeName");
+  return await safeRouterFetch(`/routes/${encodeURIComponent(routeName)}/${suffix}`);
+}
 
 export function createRouterRouteStatusTool(): ToolDefinition {
   return {
@@ -33,9 +41,7 @@ export function createRouterRouteStatusTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { routeName } = RouteNameInputSchema.parse(params);
-        const result = await safeRouterFetch(
-          `/routes/${encodeURIComponent(routeName)}/status`,
-        );
+        const result = await fetchRouteEndpoint(routeName, "status");
         if (!result.success) {
           return result.response;
         }
@@ -73,9 +79,7 @@ export function createRouterRouteHealthTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { routeName } = RouteNameInputSchema.parse(params);
-        const result = await safeRouterFetch(
-          `/routes/${encodeURIComponent(routeName)}/health`,
-        );
+        const result = await fetchRouteEndpoint(routeName, "health");
         if (!result.success) {
           return result.response;
         }
@@ -113,9 +117,7 @@ export function createRouterRouteConnectionsTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { routeName, limit } = RouteNameWithLimitInputSchema.parse(params);
-        const result = await safeRouterFetch(
-          `/routes/${encodeURIComponent(routeName)}/connections`,
-        );
+        const result = await fetchRouteEndpoint(routeName, "connections");
         if (!result.success) {
           return result.response;
         }
@@ -162,9 +164,7 @@ export function createRouterRouteDestinationsTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { routeName, limit } = RouteNameWithLimitInputSchema.parse(params);
-        const result = await safeRouterFetch(
-          `/routes/${encodeURIComponent(routeName)}/destinations`,
-        );
+        const result = await fetchRouteEndpoint(routeName, "destinations");
         if (!result.success) {
           return result.response;
         }
@@ -211,9 +211,7 @@ export function createRouterRouteBlockedHostsTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { routeName, limit } = RouteNameWithLimitInputSchema.parse(params);
-        const result = await safeRouterFetch(
-          `/routes/${encodeURIComponent(routeName)}/blockedHosts`,
-        );
+        const result = await fetchRouteEndpoint(routeName, "blockedHosts");
         if (!result.success) {
           return result.response;
         }

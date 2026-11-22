@@ -13,6 +13,7 @@ import {
 
 vi.mock("child_process", () => ({
   spawn: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 describe("Shell Backup Tools", () => {

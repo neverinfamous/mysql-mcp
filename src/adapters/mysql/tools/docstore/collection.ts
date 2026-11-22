@@ -74,35 +74,30 @@ export function getTools(adapter: MySQLAdapter): ToolDefinition[] {
           // Optimize: single query to find tables with doc JSON and _id columns
           const schemaClause = schema ? `TABLE_SCHEMA = '${schema.replace(/'/g, "''")}'` : `TABLE_SCHEMA = DATABASE()`;
           const infoQuery = `SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.columns WHERE ${schemaClause} AND COLUMN_NAME IN ('doc', '_id')`;
-          
-          let validCollections = new Set<string>();
-          try {
-            const infoResult = await adapter.executeQuery(infoQuery);
-            const tableCols = new Map<string, Set<string>>();
-            for (const row of (infoResult.rows ?? [])) {
-              const tName = row['TABLE_NAME'] as string;
-              const cName = row['COLUMN_NAME'] as string;
-              const dType = typeof row['DATA_TYPE'] === 'string' ? row['DATA_TYPE'].toLowerCase() : '';
-              
-              if (!tableCols.has(tName)) tableCols.set(tName, new Set());
-              const cols = tableCols.get(tName);
-              if (cols) {
-                if (cName === 'doc' && dType === 'json') {
-                  cols.add('doc');
-                }
-                if (cName === '_id') {
-                  cols.add('_id');
-                }
+
+          const infoResult = await adapter.executeQuery(infoQuery);
+          const tableCols = new Map<string, Set<string>>();
+          for (const row of (infoResult.rows ?? [])) {
+            const tName = row['TABLE_NAME'] as string;
+            const cName = row['COLUMN_NAME'] as string;
+            const dType = typeof row['DATA_TYPE'] === 'string' ? row['DATA_TYPE'].toLowerCase() : '';
+
+            if (!tableCols.has(tName)) tableCols.set(tName, new Set());
+            const cols = tableCols.get(tName);
+            if (cols) {
+              if (cName === 'doc' && dType === 'json') {
+                cols.add('doc');
+              }
+              if (cName === '_id') {
+                cols.add('_id');
               }
             }
-            validCollections = new Set(
-              Array.from(tableCols.entries())
-                   .filter(([, cols]) => cols.has('doc') && cols.has('_id'))
-                   .map(([tName]) => tName)
-            );
-          } catch {
-             // Fallback to empty if information_schema fails
           }
+          const validCollections = new Set(
+            Array.from(tableCols.entries())
+              .filter(([, cols]) => cols.has('doc') && cols.has('_id'))
+              .map(([tName]) => tName)
+          );
           
           const collections: Record<string, unknown>[] = [];
           for (const row of tables) {
@@ -125,9 +120,6 @@ export function getTools(adapter: MySQLAdapter): ToolDefinition[] {
             },
           });
         } catch (error: unknown) {
-          if (error instanceof z.ZodError) {
-            return formatHandlerErrorResponse(error);
-          }
           return formatHandlerErrorResponse(error);
         }
       },

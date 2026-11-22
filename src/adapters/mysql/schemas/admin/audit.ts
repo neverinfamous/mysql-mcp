@@ -1,0 +1,437 @@
+import { z } from "zod";
+
+function serializePrimitiveOrJson(val: unknown): string {
+  if (
+    typeof val === "number" ||
+    typeof val === "boolean" ||
+    typeof val === "bigint"
+  ) {
+    return String(val);
+  }
+  return JSON.stringify(val);
+}
+
+function parseBoolInput(raw: unknown): boolean {
+  return raw === "true" || raw === true || raw === 1 || raw === "1";
+}
+
+function isValidBackupExt(filename: string): boolean {
+  return (
+    filename === "" ||
+    filename.endsWith(".gz") ||
+    filename.endsWith(".json") ||
+    filename.endsWith(".sql") ||
+    filename.endsWith(".txt")
+  );
+}
+
+// --- ServerConfig ---
+export const ServerConfigSchemaBase = z.object({
+  action: z
+    .unknown()
+    .optional()
+    .describe("Whether to get or set the configuration value (get or set)."),
+  setting: z.unknown().optional().describe("The setting to modify (e.g. logLevel)"),
+  key: z.unknown().optional().describe("Alias for setting"),
+  value: z
+    .unknown()
+    .optional()
+    .describe("The new value for the setting (e.g., 'debug', 'info', 'warning')"),
+  val: z.unknown().optional().describe("Alias for value"),
+  config: z.unknown().optional().describe("Alias for setting/value pair"),
+});
+
+export const ServerConfigSchema = z
+  .preprocess(
+    (obj: unknown) => {
+      if (obj === null || obj === undefined || typeof obj !== "object") {
+        return { action: "get" };
+      }
+      const result = obj as Record<string, unknown>;
+      let actionVal = result["action"];
+      let settingVal = result["setting"];
+      const keyVal = result["key"];
+      let valueVal = result["value"];
+      const valVal = result["val"];
+      const configVal = result["config"];
+
+      if (actionVal === undefined) {
+        actionVal =
+          settingVal !== undefined ||
+          valueVal !== undefined ||
+          configVal !== undefined
+            ? "set"
+            : "get";
+      }
+
+      if (settingVal === undefined) {
+        settingVal =
+          keyVal ??
+          (typeof configVal === "object" &&
+          configVal !== null &&
+          "setting" in configVal
+            ? (configVal as { setting?: unknown }).setting
+            : undefined);
+      }
+
+      if (valueVal === undefined) {
+        valueVal =
+          valVal ??
+          (typeof configVal === "object" &&
+          configVal !== null &&
+          "value" in configVal
+            ? (configVal as { value?: unknown }).value
+            : undefined);
+      }
+
+      if (typeof actionVal === "string") actionVal = actionVal.trim().toLowerCase();
+      if (typeof settingVal === "string") settingVal = settingVal.trim();
+      if (typeof valueVal === "string") valueVal = valueVal.trim();
+      if (valueVal !== undefined && typeof valueVal !== "string") {
+        valueVal = serializePrimitiveOrJson(valueVal);
+      }
+
+      if (
+        settingVal === undefined &&
+        valueVal === undefined &&
+        typeof configVal === "object" &&
+        configVal !== null
+      ) {
+        const firstKey = Object.keys(configVal)[0];
+        if (firstKey !== undefined) {
+          settingVal = firstKey;
+          const firstVal = (configVal as Record<string, unknown>)[firstKey];
+          valueVal = serializePrimitiveOrJson(firstVal);
+        }
+      }
+
+      return {
+        ...result,
+        action: actionVal,
+        ...(settingVal !== undefined ? { setting: settingVal } : {}),
+        ...(valueVal !== undefined ? { value: valueVal } : {}),
+      };
+    },
+    z.object({
+      action: z.enum(["get", "set"]),
+      setting: z.enum(["logLevel"]).optional(),
+      value: z.string().optional(),
+    }),
+  )
+  .refine(
+    (data) =>
+      data.action !== "set" ||
+      (data.setting !== undefined && data.value !== undefined),
+    { message: "setting and value are required for 'set' action" },
+  );
+
+// --- AuditSearch ---
+export const AuditSearchSchemaBase = z
+  .object({
+    search: z
+      .string()
+      .optional()
+      .describe("Fuzzy text search across tool, category, error, and args"),
+    query: z.string().optional().describe("Alias for search"),
+    sql: z.string().optional().describe("Alias for search"),
+    tool: z.string().optional().describe("Filter by exact tool name"),
+    category: z
+      .string()
+      .optional()
+      .describe("Filter by category (e.g. read, write, admin)"),
+    success: z.boolean().optional().describe("Filter by success status"),
+    requestId: z.string().optional().describe("Filter by exact request ID"),
+    fromTimestamp: z.iso
+      .datetime({
+        offset: true,
+        message: "Invalid date format. Must be a valid ISO 8601 string.",
+      })
+      .optional()
+      .describe("Filter by start timestamp (ISO 8601)"),
+    toTimestamp: z.iso
+      .datetime({
+        offset: true,
+        message: "Invalid date format. Must be a valid ISO 8601 string.",
+      })
+      .optional()
+      .describe("Filter by end timestamp (ISO 8601)"),
+    limit: z.number().int().min(1).max(100).default(5).describe("Max results to return"),
+    offset: z.number().int().min(0).default(0).describe("Pagination offset"),
+  })
+  .strict()
+  .refine(
+    (data) =>
+      data.search !== undefined ||
+      data.query !== undefined ||
+      data.sql !== undefined ||
+      data.tool !== undefined ||
+      data.category !== undefined ||
+      data.success !== undefined ||
+      data.requestId !== undefined ||
+      data.fromTimestamp !== undefined ||
+      data.toTimestamp !== undefined,
+    { message: "At least one filter is required" },
+  );
+
+export const AuditSearchSchema = z.preprocess((obj: unknown) => {
+  if (obj === null || obj === undefined || typeof obj !== "object") return obj;
+  const result = { ...(obj as Record<string, unknown>) };
+  if (
+    result["search"] === undefined &&
+    (result["query"] !== undefined || result["sql"] !== undefined)
+  ) {
+    result["search"] = result["query"] ?? result["sql"];
+  }
+  for (const field of ["search", "query", "sql", "tool", "category"]) {
+    const v = result[field];
+    if (typeof v === "number" || typeof v === "boolean") {
+      result[field] = String(v);
+    }
+  }
+  if (typeof result["limit"] === "string" || typeof result["limit"] === "number") {
+    const num = Number(result["limit"]);
+    if (Number.isNaN(num) || num < 1) delete result["limit"];
+    else result["limit"] = Math.min(100, Math.floor(num));
+  }
+  if (typeof result["offset"] === "string" || typeof result["offset"] === "number") {
+    const num = Number(result["offset"]);
+    if (Number.isNaN(num) || num < 0) delete result["offset"];
+    else result["offset"] = Math.floor(num);
+  }
+  if (typeof result["success"] === "string") {
+    const s = result["success"].toLowerCase().trim();
+    if (["true", "1", "yes", "y"].includes(s)) result["success"] = true;
+    else if (["false", "0", "no", "n"].includes(s)) result["success"] = false;
+    else delete result["success"];
+  } else if (typeof result["success"] === "number") {
+    result["success"] = result["success"] > 0;
+  }
+  for (const field of ["fromTimestamp", "toTimestamp"]) {
+    const raw = result[field];
+    if (typeof raw === "string" || typeof raw === "number") {
+      const d = new Date(raw);
+      if (!Number.isNaN(d.getTime())) result[field] = d.toISOString();
+      else if (typeof raw === "number") Reflect.deleteProperty(result, field);
+    }
+  }
+  return result;
+}, AuditSearchSchemaBase);
+
+// --- AppendInsight ---
+export const AppendInsightSchemaBase = z.object({
+  insight: z
+    .unknown()
+    .optional()
+    .describe(
+      "Business insight text to record. Note: Pass insight, not text or message.",
+    ),
+  text: z.unknown().optional().describe("Alias for insight"),
+  message: z.unknown().optional().describe("Alias for insight"),
+});
+
+export const AppendInsightSchema = z
+  .preprocess(
+    (obj: unknown) => {
+      if (typeof obj !== "object" || obj === null) return obj;
+      const data = obj as Record<string, unknown>;
+      let insightVal =
+        data["insight"] ??
+        data["text"] ??
+        data["message"] ??
+        data["query"] ??
+        data["sql"] ??
+        data["name"] ??
+        data["table"];
+      if (
+        insightVal !== undefined &&
+        insightVal !== null &&
+        typeof insightVal !== "string"
+      ) {
+        insightVal = serializePrimitiveOrJson(insightVal);
+      }
+      if (typeof insightVal === "string") insightVal = insightVal.trim();
+      return { ...data, insight: insightVal };
+    },
+    z.object({ insight: z.string().optional() }),
+  )
+  .transform((data) => ({ insight: data.insight ?? "" }))
+  .refine((data) => data.insight !== "", {
+    message: "insight (or text/message alias) is required",
+  });
+
+// --- AuditListBackups ---
+export const AuditListBackupsSchemaBase = z.object({
+  limit: z.unknown().optional().describe("Max backups to return"),
+  target: z
+    .unknown()
+    .optional()
+    .describe("Filter by exact target object name (e.g. users)"),
+  name: z.unknown().optional().describe("Alias for target"),
+  tableName: z.unknown().optional().describe("Alias for target"),
+  table: z.unknown().optional().describe("Alias for target"),
+});
+
+export const AuditListBackupsSchema = z
+  .preprocess(
+    (obj: unknown) => {
+      if (typeof obj !== "object" || obj === null) return obj;
+      const data = obj as Record<string, unknown>;
+      const rawLimit = data["limit"];
+      let parsedLimit: unknown = rawLimit;
+      if (typeof rawLimit === "string") {
+        const trimmed = rawLimit.trim();
+        parsedLimit = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+      } else if (typeof rawLimit !== "number" && rawLimit !== undefined) {
+        parsedLimit = undefined;
+      }
+      let target =
+        data["target"] ?? data["name"] ?? data["tableName"] ?? data["table"];
+      if (target !== undefined && target !== null && typeof target !== "string") {
+        target = serializePrimitiveOrJson(target);
+      }
+      return { ...data, target, limit: parsedLimit };
+    },
+    z.object({
+      limit: z.number().int().min(1).max(100).default(5),
+      target: z.string().optional(),
+    }),
+  )
+  .transform((data) => ({ limit: data.limit, target: data.target }));
+
+// --- AuditRestoreBackup ---
+export const AuditRestoreBackupSchemaBase = z.object({
+  filename: z
+    .string()
+    .optional()
+    .describe("Snapshot filename to restore. Note: Pass filename, not table or target."),
+  file: z.unknown().optional().describe("Alias for filename"),
+  fileUrl: z.unknown().optional().describe("Alias for filename"),
+  id: z.unknown().optional().describe("Alias for filename"),
+  backupId: z.unknown().optional().describe("Alias for filename"),
+  backup: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  table: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  tableName: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  target: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  sql: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  query: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  includeData: z
+    .unknown()
+    .optional()
+    .describe("Execute INSERT data if present in snapshot"),
+  withData: z.unknown().optional().describe("Alias for includeData"),
+  data: z.unknown().optional().describe("Alias for includeData"),
+  dryRun: z
+    .unknown()
+    .optional()
+    .describe("Return the DDL/DML without executing it"),
+});
+
+export const AuditRestoreBackupSchema = z
+  .preprocess(
+    (obj: unknown) => {
+      if (typeof obj !== "object" || obj === null) return obj;
+      const data = obj as Record<string, unknown>;
+      const rawIncludeData =
+        data["includeData"] ?? data["withData"] ?? data["data"];
+      const rawDryRun = data["dryRun"];
+      let filename =
+        data["filename"] ??
+        data["file"] ??
+        data["fileUrl"] ??
+        data["id"] ??
+        data["backupId"] ??
+        data["backup"] ??
+        data["table"] ??
+        data["tableName"] ??
+        data["target"] ??
+        data["sql"] ??
+        data["query"];
+      if (
+        filename !== undefined &&
+        filename !== null &&
+        typeof filename !== "string"
+      ) {
+        filename = serializePrimitiveOrJson(filename);
+      }
+      return {
+        ...data,
+        filename,
+        ...(rawIncludeData !== undefined && {
+          includeData: parseBoolInput(rawIncludeData),
+        }),
+        ...(rawDryRun !== undefined && { dryRun: parseBoolInput(rawDryRun) }),
+      };
+    },
+    z.object({
+      filename: z.string().optional(),
+      includeData: z.boolean().default(false),
+      dryRun: z.boolean().default(false),
+    }),
+  )
+  .transform((data) => ({
+    filename: data.filename ?? "",
+    includeData: data.includeData,
+    dryRun: data.dryRun,
+  }))
+  .refine((data) => data.filename !== "", {
+    message: "filename (or file/fileUrl alias) is required",
+  })
+  .refine((data) => isValidBackupExt(data.filename), {
+    message:
+      "'filename' must be a valid snapshot file (ending in .snapshot.json.gz). You provided a target or table name. Please use mysql_audit_list_backups to get the exact filename.",
+  });
+
+// --- AuditDiffBackup ---
+export const AuditDiffBackupSchemaBase = z.object({
+  filename: z
+    .unknown()
+    .optional()
+    .describe(
+      "Snapshot filename to compare against current schema. Note: Pass filename, not table or target.",
+    ),
+  file: z.unknown().optional().describe("Alias for filename"),
+  fileUrl: z.unknown().optional().describe("Alias for filename"),
+  id: z.unknown().optional().describe("Alias for filename"),
+  backupId: z.unknown().optional().describe("Alias for filename"),
+  backup: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  table: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  tableName: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  target: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  sql: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  query: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+  name: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
+});
+
+export const AuditDiffBackupSchema = z
+  .preprocess(
+    (obj: unknown) => {
+      if (typeof obj !== "object" || obj === null) return obj;
+      const data = obj as Record<string, unknown>;
+      let filename =
+        data["filename"] ??
+        data["file"] ??
+        data["fileUrl"] ??
+        data["id"] ??
+        data["backupId"] ??
+        data["backup"] ??
+        data["table"] ??
+        data["tableName"] ??
+        data["target"] ??
+        data["sql"] ??
+        data["query"] ??
+        data["name"];
+      if (typeof filename === "number" || typeof filename === "boolean") {
+        filename = String(filename);
+      }
+      return { ...data, filename };
+    },
+    z.object({ filename: z.string().optional() }),
+  )
+  .transform((data) => ({ filename: data.filename ?? "" }))
+  .refine((data) => data.filename !== "", {
+    message: "filename (or file/fileUrl alias) is required",
+  })
+  .refine((data) => isValidBackupExt(data.filename), {
+    message:
+      "'filename' must be a valid snapshot file (ending in .snapshot.json.gz). You provided a target or table name. Please use mysql_audit_list_backups to get the exact filename.",
+  });

@@ -284,7 +284,8 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
 
     expect(response.messages).toBeDefined();
     const text = (response.messages[0].content as Record<string, unknown>).text as string;
-    expect(text).toContain("lib-agent-exec");
+    expect(text).toContain("Anti-Hallucination");
+    expect(text).not.toContain("lib-agent-exec");
   });
 
   test("should get mysql_setup_observability prompt", async () => {

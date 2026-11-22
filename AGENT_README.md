@@ -24,12 +24,13 @@ Do NOT randomly `grep` or guess the repository structure. Use the following refe
 
 When committing changes to `mysql-mcp`, you **MUST** adhere to the following rules:
 
-1. **Strict Validation**: Always run `pnpm run lint`, `pnpm run typecheck`, and targeted tests before finalizing tasks. This handles linting, typechecking, building, Vitest unit tests, and Playwright E2E validations. 
+1. **Strict Validation**: Always run `pnpm run lint`, `pnpm run typecheck`, `bun test-server/scripts/verify-ssot.ts` (to scratch), `pnpm run test:zod` (fails on top-level JSON-RPC `-32602` errors as well as `result` validation errors), and targeted tests before finalizing tasks.
 2. **Never Bypass Checks**: Do not use `@ts-ignore`, `eslint-disable`, or `test.skip()`. Hard-fail on security gates. Fix the root cause.
-3. **Structured Errors Only**: Handlers must **never** throw raw exceptions (or leak MCP protocol errors). Always wrap failures in the `ErrorResponse` interface using `formatHandlerErrorResponse()` (e.g., returning `{ success: false, error: "...", code: "NOT_FOUND", category: "query", suggestion: "...", recoverable: true }`).
-4. **Decentralized Zod Schemas**: Input schemas live in `src/adapters/mysql/schemas/`. Do not clutter handler logic with inline schemas. Use the dual-schema pattern (`Base` vs `Preprocess`) to handle parameter aliasing cleanly.
-5. **Exporter Audit Log Configuration**: Primary MCP server writes to mcp-audit.jsonl. Grafana Alloy ingests mcp-audit.jsonl and routes to Loki. Exporter reads from mcp-audit.jsonl via AUDIT_LOG_PATH to compute metrics. Exporter isolates its own writes by setting `--audit-log` to exporter-audit.jsonl. The metrics server and exporter share a single process. Both operate on port 3000. This prevents port contention.
-6. **Exporter Healthcheck**: `wget --spider -q http://127.0.0.1:3000/metrics`
+3. **Security Invariants**: Maintain per-tool `scope-map.ts` parity (fail-closed unknown-tool default + JSON-RPC 2.0 batch-array `checkToolScope` enforcement + live `runWithAuthContext`) and single-pass state-machine SQL lexing in `adapters/database-adapter/validation.ts` and `codemode/readonly-context.ts` (preserving executable `/*! ... */` comments and `-- ` whitespace without multi-pass regex desync).
+4. **Structured Errors Only**: Handlers must **never** throw raw exceptions (or leak MCP protocol errors). Always wrap failures in the `ErrorResponse` interface using `formatHandlerErrorResponse()` (e.g., returning `{ success: false, error: "...", code: "NOT_FOUND", category: "query", suggestion: "...", recoverable: true }`).
+5. **Decentralized Zod Schemas**: Input schemas live in `src/adapters/mysql/schemas/`. Do not clutter handler logic with inline schemas. Use the dual-schema pattern (`Base` vs `Preprocess`) to handle parameter aliasing cleanly.
+6. **Exporter Audit Log Configuration**: Primary MCP server writes to mcp-audit.jsonl. Grafana Alloy ingests mcp-audit.jsonl and routes to Loki. Exporter reads from mcp-audit.jsonl via AUDIT_LOG_PATH to compute metrics. Exporter isolates its own writes by setting `--audit-log` to exporter-audit.jsonl. The metrics server and exporter share a single process. Both operate on port 3000. This prevents port contention.
+7. **Exporter Healthcheck**: `wget --spider -q http://127.0.0.1:3000/metrics`
 
 ## 🐚 MySQL Shell Integration (mysqlsh)
 
@@ -111,7 +112,7 @@ mysql-mcp/
 │   ├── pool/ (2 files)                     # MySQL connection pool management
 │   ├── progress/ (3 files)                 # MCP progress token tracking and notification emitter
 │   ├── server/ (18 files)                  # MCP server initialization and request handlers
-│   ├── transports/ (17 files)              # stdio, Streamable HTTP, and Legacy SSE transports
+│   ├── transports/ (17 files)              # stdio and Streamable HTTP transports
 │   ├── types/ (9 files)                    # Shared TypeScript interfaces and MCP type definitions
 │   ├── utils/ (18 files)                   # SQL identifier quoting, error formatting, and helpers
 │   ├── cli.ts                              # CLI binary entrypoint

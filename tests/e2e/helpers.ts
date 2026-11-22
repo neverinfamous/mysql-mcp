@@ -290,6 +290,7 @@ export async function startServer(
     await delay(500);
   }
 
+  stopServer(port);
   throw new Error(
     `[${label}] Server on port ${port} did not start within ${maxAttempts * 500}ms`,
   );

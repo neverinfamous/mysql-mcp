@@ -9,9 +9,10 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 import { progressFactory } from "../../../../progress/index.js";
@@ -26,6 +27,76 @@ import {
   AuditRestoreBackupSchema,
   AuditDiffBackupSchema,
 } from "../../schemas/index.js";
+
+function consumeQuotedSegment(
+  sql: string,
+  startIdx: number,
+  quoteChar: string,
+  allowBackslash: boolean,
+): number {
+  let i = startIdx + 1;
+  while (i < sql.length) {
+    const ch = sql[i];
+    if (allowBackslash && ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === quoteChar) {
+      if (sql[i + 1] === quoteChar) {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i++;
+  }
+  return i;
+}
+
+/**
+ * Split multi-statement SQL script on unquoted top-level semicolons,
+ * preserving string literals, backtick identifiers, and comments.
+ */
+function splitSqlStatements(sql: string): string[] {
+  const statements: string[] = [];
+  let start = 0;
+  let i = 0;
+
+  while (i < sql.length) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+
+    if (ch === "'" || ch === '"' || ch === "`") {
+      i = consumeQuotedSegment(sql, i, ch, ch !== "`");
+      continue;
+    }
+    if (ch === "-" && next === "-" && (i + 2 >= sql.length || /\s/.test(sql[i + 2] ?? ""))) {
+      const nl = sql.indexOf("\n", i + 2);
+      i = nl === -1 ? sql.length : nl + 1;
+      continue;
+    }
+    if (ch === "#") {
+      const nl = sql.indexOf("\n", i + 1);
+      i = nl === -1 ? sql.length : nl + 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const end = sql.indexOf("*/", i + 2);
+      i = end === -1 ? sql.length : end + 2;
+      continue;
+    }
+    if (ch === ";") {
+      const stmt = sql.slice(start, i).trim();
+      if (stmt.length > 0) statements.push(stmt);
+      start = i + 1;
+    }
+    i++;
+  }
+
+  const tail = sql.slice(start).trim();
+  if (tail.length > 0) statements.push(tail);
+  return statements;
+}
 
 
 
@@ -78,6 +149,37 @@ export function createAuditListBackupsTool(
       }
     },
   };
+}
+
+async function executeRestoreStatements(
+  adapter: MySQLAdapter,
+  statements: string[],
+  filename: string,
+  progressToken: RequestContext["progressToken"],
+): Promise<void> {
+  const reporter = progressFactory.create(progressToken);
+  reporter?.start(statements.length, `Restoring snapshot ${filename}...`);
+
+  const transactionId = await adapter.beginTransaction();
+  const conn = adapter.getTransactionConnection(transactionId);
+  if (!conn) {
+    await adapter.rollbackTransaction(transactionId).catch(() => undefined);
+    throw new Error("Failed to acquire transaction connection for restore.");
+  }
+
+  try {
+    for (let i = 0; i < statements.length; i++) {
+      const stmt = statements[i];
+      if (!stmt) continue;
+      reporter?.progress(i, statements.length, `Executing statement ${i + 1}/${statements.length}`);
+      await adapter.executeOnConnection(conn, stmt);
+    }
+    await adapter.commitTransaction(transactionId);
+    reporter?.complete();
+  } catch (restoreErr) {
+    await adapter.rollbackTransaction(transactionId).catch(() => undefined);
+    throw restoreErr;
+  }
 }
 
 export function createAuditRestoreBackupTool(
@@ -136,18 +238,14 @@ export function createAuditRestoreBackupTool(
           });
         }
 
-        // Execute the statements
-        // We split by standard delimiter for simplistic execution
-        // Note: For multi-statement execution in MySQL, standard mysql2 requires multipleStatements: true
-        // But the DatabaseAdapter's executeWriteQuery doesn't inherently split.
-        // We'll just pass the full script if multipleStatements is enabled, or warn.
+        const statements = splitSqlStatements(combinedSql);
+        if (statements.length === 0) {
+          throw new ValidationError(
+            `Snapshot '${filename}' contains no executable SQL statements.`,
+          );
+        }
 
-        const reporter = progressFactory.create(_context.progressToken);
-        reporter?.start(1, `Restoring snapshot ${filename}...`);
-
-        await adapter.executeWriteQuery(combinedSql);
-
-        reporter?.complete();
+        await executeRestoreStatements(adapter, statements, filename, _context.progressToken);
 
         return withTokenEstimate({
           success: true,
@@ -163,6 +261,48 @@ export function createAuditRestoreBackupTool(
       }
     },
   };
+}
+
+async function fetchLiveObjectDdl(
+  adapter: MySQLAdapter,
+  target: string,
+  schemaName: string | undefined,
+): Promise<string> {
+  try {
+    let tableName = target;
+    let currentSchema = schemaName;
+    if (target.includes(".")) {
+      const parts = target.split(".");
+      if (parts[0] && parts[1]) {
+        currentSchema = parts[0];
+        tableName = parts[1];
+      }
+    }
+
+    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db")).rows?.[0];
+    const dbName = dbRow?.["db"];
+    const dbRes = currentSchema ?? (typeof dbName === "string" ? dbName : "mysql");
+
+    const escapedDb = dbRes.replace(/`/g, "``");
+    const escapedTable = tableName.replace(/`/g, "``");
+    const result = await adapter.executeReadQuery(
+      `SHOW CREATE TABLE \`${escapedDb}\`.\`${escapedTable}\``,
+    );
+    const row = Array.isArray(result.rows) ? result.rows[0] : undefined;
+    if (row === undefined) return "";
+    if (typeof row["Create Table"] === "string") return row["Create Table"];
+    if (typeof row["Create View"] === "string") return row["Create View"];
+    return "";
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const errCode = typeof err === "object" && err !== null && "code" in err
+      ? (err as { code?: unknown }).code
+      : undefined;
+    if (errMsg.includes("doesn't exist") || errMsg.includes("does not exist") || errCode === "ER_NO_SUCH_TABLE") {
+      return `-- Object "${target}" does not exist in current schema`;
+    }
+    throw err;
+  }
 }
 
 export function createAuditDiffBackupTool(
@@ -206,8 +346,6 @@ export function createAuditDiffBackupTool(
 
         const metadata = snapshot.metadata;
         const target = metadata?.target;
-        const schemaName = metadata?.schema;
-
         if (typeof target !== "string") {
           return withTokenEstimate({
             success: false,
@@ -218,62 +356,13 @@ export function createAuditDiffBackupTool(
           });
         }
 
-        // Get current DDL
-        let liveDdl = "";
-        try {
-          // Parse schema.table if applicable
-          let tableName = target;
-          let currentSchema = schemaName;
-
-          if (target.includes(".")) {
-            const parts = target.split(".");
-            if (parts[0] && parts[1]) {
-              currentSchema = parts[0];
-              tableName = parts[1];
-            }
-          }
-
-          const dbRow = (
-            await adapter.executeReadQuery("SELECT DATABASE() as db")
-          ).rows?.[0];
-          const dbName = dbRow?.["db"];
-          const dbRes = currentSchema
-            ? currentSchema
-            : typeof dbName === "string"
-              ? dbName
-              : "mysql";
-
-          const escapedDb = dbRes.replace(/`/g, "``");
-          const escapedTable = tableName.replace(/`/g, "``");
-
-          const result = await adapter.executeReadQuery(
-            `SHOW CREATE TABLE \`${escapedDb}\`.\`${escapedTable}\``,
-          );
-          if (Array.isArray(result.rows)) {
-            const row = result.rows[0];
-            if (row !== undefined) {
-              if (typeof row["Create Table"] === "string") {
-                liveDdl = row["Create Table"];
-              } else if (typeof row["Create View"] === "string") {
-                liveDdl = row["Create View"];
-              }
-            }
-          }
-        } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          const errCode = (err as Record<string, unknown>)?.["code"];
-          if (errMsg.includes("doesn't exist") || errMsg.includes("does not exist") || errCode === "ER_NO_SUCH_TABLE") {
-            liveDdl = `-- Object "${target}" does not exist in current schema`;
-          } else {
-            throw err;
-          }
-        }
+        const liveDdl = await fetchLiveObjectDdl(adapter, target, metadata?.schema);
 
         return withTokenEstimate({
           success: true,
           data: {
             snapshotDdl: snapshot.ddl,
-            liveDdl: liveDdl,
+            liveDdl,
             metadata: snapshot.metadata,
           }
         });

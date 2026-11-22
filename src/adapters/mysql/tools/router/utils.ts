@@ -1,9 +1,24 @@
 import https from "node:https";
 import http from "node:http";
-import { execSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import type { RouterConfig, ErrorResponse } from "../../../../types/index.js";
-import { MySQLMcpError } from "../../../../types/modules/errors.js";
+import { MySQLMcpError, ValidationError } from "../../../../types/modules/errors.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+
+const execFileAsync = promisify(execFile);
+const MAX_ROUTER_RESPONSE_BYTES = 5 * 1024 * 1024;
+const NETWORK_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "ESOCKETTIMEDOUT",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+]);
+
+let cachedWslIp: string | null | undefined;
 
 export type SafeRouterResult<T> =
   | { success: true; data: T }
@@ -19,152 +34,218 @@ export function getRouterConfig(): RouterConfig {
   };
 }
 
+/** Validate a Router path segment against traversal, slashes, null bytes, or encoded slashes. */
+export function validateRouterSegment(value: string, label: string): void {
+  if (!value || value.trim().length === 0) {
+    throw new ValidationError(`${label} must be a non-empty string`);
+  }
+  const lower = value.toLowerCase();
+  if (
+    value === "." ||
+    value === ".." ||
+    value.includes("..") ||
+    value.includes("/") ||
+    value.includes("\\") ||
+    value.includes("\x00") ||
+    lower.includes("%2f") ||
+    lower.includes("%5c")
+  ) {
+    throw new ValidationError(
+      `Invalid ${label}: path traversal or separator characters are not allowed`,
+    );
+  }
+}
+
+async function resolveWslHostIp(): Promise<string | null> {
+  if (cachedWslIp !== undefined) return cachedWslIp;
+  try {
+    const { stdout } = await execFileAsync("wsl", ["hostname", "-I"], {
+      encoding: "utf8",
+      timeout: 3000,
+    });
+    const ip = stdout.trim().split(/\s+/)[0] ?? "";
+    cachedWslIp = /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : null;
+  } catch {
+    cachedWslIp = null;
+  }
+  return cachedWslIp;
+}
+
+function formatRouterErrorDetail(
+  errorCode: string | undefined,
+  rawMessage: string,
+  url: string,
+  hostname: string,
+): string {
+  if (errorCode === "ECONNREFUSED" || rawMessage.includes("ECONNREFUSED")) {
+    return `Connection refused - MySQL Router REST API is not reachable at ${url}`;
+  }
+  if (errorCode === "ETIMEDOUT" || errorCode === "ESOCKETTIMEDOUT" || rawMessage.includes("ETIMEDOUT")) {
+    return `Connection timed out - MySQL Router REST API at ${url} is not responding`;
+  }
+  if (errorCode === "ENOTFOUND" || rawMessage.includes("ENOTFOUND")) {
+    return `Host not found - cannot resolve ${hostname}`;
+  }
+  if (errorCode === "ECONNRESET" || rawMessage.includes("ECONNRESET")) {
+    return `Connection reset - MySQL Router REST API at ${url} forcefully closed the connection`;
+  }
+  if (
+    errorCode === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" ||
+    errorCode === "CERT_HAS_EXPIRED" ||
+    errorCode === "DEPTH_ZERO_SELF_SIGNED_CERT" ||
+    rawMessage.includes("self-signed") ||
+    rawMessage.includes("certificate")
+  ) {
+    return `TLS certificate error: ${rawMessage}. Set MYSQL_ROUTER_INSECURE=true for self-signed certificates`;
+  }
+  return rawMessage;
+}
+
+function formatRouterNetworkError(
+  error: Error,
+  url: string,
+  hostname: string,
+): Error {
+  const errorCode =
+    "code" in error && typeof error.code === "string" ? error.code : undefined;
+  const message = formatRouterErrorDetail(errorCode, error.message, url, hostname);
+  const wrapped = new Error(`Router API request failed: ${message}`);
+  Object.assign(wrapped, { isNetworkError: errorCode ? NETWORK_ERROR_CODES.has(errorCode) : true });
+  return wrapped;
+}
+
+function parseRouterHttpResponse(
+  statusCode: number,
+  statusMessage: string | undefined,
+  data: string,
+): unknown {
+  if (statusCode >= 200 && statusCode < 300) {
+    try {
+      return JSON.parse(data);
+    } catch {
+      throw new Error(`Invalid JSON response: ${data.substring(0, 200)}`);
+    }
+  }
+  let errorDetail = "";
+  let parsedData: unknown;
+  try {
+    if (data) {
+      parsedData = JSON.parse(data);
+      errorDetail = JSON.stringify(parsedData);
+    }
+  } catch {
+    errorDetail = data.substring(0, 100);
+  }
+  const err = new Error(
+    `Router API error: ${statusCode} ${statusMessage ?? "Unknown"}${errorDetail ? ` - ${errorDetail}` : ""}`,
+  );
+  Object.assign(err, { statusCode, ...(parsedData !== undefined ? { responseData: parsedData } : {}) });
+  throw err;
+}
+
+function executeRouterRequest(
+  baseUrl: string,
+  apiPath: string,
+  cfg: RouterConfig,
+): Promise<unknown> {
+  const apiVersion = cfg.apiVersion ?? "/api/20190715";
+  const parsedUrl = new URL(`${baseUrl}${apiVersion}${apiPath}`);
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (cfg.username && cfg.password) {
+    const auth = Buffer.from(`${cfg.username}:${cfg.password}`).toString("base64");
+    headers["Authorization"] = `Basic ${auth}`;
+  }
+
+  const requestOptions: https.RequestOptions = {
+    hostname: parsedUrl.hostname,
+    port: parsedUrl.port || 8443,
+    path: parsedUrl.pathname,
+    method: "GET",
+    headers,
+    timeout: 10000,
+    ...(parsedUrl.protocol === "https:" ? { rejectUnauthorized: !(cfg.insecure ?? false) } : {}),
+  };
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    const client = parsedUrl.protocol === "https:" ? https : http;
+    const req = client.request(requestOptions, (res) => {
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+
+      res.on("data", (chunk: Buffer | string) => {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.length;
+        if (totalBytes > MAX_ROUTER_RESPONSE_BYTES) {
+          req.destroy();
+          res.destroy();
+          fail(new Error(`Router API response exceeded ${MAX_ROUTER_RESPONSE_BYTES} bytes limit`));
+          return;
+        }
+        chunks.push(buf);
+      });
+
+      res.on("error", (err) => fail(formatRouterNetworkError(err, baseUrl, parsedUrl.hostname)));
+      res.on("end", () => {
+        if (settled) return;
+        settled = true;
+        const data = Buffer.concat(chunks).toString("utf8");
+        try {
+          resolve(parseRouterHttpResponse(res.statusCode ?? 0, res.statusMessage, data));
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+    });
+
+    req.on("error", (err) => fail(formatRouterNetworkError(err, baseUrl, parsedUrl.hostname)));
+    req.on("timeout", () => {
+      req.destroy();
+      const timeoutErr = new Error(`Router API request timed out after 10 seconds - MySQL Router at ${baseUrl} is not responding`);
+      Object.assign(timeoutErr, { isNetworkError: true });
+      fail(timeoutErr);
+    });
+    req.end();
+  });
+}
+
 export async function routerFetch(
   path: string,
   config?: RouterConfig,
 ): Promise<unknown> {
   const cfg = config ?? getRouterConfig();
   const baseUrl = cfg.url ?? "https://localhost:8443";
-  const apiVersion = cfg.apiVersion ?? "/api/20190715";
-  const username = cfg.username ?? "";
-  const password = cfg.password ?? "";
-  const insecure = cfg.insecure ?? false;
 
-  const attemptUrls = [baseUrl];
-
-  // Windows native WSL fallback: If host is localhost/127.0.0.1 and we are on Windows,
-  // we may encounter ECONNREFUSED due to WSL2 port forwarding issues.
-  if (process.platform === "win32") {
-    try {
-      const parsedUrl = new URL(baseUrl);
-      if (parsedUrl.hostname === "127.0.0.1" || parsedUrl.hostname === "localhost") {
-        const output = execSync("wsl hostname -I", { encoding: "utf8" });
-        const ip = output.trim().split(/\s+/)[0];
-        if (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
-          parsedUrl.hostname = ip;
-          attemptUrls.push(parsedUrl.toString().replace(/\/$/, ""));
-        }
-      }
-    } catch {
-      // Ignore error if wsl is not available
+  try {
+    return await executeRouterRequest(baseUrl, path, cfg);
+  } catch (error) {
+    const isNetwork =
+      error !== null &&
+      typeof error === "object" &&
+      "isNetworkError" in error &&
+      error.isNetworkError === true;
+    const parsedUrl = new URL(baseUrl);
+    const isLocalhost =
+      process.platform === "win32" &&
+      (parsedUrl.hostname === "127.0.0.1" || parsedUrl.hostname === "localhost");
+    if (!isNetwork || !isLocalhost) {
+      throw error;
     }
-  }
 
-  let lastError: unknown;
-
-  for (const url of attemptUrls) {
-    try {
-      const fullUrl = `${url}${apiVersion}${path}`;
-      const parsedUrl = new URL(fullUrl);
-
-      const result = await new Promise((resolve, reject) => {
-        const headers: Record<string, string> = {
-          Accept: "application/json",
-        };
-
-        if (username && password) {
-          const auth = Buffer.from(`${username}:${password}`).toString("base64");
-          headers["Authorization"] = `Basic ${auth}`;
-        }
-
-        const requestOptions: https.RequestOptions = {
-          hostname: parsedUrl.hostname,
-          port: parsedUrl.port || 8443,
-          path: parsedUrl.pathname,
-          method: "GET",
-          headers,
-          timeout: 10000,
-        };
-
-        if (parsedUrl.protocol === "https:") {
-          requestOptions.rejectUnauthorized = !insecure;
-        }
-
-        const client = parsedUrl.protocol === "https:" ? https : http;
-        const req = client.request(requestOptions, (res) => {
-          let data = "";
-
-          res.on("data", (chunk) => {
-            data += chunk;
-          });
-
-          res.on("end", () => {
-            const statusCode = res.statusCode ?? 0;
-            if (statusCode >= 200 && statusCode < 300) {
-              try {
-                resolve(JSON.parse(data));
-              } catch {
-                reject(new Error(`Invalid JSON response: ${data}`));
-              }
-            } else {
-              let errorDetail = "";
-              let parsedData: unknown;
-              try {
-                if (data) {
-                  parsedData = JSON.parse(data);
-                  errorDetail = JSON.stringify(parsedData);
-                }
-              } catch {
-                errorDetail = data.substring(0, 100);
-              }
-              const err = new Error(
-                `Router API error: ${statusCode} ${res.statusMessage ?? "Unknown"}${errorDetail ? ` - ${errorDetail}` : ""}`,
-              );
-              Object.assign(err, { statusCode });
-              if (parsedData !== undefined) {
-                Object.assign(err, { responseData: parsedData });
-              }
-              reject(err);
-            }
-          });
-        });
-
-        req.on("error", (error) => {
-          const errorCode =
-            error instanceof Error && "code" in error && typeof error.code === "string"
-              ? error.code
-              : undefined;
-          let message = error instanceof Error ? error.message : String(error);
-          if (errorCode === "ECONNREFUSED" || message.includes("ECONNREFUSED")) {
-            message = `Connection refused - MySQL Router REST API is not reachable at ${url}`;
-          } else if (errorCode === "ETIMEDOUT" || errorCode === "ESOCKETTIMEDOUT" || message.includes("ETIMEDOUT")) {
-            message = `Connection timed out - MySQL Router REST API at ${url} is not responding`;
-          } else if (errorCode === "ENOTFOUND" || message.includes("ENOTFOUND")) {
-            message = `Host not found - cannot resolve ${parsedUrl.hostname}`;
-          } else if (errorCode === "ECONNRESET" || message.includes("ECONNRESET")) {
-            message = `Connection reset - MySQL Router REST API at ${url} forcefully closed the connection`;
-          } else if (
-            errorCode === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" ||
-            errorCode === "CERT_HAS_EXPIRED" ||
-            errorCode === "DEPTH_ZERO_SELF_SIGNED_CERT" ||
-            message.includes("self-signed") ||
-            message.includes("certificate")
-          ) {
-            message = `TLS certificate error: ${message}. Set MYSQL_ROUTER_INSECURE=true for self-signed certificates`;
-          }
-          reject(new Error(`Router API request failed: ${message}`));
-        });
-
-        req.on("timeout", () => {
-          req.destroy();
-          reject(
-            new Error(
-              `Router API request timed out after 10 seconds - MySQL Router at ${url} is not responding`,
-            ),
-          );
-        });
-
-        req.end();
-      });
-
-      return result;
-    } catch (error) {
-      lastError = error;
-      // Continue to the next URL
+    const wslIp = await resolveWslHostIp();
+    if (!wslIp) {
+      throw error;
     }
+    parsedUrl.hostname = wslIp;
+    const fallbackUrl = parsedUrl.toString().replace(/\/$/, "");
+    return await executeRouterRequest(fallbackUrl, path, cfg);
   }
-
-  throw lastError;
 }
 
 export async function safeRouterFetch(path: string): Promise<SafeRouterResult<unknown>> {

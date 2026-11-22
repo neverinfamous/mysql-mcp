@@ -5,14 +5,21 @@
  * tool filtering, and transport handling.
  */
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { McpServer as SdkMcpServer, ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
-import type { Transport } from "@modelcontextprotocol/server";
+import {
+  McpServer as SdkMcpServer,
+  ProtocolError,
+  ProtocolErrorCode,
+} from "@modelcontextprotocol/server";
 import { INSTRUCTIONS } from "../../constants/server-instructions.js";
 import { CODEMODE_HELP } from "../../constants/instructions/codemode.js";
 import type { DatabaseAdapter } from "../../adapters/database-adapter/index.js";
 import { SubscriptionManager } from "../subscription-manager.js";
-import * as http from "http";
-import type { McpServerConfig, TransportType, ToolFilterConfig } from "../../types/index.js";
+import type * as http from "node:http";
+import type {
+  McpServerConfig,
+  TransportType,
+  ToolFilterConfig,
+} from "../../types/index.js";
 import { parseToolFilter, getFilterSummary } from "../../filtering/tool-filter.js";
 import { logger } from "../../utils/logger.js";
 import { mcpLogger } from "../../logging/mcp-logging.js";
@@ -22,12 +29,21 @@ import { BackupManager } from "../../audit/backup-manager/index.js";
 import { createAuditInterceptor } from "../../audit/interceptor.js";
 import { metrics } from "../../observability/metrics/index.js";
 import { SystemDb } from "../../observability/system-db.js";
+import { cleanupCodeMode } from "../../adapters/mysql/tools/codemode/index.js";
 
 import { applySdkPatch } from "./sdk-patch.js";
 import { DEFAULT_CONFIG } from "./config.js";
-import { createOAuthResourceServer, createTokenValidator } from "./auth.js";
-import { registerHelpResources, registerAuditResource, registerObservabilityResource } from "./resources.js";
+import {
+  registerHelpResources,
+  registerAuditResource,
+  registerObservabilityResource,
+  registerDynamicTableResource,
+} from "./resources.js";
 import { setupSubscriptions } from "./subscriptions.js";
+import {
+  createConfiguredHttpTransport,
+  startStdioMetricsServer,
+} from "./transport-factory.js";
 
 // Apply SDK Monkey patch
 applySdkPatch();
@@ -45,6 +61,7 @@ export class McpServer {
   private adapters = new Map<string, DatabaseAdapter>();
   private config: McpServerConfig;
   private toolFilter: ToolFilterConfig;
+  private readonly instructions: string;
   private started = false;
   private activeTransport: { stop(): Promise<void> } | null = null;
   private auditLogger: AuditLogger | null = null;
@@ -59,7 +76,7 @@ export class McpServer {
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.toolFilter = parseToolFilter(this.config.toolFilter);
 
-    const dynamicInstructions = buildServerInstructions(this.toolFilter.enabledTools);
+    this.instructions = buildServerInstructions(this.toolFilter.enabledTools);
 
     this.server = new SdkMcpServer(
       {
@@ -73,7 +90,7 @@ export class McpServer {
             subscribe: true,
           },
         },
-        instructions: dynamicInstructions,
+        instructions: this.instructions,
       },
     );
 
@@ -91,6 +108,7 @@ export class McpServer {
     // Register resources
     registerHelpResources(this);
     registerObservabilityResource(this.server);
+    registerDynamicTableResource(this);
 
     // Initialize MCP protocol logging
     mcpLogger.setServer(this.server);
@@ -258,47 +276,7 @@ export class McpServer {
         break;
       case "http":
       case "sse": {
-        const { createHttpTransport } = await import("../../transports/http/index.js");
-        const port = this.config.port ?? 3000;
-
-        const httpTransport = createHttpTransport(
-          {
-            port,
-            host: this.config.host ?? "localhost",
-            corsOrigins: ["*"],
-            ...(this.config.authToken ? { authToken: this.config.authToken } : {}),
-            stateless: this.config.stateless ?? false,
-            trustProxy: this.config.trustProxy ?? false,
-            ...(this.config.metricsExport !== undefined ? { metricsExport: this.config.metricsExport } : {}),
-            ...(this.config.oauth?.enabled
-              ? {
-                  resourceServer: createOAuthResourceServer(this.config),
-                  tokenValidator: createTokenValidator(this.config),
-                }
-              : {}),
-          },
-          async (mcpTransport: Transport) => {
-            logger.info("New client connection");
-            const server = this.server;
-            if (server.isConnected()) {
-              await server.close();
-            }
-            await server.connect(mcpTransport);
-
-            // Bust agent IDE caches (force tool/resource reload on reconnect)
-            try {
-              server.sendToolListChanged();
-              server.sendResourceListChanged();
-            } catch (e) {
-              logger.warn("Failed to notify list change", { error: String(e) });
-            }
-
-            mcpLogger.setConnected(true);
-            mcpLogger.info("MySQL MCP server ready", {
-              transport: this.config.transport,
-            });
-          },
-        );
+        const httpTransport = await createConfiguredHttpTransport(this);
 
         if (!this.config.oauth?.enabled && !this.config.authToken) {
           logger.warn(
@@ -340,67 +318,53 @@ export class McpServer {
     });
 
     if (this.config.metricsExport === "prometheus") {
-      const port = this.config.port ?? 3000;
-      this.metricsHttpServer = http.createServer((req, res) => {
-        if (req.method === "GET" && req.url === "/metrics") {
-          res.writeHead(200, { "Content-Type": "text/plain" });
-          res.end(metrics.toPrometheus());
-        } else {
-          res.writeHead(404);
-          res.end("Not found");
-        }
-      });
-      
-      this.metricsHttpServer.listen(port, "0.0.0.0", () => {
-        logger.info(`Standalone Prometheus metrics server listening on port ${port} (stdio transport)`);
-      });
-      
-      this.metricsHttpServer.on("error", (error) => {
-        logger.error("Failed to start standalone metrics server", { error: String(error) });
-      });
+      this.metricsHttpServer = startStdioMetricsServer(this.config);
     }
   }
 
   async stop(): Promise<void> {
-    if (!this.started) {
-      return;
-    }
+    const wasStarted = this.started;
+    if (wasStarted) {
+      logger.info("Stopping MCP server...");
+      mcpLogger.setConnected(false);
 
-    logger.info("Stopping MCP server...");
-    mcpLogger.setConnected(false);
-
-    for (const [key, adapter] of this.adapters) {
-      try {
-        await adapter.disconnect();
-        logger.info(`Disconnected adapter: ${key}`);
-      } catch (error) {
-        logger.error(`Error disconnecting adapter ${key}`, {
-          error: String(error),
-        });
+      for (const [key, adapter] of this.adapters) {
+        try {
+          await adapter.disconnect();
+          logger.info(`Disconnected adapter: ${key}`);
+        } catch (error) {
+          logger.error(`Error disconnecting adapter ${key}`, {
+            error: String(error),
+          });
+        }
       }
-    }
 
-    if (this.activeTransport) {
-      try {
-        await this.activeTransport.stop();
-      } catch (error) {
-        logger.error("Error stopping transport", { error: String(error) });
+      if (this.activeTransport) {
+        try {
+          await this.activeTransport.stop();
+        } catch (error) {
+          logger.error("Error stopping transport", { error: String(error) });
+        }
+        this.activeTransport = null;
       }
-      this.activeTransport = null;
     }
 
     if (this.backupManager) {
       await this.backupManager.flush();
+      this.backupManager = null;
     }
     if (this.auditLogger) {
       await this.auditLogger.close();
+      this.auditLogger = null;
     }
     metrics.close();
     if (this.systemDb) {
       if (this.systemDbInitPromise) {
         await this.systemDbInitPromise;
+        this.systemDbInitPromise = null;
       }
       this.systemDb.close();
+      this.systemDb = null;
     }
 
     if (this.healthInterval) {
@@ -415,9 +379,13 @@ export class McpServer {
       this.metricsHttpServer = null;
     }
 
-    await this.server.close();
-    this.started = false;
-    logger.info("Server stopped");
+    cleanupCodeMode();
+
+    if (wasStarted) {
+      await this.server.close();
+      this.started = false;
+      logger.info("Server stopped");
+    }
   }
 
   getConfig(): McpServerConfig {
@@ -426,6 +394,18 @@ export class McpServer {
 
   getToolFilter(): ToolFilterConfig {
     return this.toolFilter;
+  }
+
+  getInstructions(): string {
+    return this.instructions;
+  }
+
+  getAuditLogger(): AuditLogger | null {
+    return this.auditLogger;
+  }
+
+  getBackupManager(): BackupManager | null {
+    return this.backupManager;
   }
 
   isRunning(): boolean {

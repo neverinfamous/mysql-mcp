@@ -21,35 +21,12 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-
-// =============================================================================
-// Helpers
-// =============================================================================
-
-function formatTime(picoseconds: number | string | null | undefined): string | null {
-  if (picoseconds == null) return null;
-  const p = Number(picoseconds);
-  if (isNaN(p)) return String(picoseconds);
-  if (p === 0) return "0 ps";
-  if (p < 1000) return `${p.toFixed(2)} ps`;
-  if (p < 1000000) return `${(p / 1000).toFixed(2)} ns`;
-  if (p < 1000000000) return `${(p / 1000000).toFixed(2)} us`;
-  if (p < 1000000000000) return `${(p / 1000000000).toFixed(2)} ms`;
-  if (p < 60000000000000) return `${(p / 1000000000000).toFixed(2)} s`;
-  if (p < 3600000000000000) return `${(p / 60000000000000).toFixed(2)} min`;
-  return `${(p / 3600000000000000).toFixed(2)} h`;
-}
-
-function formatBytes(bytes: number | string | null | undefined): string | null {
-  if (bytes == null) return null;
-  const b = Number(bytes);
-  if (isNaN(b)) return String(bytes);
-  if (b === 0) return "0 bytes";
-  if (b < 1024) return `${b.toFixed(2)} bytes`;
-  if (b < 1048576) return `${(b / 1024).toFixed(2)} KiB`;
-  if (b < 1073741824) return `${(b / 1048576).toFixed(2)} MiB`;
-  return `${(b / 1073741824).toFixed(2)} GiB`;
-}
+import {
+  cleanLatencyRow,
+  cleanIOMetricRow,
+  buildWaitSummaryQuery,
+  buildIOSummaryQuery,
+} from "./performance-helpers.js";
 
 // =============================================================================
 // Zod Schemas
@@ -90,13 +67,13 @@ const StatementSummarySchema = z.preprocess(
   z.object({
     orderBy: z.string().toLowerCase().default("total_latency"),
     limit: z.coerce.number().int().positive().default(5),
-    order: z.any().optional(),
-    sort: z.any().optional(),
-    sortBy: z.any().optional(),
-    sort_by: z.any().optional(),
-    order_by: z.any().optional(),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    order: z.unknown().optional(),
+    sort: z.unknown().optional(),
+    sortBy: z.unknown().optional(),
+    sort_by: z.unknown().optional(),
+    order_by: z.unknown().optional(),
+    max: z.unknown().optional(),
+    count: z.unknown().optional(),
   }).strict()
 );
 
@@ -131,10 +108,10 @@ const WaitSummarySchema = z.preprocess(
   z.object({
     type: z.string().toLowerCase().default("global"),
     limit: z.coerce.number().int().positive().default(5),
-    waitType: z.any().optional(),
-    wait_type: z.any().optional(),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    waitType: z.unknown().optional(),
+    wait_type: z.unknown().optional(),
+    max: z.unknown().optional(),
+    count: z.unknown().optional(),
   }).strict()
 );
 
@@ -164,10 +141,10 @@ const IOSummarySchema = z.preprocess(
   z.object({
     type: z.string().toLowerCase().default("table"),
     limit: z.coerce.number().int().positive().default(5),
-    ioType: z.any().optional(),
-    io_type: z.any().optional(),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    ioType: z.unknown().optional(),
+    io_type: z.unknown().optional(),
+    max: z.unknown().optional(),
+    count: z.unknown().optional(),
   }).strict()
 );
 
@@ -190,10 +167,7 @@ export function createSysStatementSummaryTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { orderBy, limit } = StatementSummarySchema.parse(params);
-
-        if (
-          !VALID_ORDER_BY.includes(orderBy)
-        ) {
+        if (!VALID_ORDER_BY.includes(orderBy)) {
           return withTokenEstimate({
             success: false,
             error: `Invalid orderBy: '${orderBy}' — expected one of: ${VALID_ORDER_BY.join(", ")}`,
@@ -203,51 +177,24 @@ export function createSysStatementSummaryTool(
         }
 
         const actualLimit = Math.min(limit, 100);
-
         const query = `
-                (SELECT
-                    query,
-                    db,
-                    exec_count,
-                    total_latency,
-                    avg_latency,
-                    rows_sent,
-                    ROUND(rows_sent_avg) AS rows_sent_avg,
-                    rows_examined,
-                    ROUND(rows_examined_avg) AS rows_examined_avg,
-                    full_scan
-                FROM sys.x$statement_analysis
-                ORDER BY ${orderBy} DESC
-                LIMIT ${String(actualLimit)})
-            `;
-
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "  0 ps" && value !== "   0 bytes" && value !== "" && value !== null) {
-              if (key === "total_latency" || key === "avg_latency") {
-                cleaned[key] = formatTime(value as string | number);
-              } else {
-                cleaned[key] = value;
-              }
-            }
-          }
-          return cleaned;
-        };
+          (SELECT query, db, exec_count, total_latency, avg_latency, rows_sent,
+            ROUND(rows_sent_avg) AS rows_sent_avg, rows_examined,
+            ROUND(rows_examined_avg) AS rows_examined_avg, full_scan
+           FROM sys.x$statement_analysis
+           ORDER BY ${orderBy} DESC
+           LIMIT ${String(actualLimit)})`;
 
         const result = await adapter.executeQuery(query);
         return withTokenEstimate({
           success: true,
           data: {
-            rows: (result.rows ?? []).map(cleanRow),
+            rows: (result.rows ?? []).map(cleanLatencyRow),
             orderedBy: orderBy,
             count: result.rows?.length ?? 0,
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },
@@ -273,10 +220,7 @@ export function createSysWaitSummaryTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { type, limit } = WaitSummarySchema.parse(params);
-
-        if (
-          !VALID_WAIT_TYPES.includes(type)
-        ) {
+        if (!VALID_WAIT_TYPES.includes(type)) {
           return withTokenEstimate({
             success: false,
             error: `Invalid type: '${type}' — expected one of: ${VALID_WAIT_TYPES.join(", ")}`,
@@ -285,92 +229,17 @@ export function createSysWaitSummaryTool(
           });
         }
 
-        const actualLimit = Math.min(limit, 100);
-
-        let query: string;
-
-        switch (type) {
-            case "global":
-            query = `
-                        (SELECT
-                            events AS event,
-                            total,
-                            total_latency,
-                            avg_latency
-                        FROM sys.x$waits_global_by_latency
-                        ORDER BY total_latency DESC
-                        LIMIT ${String(actualLimit)})
-                    `;
-            break;
-          case "by_host":
-            query = `
-                        (SELECT
-                            host,
-                            event,
-                            total,
-                            total_latency,
-                            avg_latency
-                        FROM sys.x$waits_by_host_by_latency
-                        ORDER BY total_latency DESC
-                        LIMIT ${String(actualLimit)})
-                    `;
-            break;
-          case "by_user":
-            query = `
-                        (SELECT
-                            user,
-                            event,
-                            total,
-                            total_latency,
-                            avg_latency
-                        FROM sys.x$waits_by_user_by_latency
-                        ORDER BY total_latency DESC
-                        LIMIT ${String(actualLimit)})
-                    `;
-            break;
-          case "by_instance":
-            query = `
-                        (SELECT
-                            event_name AS event,
-                            count_star AS total,
-                            sum_timer_wait AS total_latency,
-                            (sum_timer_wait / NULLIF(count_star, 0)) AS avg_latency
-                        FROM performance_schema.events_waits_summary_by_instance
-                        ORDER BY total_latency DESC
-                        LIMIT ${String(actualLimit)})
-                    `;
-            break;
-          default:
-            throw new Error(`Unexpected type: ${type}`);
-        }
-
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "  0 ps" && value !== "   0 bytes" && value !== "" && value !== null) {
-              if (key === "total_latency" || key === "avg_latency") {
-                cleaned[key] = formatTime(value as string | number);
-              } else {
-                cleaned[key] = value;
-              }
-            }
-          }
-          return cleaned;
-        };
-
+        const query = buildWaitSummaryQuery(type, Math.min(limit, 100));
         const result = await adapter.executeQuery(query);
         return withTokenEstimate({
           success: true,
           data: {
-            rows: (result.rows ?? []).map(cleanRow),
+            rows: (result.rows ?? []).map(cleanLatencyRow),
             type,
             count: result.rows?.length ?? 0,
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },
@@ -394,7 +263,6 @@ export function createSysIOSummaryTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { type, limit } = IOSummarySchema.parse(params);
-
         if (!VALID_IO_TYPES.includes(type)) {
           return withTokenEstimate({
             success: false,
@@ -404,91 +272,17 @@ export function createSysIOSummaryTool(adapter: MySQLAdapter): ToolDefinition {
           });
         }
 
-        const actualLimit = Math.min(limit, 100);
-
-        let query: string;
-
-        switch (type) {
-          case "file":
-            query = `
-                        (SELECT
-                            file,
-                            count_read,
-                            total_read,
-                            avg_read,
-                            count_write,
-                            total_written,
-                            avg_write,
-                            total,
-                            write_pct
-                        FROM sys.x$io_global_by_file_by_bytes
-                        ORDER BY total DESC
-                        LIMIT ${String(actualLimit)})
-                    `;
-            break;
-          case "table":
-            query = `
-                        (SELECT
-                            table_schema,
-                            table_name,
-                            rows_fetched,
-                            fetch_latency,
-                            rows_inserted,
-                            insert_latency,
-                            rows_updated,
-                            update_latency,
-                            rows_deleted,
-                            delete_latency
-                        FROM sys.x$schema_table_statistics
-                        ORDER BY (fetch_latency + insert_latency + update_latency + delete_latency) DESC
-                        LIMIT ${String(actualLimit)})
-                    `;
-            break;
-          case "global":
-            query = `
-                        (SELECT
-                            event_name,
-                            total,
-                            total_latency,
-                            avg_latency
-                        FROM sys.x$io_global_by_wait_by_latency
-                        ORDER BY total_latency DESC
-                        LIMIT ${String(actualLimit)})
-                    `;
-            break;
-          default:
-            throw new Error(`Unexpected type: ${type}`);
-        }
-
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "  0 ps" && value !== "   0 bytes" && value !== "" && value !== null) {
-              if (key.endsWith("_latency")) {
-                cleaned[key] = formatTime(value as string | number);
-              } else if (key === "total_read" || key === "avg_read" || key === "total_written" || key === "avg_write" || (type === "file" && key === "total")) {
-                cleaned[key] = formatBytes(value as string | number);
-              } else {
-                cleaned[key] = value;
-              }
-            }
-          }
-          return cleaned;
-        };
-
+        const query = buildIOSummaryQuery(type, Math.min(limit, 100));
         const result = await adapter.executeQuery(query);
         return withTokenEstimate({
           success: true,
           data: {
-            rows: (result.rows ?? []).map(cleanRow),
+            rows: (result.rows ?? []).map((row) => cleanIOMetricRow(type, row)),
             type,
             count: result.rows?.length ?? 0,
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },

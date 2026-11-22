@@ -1,0 +1,287 @@
+/**
+ * mysql-mcp - Tool Formatting & Runtime Guard Helpers
+ *
+ * Schema patching, result formatting with accurate _meta.tokenEstimate,
+ * runtime OAuth scope enforcement, and metrics/audit execution helpers.
+ */
+
+import type { CallToolResult } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { logger } from "../../utils/logger.js";
+import { metrics } from "../../observability/metrics/index.js";
+import { getAuthContext } from "../../auth/auth-context.js";
+import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
+import type { ToolDefinition } from "../../types/index.js";
+import type { DatabaseAdapter } from "./database-adapter.js";
+
+/** Type guard for plain record objects */
+export function isRecord(obj: unknown): obj is Record<string, unknown> {
+  return typeof obj === "object" && obj !== null && !Array.isArray(obj);
+}
+
+function stripAdditionalProperties(obj: unknown): void {
+  if (typeof obj !== "object" || obj === null) return;
+  const rec = obj as Record<string, unknown>;
+  if (rec["type"] === "object" && rec["additionalProperties"] === false) {
+    delete rec["additionalProperties"];
+  }
+  for (const key of Object.keys(rec)) {
+    stripAdditionalProperties(rec[key]);
+  }
+}
+
+/**
+ * Patches a Zod schema's ~standard JSON Schema input/output generators
+ * to remove `additionalProperties: false` that would block MCP SDK `_meta` injection.
+ */
+export function patchSchemaForMcp<T extends z.ZodType>(schema: T): T {
+  interface StandardLike {
+    jsonSchema: {
+      input: () => Record<string, unknown>;
+      output?: () => Record<string, unknown>;
+    };
+  }
+  const std = (schema as unknown as { "~standard": StandardLike | undefined })[
+    "~standard"
+  ];
+  if (std?.jsonSchema?.input === undefined) return schema;
+  const original = std;
+
+  let cachedInput: Record<string, unknown> | null = null;
+  let cachedOutput: Record<string, unknown> | null = null;
+
+  function cloneAndStrip(raw: Record<string, unknown>): Record<string, unknown> {
+    const cloned = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>;
+    stripAdditionalProperties(cloned);
+    return cloned;
+  }
+
+  function getPatchedInput(): Record<string, unknown> {
+    cachedInput ??= cloneAndStrip(original.jsonSchema.input());
+    return cachedInput;
+  }
+
+  function getPatchedOutput(): Record<string, unknown> {
+    if (original.jsonSchema.output === undefined) {
+      return getPatchedInput();
+    }
+    cachedOutput ??= cloneAndStrip(original.jsonSchema.output());
+    return cachedOutput;
+  }
+
+  return new Proxy(schema, {
+    get(target, prop, receiver): unknown {
+      if (prop === "~standard") {
+        const existing = Reflect.get(target, prop, receiver) as object;
+        return {
+          ...existing,
+          jsonSchema: {
+            input: () => getPatchedInput(),
+            output: () => getPatchedOutput(),
+          },
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+    has(target, prop) {
+      if (prop === "~standard") return true;
+      return Reflect.has(target, prop);
+    },
+  });
+}
+
+/** Build MCP registration options for a tool definition */
+export function buildToolOptions(
+  tool: ToolDefinition,
+): Record<string, unknown> {
+  const toolOptions: Record<string, unknown> = {
+    description: tool.description,
+  };
+  if (tool.title) {
+    toolOptions["title"] = tool.title;
+  }
+  if (tool.annotations) {
+    toolOptions["annotations"] = tool.annotations;
+  }
+  if (tool.inputSchema !== undefined) {
+    const schema =
+      tool.inputSchema instanceof z.ZodType
+        ? tool.inputSchema
+        : z.object(tool.inputSchema);
+    toolOptions["inputSchema"] = patchSchemaForMcp(schema);
+  }
+  if (tool.outputSchema !== undefined) {
+    toolOptions["outputSchema"] = patchSchemaForMcp(tool.outputSchema);
+  }
+  return toolOptions;
+}
+
+/** Extract optional progress token from SDK request context */
+export function extractProgressToken(
+  ctx: unknown,
+): string | number | undefined {
+  if (typeof ctx !== "object" || ctx === null || !("mcpReq" in ctx)) {
+    return undefined;
+  }
+  const req = (
+    ctx as { mcpReq?: { _meta?: { progressToken?: string | number } } }
+  ).mcpReq;
+  const pt = req?._meta?.progressToken;
+  return typeof pt === "string" || typeof pt === "number" ? pt : undefined;
+}
+
+function serializeWithTokenEstimate(
+  payload: Record<string, unknown>,
+  pretty: boolean,
+): string {
+  const indent = pretty ? 2 : undefined;
+  const initial = JSON.stringify(
+    { ...payload, _meta: { tokenEstimate: 0 } },
+    null,
+    indent,
+  );
+  const tokenEstimate = Math.ceil(Buffer.byteLength(initial, "utf8") / 4);
+  return JSON.stringify(
+    { ...payload, _meta: { tokenEstimate } },
+    null,
+    indent,
+  );
+}
+
+/** Format a tool handler return value into MCP CallToolResult */
+export function formatSuccessToolResult(
+  result: unknown,
+  hasOutputSchema: boolean,
+): CallToolResult {
+  if (isRecord(result)) {
+    const finalText = serializeWithTokenEstimate(result, true);
+    const isError = result["success"] === false;
+    return {
+      content: [{ type: "text", text: finalText }],
+      ...(hasOutputSchema ? { structuredContent: result } : {}),
+      ...(isError ? { isError: true } : {}),
+    } satisfies CallToolResult;
+  }
+  return {
+    content: [
+      {
+        type: "text",
+        text:
+          typeof result === "string" ? result : JSON.stringify(result, null, 2),
+      },
+    ],
+  } satisfies CallToolResult;
+}
+
+/** Format an error into MCP CallToolResult */
+export function formatErrorToolResult(
+  errorMessage: string,
+  hasOutputSchema: boolean,
+  code = "INTERNAL_ERROR",
+  category = "internal",
+): CallToolResult {
+  if (hasOutputSchema) {
+    const errorResult = {
+      success: false,
+      error: errorMessage,
+      code,
+      category,
+      recoverable: false,
+    };
+    const finalText = serializeWithTokenEstimate(errorResult, false);
+    return {
+      content: [{ type: "text", text: finalText }],
+      structuredContent: errorResult,
+      isError: true,
+    } satisfies CallToolResult;
+  }
+  return {
+    content: [{ type: "text", text: `Error: ${errorMessage}` }],
+    isError: true,
+  } satisfies CallToolResult;
+}
+
+/** Check runtime OAuth scope when an AsyncLocalStorage auth context is active */
+export function checkRuntimeScope(
+  adapter: DatabaseAdapter,
+  toolName: string,
+  params: unknown,
+  hasOutputSchema: boolean,
+): CallToolResult | null {
+  const authContext = getAuthContext();
+  if (authContext === undefined) {
+    return null;
+  }
+  const authResult = authorizeToolCallScope(
+    authContext.scopes,
+    toolName,
+    params,
+    adapter.getDefaultDatabase(),
+  );
+  if (authResult.allowed) {
+    return null;
+  }
+  const reason =
+    authResult.reason ??
+    `Insufficient scope. Required: ${authResult.requiredScope}`;
+  logger.warn(`Insufficient scope at tool boundary for ${toolName}`, {
+    module: "AUTH",
+    operation: "tool-scope-check",
+    entityId: toolName,
+  });
+  return formatErrorToolResult(
+    reason,
+    hasOutputSchema,
+    "INSUFFICIENT_SCOPE",
+    "auth",
+  );
+}
+
+/** Execute tool callback while recording standalone metrics when auditing is off */
+export async function executeWithMetrics(
+  toolName: string,
+  params: unknown,
+  execFn: () => Promise<CallToolResult>,
+): Promise<CallToolResult> {
+  const startTime = Date.now();
+  let success = false;
+  let tokens = 0;
+  let completionTokens = 0;
+  let errorType: string | undefined;
+  let errorCategory: string | undefined;
+
+  try {
+    const paramsStr = JSON.stringify(params ?? {});
+    tokens = Math.ceil(Buffer.byteLength(paramsStr, "utf8") / 4) + 12;
+  } catch {
+    // ignore serialization error for metrics estimation
+  }
+
+  try {
+    const result = await execFn();
+    success = !result.isError;
+    if (success) {
+      const first = result.content?.[0];
+      completionTokens =
+        first?.type === "text"
+          ? Math.ceil(Buffer.byteLength(first.text, "utf8") / 4)
+          : 0;
+    }
+    return result;
+  } catch (error: unknown) {
+    errorType = error instanceof Error ? error.name : "UnknownError";
+    errorCategory = "Internal";
+    throw error;
+  } finally {
+    const durationMs = Date.now() - startTime;
+    metrics.recordToolCall(
+      toolName,
+      durationMs,
+      success,
+      tokens,
+      completionTokens,
+      errorType,
+      errorCategory,
+    );
+  }
+}

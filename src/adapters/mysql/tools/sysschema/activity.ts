@@ -56,12 +56,12 @@ const UserSummarySchema = z.preprocess(
   z.object({
     user: z.string().optional(),
     limit: z.coerce.number().int().positive().default(5),
-    username: z.any().optional(),
-    userName: z.any().optional(),
-    user_name: z.any().optional(),
-    account: z.any().optional(),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    username: z.unknown().optional(),
+    userName: z.unknown().optional(),
+    user_name: z.unknown().optional(),
+    account: z.unknown().optional(),
+    max: z.unknown().optional(),
+    count: z.unknown().optional(),
   }).strict()
 );
 
@@ -93,13 +93,13 @@ const HostSummarySchema = z.preprocess(
   z.object({
     host: z.string().optional(),
     limit: z.coerce.number().int().positive().default(5),
-    hostname: z.any().optional(),
-    hostName: z.any().optional(),
-    host_name: z.any().optional(),
-    ip: z.any().optional(),
-    address: z.any().optional(),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    hostname: z.unknown().optional(),
+    hostName: z.unknown().optional(),
+    host_name: z.unknown().optional(),
+    ip: z.unknown().optional(),
+    address: z.unknown().optional(),
+    max: z.unknown().optional(),
+    count: z.unknown().optional(),
   }).strict()
 );
 

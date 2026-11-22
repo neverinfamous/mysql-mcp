@@ -1,5 +1,30 @@
+import { escapeIdentifier } from "../../utils/validators.js";
 import type { BackupConfig } from "../types.js";
 import { MAX_SAMPLE_ROWS, DEFAULT_MAX_DATA_SIZE_BYTES } from "./constants.js";
+
+function assertValidBackupIdent(name: string, label: string): string {
+  if (!name || name.includes("\0") || name.length > 64) {
+    throw new Error(`Invalid ${label} identifier for snapshot`);
+  }
+  return `\`${escapeIdentifier(name)}\``;
+}
+
+function formatSqlSampleValue(v: unknown): string {
+  if (v === null || v === undefined) return "NULL";
+  if (typeof v === "string") {
+    return `'${v.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+  }
+  if (typeof v === "number" || typeof v === "boolean" || typeof v === "bigint") {
+    return String(v);
+  }
+  if (Buffer.isBuffer(v)) {
+    return `X'${v.toString("hex")}'`;
+  }
+  if (v instanceof Date) {
+    return `'${v.toISOString().slice(0, 19).replace("T", " ")}'`;
+  }
+  return `'${JSON.stringify(v).replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+}
 
 /**
  * Interface for database queries needed by the backup manager.
@@ -32,8 +57,10 @@ export async function buildTableDdl(
   adapter: SnapshotQueryAdapter,
 ): Promise<string> {
   try {
+    const safeSchema = assertValidBackupIdent(schemaName, "schema");
+    const safeTable = assertValidBackupIdent(tableName, "table");
     const result = await adapter.executeQuery(
-      `SHOW CREATE TABLE \`${schemaName}\`.\`${tableName}\``,
+      `SHOW CREATE TABLE ${safeSchema}.${safeTable}`,
     );
     if (result.rows && result.rows.length > 0) {
       const row = result.rows[0];
@@ -117,7 +144,7 @@ export async function captureTableData(
     return { dataSkipped: false };
   }
 
-  const maxDataSize = config.maxDataSizeBytes || DEFAULT_MAX_DATA_SIZE_BYTES;
+  const maxDataSize = config.maxDataSizeBytes ?? DEFAULT_MAX_DATA_SIZE_BYTES;
 
   if (totalSizeBytes !== undefined && totalSizeBytes > maxDataSize) {
     const sizeMB = Math.round(totalSizeBytes / (1024 * 1024));
@@ -129,30 +156,23 @@ export async function captureTableData(
   }
 
   try {
+    const safeSchema = assertValidBackupIdent(schemaName, "schema");
+    const safeTable = assertValidBackupIdent(tableName, "table");
     const result = await adapter.executeQuery(
-      `SELECT * FROM \`${schemaName}\`.\`${tableName}\` LIMIT ${String(MAX_SAMPLE_ROWS)}`,
+      `SELECT * FROM ${safeSchema}.${safeTable} LIMIT ${String(MAX_SAMPLE_ROWS)}`,
     );
     if (result.rows && result.rows.length > 0) {
       const firstRow = result.rows[0];
       if (firstRow) {
         const cols = Object.keys(firstRow)
-          .map((c) => `\`${c}\``)
+          .map((c) => `\`${escapeIdentifier(c)}\``)
           .join(", ");
         const data = result.rows
           .map((row) => {
             const vals = Object.values(row)
-              .map((v) => {
-                if (v === null) return "NULL";
-                if (typeof v === "string")
-                  return `'${v.replace(/'/g, "''").replace(/\\/g, "\\\\")}'`;
-                if (typeof v === "number" || typeof v === "boolean")
-                  return String(v);
-                if (v instanceof Date)
-                  return `'${v.toISOString().slice(0, 19).replace("T", " ")}'`;
-                return `'${JSON.stringify(v).replace(/'/g, "''").replace(/\\/g, "\\\\")}'`;
-              })
+              .map((v) => formatSqlSampleValue(v))
               .join(", ");
-            return `INSERT INTO \`${schemaName}\`.\`${tableName}\` (${cols}) VALUES (${vals});`;
+            return `INSERT INTO ${safeSchema}.${safeTable} (${cols}) VALUES (${vals});`;
           })
           .join("\n");
         return { data, dataSkipped: false };

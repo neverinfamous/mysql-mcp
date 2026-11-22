@@ -61,6 +61,11 @@ export async function ensureVectorIndexSupport(adapter: MySQLAdapter): Promise<v
  * Formats a number array into a MySQL STRING_TO_VECTOR compatible string
  */
 export function formatVector(vector: number[]): string {
+  for (const val of vector) {
+    if (!Number.isFinite(val)) {
+      throw new ValidationError("Vector elements must be finite numbers");
+    }
+  }
   return `[${vector.join(",")}]`;
 }
 

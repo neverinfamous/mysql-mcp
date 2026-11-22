@@ -22,38 +22,50 @@ export function createDocstoreResource(
     },
     handler: async (_uri: string, _context: RequestContext) => {
       try {
-        // Performance optimization: run both independent queries in parallel
-        const pluginResult = await adapter.executeQuery(
-          "SELECT PLUGIN_STATUS FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'mysqlx'",
-        );
+        const [pluginResult, tablesResult, columnsResult] = await Promise.all([
+          adapter.executeReadQuery(
+            "SELECT PLUGIN_STATUS FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'mysqlx'",
+          ),
+          adapter.executeQuery("SHOW TABLE STATUS"),
+          adapter.executeReadQuery(
+            "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME IN ('doc', '_id')",
+          ),
+        ]);
 
-        const tablesResult = await adapter.executeQuery("SHOW TABLE STATUS");
+        const tableCols = new Map<string, Set<string>>();
+        for (const col of columnsResult.rows ?? []) {
+          const tName = col["TABLE_NAME"];
+          const cName = col["COLUMN_NAME"];
+          const dType =
+            typeof col["DATA_TYPE"] === "string"
+              ? col["DATA_TYPE"].toLowerCase()
+              : "";
+          if (typeof tName !== "string" || typeof cName !== "string") continue;
+          let cols = tableCols.get(tName);
+          if (!cols) {
+            cols = new Set<string>();
+            tableCols.set(tName, cols);
+          }
+          if (cName === "doc" && dType.includes("json")) {
+            cols.add("doc");
+          } else if (cName === "_id") {
+            cols.add("_id");
+          }
+        }
+
         const collectionsResultRows: Record<string, unknown>[] = [];
-        if (tablesResult.rows) {
-          for (const row of tablesResult.rows) {
-            const tableName = row['Name'] as string;
-            try {
-              const columnsResult = await adapter.executeQuery(`SHOW COLUMNS FROM \`${tableName}\``);
-              let hasDoc = false;
-              let hasId = false;
-              if (columnsResult.rows) {
-                for (const col of columnsResult.rows) {
-                  const field = col['Field'];
-                  const type = typeof col['Type'] === 'string' ? col['Type'].toLowerCase() : '';
-                  if (field === 'doc' && type.includes('json')) hasDoc = true;
-                  if (field === '_id') hasId = true;
-                }
-              }
-              if (hasDoc && hasId) {
-                collectionsResultRows.push({
-                  collection_name: tableName,
-                  row_count: Number(row['Rows'] ?? 0),
-                  size_bytes: Number(row['Data_length'] ?? 0) + Number(row['Index_length'] ?? 0)
-                });
-              }
-            } catch {
-              // Ignore table access errors
-            }
+        for (const row of tablesResult.rows ?? []) {
+          const tableName = row["Name"];
+          if (typeof tableName !== "string") continue;
+          const cols = tableCols.get(tableName);
+          if (cols?.has("doc") && cols.has("_id")) {
+            collectionsResultRows.push({
+              collection_name: tableName,
+              row_count: Number(row["Rows"] ?? 0),
+              size_bytes:
+                Number(row["Data_length"] ?? 0) +
+                Number(row["Index_length"] ?? 0),
+            });
           }
         }
 

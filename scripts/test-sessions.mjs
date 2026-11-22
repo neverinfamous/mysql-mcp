@@ -1,5 +1,6 @@
 import { createServer, MySQLAdapter } from '../dist/index.js';
 import http from 'http';
+import os from 'os';
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
 async function fetchHttp(url, options = {}) {
@@ -22,7 +23,7 @@ async function main() {
     port: 8085,
     toolFilter: 'base-core',
     databases: [],
-    allowedIoRoots: ['c:/tmp']
+    allowedIoRoots: [os.tmpdir()]
   });
   
   const adapter = new MySQLAdapter();
@@ -51,7 +52,7 @@ async function main() {
 
     console.log("Step 4: Validate Ongoing Communication");
     try {
-      await client.callTool({ name: "mysql_core_read_query", arguments: { sql: "SELECT 1" } });
+      await client.callTool({ name: "mysql_read_query", arguments: { sql: "SELECT 1" } });
       console.log("Tool execution succeeded");
     } catch(e) {
       console.log("Tool execution error (expected):", e.message);

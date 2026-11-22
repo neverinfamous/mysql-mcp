@@ -49,6 +49,52 @@ export class ConnectionPool {
     this.config = config;
   }
 
+  private buildMysqlPoolOptions(): mysql.PoolOptions {
+    const poolConfig = this.config.pool ?? {};
+    const sslOption =
+      typeof this.config.ssl === "boolean"
+        ? this.config.ssl
+          ? {}
+          : undefined
+        : this.config.ssl;
+    return {
+      host: this.config.host,
+      port: this.config.port,
+      user: this.config.user,
+      password: this.config.password,
+      database: this.config.database,
+      connectionLimit: poolConfig.connectionLimit ?? 10,
+      waitForConnections: poolConfig.waitForConnections ?? true,
+      queueLimit: poolConfig.queueLimit ?? 0,
+      connectTimeout: this.config.connectTimeout ?? 30000,
+      charset: this.config.charset ?? "utf8mb4",
+      timezone: this.config.timezone ?? "local",
+      dateStrings: this.config.dateStrings ?? true,
+      ssl: sslOption,
+      enableKeepAlive: poolConfig.enableKeepAlive ?? true,
+      keepAliveInitialDelay: poolConfig.keepAliveInitialDelay ?? 0,
+      ...(poolConfig.idleTimeout !== undefined ? { idleTimeout: poolConfig.idleTimeout } : {}),
+      supportBigNumbers: true,
+      bigNumberStrings: false,
+      namedPlaceholders: false,
+      Promise: Promise,
+    };
+  }
+
+  private formatPoolInitError(error: unknown): string {
+    if (
+      error instanceof Error &&
+      error.name === "AggregateError" &&
+      "errors" in error &&
+      Array.isArray((error as { errors?: unknown[] }).errors)
+    ) {
+      return ((error as { errors?: unknown[] }).errors ?? [])
+        .map((e) => (e instanceof Error ? e.message : String(e)))
+        .join(", ");
+    }
+    return error instanceof Error ? error.message : String(error);
+  }
+
   /**
    * Initialize the connection pool
    */
@@ -59,49 +105,8 @@ export class ConnectionPool {
     }
 
     const poolConfig = this.config.pool ?? {};
-
     try {
-      this.pool = mysql.createPool({
-        host: this.config.host,
-        port: this.config.port,
-        user: this.config.user,
-        password: this.config.password,
-        database: this.config.database,
-
-        // Pool options with defaults
-        connectionLimit: poolConfig.connectionLimit ?? 10,
-        waitForConnections: poolConfig.waitForConnections ?? true,
-        queueLimit: poolConfig.queueLimit ?? 0,
-
-        // Connection options
-        connectTimeout: this.config.connectTimeout ?? 30000,
-        charset: this.config.charset ?? "utf8mb4",
-        timezone: this.config.timezone ?? "local",
-        dateStrings: this.config.dateStrings ?? true,
-
-        // SSL - convert boolean to mysql2 compatible format
-        // mysql2 expects string | SslOptions | undefined, not boolean
-        ssl:
-          typeof this.config.ssl === "boolean"
-            ? this.config.ssl
-              ? {}
-              : undefined
-            : this.config.ssl,
-
-        // Other options
-        enableKeepAlive: poolConfig.enableKeepAlive ?? true,
-        keepAliveInitialDelay: poolConfig.keepAliveInitialDelay ?? 0,
-        supportBigNumbers: true,
-        bigNumberStrings: false,
-
-        // Namedplaceholders for better parameter handling
-        namedPlaceholders: false,
-
-        // Promise wrapper
-        Promise: Promise,
-      });
-
-      // Test the connection
+      this.pool = mysql.createPool(this.buildMysqlPoolOptions());
       const connection = await this.pool.getConnection();
       connection.release();
 
@@ -112,20 +117,72 @@ export class ConnectionPool {
         connectionLimit: poolConfig.connectionLimit ?? 10,
       });
     } catch (error) {
-      let msg: string;
-      if (error instanceof Error && error.name === "AggregateError" && "errors" in error && Array.isArray((error as { errors?: unknown[] }).errors)) {
-        msg = ((error as { errors?: unknown[] }).errors ?? []).map(e => e instanceof Error ? e.message : String(e)).join(", ");
-      } else {
-        msg = error instanceof Error ? error.message : String(error);
+      const failedPool = this.pool;
+      this.pool = null;
+      if (failedPool !== null) {
+        await failedPool.end().catch(() => undefined);
       }
       throw new ConnectionError(
-        `Failed to initialize connection pool: ${msg}`,
-        {
-          host: this.config.host,
-          port: this.config.port,
-          database: this.config.database,
-        },
+        `Failed to initialize connection pool: ${this.formatPoolInitError(error)}`,
+        { host: this.config.host, port: this.config.port, database: this.config.database },
       );
+    }
+  }
+
+  private async acquireWithTimeout(): Promise<PoolConnection> {
+    if (!this.pool) {
+      throw new PoolError("Connection pool not initialized");
+    }
+    const timeoutMs = this.config.pool?.acquireTimeout;
+    if (timeoutMs === undefined || timeoutMs <= 0) {
+      return this.pool.getConnection();
+    }
+
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const rawAcquire = this.pool.getConnection().then((conn) => {
+      if (timedOut) {
+        conn.release();
+      }
+      return conn;
+    });
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        reject(
+          new PoolError(
+            `Timed out waiting for connection after ${String(timeoutMs)}ms`,
+          ),
+        );
+      }, timeoutMs);
+    });
+
+    try {
+      return await Promise.race([rawAcquire, timeoutPromise]);
+    } finally {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  private async initializeConnection(connection: PoolConnection): Promise<void> {
+    if (this.initializedConnections.has(connection)) return;
+    try {
+      await connection.query(
+        "SET SESSION sql_mode = 'STRICT_ALL_TABLES,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'",
+      );
+      if (this.config.initializationSql && this.config.initializationSql.length > 0) {
+        for (const sql of this.config.initializationSql) {
+          await connection.query(sql);
+        }
+      }
+      this.initializedConnections.add(connection);
+    } catch (error) {
+      connection.release();
+      const err = error as Error;
+      throw new PoolError(`Failed to initialize connection: ${err.message}`);
     }
   }
 
@@ -142,29 +199,8 @@ export class ConnectionPool {
     }
 
     try {
-      const connection = await this.pool.getConnection();
-
-      // Run initialization SQL if configured and not already initialized
-      if (!this.initializedConnections.has(connection)) {
-        try {
-          // Always enforce strict mode
-          await connection.query("SET SESSION sql_mode = 'STRICT_ALL_TABLES,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
-
-          if (this.config.initializationSql && this.config.initializationSql.length > 0) {
-            for (const sql of this.config.initializationSql) {
-              await connection.query(sql);
-            }
-          }
-          this.initializedConnections.add(connection);
-        } catch (error) {
-          connection.release();
-          const err = error as Error;
-          throw new PoolError(
-            `Failed to initialize connection: ${err.message}`,
-          );
-        }
-      }
-
+      const connection = await this.acquireWithTimeout();
+      await this.initializeConnection(connection);
       this.stats.active++;
       return connection;
     } catch (error) {

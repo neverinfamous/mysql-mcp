@@ -49,8 +49,8 @@ const LimitSchema = z.preprocess(
   },
   z.object({
     limit: z.coerce.number().int().positive().default(5),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    max: z.unknown().optional(),
+    count: z.unknown().optional(),
   }).strict()
 );
 
@@ -83,11 +83,11 @@ const SchemaStatsSchema = z.preprocess(
   z.object({
     schema: z.string().optional(),
     limit: z.coerce.number().int().positive().default(5),
-    database: z.any().optional(),
-    db: z.any().optional(),
-    schemaName: z.any().optional(),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    database: z.unknown().optional(),
+    db: z.unknown().optional(),
+    schemaName: z.unknown().optional(),
+    max: z.unknown().optional(),
+    count: z.unknown().optional(),
   }).strict()
 );
 
@@ -123,7 +123,7 @@ export function createSysSchemaStatsTool(
               success: false,
               error: `Schema '${schema}' does not exist`,
               code: "NOT_FOUND_ERROR",
-              category: "not_found",
+              category: "resource",
               recoverable: false,
             });
           }
@@ -238,9 +238,6 @@ export function createSysSchemaStatsTool(
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },
@@ -317,9 +314,6 @@ export function createSysInnoDBLockWaitsTool(
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },
@@ -400,9 +394,6 @@ export function createSysMemorySummaryTool(
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },

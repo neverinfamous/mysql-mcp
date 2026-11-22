@@ -122,7 +122,7 @@ describe("Spatial Queries Tools", () => {
 
       expect(result).toMatchObject({
         success: false,
-        error: "Invalid column name" });
+        error: expect.stringContaining("Invalid column name") });
     });
 
     it("should handle undefined rows result", async () => {
@@ -219,7 +219,7 @@ describe("Spatial Queries Tools", () => {
 
       expect(result).toMatchObject({
         success: false,
-        error: "Invalid column name" });
+        error: expect.stringContaining("Invalid column name") });
     });
   });
 
@@ -369,7 +369,7 @@ describe("Spatial Queries Tools", () => {
 
       expect(result).toMatchObject({
         success: false,
-        error: "Invalid column name" });
+        error: expect.stringContaining("Invalid column name") });
     });
   });
 });

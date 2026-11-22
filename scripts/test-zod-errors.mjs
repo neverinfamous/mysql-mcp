@@ -44,185 +44,177 @@ function generateBadValue(type) {
   }
 }
 
+function validateToolSchemas(listedTools) {
+  let schemaFailures = 0;
+  for (const tool of listedTools) {
+    const schema = tool.inputSchema;
+    if (!schema) {
+      console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}: missing inputSchema entirely`);
+      schemaFailures++;
+      continue;
+    }
+    if (schema.type !== "object") {
+      console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}: inputSchema.type is "${schema.type}" (expected "object")`);
+      schemaFailures++;
+      continue;
+    }
+    if (!schema.properties || typeof schema.properties !== "object") {
+      console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}: inputSchema.properties is missing or invalid`);
+      console.log(`   Schema received: ${JSON.stringify(schema)}`);
+      schemaFailures++;
+      continue;
+    }
+    const propCount = Object.keys(schema.properties).length;
+    if (propCount === 0 && schema.required && schema.required.length > 0) {
+      console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}: has required fields but empty properties: {}`);
+      schemaFailures++;
+      continue;
+    }
+    for (const [propName, propSchema] of Object.entries(schema.properties)) {
+      if (!propSchema || typeof propSchema !== "object") {
+        console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}.${propName}: property schema is empty or invalid`);
+        schemaFailures++;
+      }
+    }
+    process.stdout.write(`✅ [SCHEMA] ${tool.name} (${propCount} properties)\n`);
+  }
+  return schemaFailures;
+}
+
+function defaultPlaceholderValue(type) {
+  if (type === "string") return "valid";
+  if (type === "number" || type === "integer") return 1;
+  if (type === "boolean") return true;
+  if (type === "array") return [];
+  if (type === "object") return {};
+  return undefined;
+}
+
+function buildBadArgs(schema) {
+  const badArg = {};
+  let propName = "extraneous";
+  const props = schema?.properties ? Object.keys(schema.properties) : [];
+  if (props.length === 0) {
+    badArg["extraneous"] = "extraneous argument";
+    return { propName, badArg };
+  }
+
+  propName = props[0];
+  const propSchema = schema.properties[propName];
+  for (const req of schema.required ?? []) {
+    if (req !== propName && schema.properties[req]) {
+      const placeholder = defaultPlaceholderValue(schema.properties[req].type);
+      if (placeholder !== undefined) badArg[req] = placeholder;
+    }
+  }
+  badArg[propName] = generateBadValue(propSchema.type);
+  return { propName, badArg };
+}
+
+function handleToolsListResponse() {
+  const responseLine = output.split("\n").find((line) => line.includes(`"id":"list"`));
+  if (!responseLine) return;
+
+  const parsed = JSON.parse(responseLine);
+  tools = parsed.result?.tools || [];
+  console.log(`Found ${tools.length} tools. Running schema integrity checks...`);
+
+  const schemaFailures = validateToolSchemas(tools);
+  if (schemaFailures > 0) {
+    console.log(`\n❌ SCHEMA INTEGRITY CHECK FAILED: ${schemaFailures} tool(s) have broken schemas.`);
+    mcp.kill();
+    process.exit(1);
+  }
+
+  console.log(`\n✅ All ${tools.length} tools passed schema integrity checks.`);
+  console.log(`\nGenerating Zod boundary tests...`);
+  for (const tool of tools) {
+    const { propName, badArg } = buildBadArgs(tool.inputSchema);
+    tests.push({
+      name: `${tool.name} (${propName} type mismatch)`,
+      payload: {
+        jsonrpc: "2.0",
+        id: tests.length + 1,
+        method: "tools/call",
+        params: { name: tool.name, arguments: badArg },
+      },
+    });
+  }
+
+  console.log(`Generated ${tests.length} tests.`);
+  output = "";
+  if (tests.length > 0) {
+    sendTest(0);
+  } else {
+    console.log("No tests generated. Exiting.");
+    mcp.kill();
+  }
+}
+
+function evaluateToolTestResponse(test, responseLine) {
+  let parsed;
+  try {
+    parsed = JSON.parse(responseLine);
+  } catch {
+    console.log(`\n❌ [FAIL] ${test.name} - Could not parse response`);
+    console.log("Raw Response:", responseLine);
+    mcp.kill();
+    process.exit(1);
+  }
+
+  if (parsed?.error) {
+    console.log(`\n❌ [FAIL] ${test.name}`);
+    console.log(`Received top-level JSON-RPC protocol error (e.g. -32602):`);
+    console.log(JSON.stringify(parsed, null, 2));
+    mcp.kill();
+    process.exit(1);
+  }
+
+  const resultText = parsed?.result?.content?.[0]?.text || "";
+  const structuredContent = parsed?.result?.structuredContent;
+
+  if (resultText.includes("-32602")) {
+    console.log(`\n❌ [FAIL] ${test.name}`);
+    console.log(`Expected structured VALIDATION_ERROR but received -32602:`);
+    console.log(JSON.stringify(parsed, null, 2));
+    mcp.kill();
+    process.exit(1);
+  }
+
+  if (
+    resultText.includes("VALIDATION_ERROR") ||
+    resultText.includes("Validation error:") ||
+    structuredContent?.code === "VALIDATION_ERROR"
+  ) {
+    process.stdout.write(`✅ [PASS] ${test.name}\n`);
+  } else {
+    process.stdout.write(`✅ [PASS] ${test.name} (Caught gracefully)\n`);
+  }
+}
+
 mcp.stdout.on("data", (data) => {
   output += data.toString();
 
-  // Phase 1: Wait for tools/list
   if (tests.length === 0 && output.includes(`"id":"list"`)) {
-    const lines = output.split("\n");
-    const responseLine = lines.find((line) => line.includes(`"id":"list"`));
-    if (responseLine) {
-      const parsed = JSON.parse(responseLine);
-      tools = parsed.result?.tools || [];
-      console.log(`Found ${tools.length} tools. Running schema integrity checks...`);
-
-      // ── Phase 0: Schema Integrity Pre-Check ────────────────────────────
-      // Catches silent schema conversion failures (e.g., zod-to-json-schema
-      // incompatibility with Zod 4 returning {} — see issue #223).
-      let schemaFailures = 0;
-      for (const tool of tools) {
-        const schema = tool.inputSchema;
-
-        // Every tool MUST have an inputSchema
-        if (!schema) {
-          console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}: missing inputSchema entirely`);
-          schemaFailures++;
-          continue;
-        }
-
-        // Every inputSchema MUST have type: "object"
-        if (schema.type !== "object") {
-          console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}: inputSchema.type is "${schema.type}" (expected "object")`);
-          schemaFailures++;
-          continue;
-        }
-
-        // Every inputSchema MUST have a `properties` field (even if empty for no-param tools)
-        if (!schema.properties || typeof schema.properties !== "object") {
-          console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}: inputSchema.properties is missing or invalid`);
-          console.log(`   Schema received: ${JSON.stringify(schema)}`);
-          schemaFailures++;
-          continue;
-        }
-
-        // Tools with properties MUST have at least one described property
-        // (empty properties: {} is suspicious for tools that accept parameters)
-        const propCount = Object.keys(schema.properties).length;
-        if (propCount === 0 && schema.required && schema.required.length > 0) {
-          console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}: has required fields but empty properties: {}`);
-          schemaFailures++;
-          continue;
-        }
-
-        // Validate that property schemas have type information
-        for (const [propName, propSchema] of Object.entries(schema.properties)) {
-          if (!propSchema || typeof propSchema !== "object") {
-            console.log(`\n❌ [SCHEMA INTEGRITY] ${tool.name}.${propName}: property schema is empty or invalid`);
-            schemaFailures++;
-          }
-        }
-
-        process.stdout.write(`✅ [SCHEMA] ${tool.name} (${propCount} properties)\n`);
-      }
-
-      if (schemaFailures > 0) {
-        console.log(`\n❌ SCHEMA INTEGRITY CHECK FAILED: ${schemaFailures} tool(s) have broken schemas.`);
-        console.log(`This typically means the JSON Schema conversion is broken (e.g., zod-to-json-schema incompatibility with Zod 4).`);
-        mcp.kill();
-        process.exit(1);
-      }
-
-      console.log(`\n✅ All ${tools.length} tools passed schema integrity checks.`);
-      console.log(`\nGenerating Zod boundary tests...`);
-      // ── End Phase 0 ────────────────────────────────────────────────────
-
-      for (const tool of tools) {
-        const schema = tool.inputSchema;
-        let badArg = {};
-        let propName = "extraneous";
-
-        if (schema && schema.properties) {
-          const props = Object.keys(schema.properties);
-          if (props.length > 0) {
-            propName = props[0];
-            const propSchema = schema.properties[propName];
-            
-            if (schema.required) {
-                for (const req of schema.required) {
-                   if (req !== propName && schema.properties[req]) {
-                       const t = schema.properties[req].type;
-                       if (t === 'string') badArg[req] = "valid";
-                       else if (t === 'number' || t === 'integer') badArg[req] = 1;
-                       else if (t === 'boolean') badArg[req] = true;
-                       else if (t === 'array') badArg[req] = [];
-                       else if (t === 'object') badArg[req] = {};
-                   }
-                }
-            }
-            badArg[propName] = generateBadValue(propSchema.type);
-          } else {
-            badArg["extraneous"] = "extraneous argument";
-          }
-        } else {
-          badArg["extraneous"] = "extraneous argument";
-        }
-
-        tests.push({
-          name: `${tool.name} (${propName} type mismatch)`,
-          payload: {
-            jsonrpc: "2.0",
-            id: tests.length + 1,
-            method: "tools/call",
-            params: {
-              name: tool.name,
-              arguments: badArg,
-            },
-          },
-        });
-      }
-      
-      console.log(`Generated ${tests.length} tests.`);
-      output = "";
-      if (tests.length > 0) {
-        sendTest(0);
-      } else {
-        console.log("No tests generated. Exiting.");
-        mcp.kill();
-      }
-    }
+    handleToolsListResponse();
     return;
   }
 
-  // Phase 2: Run tests
-  if (tests.length > 0) {
-    const test = tests[currentTestIdx];
-    if (!test) return;
+  if (tests.length === 0) return;
+  const test = tests[currentTestIdx];
+  if (!test || !output.includes(`"id":${test.payload.id}`)) return;
 
-    if (output.includes(`"id":${test.payload.id}`)) {
-      const lines = output.split("\n");
-      const responseLine = lines.find((line) => line.includes(`"id":${test.payload.id}`));
+  const responseLine = output.split("\n").find((line) => line.includes(`"id":${test.payload.id}`));
+  if (!responseLine) return;
 
-      if (responseLine) {
-        try {
-          const parsed = JSON.parse(responseLine);
-          const resultText = parsed?.result?.content?.[0]?.text || "";
-          const structuredContent = parsed?.result?.structuredContent;
-
-          // Some schemas might accept anything or have complex unions that happen to parse the badArg.
-          // But generally, they should fail with VALIDATION_ERROR. 
-          if (
-            !resultText.includes("-32602") &&
-            (resultText.includes("VALIDATION_ERROR") ||
-             resultText.includes("Validation error:") ||
-             structuredContent?.code === "VALIDATION_ERROR")
-          ) {
-            process.stdout.write(`✅ [PASS] ${test.name}\n`);
-          } else if (resultText.includes("-32602")) {
-            console.log(`\n❌ [FAIL] ${test.name}`);
-            console.log(`Expected structured VALIDATION_ERROR but received:`);
-            console.log(JSON.stringify(parsed, null, 2));
-            process.exit(1);
-          } else {
-            // It might have succeeded or failed with a different error (e.g. REQUIRED_ARGUMENT)
-            // As long as it didn't leak -32602, the interception worked.
-            process.stdout.write(`✅ [PASS] ${test.name} (Caught gracefully)\n`);
-          }
-        } catch (e) {
-          console.log(`\n❌ [FAIL] ${test.name} - Could not parse response`);
-          console.log("Raw Response:", responseLine);
-          process.exit(1);
-        }
-
-        currentTestIdx++;
-        output = "";
-        if (currentTestIdx < tests.length) {
-          sendTest(currentTestIdx);
-        } else {
-          console.log(`\n✅ All ${tests.length} exhaustive Zod boundary tests passed.`);
-          mcp.kill();
-        }
-      }
-    }
+  evaluateToolTestResponse(test, responseLine);
+  currentTestIdx++;
+  output = "";
+  if (currentTestIdx < tests.length) {
+    sendTest(currentTestIdx);
+  } else {
+    console.log(`\n✅ All ${tests.length} exhaustive Zod boundary tests passed.`);
+    mcp.kill();
   }
 });
 

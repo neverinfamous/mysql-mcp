@@ -1,16 +1,102 @@
 import mysql from "mysql2/promise";
 import type { ProxySQLConfig } from "../../schemas/proxysql.js";
-import { execSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 export const LIKE_SAFE_RE = /^[a-zA-Z0-9_%\-. *]+$/;
+
+const NETWORK_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "ESOCKETTIMEDOUT",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "PROTOCOL_CONNECTION_LOST",
+]);
+
+let cachedWslIp: string | null | undefined;
+
+function parseProxySqlPort(raw: string | undefined): number {
+  if (!raw) return 6032;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 6032;
+}
 
 export function getProxySQLConfig(): ProxySQLConfig {
   return {
     host: process.env["PROXYSQL_HOST"] ?? "localhost",
-    port: parseInt(process.env["PROXYSQL_PORT"] ?? "6032", 10),
+    port: parseProxySqlPort(process.env["PROXYSQL_PORT"]),
     user: process.env["PROXYSQL_USER"] ?? "admin",
     password: process.env["PROXYSQL_PASSWORD"] ?? "admin",
   };
+}
+
+function isNetworkConnectionError(err: unknown): boolean {
+  if (err === null || typeof err !== "object") return false;
+  const e = err as { code?: unknown; errno?: unknown; message?: unknown };
+  if (typeof e.code === "string" && NETWORK_ERROR_CODES.has(e.code)) {
+    return true;
+  }
+  const msg = typeof e.message === "string" ? e.message : "";
+  return (
+    msg.includes("ECONNREFUSED") ||
+    msg.includes("ETIMEDOUT") ||
+    msg.includes("ECONNRESET") ||
+    msg.includes("ENOTFOUND")
+  );
+}
+
+async function resolveWslHostIp(): Promise<string | null> {
+  if (cachedWslIp !== undefined) return cachedWslIp;
+  try {
+    const { stdout } = await execFileAsync("wsl", ["hostname", "-I"], {
+      encoding: "utf8",
+      timeout: 3000,
+    });
+    const ip = stdout.trim().split(/\s+/)[0] ?? "";
+    cachedWslIp = /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : null;
+  } catch {
+    cachedWslIp = null;
+  }
+  return cachedWslIp;
+}
+
+async function runProxyQueryOnHost(
+  host: string,
+  cfg: ProxySQLConfig,
+  sql: string,
+): Promise<Record<string, unknown>[]> {
+  let connection;
+  try {
+    connection = await mysql.createConnection({
+      host,
+      port: cfg.port,
+      user: cfg.user,
+      password: cfg.password,
+    });
+    const [rows] = await connection.query(sql);
+    const validRows: Record<string, unknown>[] = [];
+    if (Array.isArray(rows)) {
+      for (const r of rows) {
+        if (typeof r === "object" && r !== null) {
+          validRows.push({ ...(r as Record<string, unknown>) });
+        }
+      }
+    }
+    return validRows;
+  } finally {
+    if (connection) {
+      try {
+        await connection.end();
+      } catch {
+        // Ignore connection teardown errors
+      }
+    }
+  }
 }
 
 export async function proxySQLQuery(
@@ -19,62 +105,23 @@ export async function proxySQLQuery(
 ): Promise<Record<string, unknown>[]> {
   const cfg = config ?? getProxySQLConfig();
 
-  const attemptHosts = [cfg.host];
-
-  // Windows native WSL fallback: If host is localhost/127.0.0.1 and we are on Windows,
-  // we may encounter ECONNREFUSED due to WSL2 port forwarding issues.
-  if (
-    process.platform === "win32" &&
-    (cfg.host === "127.0.0.1" || cfg.host === "localhost")
-  ) {
-    try {
-      const output = execSync("wsl hostname -I", { encoding: "utf8" });
-      const ip = output.trim().split(/\s+/)[0];
-      if (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
-        attemptHosts.push(ip);
-      }
-    } catch {
-      // Ignore error if wsl is not available
+  try {
+    return await runProxyQueryOnHost(cfg.host, cfg, sql);
+  } catch (error) {
+    const canTryWsl =
+      process.platform === "win32" &&
+      (cfg.host === "127.0.0.1" || cfg.host === "localhost") &&
+      isNetworkConnectionError(error);
+    if (!canTryWsl) {
+      throw error;
     }
-  }
 
-  let lastError: unknown;
-
-  for (const host of attemptHosts) {
-    let connection;
-    try {
-      connection = await mysql.createConnection({
-        host,
-        port: cfg.port,
-        user: cfg.user,
-        password: cfg.password,
-      });
-
-      const [rows] = await connection.query(sql);
-      const validRows: Record<string, unknown>[] = [];
-      if (Array.isArray(rows)) {
-        for (const r of rows) {
-          if (typeof r === "object" && r !== null) {
-            const rec: Record<string, unknown> = {};
-            for (const [k, v] of Object.entries(r)) {
-              rec[k] = v;
-            }
-            validRows.push(rec);
-          }
-        }
-      }
-      return validRows;
-    } catch (error) {
-      lastError = error;
-      // Continue to the next host
-    } finally {
-      if (connection) {
-        await connection.end();
-      }
+    const wslIp = await resolveWslHostIp();
+    if (!wslIp) {
+      throw error;
     }
+    return await runProxyQueryOnHost(wslIp, cfg, sql);
   }
-
-  throw lastError;
 }
 
 const SENSITIVE_VARIABLE_PATTERNS = [/password/i, /credentials/i];

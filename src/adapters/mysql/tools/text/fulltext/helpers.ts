@@ -1,3 +1,9 @@
+import { ValidationError } from "../../../../../types/index.js";
+import { escapeIdentifier, escapeQualifiedTable } from "../../../../../utils/validators.js";
+import { logger } from "../../../../../utils/logger.js";
+import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
+import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+
 /**
  * Check if an error is a MySQL duplicate key name error (ER_DUP_KEYNAME, code 1061)
  */
@@ -44,4 +50,115 @@ export function truncateRowValues(
     }
     return truncated;
   });
+}
+
+/** Decode base64 pagination cursor offset. */
+export function parseFulltextCursor(cursor: string | undefined): number {
+  if (!cursor) return 0;
+  try {
+    const cursorData = JSON.parse(
+      Buffer.from(cursor, "base64").toString("utf8"),
+    ) as Record<string, unknown>;
+    return typeof cursorData["offset"] === "number" ? cursorData["offset"] : 0;
+  } catch {
+    throw new ValidationError("Invalid cursor format", undefined, {
+      suggestion: "Use the nextCursor value returned from a previous query.",
+    });
+  }
+}
+
+/** Collect total count and per-column facet counts with warning reporting. */
+export async function collectFulltextFacets(
+  adapter: MySQLAdapter,
+  table: string,
+  columns: string[],
+  matchClause: string,
+  matchModeModifier: string,
+  sanitizedQuery: string,
+  fallbackCount: number,
+  omitEmptyFacets = false,
+): Promise<{
+  facets?: Record<string, number>;
+  warnings?: string[];
+  totalCount: number;
+}> {
+  let totalCount = fallbackCount;
+  let facets: Record<string, number> | undefined = {};
+  const warnings: string[] = [];
+
+  const escapedTable = escapeQualifiedTable(table);
+  const countSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE ${matchClause}) SELECT * FROM cte`;
+  try {
+    const countResult = await adapter.executeReadQuery(countSql, [sanitizedQuery]);
+    totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? fallbackCount);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn("FULLTEXT facet count query failed; falling back to page count", {
+      table,
+      error: msg,
+    });
+    warnings.push(`Facet total count fell back to page length: ${msg}`);
+  }
+
+  for (const col of columns) {
+    const safeCol = escapeIdentifier(col);
+    const facetSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE MATCH(\`${safeCol}\`) AGAINST(? ${matchModeModifier})) SELECT * FROM cte`;
+    try {
+      const facetResult = await adapter.executeReadQuery(facetSql, [sanitizedQuery]);
+      facets[col] = Number(facetResult.rows?.[0]?.["cnt"] ?? 0);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("FULLTEXT index") || msg.includes("ER_FT_MATCHING_KEY_NOT_FOUND")) {
+        warnings.push(`Facet skipped for '${col}': Requires individual FULLTEXT index`);
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  if (omitEmptyFacets && Object.keys(facets).length === 0) {
+    facets = undefined;
+  } else {
+    facets["total"] = totalCount;
+  }
+
+  return {
+    facets,
+    ...(warnings.length > 0 ? { warnings } : {}),
+    totalCount,
+  };
+}
+
+/** Map MySQL FULLTEXT search execution errors to ValidationError responses. */
+export function formatFulltextSearchError(
+  error: unknown,
+  table: string,
+  query: string,
+): ReturnType<typeof formatHandlerErrorResponse> {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (msg.includes("Unknown column")) {
+    return formatHandlerErrorResponse(
+      new ValidationError(`One or more columns specified do not exist in table '${table}'`, undefined, {
+        suggestion: "Check the table schema using mysql_describe_table to see available columns.",
+      }),
+    );
+  }
+  if (msg.includes("does not exist") || msg.includes("doesn't exist")) {
+    return formatHandlerErrorResponse(
+      new ValidationError(`Table '${table}' does not exist`, undefined, {
+        suggestion: "Table or collection does not exist. Run mysql_list_tables or mysql_doc_list_collections to see available objects.",
+      }),
+    );
+  }
+  if (msg.includes("Can't find FULLTEXT index matching the column list")) {
+    return formatHandlerErrorResponse(
+      new ValidationError("No FULLTEXT index found for the specified columns", undefined, {
+        suggestion: "Ensure that a FULLTEXT index exists on the exact combination of columns specified.",
+      }),
+    );
+  }
+  if (msg.includes("syntax error, unexpected")) {
+    return formatHandlerErrorResponse(new ValidationError(`Invalid search syntax: ${query}`));
+  }
+  return formatHandlerErrorResponse(error);
 }

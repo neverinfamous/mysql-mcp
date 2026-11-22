@@ -8,8 +8,8 @@
 - **User privileges**: `mysql_security_user_privileges` returns comprehensive user privilege report. Filter with `user` parameter to reduce payload. Returns `{"success": false, "error": "..."}` for nonexistent users (P154). Use `summary: true` for condensed output (privilege counts instead of raw GRANT strings). Summary mode caps `globalPrivileges` at 10 entries and includes `totalGlobalPrivileges` for the full count.
 - **Sensitive tables**: `mysql_security_sensitive_tables` identifies columns matching sensitive patterns (password, email, ssn, etc.). Use `schema` parameter to limit scope. Returns `{"success": false, "error": "..."}` for nonexistent schemas (P154).
 - **Enterprise features**: `mysql_security_firewall_status` and `mysql_security_firewall_rules` report availability and suggest installation for MySQL Enterprise Edition.
-- **Security audit**: `mysql_security_audit` audits user privileges and settings.
-- **Anti-Hallucination**: For `mysql_security_audit` and `mysql_security_firewall_rules`, use the `user` parameter to filter by user (do not use `username`).
+- **Security audit**: `mysql_security_audit` queries audit logs (or Performance Schema fallback) and **requires at least one non-empty filter** (`user`, `eventType`, or `startTime`; `limit` defaults to `5`).
+- **Anti-Hallucination**: Use `user` as the canonical user-filter parameter for `mysql_security_audit` and `mysql_security_firewall_rules` (do not use `username` on `mysql_security_firewall_rules`).
 
 ### Example: Data Masking
 ```json

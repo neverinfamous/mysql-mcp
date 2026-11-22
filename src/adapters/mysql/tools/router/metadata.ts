@@ -5,7 +5,7 @@ import {
   MetadataNameInputSchemaBase,
   RouterMetadataStatusOutputSchema,
 } from "../../schemas/router.js";
-import { safeRouterFetch } from "./utils.js";
+import { safeRouterFetch, validateRouterSegment } from "./utils.js";
 
 export function createRouterMetadataStatusTool(): ToolDefinition {
   return {
@@ -27,6 +27,7 @@ export function createRouterMetadataStatusTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { metadataName } = MetadataNameInputSchema.parse(params);
+        validateRouterSegment(metadataName, "metadataName");
         const result = await safeRouterFetch(
           `/metadata/${encodeURIComponent(metadataName)}/status`,
         );

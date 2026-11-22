@@ -7,6 +7,7 @@
 import type { TokenClaims } from "./types.js";
 import type { TokenValidator } from "./token-validator.js";
 import {
+  OAuthError,
   TokenMissingError,
   InvalidTokenError,
   InsufficientScopeError,
@@ -192,35 +193,41 @@ export function requireToolScope(
  */
 export function formatOAuthError(error: unknown): {
   status: number;
+  wwwAuthenticate?: string;
   body: object;
 } {
-  if (error instanceof TokenMissingError) {
-    return {
-      status: 401,
-      body: {
-        error: "invalid_token",
-        error_description: error.message,
-      },
-    };
-  }
-
-  if (error instanceof InvalidTokenError) {
-    return {
-      status: 401,
-      body: {
-        error: "invalid_token",
-        error_description: error.message,
-      },
-    };
-  }
-
   if (error instanceof InsufficientScopeError) {
     return {
-      status: 403,
+      status: error.httpStatus,
+      wwwAuthenticate: error.wwwAuthenticate,
       body: {
         error: "insufficient_scope",
         error_description: error.message,
         scope: error.requiredScopes.join(" "),
+      },
+    };
+  }
+
+  if (error instanceof TokenMissingError) {
+    return {
+      status: error.httpStatus,
+      wwwAuthenticate: error.wwwAuthenticate,
+      body: {
+        error: "invalid_token",
+        error_description: error.message,
+      },
+    };
+  }
+
+  if (error instanceof OAuthError) {
+    return {
+      status: error.httpStatus,
+      wwwAuthenticate: error.wwwAuthenticate,
+      body: {
+        error: error.code === "AUTH_DISCOVERY_FAILED" || error.code === "AUTH_JWKS_FETCH_FAILED"
+          ? "server_error"
+          : "invalid_token",
+        error_description: error.message,
       },
     };
   }

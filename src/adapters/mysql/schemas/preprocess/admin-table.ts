@@ -1,0 +1,108 @@
+/**
+ * Admin table maintenance and conditional update parameter preprocessors.
+ */
+
+import { preprocessTableParams } from "./core.js";
+
+function normalizeConditionItem(c: unknown): unknown {
+  if (typeof c === "object" && c !== null && !Array.isArray(c)) {
+    const obj = c as Record<string, unknown>;
+    if ("column" in obj) return obj;
+    const keys = Object.keys(obj);
+    if (keys.length > 0) {
+      return keys.map((k) => ({ column: k, value: obj[k] }));
+    }
+  }
+  return c;
+}
+
+export function preprocessConditionalUpdateParams(input: unknown): unknown {
+  const result = preprocessTableParams(input) as Record<string, unknown>;
+  if (typeof result !== "object" || result === null) return result;
+
+  const conditions = result["conditions"];
+  const condition = result["condition"];
+
+  if (result["data"] === undefined && result["updates"] !== undefined) {
+    result["data"] = result["updates"];
+  }
+
+  let rawConditions: unknown[] = [];
+  if (conditions !== undefined) {
+    rawConditions = Array.isArray(conditions) ? conditions : [conditions];
+  } else if (condition !== undefined) {
+    rawConditions = Array.isArray(condition) ? condition : [condition];
+  } else if (result["rowId"] !== undefined || result["id"] !== undefined) {
+    const val = result["rowId"] ?? result["id"];
+    const idCol = result["idColumn"] ?? "id";
+    rawConditions = [{ column: idCol, value: val }];
+  }
+
+  if (rawConditions.length > 0) {
+    result["conditions"] = rawConditions.flatMap(normalizeConditionItem);
+  }
+  if (result["expectedVersion"] === undefined && result["version"] !== undefined) {
+    result["expectedVersion"] = result["version"];
+  }
+  return result;
+}
+
+function unwrapAdminTableValue(raw: unknown): unknown {
+  let val = raw;
+  if (typeof val === "string" && (val.startsWith("{") || val.startsWith("["))) {
+    try {
+      const parsed = JSON.parse(val) as unknown;
+      if (typeof parsed === "object" && parsed !== null) val = parsed;
+    } catch {
+      // Ignore
+    }
+  }
+  if (typeof val === "object" && val !== null && !Array.isArray(val)) {
+    const nested = val as Record<string, unknown>;
+    return (
+      nested["name"] ??
+      nested["tableName"] ??
+      nested["table"] ??
+      nested["tables"] ??
+      val
+    );
+  }
+  return val;
+}
+
+export function preprocessAdminTableParams(val: unknown): unknown {
+  if (val == null || typeof val !== "object") return val ?? {};
+  const v = { ...(val as Record<string, unknown>) };
+
+  for (const key of ["tables", "table", "tableName", "name"] as const) {
+    v[key] = unwrapAdminTableValue(v[key]);
+  }
+
+  if (typeof v["tables"] === "string") {
+    v["tables"] = [v["tables"]];
+  }
+  if (!Array.isArray(v["tables"])) {
+    const fallback = v["table"] ?? v["tableName"] ?? v["name"];
+    if (Array.isArray(fallback)) v["tables"] = fallback;
+    else if (typeof fallback === "string") v["tables"] = [fallback];
+  }
+
+  if (Array.isArray(v["tables"])) {
+    v["tables"] = v["tables"].flatMap((t: unknown) => {
+      let item = t;
+      if (typeof item === "object" && item !== null) {
+        const obj = item as Record<string, unknown>;
+        item = obj["name"] ?? obj["tableName"] ?? obj["table"] ?? JSON.stringify(obj);
+      }
+      if (typeof item === "string" && item.includes(",")) {
+        return item.split(",").map((part) => part.trim());
+      }
+      return item;
+    });
+  }
+
+  delete v["table"];
+  delete v["tableName"];
+  delete v["name"];
+  return v;
+}

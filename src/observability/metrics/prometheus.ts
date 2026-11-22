@@ -1,54 +1,44 @@
 /**
  * mysql-mcp — Prometheus Text Format Generator
  *
- * Pure function that formats the combined live/historical metrics state
- * into Prometheus exposition format for the /metrics scrape endpoint.
- *
- * Metric names are preserved exactly as-is to maintain compatibility
- * with Datadog dashboard queries and Grafana panels.
+ * Pure formatting helpers that serialize the combined live/historical metrics
+ * state into Prometheus exposition format with proper label escaping.
  */
 
 import type { ToolMetric, ResourceMetric, CacheMetric, RedisMetric } from "./models.js";
 import type { PoolStats } from "./types.js";
 
 /**
- * Generates the full Prometheus metrics text output from the current
- * state of all metric aggregators.
- *
- * This is a pure formatting function — it does NOT trigger any data
- * loading. The caller (MetricsRegistry.toPrometheus()) is responsible
- * for calling loadHistorical() first.
+ * Escape a Prometheus label value per the OpenMetrics / Prometheus text format specification.
  */
-export function formatPrometheus(
-  tools: Map<string, ToolMetric>,
-  resources: Map<string, ResourceMetric>,
-  cache: CacheMetric,
-  redis: RedisMetric,
-  httpErrors: Record<string, number>,
-  httpRxBytes: number,
-  httpTxBytes: number,
-  poolStatsProvider: (() => PoolStats) | null,
-  jsonlPoolStats: Map<number, PoolStats>,
-  startedAt: number,
-): string {
-  const lines: string[] = [];
+export function escapePromLabel(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/"/g, '\\"');
+}
 
-  // --- Tool metrics ---
+function appendToolMetrics(
+  lines: string[],
+  tools: Map<string, ToolMetric>,
+): void {
   lines.push("# HELP mysql_mcp_tool_calls_total Total tool calls");
   lines.push("# TYPE mysql_mcp_tool_calls_total counter");
   for (const [name, metric] of tools.entries()) {
+    const safeName = escapePromLabel(name);
     lines.push(
-      `mysql_mcp_tool_calls_total{tool="${name}"} ${metric.getSummary().calls}`,
+      `mysql_mcp_tool_calls_total{tool="${safeName}"} ${metric.getSummary().calls}`,
     );
   }
 
   lines.push("# HELP mysql_mcp_tool_errors_total Total tool errors");
   lines.push("# TYPE mysql_mcp_tool_errors_total counter");
   for (const [name, metric] of tools.entries()) {
+    const safeName = escapePromLabel(name);
     const summary = metric.getSummary();
     for (const [errorType, count] of Object.entries(summary.errors)) {
       lines.push(
-        `mysql_mcp_tool_errors_total{tool="${name}",error_type="${errorType}"} ${count}`,
+        `mysql_mcp_tool_errors_total{tool="${safeName}",error_type="${escapePromLabel(errorType)}"} ${count}`,
       );
     }
   }
@@ -58,21 +48,21 @@ export function formatPrometheus(
   );
   lines.push("# TYPE mysql_mcp_tool_errors_by_category_total counter");
   for (const [name, metric] of tools.entries()) {
+    const safeName = escapePromLabel(name);
     for (const [category, count] of Object.entries(metric.errorCategories)) {
       lines.push(
-        `mysql_mcp_tool_errors_by_category_total{tool="${name}",category="${category}"} ${count}`,
+        `mysql_mcp_tool_errors_by_category_total{tool="${safeName}",category="${escapePromLabel(category)}"} ${count}`,
       );
     }
   }
 
-  // --- Token metrics (gen_ai.* semantic conventions) ---
   lines.push(
     "# HELP gen_ai_usage_prompt_tokens_total Total tokens estimated",
   );
   lines.push("# TYPE gen_ai_usage_prompt_tokens_total counter");
   for (const [name, metric] of tools.entries()) {
     lines.push(
-      `gen_ai_usage_prompt_tokens_total{tool="${name}"} ${metric.getSummary().tokens}`,
+      `gen_ai_usage_prompt_tokens_total{tool="${escapePromLabel(name)}"} ${metric.getSummary().tokens}`,
     );
   }
 
@@ -82,22 +72,23 @@ export function formatPrometheus(
   lines.push("# TYPE gen_ai_usage_completion_tokens_total counter");
   for (const [name, metric] of tools.entries()) {
     lines.push(
-      `gen_ai_usage_completion_tokens_total{tool="${name}"} ${metric.getSummary().completionTokens}`,
+      `gen_ai_usage_completion_tokens_total{tool="${escapePromLabel(name)}"} ${metric.getSummary().completionTokens}`,
     );
   }
+}
 
-  // --- DB Query Latency ---
+function appendLatencyAndTokenRateMetrics(
+  lines: string[],
+  tools: Map<string, ToolMetric>,
+): void {
   lines.push("# HELP mysql_mcp_db_query_latency_ms_p95 P95 DB Query Latency (ms)");
   lines.push("# TYPE mysql_mcp_db_query_latency_ms_p95 gauge");
-  // Left as future extension for when we track percentiles properly per-tool
 
-
-  // --- Latency percentiles ---
   lines.push("# HELP mysql_mcp_tool_latency_ms_p50 P50 Latency (ms)");
   lines.push("# TYPE mysql_mcp_tool_latency_ms_p50 gauge");
   for (const [name, metric] of tools.entries()) {
     lines.push(
-      `mysql_mcp_tool_latency_ms_p50{tool="${name}"} ${metric.getSummary().p50}`,
+      `mysql_mcp_tool_latency_ms_p50{tool="${escapePromLabel(name)}"} ${metric.getSummary().p50}`,
     );
   }
 
@@ -105,7 +96,7 @@ export function formatPrometheus(
   lines.push("# TYPE mysql_mcp_tool_latency_ms_p95 gauge");
   for (const [name, metric] of tools.entries()) {
     lines.push(
-      `mysql_mcp_tool_latency_ms_p95{tool="${name}"} ${metric.getSummary().p95}`,
+      `mysql_mcp_tool_latency_ms_p95{tool="${escapePromLabel(name)}"} ${metric.getSummary().p95}`,
     );
   }
 
@@ -113,11 +104,10 @@ export function formatPrometheus(
   lines.push("# TYPE mysql_mcp_tool_latency_ms_p99 gauge");
   for (const [name, metric] of tools.entries()) {
     lines.push(
-      `mysql_mcp_tool_latency_ms_p99{tool="${name}"} ${metric.getSummary().p99}`,
+      `mysql_mcp_tool_latency_ms_p99{tool="${escapePromLabel(name)}"} ${metric.getSummary().p99}`,
     );
   }
 
-  // --- Derived: tokens per call ---
   lines.push(
     "# HELP gen_ai_usage_prompt_tokens_per_call Average tokens per tool call",
   );
@@ -126,28 +116,36 @@ export function formatPrometheus(
     const summary = metric.getSummary();
     const avg =
       summary.calls > 0 ? Math.round(summary.tokens / summary.calls) : 0;
-    const labels = `{tool="${name}"}`;
-    lines.push(`gen_ai_usage_prompt_tokens_per_call${labels} ${avg}`);
+    lines.push(
+      `gen_ai_usage_prompt_tokens_per_call{tool="${escapePromLabel(name)}"} ${avg}`,
+    );
   }
+}
 
-  // --- Resources ---
+function appendResourceAndCacheMetrics(
+  lines: string[],
+  resources: Map<string, ResourceMetric>,
+  cache: CacheMetric,
+  redis: RedisMetric,
+): void {
   lines.push("# HELP mysql_mcp_resource_reads_total Total resource reads");
   lines.push("# TYPE mysql_mcp_resource_reads_total counter");
   for (const [uri, metric] of resources.entries()) {
     const summary = metric.getSummary();
-    const labels = `{resource="${uri}"}`;
-    lines.push(`mysql_mcp_resource_reads_total${labels} ${summary.reads}`);
+    lines.push(
+      `mysql_mcp_resource_reads_total{resource="${escapePromLabel(uri)}"} ${summary.reads}`,
+    );
   }
 
   lines.push("# HELP mysql_mcp_resource_read_bytes_total Total resource bytes read");
   lines.push("# TYPE mysql_mcp_resource_read_bytes_total counter");
   for (const [uri, metric] of resources.entries()) {
     const summary = metric.getSummary();
-    const labels = `{resource="${uri}"}`;
-    lines.push(`mysql_mcp_resource_read_bytes_total${labels} ${summary.readBytes}`);
+    lines.push(
+      `mysql_mcp_resource_read_bytes_total{resource="${escapePromLabel(uri)}"} ${summary.readBytes}`,
+    );
   }
 
-  // --- Cache ---
   const cacheSummary = cache.getSummary();
   lines.push("# HELP mysql_mcp_cache_hits_total Total schema cache hits");
   lines.push("# TYPE mysql_mcp_cache_hits_total counter");
@@ -165,7 +163,6 @@ export function formatPrometheus(
   lines.push("# TYPE mysql_mcp_cache_evictions_total counter");
   lines.push(`mysql_mcp_cache_evictions_total ${cacheSummary.evictions}`);
 
-  // --- Redis rate limiting ---
   const redisSummary = redis.getSummary();
   lines.push(
     "# HELP mysql_mcp_redis_rate_limit_exceeded_total Code Mode rate limit rejections",
@@ -196,18 +193,22 @@ export function formatPrometheus(
   lines.push(
     `mysql_mcp_redis_lua_eval_latency_p95_ms ${redisSummary.luaEvalP95}`,
   );
+}
 
-  // --- Pool metrics ---
-  appendPoolMetrics(lines, poolStatsProvider, jsonlPoolStats);
-
-  // --- HTTP transport errors ---
+function appendHttpAndRuntimeMetrics(
+  lines: string[],
+  httpErrors: Record<string, number>,
+  httpRxBytes: number,
+  httpTxBytes: number,
+  startedAt: number,
+): void {
   lines.push(
     "# HELP mysql_mcp_http_errors_total HTTP-level errors before tool dispatch",
   );
   lines.push("# TYPE mysql_mcp_http_errors_total counter");
   for (const [code, count] of Object.entries(httpErrors)) {
     lines.push(
-      `mysql_mcp_http_errors_total{status_code="${code}"} ${count}`,
+      `mysql_mcp_http_errors_total{status_code="${escapePromLabel(code)}"} ${count}`,
     );
   }
 
@@ -223,7 +224,6 @@ export function formatPrometheus(
   lines.push("# TYPE mysql_mcp_http_tx_bytes_total counter");
   lines.push(`mysql_mcp_http_tx_bytes_total ${httpTxBytes}`);
 
-  // --- Node.js Runtime Health ---
   const memUsage = process.memoryUsage();
   lines.push("# HELP nodejs_heap_size_used_bytes Node.js heap used memory");
   lines.push("# TYPE nodejs_heap_size_used_bytes gauge");
@@ -241,8 +241,14 @@ export function formatPrometheus(
     _getActiveRequests?: () => unknown[];
     _getActiveHandles?: () => unknown[];
   };
-  const activeRequests = typeof proc._getActiveRequests === "function" ? proc._getActiveRequests().length : 0;
-  const activeHandles = typeof proc._getActiveHandles === "function" ? proc._getActiveHandles().length : 0;
+  const activeRequests =
+    typeof proc._getActiveRequests === "function"
+      ? proc._getActiveRequests().length
+      : 0;
+  const activeHandles =
+    typeof proc._getActiveHandles === "function"
+      ? proc._getActiveHandles().length
+      : 0;
 
   lines.push("# HELP nodejs_active_requests_total Node.js active requests");
   lines.push("# TYPE nodejs_active_requests_total gauge");
@@ -252,20 +258,45 @@ export function formatPrometheus(
   lines.push("# TYPE nodejs_active_handles_total gauge");
   lines.push(`nodejs_active_handles_total ${activeHandles}`);
 
-  // --- Server uptime ---
   lines.push("# HELP mysql_mcp_uptime_seconds Server uptime in seconds");
   lines.push("# TYPE mysql_mcp_uptime_seconds gauge");
   lines.push(
     `mysql_mcp_uptime_seconds ${Math.floor((Date.now() - startedAt) / 1000)}`,
   );
+}
+
+/**
+ * Generates the full Prometheus metrics text output from current metric aggregators.
+ */
+export function formatPrometheus(
+  tools: Map<string, ToolMetric>,
+  resources: Map<string, ResourceMetric>,
+  cache: CacheMetric,
+  redis: RedisMetric,
+  httpErrors: Record<string, number>,
+  httpRxBytes: number,
+  httpTxBytes: number,
+  poolStatsProvider: (() => PoolStats) | null,
+  jsonlPoolStats: Map<number, PoolStats>,
+  startedAt: number,
+): string {
+  const lines: string[] = [];
+
+  appendToolMetrics(lines, tools);
+  appendLatencyAndTokenRateMetrics(lines, tools);
+  appendResourceAndCacheMetrics(lines, resources, cache, redis);
+  appendPoolMetrics(lines, poolStatsProvider, jsonlPoolStats);
+  appendHttpAndRuntimeMetrics(
+    lines,
+    httpErrors,
+    httpRxBytes,
+    httpTxBytes,
+    startedAt,
+  );
 
   return lines.join("\n") + "\n";
 }
 
-/**
- * Appends connection pool metrics from both the live provider and
- * JSONL-loaded per-PID stats.
- */
 function appendPoolMetrics(
   lines: string[],
   poolStatsProvider: (() => PoolStats) | null,
@@ -285,7 +316,10 @@ function appendPoolMetrics(
     idle += poolStats.idle;
     waiting += poolStats.waiting;
     totalQueries += poolStats.totalQueries;
-    if ("connectionErrors" in poolStats && typeof poolStats.connectionErrors === "number") {
+    if (
+      "connectionErrors" in poolStats &&
+      typeof poolStats.connectionErrors === "number"
+    ) {
       connectionErrors += poolStats.connectionErrors;
     }
   }
@@ -296,7 +330,10 @@ function appendPoolMetrics(
     idle += stats.idle;
     waiting += stats.waiting;
     totalQueries += stats.totalQueries;
-    if ("connectionErrors" in stats && typeof stats.connectionErrors === "number") {
+    if (
+      "connectionErrors" in stats &&
+      typeof stats.connectionErrors === "number"
+    ) {
       connectionErrors += stats.connectionErrors;
     }
   }

@@ -7,7 +7,7 @@
  */
 
 /** Category of the audited operation */
-export type AuditCategory = "read" | "write" | "admin" | "auth" | "error";
+export type AuditCategory = "read" | "write" | "admin" | "auth" | "error" | "resource";
 
 /**
  * Single audit log entry — serialised as one line of JSONL.

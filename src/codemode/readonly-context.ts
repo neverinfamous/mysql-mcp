@@ -31,88 +31,121 @@ export function assertWriteAllowedInContext(operation: string): void {
   }
 }
 
+function isDashCommentAt(sql: string, i: number): boolean {
+  if (sql[i] !== "-" || sql[i + 1] !== "-") return false;
+  if (i + 2 >= sql.length) return true;
+  const ch = sql[i + 2] ?? "";
+  return /\s/.test(ch) || sql.charCodeAt(i + 2) < 32;
+}
+
+function skipLiteralEnd(sql: string, start: number, quote: string): number {
+  let i = start + 1;
+  while (i < sql.length) {
+    const c = sql[i];
+    if (c === "\\" && quote !== "`") {
+      i += 2;
+      continue;
+    }
+    if (c === quote) {
+      if (sql[i + 1] === quote) {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i++;
+  }
+  return sql.length;
+}
+
+function execBangEnd(sql: string, i: number): number {
+  if (sql[i + 2] === "!") return i + 3;
+  if ((sql[i + 2] === "M" || sql[i + 2] === "m") && sql[i + 3] === "!") {
+    return i + 4;
+  }
+  return -1;
+}
+
 /**
- * Lexer-safe SQL comment stripper preserving single-quoted, double-quoted,
- * and backtick-quoted MySQL literals/identifiers.
+ * Single-pass SQL lexer: strips standard comments, unwraps MySQL (`/*!`) and
+ * MariaDB (`/*M!`) executable comments, and replaces literals with placeholders.
  */
-function stripMysqlComments(sql: string): string {
+function normalizeMysqlForReadonlyCheck(sql: string): {
+  normalized: string;
+  valid: boolean;
+} {
   let out = "";
-  const len = sql.length;
+  let execDepth = 0;
   let i = 0;
+  const len = sql.length;
 
   while (i < len) {
     const ch = sql[i] ?? "";
     const next = sql[i + 1] ?? "";
 
     if (ch === "'" || ch === '"' || ch === "`") {
-      const quote = ch;
-      out += ch;
-      i++;
-      while (i < len) {
-        const c = sql[i] ?? "";
-        out += c;
-        if (c === "\\" && quote !== "`" && i + 1 < len) {
-          i++;
-          out += sql[i] ?? "";
-          i++;
-          continue;
-        }
-        if (c === quote) {
-          if (sql[i + 1] === quote) {
-            i++;
-            out += sql[i] ?? "";
-            i++;
-            continue;
-          }
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-
-    if (ch === "-" && next === "-" && /\s|$/.test(sql[i + 2] ?? "")) {
+      i = skipLiteralEnd(sql, i, ch);
+      out += ch === "`" ? "`__ID__`" : "'__STR__'";
+    } else if (isDashCommentAt(sql, i)) {
       i += 2;
-      while (i < len && sql[i] !== "\n") {
-        i++;
-      }
-      continue;
-    }
-
-    if (ch === "#") {
+      while (i < len && sql[i] !== "\n" && sql[i] !== "\r") i++;
+      out += " ";
+    } else if (ch === "#") {
       i++;
-      while (i < len && sql[i] !== "\n") {
-        i++;
-      }
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      // Do NOT strip MySQL conditional execution comments `/*! ... */` so any
-      // mutating keywords hidden inside `/*!50000 DROP ... */` remain visible!
-      if (sql[i + 2] === "!") {
-        out += " ";
-        i += 3;
-        while (i < len && /\d/.test(sql[i] ?? "")) {
-          i++;
-        }
-        continue;
-      }
-      i += 2;
-      while (i < len && !(sql[i] === "*" && sql[i + 1] === "/")) {
-        i++;
-      }
+      while (i < len && sql[i] !== "\n" && sql[i] !== "\r") i++;
+      out += " ";
+    } else if (execDepth > 0 && ch === "*" && next === "/") {
+      execDepth--;
       i += 2;
       out += " ";
-      continue;
+    } else if (ch === "/" && next === "*") {
+      const bangEnd = execBangEnd(sql, i);
+      if (bangEnd !== -1) {
+        execDepth++;
+        if (execDepth > 10) return { normalized: "", valid: false };
+        i = bangEnd;
+        while (i < len && /\d/.test(sql[i] ?? "")) i++;
+        out += " ";
+      } else {
+        const closeIdx = sql.indexOf("*/", i + 2);
+        if (closeIdx === -1) return { normalized: "", valid: false };
+        i = closeIdx + 2;
+        out += " ";
+      }
+    } else {
+      out += ch;
+      i++;
     }
-
-    out += ch;
-    i++;
   }
 
-  return out;
+  return execDepth === 0
+    ? { normalized: out, valid: true }
+    : { normalized: "", valid: false };
+}
+
+function unwrapOuterParentheses(sql: string): string {
+  let current = sql.trim();
+  while (current.startsWith("(") && current.endsWith(")")) {
+    let depth = 0;
+    let wrappedWhole = true;
+    for (let i = 0; i < current.length; i++) {
+      const ch = current[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") {
+        depth--;
+        if (depth === 0 && i < current.length - 1) {
+          wrappedWhole = false;
+          break;
+        }
+        if (depth < 0) {
+          return current;
+        }
+      }
+    }
+    if (!wrappedWhole || depth !== 0) break;
+    current = current.slice(1, -1).trim();
+  }
+  return current;
 }
 
 const MUTATING_SELECT_TAIL =
@@ -125,45 +158,47 @@ const MUTATING_DML_OR_DDL =
  * Conservative read-only SQL check for MySQL adapter barrier defense-in-depth.
  */
 export function isReadOnlyMysqlStatement(sql: string): boolean {
-  const cleaned = stripMysqlComments(sql)
-    .replace(/\*\//g, " ")
-    .replace(/^[;\s]+/, "")
-    .replace(/[;\s]+$/, "")
-    .trim();
-  if (cleaned === "") {
-    return true;
-  }
-
-  // Reject stacked statements (unquoted internal semicolons)
-  const withoutStrings = cleaned
-    .replace(/'(?:\\.|''|[^'\\])*'/g, "''")
-    .replace(/"(?:\\.|""|[^"\\])*"/g, '""')
-    .replace(/`(?:``|[^`])*`/g, "``");
-  if (withoutStrings.includes(";")) {
+  const lexed = normalizeMysqlForReadonlyCheck(sql);
+  if (!lexed.valid) {
     return false;
   }
 
-  if (/^(?:SHOW|DESCRIBE|DESC)\b/i.test(withoutStrings)) {
+  const trimmed = lexed.normalized
+    .replace(/^[;\s]+/, "")
+    .replace(/[;\s]+$/, "")
+    .trim();
+  if (trimmed === "") {
     return true;
   }
 
-  if (/^EXPLAIN\b/i.test(withoutStrings)) {
-    // EXPLAIN ANALYZE actually executes the underlying statement in MySQL 8.0+
-    if (/^EXPLAIN\s+ANALYZE\b/i.test(withoutStrings)) {
-      return !MUTATING_DML_OR_DDL.test(withoutStrings);
+  if (trimmed.includes(";")) {
+    return false;
+  }
+
+  const core = unwrapOuterParentheses(trimmed);
+
+  if (/^(?:SHOW|DESCRIBE|DESC)\b/i.test(core) || /^CHECK\s+TABLE\b/i.test(core)) {
+    return !MUTATING_SELECT_TAIL.test(core);
+  }
+
+  if (/^EXPLAIN\b/i.test(core)) {
+    if (/^EXPLAIN\s+ANALYZE\b/i.test(core)) {
+      const tail = core.replace(/^EXPLAIN\s+ANALYZE\s+/i, "").trim();
+      return (
+        !MUTATING_DML_OR_DDL.test(tail) &&
+        !MUTATING_SELECT_TAIL.test(tail) &&
+        /^(?:SELECT|VALUES|TABLE|WITH|\()/i.test(tail)
+      );
     }
-    return true;
+    return !MUTATING_SELECT_TAIL.test(core);
   }
 
-  if (/^(?:SELECT|VALUES|TABLE)\b/i.test(withoutStrings)) {
-    return !MUTATING_SELECT_TAIL.test(withoutStrings);
+  if (/^(?:SELECT|VALUES|TABLE)\b/i.test(core)) {
+    return !MUTATING_SELECT_TAIL.test(core);
   }
 
-  if (/^WITH\b/i.test(withoutStrings)) {
-    return (
-      !MUTATING_DML_OR_DDL.test(withoutStrings) &&
-      !MUTATING_SELECT_TAIL.test(withoutStrings)
-    );
+  if (/^WITH\b/i.test(core)) {
+    return !MUTATING_DML_OR_DDL.test(core) && !MUTATING_SELECT_TAIL.test(core);
   }
 
   return false;

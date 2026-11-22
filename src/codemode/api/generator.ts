@@ -33,41 +33,42 @@ export function createGroupApi(
 
     api[methodName] = async (...args: unknown[]) => {
       // Normalize positional arguments to object parameters
-      const normalizedParams = normalizeParams(methodName, args) ?? {};
-      
-      // Perform Zod validation on normalized params before calling the handler
-      let schema: z.ZodType;
-      if (typeof (tool.inputSchema as z.ZodType).safeParse === "function") {
-        schema = tool.inputSchema as z.ZodType;
-      } else {
-        schema = z.object(tool.inputSchema as z.ZodRawShape);
-      }
+      const normalizedParams = normalizeParams(methodName, args, groupName) ?? {};
 
-      const validationResult = schema.safeParse(normalizedParams);
-      if (!validationResult.success) {
-        return formatHandlerErrorResponse(validationResult.error);
-      }
+      // Build Zod schema from inputSchema (may be ZodObject or ZodRawShape)
+      const schema: z.ZodType =
+        typeof (tool.inputSchema as z.ZodType).safeParse === "function"
+          ? (tool.inputSchema as z.ZodType)
+          : z.object(tool.inputSchema as z.ZodRawShape);
 
       const context = adapter.createContext();
       context.isCodeMode = true;
 
-      const executeTool = async (): Promise<unknown> => {
+      const validateAndExecute = async (): Promise<unknown> => {
+        const validationResult = schema.safeParse(normalizedParams);
+        if (!validationResult.success) {
+          return formatHandlerErrorResponse(validationResult.error);
+        }
+        return await tool.handler(normalizedParams, context);
+      };
+
+      const runWithAudit = async (): Promise<unknown> => {
         if (auditInterceptor) {
           return await auditInterceptor.around(
             tool.name,
-            validationResult.data,
+            normalizedParams,
             context.requestId,
-            () => tool.handler(validationResult.data, context),
+            validateAndExecute,
             { logAs: "mysql_execute_code" },
           );
         }
-        return await tool.handler(validationResult.data, context);
+        return await validateAndExecute();
       };
 
       try {
         return isReadonly
-          ? await runInReadonlyContext(true, executeTool)
-          : await executeTool();
+          ? await runInReadonlyContext(true, runWithAudit)
+          : await runWithAudit();
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

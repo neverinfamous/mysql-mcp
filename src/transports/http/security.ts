@@ -4,15 +4,50 @@
  * Security utilities: rate limiting, headers, CORS, body parsing, client IP.
  */
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { HttpTransportConfig, RateLimitEntry } from "./types.js";
 import {
   DEFAULT_RATE_LIMIT_WINDOW_MS,
   DEFAULT_RATE_LIMIT_MAX_REQUESTS,
+  DEFAULT_MAX_BODY_SIZE,
   DEFAULT_HSTS_MAX_AGE,
 } from "./types.js";
 import { logger } from "../../utils/logger.js";
 import type { RedisClientType } from "redis";
+
+/**
+ * Error thrown when an incoming HTTP body exceeds `maxBodySize`.
+ */
+export class PayloadTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`Request body exceeds maximum size of ${String(maxBytes)} bytes.`);
+    this.name = "PayloadTooLargeError";
+  }
+}
+
+/**
+ * Constant-time Bearer token comparison using SHA-256 digests so
+ * neither token length nor prefix bytes leak via timing side-channels.
+ */
+export function verifyBearerToken(
+  authHeader: string | undefined,
+  expectedToken: string,
+): boolean {
+  if (authHeader === undefined || expectedToken === "") {
+    return false;
+  }
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+  const provided = match?.[1];
+  if (provided === undefined || provided === "") {
+    return false;
+  }
+  const providedHash = createHash("sha256").update(provided, "utf8").digest();
+  const expectedHash = createHash("sha256")
+    .update(expectedToken, "utf8")
+    .digest();
+  return timingSafeEqual(providedHash, expectedHash);
+}
 
 // =============================================================================
 // Rate Limiting
@@ -226,10 +261,13 @@ export function setCorsHeaders(
 // =============================================================================
 
 /**
- * Read and parse JSON body from an incoming request.
+ * Read and parse JSON body from an incoming request with streaming byte cap.
  * Returns undefined for GET/DELETE/OPTIONS (no body expected).
  */
-export async function readBody(req: IncomingMessage): Promise<unknown> {
+export async function readBody(
+  req: IncomingMessage,
+  maxBodySize: number = DEFAULT_MAX_BODY_SIZE,
+): Promise<unknown> {
   if (
     req.method === "GET" ||
     req.method === "DELETE" ||
@@ -240,8 +278,30 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
 
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    let totalBytes = 0;
+    let settled = false;
+
+    const fail = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+
+    req.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      totalBytes += chunk.length;
+      if (totalBytes > maxBodySize) {
+        settled = true;
+        req.destroy();
+        reject(new PayloadTooLargeError(maxBodySize));
+        return;
+      }
+      chunks.push(chunk);
+    });
+
     req.on("end", () => {
+      if (settled) return;
+      settled = true;
       const raw = Buffer.concat(chunks).toString("utf-8");
       if (!raw) {
         resolve(undefined);
@@ -253,6 +313,9 @@ export async function readBody(req: IncomingMessage): Promise<unknown> {
         reject(new Error("Invalid JSON in request body"));
       }
     });
-    req.on("error", reject);
+
+    req.on("error", (err: Error) => {
+      fail(err);
+    });
   });
 }

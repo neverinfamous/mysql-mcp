@@ -11,6 +11,23 @@ import { realpathSync, existsSync, lstatSync } from "node:fs";
 import { ValidationError, MySQLMcpError } from "../types/index.js";
 import { ErrorCategory } from "../types/index.js";
 
+const WINDOWS_RESERVED_NAME_RE =
+  /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
+
+const VALID_IO_EXTENSIONS = [
+  ".sql",
+  ".csv",
+  ".tsv",
+  ".json",
+  ".jsonl",
+  ".ndjson",
+  ".txt",
+  ".log",
+  ".dump",
+  ".gz",
+  ".zst",
+];
+
 /**
  * Thrown when a path validation fails the security boundaries.
  */
@@ -24,37 +41,73 @@ export class IoPathError extends MySQLMcpError {
   }
 }
 
-/**
- * Validates that a target filesystem path is strictly bounded within the allowed IO roots.
- *
- * This enforces strict file-system isolation. The target path MUST reside within
- * at least one of the explicitly configured allowed roots.
- *
- * @param targetPath - The path the tool wants to read/write
- * @param allowedRoots - Array of allowed absolute root directory paths
- * @param validateExtension - Whether to restrict to known safe extensions
- * @throws IoPathError if the path escapes the sandboxed boundaries or fails basic checks
- */
-export function assertSafeIoPath(
-  targetPath: string,
-  allowedRoots: string[],
-  validateExtension = true,
-): void {
-  // 1. Initial basic check for null bytes, schemes, traversal strings
-  if (targetPath.includes("\x00")) {
-    throw new IoPathError("Security: path must not contain null bytes.");
+function validateRawIoPathSyntax(targetPath: string): string[] {
+  if (!targetPath || targetPath.includes("\x00")) {
+    throw new IoPathError("Security: path must be non-empty without null bytes.");
   }
 
-  if (targetPath.startsWith("file:") || targetPath.includes("?")) {
+  if (
+    /^\s*file:/i.test(targetPath) ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]{1,}:/.test(targetPath) ||
+    targetPath.includes("?")
+  ) {
     throw new IoPathError(
       "Security: URIs and query parameters are not allowed.",
     );
   }
 
+  if (targetPath.startsWith("\\\\") || targetPath.startsWith("//")) {
+    throw new IoPathError("Security: UNC network paths are not allowed.");
+  }
+
+  if (!isAbsolute(targetPath)) {
+    throw new IoPathError(
+      "Security: IO target path must be an absolute path.",
+    );
+  }
+
+  if (targetPath.endsWith("/") || targetPath.endsWith("\\")) {
+    throw new IoPathError(
+      "Security: target path must reference a file, not a trailing-slash directory.",
+    );
+  }
+
   const normalized = targetPath.replace(/\\/g, "/");
-  const segments = normalized.split("/");
+  return normalized.split("/");
+}
+
+function validatePathSegments(
+  segments: string[],
+  validateExtension: boolean,
+): void {
   if (segments.some((s) => s === "..")) {
     throw new IoPathError("Security: Path traversal (..) detected.");
+  }
+
+  const hasWinDrive = /^[a-zA-Z]:$/.test(segments[0] ?? "");
+  for (let idx = 0; idx < segments.length; idx += 1) {
+    const seg = segments[idx];
+    if (seg === undefined || seg === "") continue;
+    if (idx === 0 && hasWinDrive) continue;
+
+    if (seg.includes(":")) {
+      throw new IoPathError(
+        "Security: alternate data stream or colon syntax is not allowed.",
+      );
+    }
+    if (seg.startsWith(".")) {
+      throw new IoPathError("Security: Cannot access hidden files or dotfiles.");
+    }
+    if (seg !== "." && (seg.endsWith(".") || seg.endsWith(" "))) {
+      throw new IoPathError(
+        "Security: trailing dots or whitespace in path segments are not allowed.",
+      );
+    }
+    if (WINDOWS_RESERVED_NAME_RE.test(seg)) {
+      throw new IoPathError(
+        "Security: reserved device names are not allowed in file paths.",
+      );
+    }
   }
 
   const base = segments[segments.length - 1];
@@ -62,35 +115,19 @@ export function assertSafeIoPath(
     throw new IoPathError("Security: Invalid path structure.");
   }
 
-  if (base.startsWith(".")) {
-    throw new IoPathError("Security: Cannot access hidden files or dotfiles.");
-  }
-
   if (validateExtension) {
-    const validExtensions = [
-      ".sql",
-      ".csv",
-      ".tsv",
-      ".json",
-      ".jsonl",
-      ".ndjson",
-      ".txt",
-      ".log",
-      ".dump",
-      ".gz",
-      ".zst",
-    ];
-    const hasValidExt = validExtensions.some((ext) =>
+    const hasValidExt = VALID_IO_EXTENSIONS.some((ext) =>
       base.toLowerCase().endsWith(ext),
     );
     if (!hasValidExt) {
       throw new IoPathError(
-        `Security: Invalid file extension. Allowed extensions are: ${validExtensions.join(", ")}`,
+        `Security: Invalid file extension. Allowed extensions are: ${VALID_IO_EXTENSIONS.join(", ")}`,
       );
     }
   }
+}
 
-  // 2. Resolve realpath iteratively to defeat symlink traversal
+function resolveRealTargetPath(targetPath: string): string {
   const resolved = resolve(targetPath);
   let currentDir = resolved;
   let existingRealPath = "";
@@ -106,18 +143,30 @@ export function assertSafeIoPath(
 
   if (!existingRealPath) {
     try {
-      existingRealPath = realpathSync(currentDir); // root resolution
+      existingRealPath = realpathSync(currentDir);
     } catch {
       existingRealPath = currentDir;
     }
   }
 
   const remainder = relative(currentDir, resolved);
-  const finalTargetPath = remainder
-    ? join(existingRealPath, remainder)
-    : existingRealPath;
+  return remainder ? join(existingRealPath, remainder) : existingRealPath;
+}
 
-  // 3. Define safe boundaries
+/**
+ * Validates that a target filesystem path is strictly bounded within the allowed IO roots.
+ */
+export function assertSafeIoPath(
+  targetPath: string,
+  allowedRoots: string[],
+  validateExtension = true,
+): void {
+  const segments = validateRawIoPathSyntax(targetPath);
+  validatePathSegments(segments, validateExtension);
+
+  const resolved = resolve(targetPath);
+  const finalTargetPath = resolveRealTargetPath(targetPath);
+
   if (allowedRoots.length === 0) {
     throw new IoPathError(
       "No allowed input/output roots configured for sandbox boundary. Please configure ALLOWED_IO_ROOTS env variable or pass --allowed-io-roots with absolute paths to enable filesystem operations.",
@@ -126,6 +175,7 @@ export function assertSafeIoPath(
 
   const safeRoots: string[] = [];
   for (const root of allowedRoots) {
+    if (!isAbsolute(root)) continue;
     try {
       safeRoots.push(realpathSync(resolve(root)));
     } catch {
@@ -133,7 +183,6 @@ export function assertSafeIoPath(
     }
   }
 
-  // 4. Verify target is within at least one root
   const isAllowed = safeRoots.some((root) => {
     const rel = relative(root, finalTargetPath);
     return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
@@ -145,7 +194,6 @@ export function assertSafeIoPath(
     );
   }
 
-  // 5. Ensure the target file itself is not a symlink (if it exists)
   let isSymlink = false;
   try {
     const stats = lstatSync(resolved);
@@ -165,11 +213,6 @@ export function assertSafeIoPath(
 
 /**
  * Parses and validates the raw ALLOWED_IO_ROOTS input from CLI or env.
- * Accepts a JSON array string or a comma-separated list of paths.
- *
- * @param raw - Raw input string
- * @returns Array of absolute paths
- * @throws Error if invalid or not absolute
  */
 export function parseAllowedIoRoots(
   raw: string | undefined,
@@ -188,20 +231,31 @@ export function parseAllowedIoRoots(
     if (raw.trim().startsWith("[")) {
       const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        paths = parsed.filter((p) => typeof p === "string" && isAbsolute(p)) as string[];
-        const nonAbsolute = parsed.filter((p) => typeof p !== "string" || !isAbsolute(p));
+        paths = parsed.filter(
+          (p) => typeof p === "string" && isAbsolute(p),
+        ) as string[];
+        const nonAbsolute = parsed.filter(
+          (p) => typeof p !== "string" || !isAbsolute(p),
+        );
         if (nonAbsolute.length > 0) {
-           console.warn(`\n[WARN] ALLOWED_IO_ROOTS ignored non-absolute paths: ${nonAbsolute.join(", ")}\n`);
+          console.warn(
+            `\n[WARN] ALLOWED_IO_ROOTS ignored non-absolute paths: ${nonAbsolute.join(", ")}\n`,
+          );
         }
       } else {
         throw new ValidationError("Must be an array of paths");
       }
     } else {
-      const allPaths = raw.split(",").map((s) => s.trim()).filter(Boolean);
-      paths = allPaths.filter(p => isAbsolute(p));
-      const nonAbsolute = allPaths.filter(p => !isAbsolute(p));
+      const allPaths = raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      paths = allPaths.filter((p) => isAbsolute(p));
+      const nonAbsolute = allPaths.filter((p) => !isAbsolute(p));
       if (nonAbsolute.length > 0) {
-        console.warn(`\n[WARN] ALLOWED_IO_ROOTS ignored non-absolute paths: ${nonAbsolute.join(", ")}\n`);
+        console.warn(
+          `\n[WARN] ALLOWED_IO_ROOTS ignored non-absolute paths: ${nonAbsolute.join(", ")}\n`,
+        );
       }
     }
   } catch (e: unknown) {

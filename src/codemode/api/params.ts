@@ -1,10 +1,40 @@
 import { POSITIONAL_PARAM_MAP, ARRAY_WRAP_MAP } from "./constants/index.js";
 
+function lookupPositionalMapping(
+  methodName: string,
+  groupName?: string,
+): string | string[] | undefined {
+  if (groupName !== undefined) {
+    const qualified = POSITIONAL_PARAM_MAP[`${groupName}.${methodName}`];
+    if (qualified !== undefined) {
+      return qualified;
+    }
+  }
+  return POSITIONAL_PARAM_MAP[methodName];
+}
+
+function lookupArrayWrapKey(
+  methodName: string,
+  groupName?: string,
+): string | undefined {
+  if (groupName !== undefined) {
+    const qualified = ARRAY_WRAP_MAP[`${groupName}.${methodName}`];
+    if (qualified !== undefined) {
+      return qualified;
+    }
+  }
+  return ARRAY_WRAP_MAP[methodName];
+}
+
 /**
  * Normalize parameters to support positional arguments.
  * Handles both single positional args and multiple positional args.
  */
-export function normalizeParams(methodName: string, args: unknown[]): unknown {
+export function normalizeParams(
+  methodName: string,
+  args: unknown[],
+  groupName?: string,
+): unknown {
   // No args - pass through
   if (args.length === 0) return undefined;
 
@@ -19,7 +49,7 @@ export function normalizeParams(methodName: string, args: unknown[]): unknown {
 
     // Array arg - check if we should wrap it
     if (Array.isArray(arg)) {
-      const wrapKey = ARRAY_WRAP_MAP[methodName];
+      const wrapKey = lookupArrayWrapKey(methodName, groupName);
       if (wrapKey !== undefined) {
         return { [wrapKey]: arg };
       }
@@ -28,7 +58,7 @@ export function normalizeParams(methodName: string, args: unknown[]): unknown {
 
     // String, Number, Boolean arg - use positional mapping
     if (typeof arg === "string" || typeof arg === "number" || typeof arg === "boolean") {
-      const paramMapping = POSITIONAL_PARAM_MAP[methodName];
+      const paramMapping = lookupPositionalMapping(methodName, groupName);
       if (typeof paramMapping === "string") {
         return { [paramMapping]: arg };
       }
@@ -47,7 +77,7 @@ export function normalizeParams(methodName: string, args: unknown[]): unknown {
 
   // Multi-arg: check for array+options pattern first
   if (args.length >= 1 && Array.isArray(args[0])) {
-    const wrapKey = ARRAY_WRAP_MAP[methodName];
+    const wrapKey = lookupArrayWrapKey(methodName, groupName);
     if (wrapKey !== undefined) {
       const result: Record<string, unknown> = { [wrapKey]: args[0] };
       if (args.length > 1) {
@@ -65,7 +95,7 @@ export function normalizeParams(methodName: string, args: unknown[]): unknown {
   }
 
   // Look up positional parameter mapping
-  const paramMapping = POSITIONAL_PARAM_MAP[methodName];
+  const paramMapping = lookupPositionalMapping(methodName, groupName);
 
   if (paramMapping === undefined) {
     return args[0];

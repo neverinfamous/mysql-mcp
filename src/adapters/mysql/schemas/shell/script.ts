@@ -45,26 +45,30 @@ export const ShellRunScriptInputSchema = z
       .optional()
       .default("js"),
     dryRun: booleanCoerce.optional(),
-    timeout: z.coerce.number().int().optional().default(60000),
+    timeout: z.coerce.number().int().min(1000).max(3600000).optional().default(60000),
   })
-  .transform((data) => ({
-    script:
-      data.script !== undefined
-        ? String(data.script as string | number | boolean)
-        : data.sql !== undefined
-        ? String(data.sql as string | number | boolean)
-        : data.query !== undefined
-        ? String(data.query as string | number | boolean)
-        : data.command !== undefined
-        ? String(data.command as string | number | boolean)
-        : data.code !== undefined
-        ? String(data.code as string | number | boolean)
-        : "",
-    scriptPath: data.scriptPath ?? data.path ?? data.file ?? data.filepath ?? "",
-    language: data.language,
-    dryRun: data.dryRun ?? false,
-    timeout: data.timeout,
-  }))
+  .transform((data) => {
+    let resolvedScript = "";
+    for (const k of ["script", "sql", "query", "command", "code"] as const) {
+      const raw = data[k];
+      if (raw !== undefined) {
+        resolvedScript =
+          typeof raw === "string"
+            ? raw
+            : typeof raw === "number" || typeof raw === "boolean" || typeof raw === "bigint"
+              ? String(raw)
+              : (JSON.stringify(raw) ?? "");
+        break;
+      }
+    }
+    return {
+      script: resolvedScript,
+      scriptPath: data.scriptPath ?? data.path ?? data.file ?? data.filepath ?? "",
+      language: data.language,
+      dryRun: data.dryRun ?? false,
+      timeout: data.timeout,
+    };
+  })
   .refine((data) => data.script !== "" || data.scriptPath !== "", {
     message: "Either script content or scriptPath must be provided",
   });

@@ -1,0 +1,89 @@
+/**
+ * MySQL Shell - Import Table Tool
+ */
+
+import { withTokenEstimate } from "../core/error-helpers.js";
+import type { ToolDefinition, RequestContext } from "../../../../types/index.js";
+import type { MySQLAdapter } from "../../mysql-adapter/index.js";
+import {
+  ShellImportTableInputSchema,
+  ShellImportTableInputSchemaBase,
+  ShellImportTableOutputSchema,
+} from "../../schemas/shell/index.js";
+import { execShellJS } from "./common.js";
+import { resolveTransferInputFile, formatDataTransferError } from "./data-transfer-helpers.js";
+
+/**
+ * Import table from file
+ */
+export function createShellImportTableTool(
+  adapter: MySQLAdapter,
+): ToolDefinition {
+  return {
+    name: "mysqlsh_import_table",
+    title: "MySQL Shell Import Table",
+    description:
+      "Parallel table import using util.importTable(). For CSV files, explicitly set fieldsTerminatedBy to ',' as the delimiter is not auto-detected. Target table must already exist.",
+    group: "shell",
+    inputSchema: ShellImportTableInputSchemaBase,
+    outputSchema: ShellImportTableOutputSchema,
+    requiredScopes: ["write"],
+    annotations: {
+      readOnlyHint: false,
+      openWorldHint: true,
+      destructiveHint: false,
+      sensitiveHint: false,
+    },
+    handler: async (params: unknown, _context: RequestContext) => {
+      try {
+        const parsed = ShellImportTableInputSchema.parse(params);
+        const { finalInputPath, escapedPath } = resolveTransferInputFile(
+          adapter,
+          parsed.inputPath,
+          parsed.inputUrl,
+          true,
+        );
+
+        const options: string[] = [];
+        if (parsed.schema) options.push(`schema: ${JSON.stringify(parsed.schema)}`);
+        options.push(`table: ${JSON.stringify(parsed.table)}`);
+        if (parsed.threads !== undefined) options.push(`threads: ${parsed.threads}`);
+        if (parsed.skipRows !== undefined) options.push(`skipRows: ${parsed.skipRows}`);
+        if (parsed.columns && parsed.columns.length > 0) {
+          options.push(`columns: ${JSON.stringify(parsed.columns)}`);
+        }
+        if (parsed.fieldsTerminatedBy) {
+          options.push(`fieldsTerminatedBy: ${JSON.stringify(parsed.fieldsTerminatedBy)}`);
+        }
+        if (parsed.fieldsEnclosedBy) {
+          options.push(`fieldsEnclosedBy: ${JSON.stringify(parsed.fieldsEnclosedBy)}`);
+        }
+        if (parsed.linesTerminatedBy) {
+          options.push(`linesTerminatedBy: ${JSON.stringify(parsed.linesTerminatedBy)}`);
+        }
+
+        const setLocalInfileClient = `
+          try { shell.options.set("localInfile", true); } catch(e) {}
+          try { shell.options['localInfile'] = true; } catch(e) {}
+        `;
+        const jsCode = parsed.updateServerSettings
+          ? `session.runSql("SET GLOBAL local_infile = ON"); ${setLocalInfileClient} return util.importTable("${escapedPath}", { ${options.join(", ")} });`
+          : `${setLocalInfileClient} return util.importTable("${escapedPath}", { ${options.join(", ")} });`;
+
+        const result = await execShellJS(jsCode);
+        return withTokenEstimate({
+          success: true,
+          data: {
+            inputPath: finalInputPath,
+            schema: parsed.schema,
+            table: parsed.table,
+            localInfileEnabled: parsed.updateServerSettings,
+            result,
+          },
+        });
+      } catch (error) {
+        return formatDataTransferError(error, "import_table");
+      }
+    },
+  };
+}

@@ -51,4 +51,4 @@ You can verify the final merged configuration the server will use by running wit
 
 ## Skill Injection
 
-When AI agents use the MCP prompts to generate database queries or schema designs, the server can dynamically inject a directive pointing to the \`mysql\` agent skill. This ensures that consuming agents strictly adhere to production boundaries (e.g., parameterized queries, connection pooling). This behavior is driven by the \`MYSQL_SKILL_PATH\` environment variable, which defines the absolute path to the skill markdown file.
+When AI agents use the MCP prompts to generate database queries or schema designs, the server can dynamically inject a directive pointing to the `mysql` agent skill. This ensures that consuming agents strictly adhere to production boundaries (e.g., parameterized queries, connection pooling). This behavior is driven by the `MYSQL_SKILL_PATH` environment variable, which defines the path to the skill markdown file.
