@@ -27,7 +27,8 @@ src/
 │   └── args/                       # Argument parsing, transport/auth/stateless/trustProxy selection
 │
 ├── server/
-│   └── mcp-server/                 # McpServer setup, adapter registration, tool/resource/prompt wiring
+│   ├── mcp-server/                 # McpServer setup, adapter registration, tool/resource/prompt wiring
+│   └── subscription-manager.ts     # Per-session MCP resource subscription & HTTP notification routing
 │
 ├── types/                          # Core TypeScript types (barrel: types/index.ts)
 │   ├── index.ts                    # Barrel — also re-exports error classes from modules/errors.ts
@@ -83,6 +84,8 @@ src/
 │   ├── middleware.ts               # Express-style OAuth middleware
 │   ├── token-validator.ts           # JWT/JWKS token validation
 │   ├── scopes.ts                   # Scope parsing, enforcement
+│   ├── scope-enforcement.ts        # Tool-call OAuth scope enforcement (standard, db:*, table:*:*)
+│   ├── sql-target-extractor.ts     # Single-pass SQL lexer for database/table OAuth scope targets
 │   ├── scope-map.ts                # Tool→scope O(1) mapping (getRequiredScope(), getToolScopeMap())
 │   ├── auth-context.ts             # Request context builder (AsyncLocalStorage)
 │   ├── oauth-resource-server.ts      # RFC 9728 /.well-known/oauth-protected-resource
@@ -115,6 +118,7 @@ src/
 │   │   ├── constants/              # Code Mode method aliases, positional params, prefix rules
 │   │   ├── generator.ts            # createGroupApi() — dynamic tool→method generator with audit wrapper
 │   │   └── index.ts                # Barrel
+│   ├── schemas/                    # Modular Code Mode Zod input/output schemas
 │   ├── security.ts                 # Code validation (AST & blocked patterns, NFKC/Unicode checks)
 │   ├── types.ts                    # Sandbox TypeScript types
 │   └── index.ts                    # Barrel
