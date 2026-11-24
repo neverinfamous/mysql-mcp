@@ -331,7 +331,7 @@ services:
       retries: 10
 
   redis-server:
-    image: redis:8.10.3
+    image: redis:8.12.0
     container_name: redis-server
     restart: unless-stopped
     ports:
@@ -382,6 +382,7 @@ services:
       mysql://root:${MYSQL_ROOT_PASSWORD:-root}@mysql-router:6446/testdb
     environment:
       - ALLOWED_IO_ROOTS=/var/log/mysql-mcp
+      - ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1
       - DB_ENCRYPTION_KEY=${DB_ENCRYPTION_KEY:-adamic123}
       - AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
@@ -408,10 +409,10 @@ services:
       com.datadoghq.ad.check_names: '["openmetrics"]'
       com.datadoghq.ad.init_configs: '[{}]'
       com.datadoghq.ad.instances: '[{"reported_hostname": "adamic-wsl2",
-        "openmetrics_endpoint": "http://%%host%%:3000/metrics", "namespace":
-        "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*", "nodejs*"],
-        "max_returned_metrics": 10000, "send_monotonic_counter": true,
-        "timeout": 10, "min_collection_interval": 15, "tags":
+        "openmetrics_endpoint": "http://mysql-mcp-exporter:3000/metrics",
+        "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*",
+        "nodejs*"], "max_returned_metrics": 10000, "send_monotonic_counter":
+        true, "timeout": 10, "min_collection_interval": 15, "tags":
         ["service:mysql_mcp", "env:development"]}]'
       com.datadoghq.ad.logs: '[{"source":"mysql_mcp","service":"mysql-mcp-exporter"}]'
 
@@ -546,8 +547,10 @@ services:
     ports:
       - "3100:3100"
     command: -config.file=/etc/loki/local-config.yaml
+    environment:
+      - GOMEMLIMIT=400MiB
     stop_grace_period: 30s
-    mem_limit: 256m
+    mem_limit: 512m
     logging:
       driver: json-file
       options:
@@ -588,7 +591,7 @@ services:
       start_period: 40s
 
   datadog-unified:
-    image: gcr.io/datadoghq/agent:7.85.5
+    image: gcr.io/datadoghq/agent:7.86.0
     container_name: datadog-unified
     restart: unless-stopped
     pid: host

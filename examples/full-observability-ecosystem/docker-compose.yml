@@ -526,7 +526,7 @@ services:
       start_period: 10s
 
   datadog-unified:
-    image: gcr.io/datadoghq/agent:7.85.5
+    image: gcr.io/datadoghq/agent:7.86.0
     container_name: datadog-unified
     restart: unless-stopped
     pid: host
