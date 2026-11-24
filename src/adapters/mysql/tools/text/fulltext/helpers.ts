@@ -123,7 +123,7 @@ export async function collectFulltextFacets(
   }
 
   return {
-    facets,
+    ...(facets !== undefined ? { facets } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
     totalCount,
   };

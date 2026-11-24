@@ -20,8 +20,8 @@ export type ProgressToken = string | number;
 interface ProgressNotificationParams {
   progressToken: ProgressToken;
   progress: number;
-  total?: number;
-  message?: string;
+  total?: number | undefined;
+  message?: string | undefined;
   [key: string]: unknown;
 }
 

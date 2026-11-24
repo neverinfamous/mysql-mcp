@@ -51,7 +51,7 @@ export class MysqlApi {
   private readonly writeMethodsByGroup: Map<string, Set<string>>;
   private readonly writeFnSet: Set<AsyncMethodFn>;
   private readonly isReadonly: boolean;
-  public readonly baseContext?: RequestContext;
+  public readonly baseContext: RequestContext | undefined;
 
   constructor(
     adapter: MySQLAdapter,

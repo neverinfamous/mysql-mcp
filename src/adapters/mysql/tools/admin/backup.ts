@@ -408,15 +408,15 @@ export function createCreateDumpTool(_adapter: MySQLAdapter): ToolDefinition {
       .optional()
       .default(false)
       .describe("Schema only, no data"),
-    no_data: z.any().optional().describe("Alias for noData"),
-    schemaOnly: z.any().optional().describe("Alias for noData"),
-    schema_only: z.any().optional().describe("Alias for noData"),
+    no_data: z.unknown().optional().describe("Alias for noData"),
+    schemaOnly: z.unknown().optional().describe("Alias for noData"),
+    schema_only: z.unknown().optional().describe("Alias for noData"),
     singleTransaction: z
       .union([z.boolean(), z.string(), z.number()])
       .optional()
       .default(false)
       .describe("Use single transaction for dump (no locking)"),
-    single_transaction: z.any().optional().describe("Alias for singleTransaction"),
+    single_transaction: z.unknown().optional().describe("Alias for singleTransaction"),
   });
 
   const schema = z.preprocess(
@@ -463,9 +463,9 @@ export function createCreateDumpTool(_adapter: MySQLAdapter): ToolDefinition {
       schema: z.string().optional(),
       schemaName: z.string().optional(),
       tables: z.array(z.string()).min(1, "Tables array cannot be empty if provided").optional(),
-      table: z.any().optional(),
-      tableName: z.any().optional(),
-      name: z.any().optional(),
+      table: z.unknown().optional(),
+      tableName: z.unknown().optional(),
+      name: z.unknown().optional(),
       noData: z.boolean().optional().default(false),
       singleTransaction: z.boolean().optional().default(false),
     })

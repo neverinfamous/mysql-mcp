@@ -243,17 +243,7 @@ export const CreateTableSchema = z
   .preprocess(preprocessCreateTableParams, CreateTableSchemaBase)
   .transform((data) => ({
     name: data.name ?? data.table ?? data.tableName ?? "",
-    columns: data.columns?.map(
-      (c: {
-        name: string;
-        type: string;
-        nullable?: boolean | string;
-        primaryKey?: boolean | string;
-        autoIncrement?: boolean | string;
-        default?: unknown;
-        unique?: boolean | string;
-        comment?: string;
-      }) => ({
+    columns: data.columns?.map((c) => ({
         name: c.name,
         type: c.type,
         default: c.default,

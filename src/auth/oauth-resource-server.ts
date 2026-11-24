@@ -30,7 +30,9 @@ export class OAuthResourceServer {
       resource: this.config.resource,
       authorization_servers: this.config.authorizationServers,
       scopes_supported: this.config.scopesSupported,
-      bearer_methods_supported: this.config.bearerMethodsSupported,
+      ...(this.config.bearerMethodsSupported !== undefined
+        ? { bearer_methods_supported: this.config.bearerMethodsSupported }
+        : {}),
       resource_documentation: `${this.config.resource}/docs`,
       resource_signing_alg_values_supported: ["RS256", "ES256"],
     };

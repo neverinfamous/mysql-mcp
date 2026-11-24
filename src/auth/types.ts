@@ -53,31 +53,31 @@ export interface AuthorizationServerMetadata {
   issuer: string;
 
   /** Authorization endpoint URL */
-  authorization_endpoint?: string;
+  authorization_endpoint?: string | undefined;
 
   /** Token endpoint URL */
   token_endpoint: string;
 
   /** JWKS URI */
-  jwks_uri?: string;
+  jwks_uri?: string | undefined;
 
   /** Registration endpoint (RFC 7591) */
-  registration_endpoint?: string;
+  registration_endpoint?: string | undefined;
 
   /** Scopes supported */
-  scopes_supported?: string[];
+  scopes_supported?: string[] | undefined;
 
   /** Response types supported */
-  response_types_supported?: string[];
+  response_types_supported?: string[] | undefined;
 
   /** Grant types supported */
-  grant_types_supported?: string[];
+  grant_types_supported?: string[] | undefined;
 
   /** Token endpoint auth methods supported */
-  token_endpoint_auth_methods_supported?: string[];
+  token_endpoint_auth_methods_supported?: string[] | undefined;
 
   /** Code challenge methods supported (PKCE) */
-  code_challenge_methods_supported?: string[];
+  code_challenge_methods_supported?: string[] | undefined;
 }
 
 // =============================================================================

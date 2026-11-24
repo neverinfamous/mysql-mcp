@@ -18,7 +18,7 @@
     "noImplicitThis": true,
     "useUnknownInCatchVariables": true,
     "alwaysStrict": true,
-    "exactOptionalPropertyTypes": false,
+    "exactOptionalPropertyTypes": true,
     /* Additional Checks */
     "noUnusedLocals": true,
     "noUnusedParameters": true,

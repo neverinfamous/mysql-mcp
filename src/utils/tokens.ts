@@ -75,7 +75,7 @@ export function estimateObjectBytes(obj: unknown, depth = 0): number {
     let bytes = 2; // { and }
     let keyCount = 0;
     for (const key in obj) {
-      if (Object.prototype.hasOwnProperty.call(obj, key)) {
+      if (Object.hasOwn(obj, key)) {
         bytes += Buffer.byteLength(key, "utf8") + 3; // "key":
         bytes += estimateObjectBytes((obj as Record<string, unknown>)[key], depth + 1);
         keyCount++;

@@ -36,7 +36,8 @@ export function loadEnvConfig(poolConfig: PoolConfig): { config: Partial<McpServ
 
   const allowedIoRoots = process.env["ALLOWED_IO_ROOTS"];
   if (allowedIoRoots) {
-    config.allowedIoRoots = parseAllowedIoRoots(allowedIoRoots);
+    const parsedRoots = parseAllowedIoRoots(allowedIoRoots);
+    if (parsedRoots !== undefined) config.allowedIoRoots = parsedRoots;
   }
 
   if (process.env["TRUST_PROXY"] === "true") config.trustProxy = true;
@@ -56,13 +57,16 @@ export function loadEnvConfig(poolConfig: PoolConfig): { config: Partial<McpServ
   }
 
   if (process.env["OAUTH_ENABLED"] === "true") {
+    const oauthIssuer = process.env["OAUTH_ISSUER"];
+    const oauthAudience = process.env["OAUTH_AUDIENCE"];
+    const oauthJwksUri = process.env["OAUTH_JWKS_URI"];
+    const oauthClockTolerance = parseBoundedInt(process.env["OAUTH_CLOCK_TOLERANCE"], 0, 86400);
     oauth = {
       enabled: true,
-      authorizationServerUrl: process.env["OAUTH_ISSUER"],
-      issuer: process.env["OAUTH_ISSUER"],
-      audience: process.env["OAUTH_AUDIENCE"],
-      jwksUri: process.env["OAUTH_JWKS_URI"],
-      clockTolerance: parseBoundedInt(process.env["OAUTH_CLOCK_TOLERANCE"], 0, 86400),
+      ...(oauthIssuer !== undefined ? { authorizationServerUrl: oauthIssuer, issuer: oauthIssuer } : {}),
+      ...(oauthAudience !== undefined ? { audience: oauthAudience } : {}),
+      ...(oauthJwksUri !== undefined ? { jwksUri: oauthJwksUri } : {}),
+      ...(oauthClockTolerance !== undefined ? { clockTolerance: oauthClockTolerance } : {}),
     };
   }
 
@@ -83,11 +87,11 @@ export function loadEnvConfig(poolConfig: PoolConfig): { config: Partial<McpServ
       host: envHost,
       port: envPort,
       username: envUser,
-      password: envPassword,
+      ...(envPassword !== undefined ? { password: envPassword } : {}),
       database: envDatabase,
       pool: envPoolConfig,
     });
   }
 
-  return { config, databases, oauth };
+  return { config, databases, ...(oauth !== undefined ? { oauth } : {}) };
 }

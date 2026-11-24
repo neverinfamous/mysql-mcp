@@ -9,7 +9,7 @@ import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { validateIdentifier } from "../../../../utils/validators.js";
 
 function appendVersioningCondition(
-  cond: { column: string; operator?: string; value: unknown },
+  cond: { column: string; operator?: string | undefined; value: unknown },
   clauses: string[],
   params: unknown[],
 ): void {
@@ -49,7 +49,7 @@ function appendVersioningCondition(
 
 /** Build a parameterized WHERE clause from structured condition objects. */
 export function buildVersioningWhereClause(
-  conditions: { column: string; operator?: string; value: unknown }[],
+  conditions: { column: string; operator?: string | undefined; value: unknown }[],
 ): { sql: string; params: unknown[] } {
   const params: unknown[] = [];
   const clauses: string[] = [];

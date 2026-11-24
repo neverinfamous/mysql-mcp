@@ -168,75 +168,93 @@ export function registerPrompts(adapter: DatabaseAdapter, server: McpServer): vo
   logger.info(`Registered ${prompts.length} prompts from ${adapter.name}`);
 }
 
+async function runPromptHandler(
+  adapter: DatabaseAdapter,
+  prompt: PromptDefinition,
+  providedArgs: Record<string, string | undefined> | undefined,
+): Promise<{
+  messages: {
+    role: "user";
+    content: { type: "text"; text: string };
+  }[];
+}> {
+  const context = adapter.createContext();
+  const args: Record<string, string> = {};
+  if (typeof providedArgs === "object" && providedArgs !== null) {
+    for (const [k, v] of Object.entries(providedArgs)) {
+      if (typeof v === "string") {
+        args[k] = v;
+      }
+    }
+  }
+
+  // Check for missing required arguments
+  const requiredArgs = prompt.arguments?.filter((a) => a.required) ?? [];
+  const missingArgs = requiredArgs.filter((a) => !args[a.name]);
+  if (missingArgs.length > 0) {
+    // Return a helpful guide listing expected arguments
+    const argList = (prompt.arguments ?? [])
+      .map(
+        (a) =>
+          `- **${a.name}**${a.required ? " (required)" : " (optional)"}: ${a.description}`,
+      )
+      .join("\n");
+    return {
+      messages: [
+        {
+          role: "user",
+          content: {
+            type: "text",
+            text: `# ${prompt.name}\n\n${prompt.description}\n\n## Arguments\n\n${argList}\n\nPlease provide the required arguments to use this prompt.`,
+          },
+        },
+      ],
+    };
+  }
+
+  const result = await prompt.handler(args, context);
+  return {
+    messages: [
+      {
+        role: "user",
+        content: {
+          type: "text",
+          text:
+            typeof result === "string"
+              ? result
+              : JSON.stringify(result, null, 2),
+        },
+      },
+    ],
+  };
+}
+
 /**
  * Register a single prompt with the MCP server
  */
 export function registerPrompt(adapter: DatabaseAdapter, server: McpServer, prompt: PromptDefinition): void {
-  let argsSchema: z.ZodObject<z.ZodRawShape> | undefined;
   if (prompt.arguments && prompt.arguments.length > 0) {
-    const shape: Record<string, z.ZodType> = {};
+    const shape: Record<string, z.ZodOptional<z.ZodString>> = {};
     for (const arg of prompt.arguments) {
       shape[arg.name] = z.string().optional().describe(arg.description);
     }
-    argsSchema = z.object(shape);
+    const argsSchema = z.object(shape);
+    server.registerPrompt(
+      prompt.name,
+      {
+        description: prompt.description,
+        argsSchema,
+      },
+      (providedArgs) => runPromptHandler(adapter, prompt, providedArgs),
+    );
+    return;
   }
 
   server.registerPrompt(
     prompt.name,
     {
       description: prompt.description,
-      argsSchema,
     },
-    async (providedArgs) => {
-      const context = adapter.createContext();
-      const args: Record<string, string> = {};
-      if (typeof providedArgs === "object" && providedArgs !== null) {
-        for (const [k, v] of Object.entries(providedArgs)) {
-          if (typeof v === "string") {
-            args[k] = v;
-          }
-        }
-      }
-
-      // Check for missing required arguments
-      const requiredArgs = prompt.arguments?.filter((a) => a.required) ?? [];
-      const missingArgs = requiredArgs.filter((a) => !args[a.name]);
-      if (missingArgs.length > 0) {
-        // Return a helpful guide listing expected arguments
-        const argList = (prompt.arguments ?? [])
-          .map(
-            (a) =>
-              `- **${a.name}**${a.required ? " (required)" : " (optional)"}: ${a.description}`,
-          )
-          .join("\n");
-        return {
-          messages: [
-            {
-              role: "user",
-              content: {
-                type: "text",
-                text: `# ${prompt.name}\n\n${prompt.description}\n\n## Arguments\n\n${argList}\n\nPlease provide the required arguments to use this prompt.`,
-              },
-            },
-          ],
-        };
-      }
-
-      const result = await prompt.handler(args, context);
-      return {
-          messages: [
-          {
-            role: "user",
-            content: {
-              type: "text",
-              text:
-                typeof result === "string"
-                  ? result
-                  : JSON.stringify(result, null, 2),
-            },
-          },
-        ],
-      };
-    },
+    () => runPromptHandler(adapter, prompt, undefined),
   );
 }

@@ -25,7 +25,7 @@ import { ConnectionError } from "../../../types/index.js";
 import { logger } from "../../../utils/logger.js";
 import { VERSION } from "../../../version.js";
 import { metrics } from "../../../observability/metrics/index.js";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 
 import { SchemaManager } from "../schema-manager.js";
 import { TransactionManager } from "./transactions.js";
@@ -92,8 +92,8 @@ export class MySQLAdapter extends DatabaseAdapter {
       user: config.username ?? "root",
       password: config.password ?? "",
       database: config.database ?? "",
-      pool: config.pool,
-      ssl: config.options?.ssl as boolean | undefined,
+      ...(config.pool !== undefined ? { pool: config.pool } : {}),
+      ...(config.options?.ssl !== undefined ? { ssl: config.options.ssl } : {}),
       charset: config.options?.charset ?? "utf8mb4",
       timezone: config.options?.timezone ?? "local",
       dateStrings: config.options?.dateStrings ?? true,
@@ -109,7 +109,11 @@ export class MySQLAdapter extends DatabaseAdapter {
       (poolConfig.host === "127.0.0.1" || poolConfig.host === "localhost")
     ) {
       try {
-        const output = execSync("wsl hostname -I", { encoding: "utf8" });
+        const output = execFileSync("wsl", ["hostname", "-I"], {
+          encoding: "utf8",
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "ignore"],
+        });
         const ip = output.trim().split(/\s+/)[0];
         if (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
           attemptHosts.push(ip);

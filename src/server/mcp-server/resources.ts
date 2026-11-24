@@ -17,7 +17,7 @@ import {
 import { toolNameToMethodName } from "../../codemode/api/generator.js";
 
 function isKnownToolGroup(name: string): name is ToolGroup {
-  return Object.prototype.hasOwnProperty.call(TOOL_GROUPS, name);
+  return Object.hasOwn(TOOL_GROUPS, name);
 }
 
 const GROUP_DESCRIPTIONS: Record<string, string> = {

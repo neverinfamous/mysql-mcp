@@ -48,10 +48,14 @@ export class TokenValidator {
 
       // Verify the token
       const { payload } = await jose.jwtVerify(token, jwks, {
-        issuer: this.config.issuer,
-        audience: this.config.audience,
-        clockTolerance: this.config.clockTolerance,
-        algorithms: this.config.algorithms,
+        ...(this.config.issuer !== undefined ? { issuer: this.config.issuer } : {}),
+        ...(this.config.audience !== undefined ? { audience: this.config.audience } : {}),
+        ...(this.config.clockTolerance !== undefined
+          ? { clockTolerance: this.config.clockTolerance }
+          : {}),
+        ...(this.config.algorithms !== undefined
+          ? { algorithms: this.config.algorithms }
+          : {}),
         requiredClaims: ["exp"],
       });
 

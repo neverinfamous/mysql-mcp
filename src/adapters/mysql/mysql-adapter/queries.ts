@@ -155,9 +155,9 @@ export class QueryExecutor {
           warningStatus?: number;
         };
         return {
-          rowsAffected: resultInfo.affectedRows,
-          lastInsertId: resultInfo.insertId,
-          warningCount: resultInfo.warningStatus,
+          ...(resultInfo.affectedRows !== undefined ? { rowsAffected: resultInfo.affectedRows } : {}),
+          ...(resultInfo.insertId !== undefined ? { lastInsertId: resultInfo.insertId } : {}),
+          ...(resultInfo.warningStatus !== undefined ? { warningCount: resultInfo.warningStatus } : {}),
           executionTimeMs,
         };
       }
@@ -165,12 +165,14 @@ export class QueryExecutor {
       return {
         rows: results as Record<string, unknown>[],
         executionTimeMs,
-        columns: Array.isArray(fields)
-          ? fields.map((f) => ({
-              name: f.name,
-              type: this.adapter.getTypeName(f.type ?? 0),
-            }))
-          : undefined,
+        ...(Array.isArray(fields)
+          ? {
+              columns: fields.map((f) => ({
+                name: f.name,
+                type: this.adapter.getTypeName(f.type ?? 0),
+              })),
+            }
+          : {}),
       };
     }
 
@@ -181,9 +183,9 @@ export class QueryExecutor {
     };
 
     return {
-      rowsAffected: resultInfo.affectedRows,
-      lastInsertId: resultInfo.insertId,
-      warningCount: resultInfo.warningStatus,
+      ...(resultInfo.affectedRows !== undefined ? { rowsAffected: resultInfo.affectedRows } : {}),
+      ...(resultInfo.insertId !== undefined ? { lastInsertId: resultInfo.insertId } : {}),
+      ...(resultInfo.warningStatus !== undefined ? { warningCount: resultInfo.warningStatus } : {}),
       executionTimeMs,
     };
   }

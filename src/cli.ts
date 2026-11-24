@@ -178,7 +178,11 @@ export async function main(args?: {
     cliInfo("OAuth authentication enabled");
   }
 
-  const server = createServer({ ...config, databases, oauth });
+  const server = createServer({
+    ...config,
+    databases,
+    ...(oauth !== undefined ? { oauth } : {}),
+  });
   setupProcessSignalHandlers(server);
 
   try {

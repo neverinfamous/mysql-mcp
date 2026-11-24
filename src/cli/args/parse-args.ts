@@ -102,7 +102,7 @@ function buildCliDatabases(
         host,
         port: mysqlPort,
         username: user,
-        password,
+        ...(password !== undefined ? { password } : {}),
         database,
         pool: poolConfig,
       });
@@ -161,7 +161,8 @@ function buildCliConfigAndOauth(
   if (validated["enable-hsts"]) cliConfig.enableHSTS = true;
   if (validated["trust-proxy"]) cliConfig.trustProxy = true;
   if (validated["allowed-io-roots"]) {
-    cliConfig.allowedIoRoots = parseAllowedIoRoots(validated["allowed-io-roots"]);
+    const parsedRoots = parseAllowedIoRoots(validated["allowed-io-roots"]);
+    if (parsedRoots !== undefined) cliConfig.allowedIoRoots = parsedRoots;
   }
   if (validated["log-level"]) {
     logger.setLevel(validated["log-level"]);

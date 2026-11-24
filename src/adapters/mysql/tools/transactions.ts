@@ -353,7 +353,7 @@ function createTransactionExecuteTool(adapter: MySQLAdapter): ToolDefinition {
           } else {
             results.push({
               statement: i + 1,
-              rowsAffected: result.rowsAffected,
+              ...(result.rowsAffected !== undefined ? { rowsAffected: result.rowsAffected } : {}),
             });
           }
         }

@@ -158,7 +158,7 @@ export async function executeInlineShellScript(
     try {
       await fs.writeFile(tempFile, script, "utf8");
       const mapped = mapHostPathToContainer(tempFile).replace(/\\/g, "/");
-      return await execMySQLShell(["--uri", config.connectionUri, langFlag, "--file", mapped], { timeout });
+      return await execMySQLShell(["--uri", config.connectionUri, langFlag, "--file", mapped], timeout !== undefined ? { timeout } : {});
     } finally {
       await fs.rm(tempDir, { recursive: true }).catch(() => void 0);
     }
@@ -166,7 +166,7 @@ export async function executeInlineShellScript(
 
   if (config.dockerContainer || process.platform !== "win32") {
     return await execMySQLShell(["--uri", config.connectionUri, langFlag, "--file", "/dev/stdin"], {
-      timeout,
+      ...(timeout !== undefined ? { timeout } : {}),
       input: script,
     });
   }
@@ -174,7 +174,7 @@ export async function executeInlineShellScript(
   const tempFile = join(os.tmpdir(), `mysqlsh-${crypto.randomUUID()}.${ext}`);
   try {
     await fs.writeFile(tempFile, script, "utf8");
-    return await execMySQLShell(["--uri", config.connectionUri, langFlag, "--file", tempFile], { timeout });
+    return await execMySQLShell(["--uri", config.connectionUri, langFlag, "--file", tempFile], timeout !== undefined ? { timeout } : {});
   } finally {
     await fs.unlink(tempFile).catch(() => void 0);
   }

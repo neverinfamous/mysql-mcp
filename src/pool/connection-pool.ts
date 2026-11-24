@@ -70,7 +70,7 @@ export class ConnectionPool {
       charset: this.config.charset ?? "utf8mb4",
       timezone: this.config.timezone ?? "local",
       dateStrings: this.config.dateStrings ?? true,
-      ssl: sslOption,
+      ...(sslOption !== undefined ? { ssl: sslOption } : {}),
       enableKeepAlive: poolConfig.enableKeepAlive ?? true,
       keepAliveInitialDelay: poolConfig.keepAliveInitialDelay ?? 0,
       ...(poolConfig.idleTimeout !== undefined ? { idleTimeout: poolConfig.idleTimeout } : {}),

@@ -72,9 +72,9 @@ function collectEstimationDecisions(
     if (est.table_type === "const") {
       decisions.push({
         type: "const_lookup",
-        table: est.table,
-        estimatedRows: est.rows,
-        estimatedCost: est.cost,
+        ...(est.table !== undefined ? { table: est.table } : {}),
+        ...(est.rows !== undefined ? { estimatedRows: est.rows } : {}),
+        ...(est.cost !== undefined ? { estimatedCost: est.cost } : {}),
       });
     }
     const rangeAnalysis = est.range_analysis;
@@ -82,23 +82,23 @@ function collectEstimationDecisions(
       const plan = rangeAnalysis.chosen_range_access_summary;
       decisions.push({
         type: "index_selection",
-        table: est.table,
-        method: plan.range_access_plan?.type,
-        index: plan.range_access_plan?.index,
-        estimatedRows: plan.range_access_plan?.rows,
-        estimatedCost: plan.cost_for_plan,
+        ...(est.table !== undefined ? { table: est.table } : {}),
+        ...(plan.range_access_plan?.type !== undefined ? { method: plan.range_access_plan.type } : {}),
+        ...(plan.range_access_plan?.index !== undefined ? { index: plan.range_access_plan.index } : {}),
+        ...(plan.range_access_plan?.rows !== undefined ? { estimatedRows: plan.range_access_plan.rows } : {}),
+        ...(plan.cost_for_plan !== undefined ? { estimatedCost: plan.cost_for_plan } : {}),
       });
     } else if (rangeAnalysis?.table_scan) {
       decisions.push({
         type: "table_scan",
-        table: est.table,
+        ...(est.table !== undefined ? { table: est.table } : {}),
         estimatedRows: rangeAnalysis.table_scan.rows,
         estimatedCost: rangeAnalysis.table_scan.cost,
       });
     } else if (est.table_scan) {
       decisions.push({
         type: "table_scan",
-        table: est.table,
+        ...(est.table !== undefined ? { table: est.table } : {}),
         estimatedRows: est.table_scan.rows,
         estimatedCost: est.table_scan.cost,
       });
@@ -117,11 +117,11 @@ function collectPlanDecisions(
     if (!chosen) continue;
     decisions.push({
       type: "access_path",
-      table: plan.table,
-      accessType: chosen.access_type,
-      index: chosen.index,
-      estimatedRows: chosen.rows,
-      estimatedCost: chosen.cost,
+      ...(plan.table !== undefined ? { table: plan.table } : {}),
+      ...(chosen.access_type !== undefined ? { accessType: chosen.access_type } : {}),
+      ...(chosen.index !== undefined ? { index: chosen.index } : {}),
+      ...(chosen.rows !== undefined ? { estimatedRows: chosen.rows } : {}),
+      ...(chosen.cost !== undefined ? { estimatedCost: chosen.cost } : {}),
     });
   }
 }

@@ -159,7 +159,7 @@ export class SchemaManager {
           columns: [row["columnName"] as string],
           unique: row["nonUnique"] === 0,
           type: row["type"] as "BTREE" | "HASH" | "FULLTEXT" | "SPATIAL",
-          cardinality: row["cardinality"] != null ? Number(row["cardinality"]) : undefined,
+          ...(row["cardinality"] != null ? { cardinality: Number(row["cardinality"]) } : {}),
         });
       }
     }
@@ -203,6 +203,9 @@ export class SchemaManager {
       const tableName = row["tableName"] as string;
       const columns = columnMap.get(tableName) ?? [];
 
+      const characterSet = row["characterSet"] as string | undefined;
+      const collation = row["collation"] as string | undefined;
+      const comment = row["comment"] as string | undefined;
       columns.push({
         name: row["name"] as string,
         type: row["type"] as string,
@@ -210,9 +213,9 @@ export class SchemaManager {
         primaryKey: row["columnKey"] === "PRI",
         defaultValue: row["defaultValue"],
         autoIncrement: (row["extra"] as string)?.includes("auto_increment"),
-        characterSet: row["characterSet"] as string | undefined,
-        collation: row["collation"] as string | undefined,
-        comment: row["comment"] as string | undefined,
+        ...(characterSet !== undefined ? { characterSet } : {}),
+        ...(collation !== undefined ? { collation } : {}),
+        ...(comment !== undefined ? { comment } : {}),
       });
 
       if (columns.length === 1) {
@@ -254,21 +257,28 @@ export class SchemaManager {
       params,
     );
 
-    const tables = (result.rows ?? []).map((row) => ({
-      name: row["name"] as string,
-      type:
-        (row["type"] as string) === "VIEW"
-          ? ("view" as const)
-          : ("table" as const),
-      engine: row["engine"] as string | undefined,
-      rowCount: row["rowCount"] != null ? Number(row["rowCount"]) : undefined,
-      dataLength: row["dataLength"] != null ? Number(row["dataLength"]) : undefined,
-      indexLength: row["indexLength"] != null ? Number(row["indexLength"]) : undefined,
-      createTime: row["createTime"] as Date | undefined,
-      updateTime: row["updateTime"] as Date | undefined,
-      collation: row["collation"] as string | undefined,
-      comment: row["comment"] as string | undefined,
-    }));
+    const tables: TableInfo[] = (result.rows ?? []).map((row) => {
+      const engine = row["engine"] as string | undefined;
+      const createTime = row["createTime"] as Date | undefined;
+      const updateTime = row["updateTime"] as Date | undefined;
+      const collation = row["collation"] as string | undefined;
+      const comment = row["comment"] as string | undefined;
+      return {
+        name: row["name"] as string,
+        type:
+          (row["type"] as string) === "VIEW"
+            ? ("view" as const)
+            : ("table" as const),
+        ...(engine !== undefined ? { engine } : {}),
+        ...(row["rowCount"] != null ? { rowCount: Number(row["rowCount"]) } : {}),
+        ...(row["dataLength"] != null ? { dataLength: Number(row["dataLength"]) } : {}),
+        ...(row["indexLength"] != null ? { indexLength: Number(row["indexLength"]) } : {}),
+        ...(createTime !== undefined ? { createTime } : {}),
+        ...(updateTime !== undefined ? { updateTime } : {}),
+        ...(collation !== undefined ? { collation } : {}),
+        ...(comment !== undefined ? { comment } : {}),
+      };
+    });
 
     this.setCache(cacheKey, tables);
     return tables;
@@ -305,27 +315,35 @@ export class SchemaManager {
       this.executor.executeQuery(`SHOW TABLE STATUS ${escapedSchema ? `FROM ${escapedSchema} ` : ''}LIKE '${escapeLikeLiteral(shortTableName)}'`),
     ]);
 
-    const columns: ColumnInfo[] = (columnsResult.rows ?? []).map((row) => ({
-      name: row["Field"] as string,
-      type: row["Type"] as string,
-      nullable: row["Null"] === "YES",
-      primaryKey: row["Key"] === "PRI",
-      defaultValue: row["Default"],
-      autoIncrement: (row["Extra"] as string)?.includes("auto_increment"),
-      characterSet: (row["Collation"] as string)?.split("_")[0],
-      collation: row["Collation"] as string | undefined,
-      comment: row["Comment"] as string | undefined,
-    }));
+    const columns: ColumnInfo[] = (columnsResult.rows ?? []).map((row) => {
+      const characterSet = (row["Collation"] as string | undefined)?.split("_")[0];
+      const collation = row["Collation"] as string | undefined;
+      const comment = row["Comment"] as string | undefined;
+      return {
+        name: row["Field"] as string,
+        type: row["Type"] as string,
+        nullable: row["Null"] === "YES",
+        primaryKey: row["Key"] === "PRI",
+        defaultValue: row["Default"],
+        autoIncrement: (row["Extra"] as string)?.includes("auto_increment"),
+        ...(characterSet !== undefined ? { characterSet } : {}),
+        ...(collation !== undefined ? { collation } : {}),
+        ...(comment !== undefined ? { comment } : {}),
+      };
+    });
 
     const tableRow = tableResult.rows?.[0];
+    const tableEngine = tableRow?.["Engine"] as string | undefined;
+    const tableCollation = tableRow?.["Collation"] as string | undefined;
+    const tableComment = tableRow?.["Comment"] as string | undefined;
 
     const result: TableInfo = {
       name: tableName,
       type: tableRow?.["Comment"] === "VIEW" || (tableRow && tableRow["Engine"] == null) ? "view" : "table",
-      engine: tableRow?.["Engine"] as string | undefined,
-      rowCount: tableRow?.["Rows"] != null ? Number(tableRow["Rows"]) : undefined,
-      collation: tableRow?.["Collation"] as string | undefined,
-      comment: tableRow?.["Comment"] as string | undefined,
+      ...(tableEngine !== undefined ? { engine: tableEngine } : {}),
+      ...(tableRow?.["Rows"] != null ? { rowCount: Number(tableRow["Rows"]) } : {}),
+      ...(tableCollation !== undefined ? { collation: tableCollation } : {}),
+      ...(tableComment !== undefined ? { comment: tableComment } : {}),
       columns,
     };
 
@@ -383,7 +401,7 @@ export class SchemaManager {
           columns: [row["Column_name"] as string],
           unique: row["Non_unique"] === 0,
           type: row["Index_type"] as "BTREE" | "HASH" | "FULLTEXT" | "SPATIAL",
-          cardinality: row["Cardinality"] != null ? Number(row["Cardinality"]) : undefined,
+          ...(row["Cardinality"] != null ? { cardinality: Number(row["Cardinality"]) } : {}),
         });
       }
     }
