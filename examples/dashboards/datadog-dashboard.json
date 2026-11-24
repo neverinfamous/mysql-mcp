@@ -69,6 +69,7 @@
     {
       "definition": {
         "check": "proxysql.backend.status",
+        "group": "*",
         "group_by": [],
         "grouping": "cluster",
         "tags": [

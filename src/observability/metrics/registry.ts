@@ -177,8 +177,8 @@ export class MetricsRegistry {
       VALUES (?, ?, ?)
     `);
     const resourceStmt = db.prepare(`
-      INSERT INTO resource_metrics_snapshots (timestamp, uri, reads)
-      VALUES (?, ?, ?)
+      INSERT INTO resource_metrics_snapshots (timestamp, uri, reads, read_bytes)
+      VALUES (?, ?, ?, ?)
     `);
     const transaction = db.transaction(() => {
       for (const [name, metric] of this.tools.entries()) {
@@ -205,7 +205,7 @@ export class MetricsRegistry {
       cacheStmt.run(timestamp, cacheSummary.hits, cacheSummary.misses);
       for (const [uri, metric] of this.resources.entries()) {
         const summary = metric.getSummary();
-        resourceStmt.run(timestamp, uri, summary.reads);
+        resourceStmt.run(timestamp, uri, summary.reads, summary.readBytes);
       }
     });
     transaction();
@@ -319,6 +319,7 @@ export class MetricsRegistry {
         durationMs: 0,
         success: true,
         status: "info",
+        ...(bytes > 0 ? { args: { bytes } } : {}),
       });
     }
   }

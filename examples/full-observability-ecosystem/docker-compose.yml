@@ -28,7 +28,7 @@ services:
       - mysql-node1-data-v4:/var/lib/mysql
       - ./config/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     stop_grace_period: 30s
-    mem_limit: 2048m
+    mem_limit: 1536m
     logging:
       driver: json-file
       options:
@@ -69,7 +69,7 @@ services:
     volumes:
       - mysql-node2-data-v4:/var/lib/mysql
     stop_grace_period: 30s
-    mem_limit: 2048m
+    mem_limit: 1536m
     logging:
       driver: json-file
       options:
@@ -110,7 +110,7 @@ services:
     volumes:
       - mysql-node3-data-v4:/var/lib/mysql
     stop_grace_period: 30s
-    mem_limit: 2048m
+    mem_limit: 1536m
     logging:
       driver: json-file
       options:
@@ -151,7 +151,7 @@ services:
     volumes:
       - mysql-async-replica-data-v4:/var/lib/mysql
     stop_grace_period: 30s
-    mem_limit: 2048m
+    mem_limit: 1536m
     logging:
       driver: json-file
       options:
@@ -234,10 +234,10 @@ services:
       com.datadoghq.ad.init_configs: '[{}]'
       com.datadoghq.ad.instances: '[{"name": "mysql_router_rest_api", "url":
         "https://%%host%%:8443/api/20190715/router/status", "username":
-        "rest_api", "password": "router_api", "reported_hostname": "adamic-wsl2", "skip_cert_verify": true, "tags": ["service:mysql-router", "component:rest_api"]}]'
+        "rest_api", "password": "router_api", "reported_hostname": "mysql-mcp-wsl2", "skip_cert_verify": true, "tags": ["service:mysql-router", "component:rest_api"]}]'
       com.datadoghq.ad.logs: '[{"source":"mysqlrouter","service":"mysql-router"}]'
     healthcheck:
-      test: ["CMD-SHELL", "curl -k -u rest_api:router_api -s https://127.0.0.1:8443/api/20190715/router/status > /dev/null || exit 1"]
+      test: ["CMD-SHELL", "curl -skf -u rest_api:router_api https://127.0.0.1:8443/api/20190715/routes/bootstrap_rw/destinations | grep -q 'address' || exit 1"]
       interval: 15s
       timeout: 10s
       retries: 30
@@ -249,6 +249,15 @@ services:
     depends_on:
       mysql-router:
         condition: service_healthy
+    command: >
+      bash -c '
+      echo "Waiting for mysql-router to become healthy...";
+      while ! wget -q -O- --user=rest_api --password=router_api --no-check-certificate https://mysql-router:8443/api/20190715/routes/bootstrap_rw/destinations | grep -q address; do
+        sleep 2;
+      done;
+      echo "Router is healthy, starting ProxySQL...";
+      exec proxysql -f -c /etc/proxysql.cnf --idle-threads -D /var/lib/proxysql
+      '
     ports:
       - "6032:6032"
       - "6033:6033"
@@ -268,7 +277,7 @@ services:
       com.datadoghq.ad.check_names: '["proxysql"]'
       com.datadoghq.ad.init_configs: '[{}]'
       com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":6032,
-        "username":"radmin", "password":"radmin", "reported_hostname": "adamic-wsl2", "additional_metrics":
+        "username":"radmin", "password":"radmin", "reported_hostname": "mysql-mcp-wsl2", "additional_metrics":
         ["connection_pool_metrics", "backends_metrics", "users_metrics",
         "query_rules_metrics", "memory_metrics", "command_counters_metrics"]}]'
       com.datadoghq.ad.logs: '[{"source":"proxysql","service":"proxysql"}]'
@@ -300,7 +309,7 @@ services:
       tags.datadoghq.com/version: 1.0.0
       com.datadoghq.ad.check_names: '["redisdb"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":6379, "reported_hostname": "adamic-wsl2", "command_stats":
+      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":6379, "reported_hostname": "mysql-mcp-wsl2", "command_stats":
         true, "slowlog-max-len": 128}]'
       com.datadoghq.ad.logs: '[{"source":"redis","service":"redis-server"}]'
     healthcheck:
@@ -330,7 +339,6 @@ services:
     environment:
       - ALLOWED_IO_ROOTS=/var/log/mysql-mcp
       - ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1
-      - DB_ENCRYPTION_KEY=${DB_ENCRYPTION_KEY:-<your_secure_encryption_key>}
       - AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
     ports:
@@ -355,7 +363,7 @@ services:
       tags.datadoghq.com/version: 1.0.0
       com.datadoghq.ad.check_names: '["openmetrics"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"openmetrics_endpoint": "http://mysql-mcp-exporter:3000/metrics", "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*", "nodejs*"], "max_returned_metrics": 10000, "send_monotonic_counter": true, "timeout": 10, "min_collection_interval": 15, "reported_hostname": "adamic-wsl2", "tags": ["service:mysql_mcp", "env:development"]}]'
+      com.datadoghq.ad.instances: '[{"openmetrics_endpoint": "http://mysql-mcp-exporter:3000/metrics", "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*", "nodejs*"], "max_returned_metrics": 10000, "send_monotonic_counter": true, "timeout": 10, "min_collection_interval": 15, "reported_hostname": "mysql-mcp-wsl2", "tags": ["service:mysql_mcp", "env:development"]}]'
       com.datadoghq.ad.logs: '[{"source":"mysql_mcp","service":"mysql-mcp-exporter"}]'
 
   mysql-router-telemetry:
@@ -445,7 +453,7 @@ services:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
       - prometheus_data:/prometheus
     extra_hosts:
-      - "host.docker.internal:${WINDOWS_HOST_IP:-192.168.1.70}"
+      - "host.docker.internal:${WINDOWS_HOST_IP:-host-gateway}"
     stop_grace_period: 30s
     mem_limit: 256m
     logging:
@@ -551,12 +559,12 @@ services:
     security_opt:
       - apparmor:unconfined
     extra_hosts:
-      - "host.docker.internal:${WINDOWS_HOST_IP:-192.168.1.70}"
+      - "host.docker.internal:${WINDOWS_HOST_IP:-host-gateway}"
     env_file:
       - .env
     environment:
       - DD_SITE=datadoghq.com
-      - DD_HOSTNAME=adamic-wsl2
+      - DD_HOSTNAME=${DD_HOSTNAME:-mysql-mcp-wsl2}
       - DD_ENV=development
       - DD_VERSION=1.0.0
       - DD_TAGS=source:wsl2

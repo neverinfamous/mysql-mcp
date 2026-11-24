@@ -5,7 +5,7 @@ ad_identifiers:
 
 instances:
   - host: "%%host%%"
-    reported_hostname: adamic-wsl2
+    reported_hostname: mysql-mcp-wsl2
     min_collection_interval: 5
     username: root
     password: root

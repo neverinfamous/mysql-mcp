@@ -1,6 +1,5 @@
 import fs from 'fs';
-import path from 'path';
-import { ECOSYSTEM_ROOT, CONFIG, splitLines, MYSQL_PWD_ENV, MYSQL_USER_FLAG } from './core-config.mjs';
+import { CONFIG, splitLines, MYSQL_PWD_ENV, MYSQL_USER_FLAG } from './core-config.mjs';
 
 export function runMcpMetricsSection(ctx) {
     const { runningContainers, dockerExec, datadogUnifiedNode, execCommand, dockerCmd, statSync } = ctx;
@@ -47,10 +46,14 @@ export function runMcpMetricsSection(ctx) {
     }
 
     if (ctx.ddStatus) {
+        const mysqlChecks = ctx.ddStatus.match(/Instance ID: openmetrics:mysql_mcp/g) || [];
         const openmetricsMatch = ctx.ddStatus.match(/Instance ID: openmetrics:mysql_mcp.*?\n[\s\S]*?Metric Samples: Last Run: ([\d,]+)/);
-        const hasOpenmetricsCheck = ctx.ddStatus.includes('Instance ID: openmetrics:mysql_mcp');
+        const hasOpenmetricsCheck = mysqlChecks.length > 0;
         
-        if (openmetricsMatch) {
+        if (mysqlChecks.length > 1) {
+            console.log(`❌ Datadog openmetrics  : Duplicate mysql_mcp checks detected (${mysqlChecks.length} instances — remove static openmetrics.d/conf.yaml)`);
+            up = false;
+        } else if (openmetricsMatch) {
             const metricsCount = parseInt(openmetricsMatch[1].replace(/,/g, ''), 10);
             if (metricsCount > 0) {
                 console.log(`✅ Datadog openmetrics  : Ingesting ${metricsCount} metrics from exporter`);
@@ -65,7 +68,7 @@ export function runMcpMetricsSection(ctx) {
             up = false;
         }
 
-        const hasSiblingMonitoring = Boolean(runningContainers?.['db-mcp-monitoring']);
+        const hasSiblingMonitoring = runningContainers?.['db-mcp-monitoring']?.state === 'running';
         const siblingChecks = ctx.ddStatus.match(/Instance ID: openmetrics:db_mcp/g) || [];
         if (siblingChecks.length > 1) {
             console.log(`❌ Datadog openmetrics  : Duplicate db_mcp checks detected (${siblingChecks.length} instances — remove static openmetrics.d/conf.yaml)`);
@@ -156,25 +159,13 @@ export async function runFilesystemBoundariesSection(ctx) {
     console.log('----------------------------------------');
     
     if (runningContainers[firstMysqlNode] && runningContainers[firstMysqlNode].state === 'running') {
-        const [workspaceCheck, scratchCheck] = await Promise.all([
-            dockerExecAsync(firstMysqlNode, ['ls', CONFIG.workspace.mcpPackageJson]),
-            dockerExecAsync(firstMysqlNode, ['ls', '-d', CONFIG.workspace.scratchDir]),
-        ]);
+        const workspaceCheck = await dockerExecAsync(firstMysqlNode, ['ls', CONFIG.workspace.mcpPackageJson]);
 
         if (workspaceCheck && !workspaceCheck.includes('No such file')) {
             console.log('✅ /workspace/mysql-mcp : Mounted successfully');
         } else {
             console.log('❌ /workspace/mysql-mcp : Missing or unreadable');
             up = false;
-        }
-
-        if (path.basename(ECOSYSTEM_ROOT) === 'unified-database-ecosystem') {
-            if (scratchCheck && !scratchCheck.includes('No such file')) {
-                console.log('✅ /workspace/scratch   : Mounted successfully');
-            } else {
-                console.log('❌ /workspace/scratch   : Missing or unreadable');
-                up = false;
-            }
         }
     } else {
         console.log('⚠️ Filesystem Boundaries: Skipped (mysql-node1 is not running)');

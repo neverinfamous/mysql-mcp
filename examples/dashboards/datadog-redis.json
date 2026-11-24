@@ -234,7 +234,7 @@
             ],
             "formulas": [
               {
-                "formula": "(query1 / (query1 + query2)) * 100"
+                "formula": "(default_zero(query1) / (default_zero(query1) + default_zero(query2) + 0.0000001)) * 100"
               }
             ],
             "queries": [
@@ -559,7 +559,7 @@
             "formulas": [
               {
                 "alias": "% memory used",
-                "formula": "top((query1 / query2) * 100, 10, 'mean', 'desc')"
+                "formula": "top((default_zero(query1) / (default_zero(query2) + 0.0000001)) * 100, 10, 'mean', 'desc')"
               }
             ],
             "queries": [
@@ -1062,7 +1062,7 @@
             "formulas": [
               {
                 "alias": "hit %",
-                "formula": "(query1 / (query1 + query2)) * 100"
+                "formula": "(default_zero(query1) / (default_zero(query1) + default_zero(query2) + 0.0000001)) * 100"
               }
             ],
             "queries": [

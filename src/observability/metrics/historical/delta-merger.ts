@@ -76,11 +76,11 @@ export function applyCategoryDeltas(
   for (const row of parsedLiveCategoryRows) {
     const metric = tools.get(row.tool);
     if (!metric) continue;
-    if (row.category !== "unknown") {
+    if (row.category !== undefined) {
       metric.errorCategories[row.category] =
         (metric.errorCategories[row.category] ?? 0) + row.cat_errors;
     }
-    if (row.type !== "unknown") {
+    if (row.type !== undefined) {
       metric.errors[row.type] = (metric.errors[row.type] ?? 0) + row.cat_errors;
     }
   }

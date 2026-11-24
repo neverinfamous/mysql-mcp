@@ -29,9 +29,9 @@ export interface LiveMetricRow {
 
 export interface LiveCategoryRow {
   tool: string;
-  category: string;
+  category?: string | undefined;
   cat_errors: number;
-  type: string;
+  type?: string | undefined;
 }
 
 export interface SnapshotBaselines {
@@ -243,7 +243,7 @@ function loadSqliteAssetSnapshots(
 
   const resourceRows = db
     .prepare(
-      `SELECT uri, reads as max_reads
+      `SELECT uri, reads as max_reads, COALESCE(read_bytes, 0) as max_read_bytes
        FROM resource_metrics_snapshots
        WHERE id IN (SELECT MAX(id) FROM resource_metrics_snapshots GROUP BY uri)`,
     )
@@ -255,6 +255,7 @@ function loadSqliteAssetSnapshots(
       resources.set(row.uri, metric);
     }
     metric.reads = Math.max(metric.reads, row.max_reads);
+    metric.readBytes = Math.max(metric.readBytes, row.max_read_bytes);
   }
 }
 
@@ -273,7 +274,7 @@ export function loadSqlitePercentilesAndAssets(
 ): void {
   try {
     refreshSqlitePercentiles(db, tools, lastPercentileUpdate);
-    logger.info(
+    logger.debug(
       `Loaded historical metrics for ${snapshotCount} tools` +
         (liveCount > 0 ? `, ${liveCount} with live audit data since ${since}` : ""),
     );

@@ -263,7 +263,7 @@ services:
       tags.datadoghq.com/version: 1.0.0
       com.datadoghq.ad.check_names: '["http_check"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"reported_hostname": "adamic-wsl2", "name":
+      com.datadoghq.ad.instances: '[{"reported_hostname": "mysql-mcp-wsl2", "name":
         "mysql_router_rest_api", "url":
         "https://%%host%%:8443/api/20190715/router/status", "username":
         "rest_api", "password": "router_api", "skip_cert_verify": true, "tags":
@@ -314,7 +314,7 @@ services:
       tags.datadoghq.com/version: 1.0.0
       com.datadoghq.ad.check_names: '["proxysql"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"reported_hostname": "adamic-wsl2",
+      com.datadoghq.ad.instances: '[{"reported_hostname": "mysql-mcp-wsl2",
         "host":"%%host%%", "port":6032, "username":"radmin",
         "password":"radmin", "additional_metrics": ["connection_pool_metrics",
         "backends_metrics", "users_metrics", "query_rules_metrics",
@@ -348,7 +348,7 @@ services:
       tags.datadoghq.com/version: 1.0.0
       com.datadoghq.ad.check_names: '["redisdb"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"reported_hostname": "adamic-wsl2",
+      com.datadoghq.ad.instances: '[{"reported_hostname": "mysql-mcp-wsl2",
         "host":"%%host%%", "port":6379, "command_stats": true,
         "slowlog-max-len": 128}]'
       com.datadoghq.ad.logs: '[{"source":"redis","service":"redis-server"}]'
@@ -379,7 +379,6 @@ services:
     environment:
       - ALLOWED_IO_ROOTS=/var/log/mysql-mcp
       - ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1
-      - DB_ENCRYPTION_KEY=${DB_ENCRYPTION_KEY:-adamic123}
       - AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
     ports:
@@ -404,7 +403,7 @@ services:
       tags.datadoghq.com/version: 1.0.0
       com.datadoghq.ad.check_names: '["openmetrics"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"reported_hostname": "adamic-wsl2",
+      com.datadoghq.ad.instances: '[{"reported_hostname": "mysql-mcp-wsl2",
         "openmetrics_endpoint": "http://mysql-mcp-exporter:3000/metrics",
         "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*",
         "nodejs*"], "max_returned_metrics": 10000, "send_monotonic_counter":
@@ -499,7 +498,7 @@ services:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
       - prometheus_data:/prometheus
     extra_hosts:
-      - "host.docker.internal:${WINDOWS_HOST_IP:-192.168.1.70}"
+      - "host.docker.internal:${WINDOWS_HOST_IP:-host-gateway}"
     stop_grace_period: 30s
     mem_limit: 256m
     logging:
@@ -605,12 +604,12 @@ services:
     security_opt:
       - apparmor:unconfined
     extra_hosts:
-      - "host.docker.internal:${WINDOWS_HOST_IP:-192.168.1.70}"
+      - "host.docker.internal:${WINDOWS_HOST_IP:-host-gateway}"
     env_file:
       - .env
     environment:
       - DD_SITE=datadoghq.com
-      - DD_HOSTNAME=adamic-wsl2
+      - DD_HOSTNAME=${DD_HOSTNAME:-mysql-mcp-wsl2}
       - DD_ENV=development
       - DD_VERSION=1.0.0
       - DD_TAGS=source:wsl2

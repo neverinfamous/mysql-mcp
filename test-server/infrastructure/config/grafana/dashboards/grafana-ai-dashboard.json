@@ -683,7 +683,7 @@
             "type": "prometheus",
             "uid": "prometheus_datasource"
           },
-          "expr": "sum(increase(gen_ai_usage_prompt_tokens_total[$__range])) / sum(increase(mysql_mcp_tool_calls_total[$__range]))",
+          "expr": "sum(increase(gen_ai_usage_prompt_tokens_total[$__range])) / clamp_min(sum(increase(mysql_mcp_tool_calls_total[$__range])), 1)",
           "legendFormat": "Avg Tokens/Call",
           "refId": "A"
         }
@@ -809,7 +809,7 @@
             "type": "prometheus",
             "uid": "prometheus_datasource"
           },
-          "expr": "(sum(increase(mysql_mcp_tool_errors_total{error_type!=\"historical\"}[$__range])) / sum(increase(mysql_mcp_tool_calls_total[$__range]))) * 100",
+          "expr": "(sum(increase(mysql_mcp_tool_errors_total{error_type!=\"historical\"}[$__range])) / clamp_min(sum(increase(mysql_mcp_tool_calls_total[$__range])), 1)) * 100",
           "legendFormat": "Error Rate",
           "refId": "A"
         }
@@ -1093,7 +1093,7 @@
             "type": "prometheus",
             "uid": "prometheus_datasource"
           },
-          "expr": "(sum(mysql_mcp_pool_connections_active) / sum(mysql_mcp_pool_connections_total)) * 100",
+          "expr": "(sum(mysql_mcp_pool_connections_active) / clamp_min(sum(mysql_mcp_pool_connections_total), 1)) * 100",
           "legendFormat": "Util%",
           "refId": "A"
         }
@@ -1223,7 +1223,7 @@
             "type": "prometheus",
             "uid": "prometheus_datasource"
           },
-          "expr": "(sum(increase(mysql_mcp_cache_hits_total[$__range])) / (sum(increase(mysql_mcp_cache_hits_total[$__range])) + sum(increase(mysql_mcp_cache_misses_total[$__range])))) * 100",
+          "expr": "(sum(increase(mysql_mcp_cache_hits_total[$__range])) / clamp_min(sum(increase(mysql_mcp_cache_hits_total[$__range])) + sum(increase(mysql_mcp_cache_misses_total[$__range])), 1)) * 100",
           "legendFormat": "Hit Rate",
           "refId": "A"
         }

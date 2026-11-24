@@ -678,7 +678,7 @@ describe("handleRequest()", () => {
     ).handleRequest(mockReq, mockRes);
 
     expect(mockRes.writeHead).toHaveBeenCalledWith(200, {
-      "Content-Type": "text/plain",
+      "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
     });
     const endCall = ((mockRes as any)._endSpy as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(typeof endCall).toBe("string");

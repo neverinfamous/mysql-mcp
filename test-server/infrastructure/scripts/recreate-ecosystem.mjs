@@ -70,9 +70,9 @@ async function main() {
     console.log('=== Recreating Unified Database Ecosystem (Optimized) ===');
 
     // ── Setup: paths, secrets, Docker detection ──────────────────────
-    const { ecosystemRoot, adamicRoot } = resolveScriptPaths(import.meta.url);
+    const { ecosystemRoot, repoRoot } = resolveScriptPaths(import.meta.url);
     const REPO_ROOT = ecosystemRoot;
-    const MYSQL_ROOT_PASSWORD = await loadSecrets(adamicRoot);
+    const MYSQL_ROOT_PASSWORD = await loadSecrets(repoRoot, ecosystemRoot);
     const { dockerCmd } = detectDocker();
 
     // Build a wsl()-equivalent that works with the string-based spawn API

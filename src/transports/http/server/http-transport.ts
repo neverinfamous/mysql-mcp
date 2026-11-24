@@ -227,7 +227,9 @@ export class HttpTransport {
     authContext?: AuthenticatedContext,
   ): Promise<void> {
     if (pathname === "/metrics" && this.config.metricsExport === "prometheus") {
-      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.writeHead(200, {
+        "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+      });
       res.end(metrics.toPrometheus());
       return;
     }

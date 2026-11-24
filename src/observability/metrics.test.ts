@@ -1,8 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MetricsRegistry } from "./metrics/index.js";
+import { loadHistorical } from "./metrics/historical/index.js";
+import { ToolMetric, ResourceMetric, CacheMetric } from "./metrics/models.js";
 import { SystemDb } from "./system-db.js";
+import { startStdioMetricsServer } from "../server/mcp-server/transport-factory.js";
+import type { McpServerConfig } from "../types/index.js";
 import fs from "fs";
+import os from "os";
 import path from "path";
+import crypto from "crypto";
 
 describe("MetricsRegistry", () => {
   let registry: MetricsRegistry;
@@ -87,6 +93,131 @@ describe("MetricsRegistry", () => {
       
       expect(testToolSnapshot).toBeDefined();
       expect(testToolSnapshot?.calls).toBe(1);
+    });
+
+    it("should persist and reload resource read_bytes in SystemDb", async () => {
+      registry.recordResourceRead("mysql://tables", 2048);
+      registry.close();
+
+      const reloaded = new MetricsRegistry();
+      try {
+        reloaded.setSystemDb(systemDb);
+        vi.advanceTimersByTime(2500);
+        const prom = reloaded.toPrometheus();
+        expect(prom).toContain('mysql_mcp_resource_read_bytes_total{resource="mysql://tables"} 2048');
+      } finally {
+        reloaded.close();
+      }
+    });
+  });
+
+  describe("JSONL fallback & stdio metrics server", () => {
+    it("should apply error categories and preserve 'unknown' when db is null, and reload resource bytes", () => {
+      vi.useRealTimers();
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `mysql-mcp-jsonl-${crypto.randomUUID()}-`));
+      const logPath = path.join(tmpDir, "mcp-audit.jsonl");
+      const prevAuditLogPath = process.env["AUDIT_LOG_PATH"];
+      try {
+        const lines = [
+          JSON.stringify({
+            timestamp: "2026-11-24T01:00:00.000Z",
+            tool: "mysql_read_query",
+            durationMs: 12,
+            success: false,
+            error: "unclassified failure",
+            errorType: "unknown",
+            errorCategory: "unknown",
+            tokenEstimate: 10,
+            completionTokens: 20,
+          }),
+          JSON.stringify({
+            timestamp: "2026-11-24T01:00:01.000Z",
+            tool: "mysql://schema",
+            category: "resource",
+            args: { bytes: 512 },
+          }),
+        ].join("\n") + "\n";
+        fs.writeFileSync(logPath, lines, "utf8");
+        process.env["AUDIT_LOG_PATH"] = logPath;
+
+        const tools = new Map<string, ToolMetric>();
+        const resources = new Map<string, ResourceMetric>();
+        const cache = new CacheMetric();
+        const jsonlState = {
+          offset: 0,
+          toolStats: new Map(),
+          resourceStats: new Map(),
+          poolStatsByPid: new Map(),
+        };
+        const fakeMemorySystemDb = {
+          isMemoryDb: true,
+          getDb: () => {
+            throw new Error("no native sqlite");
+          },
+        } as unknown as SystemDb;
+
+        loadHistorical(tools, resources, cache, jsonlState, fakeMemorySystemDb, { value: 0 });
+
+        const toolMetric = tools.get("mysql_read_query");
+        expect(toolMetric?.errors["unknown"]).toBe(1);
+        expect(toolMetric?.errorCategories["unknown"]).toBe(1);
+        expect(resources.get("mysql://schema")?.readBytes).toBe(512);
+      } finally {
+        if (prevAuditLogPath === undefined) {
+          delete process.env["AUDIT_LOG_PATH"];
+        } else {
+          process.env["AUDIT_LOG_PATH"] = prevAuditLogPath;
+        }
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it("should serve Prometheus 0.0.4 Content-Type and validate Host header on stdio metrics server", async () => {
+      vi.useRealTimers();
+      const server = startStdioMetricsServer({
+        name: "mysql-mcp-test",
+        version: "1.0.0",
+        transport: "stdio",
+        host: "127.0.0.1",
+        port: 0,
+        metricsExport: "prometheus",
+      } as McpServerConfig);
+
+      try {
+        await new Promise<void>((resolve) => {
+          if (server.listening) resolve();
+          else server.once("listening", () => resolve());
+        });
+        const addr = server.address();
+        expect(addr && typeof addr === "object").toBe(true);
+        const port = (addr as { port: number }).port;
+
+        const okRes = await fetch(`http://127.0.0.1:${port}/metrics`);
+        expect(okRes.status).toBe(200);
+        expect(okRes.headers.get("content-type")).toBe("text/plain; version=0.0.4; charset=utf-8");
+
+        const http = await import("node:http");
+        const badHostStatus = await new Promise<number>((resolve, reject) => {
+          const req = http.request(
+            {
+              host: "127.0.0.1",
+              port,
+              path: "/metrics",
+              method: "GET",
+              headers: { Host: "evil.example:3000" },
+            },
+            (res) => {
+              res.resume();
+              res.on("end", () => resolve(res.statusCode ?? 0));
+            },
+          );
+          req.on("error", reject);
+          req.end();
+        });
+        expect(badHostStatus).toBe(403);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     });
   });
 });

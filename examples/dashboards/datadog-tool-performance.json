@@ -336,7 +336,7 @@
             ],
             "formulas": [
               {
-                "formula": "(a / b) * 100"
+                "formula": "(default_zero(a) / (default_zero(b) + 0.0000001)) * 100"
               }
             ],
             "queries": [

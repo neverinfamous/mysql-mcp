@@ -861,7 +861,7 @@
             "type": "prometheus",
             "uid": "prometheus_datasource"
           },
-          "expr": "(sum(mysql_mcp_tool_errors_total{tool=~\"$tool\",error_type!=\"historical\"}) by (tool) / sum(mysql_mcp_tool_calls_total{tool=~\"$tool\"}) by (tool)) * 100",
+          "expr": "(sum(mysql_mcp_tool_errors_total{tool=~\"$tool\",error_type!=\"historical\"}) by (tool) / clamp_min(sum(mysql_mcp_tool_calls_total{tool=~\"$tool\"}) by (tool), 1)) * 100",
           "legendFormat": "{{tool}}",
           "refId": "A"
         }

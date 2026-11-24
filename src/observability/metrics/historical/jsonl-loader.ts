@@ -41,6 +41,19 @@ function processResourceEntry(
     readBytes: 0,
   };
   stat.reads++;
+  const entryArgs =
+    typeof entry["args"] === "object" && entry["args"] !== null
+      ? (entry["args"] as Record<string, unknown>)
+      : undefined;
+  const entryBytes =
+    typeof entry["bytes"] === "number"
+      ? entry["bytes"]
+      : typeof entryArgs?.["bytes"] === "number"
+        ? entryArgs["bytes"]
+        : 0;
+  if (Number.isFinite(entryBytes) && entryBytes > 0) {
+    stat.readBytes += entryBytes;
+  }
   jsonlState.resourceStats.set(toolName, stat);
 }
 
@@ -207,6 +220,7 @@ function applyJsonlResourceStats(
       resources.set(uri, metric);
     }
     metric.reads = Math.max(metric.reads, stat.reads);
+    metric.readBytes = Math.max(metric.readBytes, stat.readBytes);
   }
 }
 
@@ -241,10 +255,10 @@ export function loadJsonlFallback(
         durations: stats.durations,
       });
       for (const [type, count] of Object.entries(stats.errorTypes)) {
-        categoryRows.push({ tool, category: "unknown", cat_errors: count, type });
+        categoryRows.push({ tool, cat_errors: count, type });
       }
       for (const [cat, count] of Object.entries(stats.errorCategories)) {
-        categoryRows.push({ tool, category: cat, cat_errors: count, type: "unknown" });
+        categoryRows.push({ tool, category: cat, cat_errors: count });
       }
     }
     applyJsonlResourceStats(jsonlState, resources, cache);

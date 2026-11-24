@@ -92,12 +92,24 @@ export class SystemDb {
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           timestamp TEXT NOT NULL,
           uri TEXT NOT NULL,
-          reads INTEGER NOT NULL
+          reads INTEGER NOT NULL,
+          read_bytes INTEGER DEFAULT 0
         );
 
         CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_timestamp ON resource_metrics_snapshots(timestamp);
         CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_uri ON resource_metrics_snapshots(uri);
       `);
+
+    const resourceMigrations = [
+      "ALTER TABLE resource_metrics_snapshots ADD COLUMN read_bytes INTEGER DEFAULT 0",
+    ];
+    for (const stmt of resourceMigrations) {
+      try {
+        db.exec(stmt);
+      } catch {
+        // Column already exists
+      }
+    }
   }
 
   private schedulePruning(): void {

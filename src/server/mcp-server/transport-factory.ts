@@ -8,6 +8,7 @@
 import * as http from "node:http";
 import { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
 import type { Transport } from "@modelcontextprotocol/server";
+import { hostHeaderValidation } from "@modelcontextprotocol/node";
 import type { McpServerConfig } from "../../types/index.js";
 import type { McpServer } from "./mcp-server.js";
 import { logger } from "../../utils/logger.js";
@@ -19,6 +20,7 @@ import {
   HTTP_REQUEST_TIMEOUT_MS,
 } from "../../transports/http/types.js";
 import { createOAuthResourceServer, resolveTokenValidator } from "./auth.js";
+import { buildAllowedHosts } from "../../transports/http/server/request-pipeline.js";
 import {
   registerAuditResource,
   registerDynamicTableResource,
@@ -179,11 +181,35 @@ export async function createConfiguredHttpTransport(
 export function startStdioMetricsServer(config: McpServerConfig): http.Server {
   const port = config.port ?? 3000;
   const host = config.host ?? "127.0.0.1";
+  const validateHost = hostHeaderValidation(
+    buildAllowedHosts({
+      port,
+      host,
+    }),
+  );
   const server = http.createServer((req, res) => {
-    if (req.method === "GET" && req.url === "/metrics") {
-      res.writeHead(200, { "Content-Type": "text/plain" });
+    if (!validateHost(req, res)) {
+      metrics.recordHttpError(403);
+      return;
+    }
+
+    let pathname: string;
+    try {
+      pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    } catch {
+      metrics.recordHttpError(400);
+      res.writeHead(400);
+      res.end("Bad request");
+      return;
+    }
+
+    if (req.method === "GET" && pathname === "/metrics") {
+      res.writeHead(200, {
+        "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+      });
       res.end(metrics.toPrometheus());
     } else {
+      metrics.recordHttpError(404);
       res.writeHead(404);
       res.end("Not found");
     }

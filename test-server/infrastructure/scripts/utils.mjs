@@ -21,14 +21,14 @@ const ENV_QUOTE_RE = /^['"](.*?)['"]$/;
  * Resolve common script paths from an ESM `import.meta.url`.
  *
  * @param {string} importMetaUrl - The `import.meta.url` of the calling module.
- * @returns {{ __filename: string, __dirname: string, ecosystemRoot: string, adamicRoot: string }}
+ * @returns {{ __filename: string, __dirname: string, ecosystemRoot: string, repoRoot: string }}
  */
 export function resolveScriptPaths(importMetaUrl) {
     const __filename = fileURLToPath(importMetaUrl);
     const __dirname = dirname(__filename);
     const ecosystemRoot = join(__dirname, '..');
-    const adamicRoot = join(__dirname, '../../..');
-    return { __filename, __dirname, ecosystemRoot, adamicRoot };
+    const repoRoot = join(__dirname, '../../..');
+    return { __filename, __dirname, ecosystemRoot, repoRoot };
 }
 
 /**
@@ -45,15 +45,20 @@ export function detectDocker() {
 }
 
 /**
- * Load environment variables from `secrets.env` in the adamic root.
+ * Load environment variables from `.env` if present.
  * Sets `DD_API_KEY` passthrough via `WSLENV` for WSL interop.
  *
- * @param {string} adamicRoot - Absolute path to the adamic repository root.
- * @returns {string} The resolved `MYSQL_ROOT_PASSWORD` (defaults to `'root'`).
+ * @param {string} repoRoot - Absolute path to the parent repository root.
+ * @param {string} [ecosystemRoot] - Optional infrastructure directory path containing `.env`.
+ * @returns {Promise<string>} The resolved `MYSQL_ROOT_PASSWORD` (defaults to `'root'`).
  */
-export async function loadSecrets(adamicRoot) {
-    const secretsPath = join(adamicRoot, 'secrets.env');
-    if (existsSync(secretsPath)) {
+export async function loadSecrets(repoRoot, ecosystemRoot) {
+    const candidates = [
+        ...(ecosystemRoot ? [join(ecosystemRoot, '.env')] : []),
+        join(repoRoot, '.env'),
+    ];
+    for (const secretsPath of candidates) {
+        if (!existsSync(secretsPath)) continue;
         const envConfig = await fs.readFile(secretsPath, 'utf-8');
         for (const line of envConfig.split('\n')) {
             const match = line.match(ENV_LINE_RE);
@@ -64,6 +69,7 @@ export async function loadSecrets(adamicRoot) {
         process.env.WSLENV = process.env.WSLENV
             ? `${process.env.WSLENV}:DD_API_KEY/u`
             : 'DD_API_KEY/u';
+        break;
     }
     return process.env.MYSQL_ROOT_PASSWORD || 'root';
 }
@@ -133,7 +139,7 @@ export function registerWslKeepalive(localAppData) {
     // We execute the PS1 logic directly via a PowerShell command block
     const psScript = `
         $taskName = 'WSL-KeepAlive'
-        $vbsDir = Join-Path $env:LOCALAPPDATA 'adamic'
+        $vbsDir = Join-Path $env:LOCALAPPDATA 'wsl-keepalive'
         if (-not (Test-Path $vbsDir)) {
             New-Item -ItemType Directory -Path $vbsDir -Force | Out-Null
         }

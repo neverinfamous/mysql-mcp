@@ -151,8 +151,12 @@ All containers are configured with `restart: unless-stopped`. This ensures that 
 | Datadog Tool Performance | `https://app.datadoghq.com/dashboard/qwe-2un-us8` (Tracks `mysql-mcp` tool calls, error rates, latency P50/P95/P99, and connection pool metrics) |
 | Datadog Infrastructure | `https://app.datadoghq.com/dashboard/hb6-7ex-vq7` (Tracks MySQL Router, ProxySQL, Node.js runtime, HTTP throughput, and InnoDB Cluster health) |
 | Datadog Logs | `https://app.datadoghq.com/dashboard/h3a-dp2-4re` (Includes the **MySQL-MCP Audit Log** & **Error Logs** widgets `source:mysql_mcp log_type:mcp_audit`) |
+| Datadog MySQL Custom | `https://app.datadoghq.com/dashboard/4w2-tdx-wf7` (InnoDB Cluster, Group Replication queue lag, connections, and host memory treemap) |
+| Datadog Redis | `https://app.datadoghq.com/dashboard/khx-zry-d49` (Redis cache hit rate, keyspace hits/misses, latency, and memory usage) |
+| Datadog ProxySQL | `https://app.datadoghq.com/dashboard/xij-4r3-br8` (ProxySQL hostgroup/backend health checks, connection pools, and query latency) |
+| Datadog Agent Exec | `https://app.datadoghq.com/dashboard/zi7-trq-jia` (Host command execution and interceptor telemetry) |
 | Datadog MySQL Overview | `https://app.datadoghq.com/dash/integration/12/mysql---overview` |
-| Datadog Local Backups | `../../examples/dashboards/datadog-*.json` (e.g. AI Efficiency, Redis, MySQL) |
+| Datadog Local Backups | `../../examples/dashboards/datadog-*.json` and `../../examples/dashboards/lib-agent-exec.json` |
 | Datadog Host Map | `https://app.datadoghq.com/infrastructure/map` (filter by your configured `DD_HOSTNAME`) |
 | Datadog Containers | `https://app.datadoghq.com/containers` |
 | Datadog Live Processes | `https://app.datadoghq.com/process` |
@@ -183,7 +187,7 @@ If containers are cycling (green → red → green repeatedly) or `mysql-router`
 | `/etc/systemd/system/wsl-keepalive.service` | Backup in-distro keepalive (defense-in-depth) |
 
 ### Windows Firewall & Prometheus Scraping
-When Prometheus runs inside WSL and needs to scrape `mysql-mcp` running on the Windows host, the default WSL virtual network adapter (`192.168.48.1`) often blocks incoming traffic due to the Windows Firewall "Public" profile. To bypass this frictionlessly, `docker-compose.yml` maps `host.docker.internal` to the Windows physical adapter IP (`192.168.1.70` by default via `${WINDOWS_HOST_IP:-192.168.1.70}`).
+When Prometheus runs inside WSL and needs to scrape `mysql-mcp` running on the Windows host, the default WSL virtual network adapter (`192.168.48.1`) often blocks incoming traffic due to the Windows Firewall "Public" profile. `docker-compose.yml` maps `host.docker.internal` via `${WINDOWS_HOST_IP:-host-gateway}` (set `WINDOWS_HOST_IP` in `.env` if your LAN adapter IP is required).
 
 ### Datadog Agent Verification
 

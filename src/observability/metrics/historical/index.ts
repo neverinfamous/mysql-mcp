@@ -67,8 +67,11 @@ export function loadHistorical(
 
   applyLiveDeltas(parsedLiveRows, tools, baselines);
 
-  if (db) {
+  if (db !== null || parsedLiveCategoryRows.length > 0) {
     applyCategoryDeltas(parsedLiveCategoryRows, tools, baselines);
+  }
+
+  if (db) {
     loadSqlitePercentilesAndAssets(
       db,
       tools,

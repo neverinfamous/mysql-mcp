@@ -34,7 +34,7 @@ services:
     labels:
       com.datadoghq.ad.check_names: '["mysql"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":3306, "username":"datadog", "password":"datadog", "reported_hostname": "adamic-wsl2", "options": {"extra_performance_metrics": false}}]'
+      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":3306, "username":"datadog", "password":"datadog", "reported_hostname": "mysql-mcp-wsl2", "options": {"extra_performance_metrics": false}}]'
       com.datadoghq.ad.logs: '[{"source":"mysql","service":"mysql"}]'
 
   example-ha-node2:
@@ -71,7 +71,7 @@ services:
     labels:
       com.datadoghq.ad.check_names: '["mysql"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":3306, "username":"datadog", "password":"datadog", "reported_hostname": "adamic-wsl2", "options": {"extra_performance_metrics": false}}]'
+      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":3306, "username":"datadog", "password":"datadog", "reported_hostname": "mysql-mcp-wsl2", "options": {"extra_performance_metrics": false}}]'
       com.datadoghq.ad.logs: '[{"source":"mysql","service":"mysql"}]'
 
   example-ha-node3:
@@ -108,7 +108,7 @@ services:
     labels:
       com.datadoghq.ad.check_names: '["mysql"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":3306, "username":"datadog", "password":"datadog", "reported_hostname": "adamic-wsl2", "options": {"extra_performance_metrics": false}}]'
+      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":3306, "username":"datadog", "password":"datadog", "reported_hostname": "mysql-mcp-wsl2", "options": {"extra_performance_metrics": false}}]'
       com.datadoghq.ad.logs: '[{"source":"mysql","service":"mysql"}]'
 
   cluster-healer:
@@ -163,7 +163,7 @@ services:
     labels:
       com.datadoghq.ad.check_names: '["http_check"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"name": "mysql_router_rest_api", "url": "https://%%host%%:8443/api/20190715/router/status", "username": "rest_api", "password": "router_api", "reported_hostname": "adamic-wsl2", "skip_cert_verify": true}]'
+      com.datadoghq.ad.instances: '[{"name": "mysql_router_rest_api", "url": "https://%%host%%:8443/api/20190715/router/status", "username": "rest_api", "password": "router_api", "reported_hostname": "mysql-mcp-wsl2", "skip_cert_verify": true, "tags": ["service:mysql-router", "component:rest_api"]}]'
       com.datadoghq.ad.logs: '[{"source":"mysqlrouter","service":"example-ha-router"}]'
     healthcheck:
       test: ["CMD-SHELL", "grep -q '192E' /proc/net/tcp || exit 1"]
@@ -191,7 +191,7 @@ services:
     labels:
       com.datadoghq.ad.check_names: '["proxysql"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":6032, "username":"admin", "password":"admin", "reported_hostname": "adamic-wsl2", "additional_metrics": ["connection_pool_metrics", "backends_metrics", "users_metrics", "query_rules_metrics", "memory_metrics", "command_counters_metrics"]}]'
+      com.datadoghq.ad.instances: '[{"host":"%%host%%", "port":6032, "username":"radmin", "password":"radmin", "reported_hostname": "mysql-mcp-wsl2", "additional_metrics": ["connection_pool_metrics", "backends_metrics", "users_metrics", "query_rules_metrics", "memory_metrics", "command_counters_metrics"]}]'
       com.datadoghq.ad.logs: '[{"source":"proxysql","service":"proxysql"}]'
     stop_grace_period: 30s
     mem_limit: 256m
@@ -209,11 +209,12 @@ services:
     environment:
       - DD_API_KEY=${DD_API_KEY}
       - DD_SITE=${DD_SITE:-datadoghq.com}
-      - DD_HOSTNAME=adamic-wsl2
+      - DD_HOSTNAME=${DD_HOSTNAME:-mysql-mcp-wsl2}
       - DD_LOGS_ENABLED=true
       - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true
       - DD_APM_ENABLED=true
-      - DD_PROCESS_AGENT_ENABLED=true
+      - DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED=true
+      - DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED=true
       - DD_SYSTEM_PROBE_ENABLED=true
       - DD_EXTRA_PERFORMANCE_METRICS=false
       - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
@@ -222,8 +223,10 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /proc/:/host/proc/:ro
       - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /etc/passwd:/host/etc/passwd:ro
+      - /etc/os-release:/host/etc/os-release:ro
       - /sys/kernel/debug:/sys/kernel/debug
-      - ../../logs:/var/log/mysql-mcp:ro
     security_opt:
       - apparmor:unconfined
     cap_add:
@@ -269,7 +272,6 @@ services:
     environment:
       - ALLOWED_IO_ROOTS=/var/log/mysql-mcp
       - ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1
-      - DB_ENCRYPTION_KEY=${DB_ENCRYPTION_KEY:-<your_secure_encryption_key>}
       - AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
     ports:
@@ -291,7 +293,7 @@ services:
     labels:
       com.datadoghq.ad.check_names: '["openmetrics"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"openmetrics_endpoint": "http://mysql-mcp-exporter:3000/metrics", "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*", "nodejs*"], "max_returned_metrics": 10000, "send_monotonic_counter": true, "timeout": 10, "min_collection_interval": 15, "reported_hostname": "adamic-wsl2", "tags": ["service:mysql_mcp", "env:development"]}]'
+      com.datadoghq.ad.instances: '[{"openmetrics_endpoint": "http://mysql-mcp-exporter:3000/metrics", "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*", "nodejs*"], "max_returned_metrics": 10000, "send_monotonic_counter": true, "timeout": 10, "min_collection_interval": 15, "reported_hostname": "mysql-mcp-wsl2", "tags": ["service:mysql_mcp", "env:development"]}]'
       com.datadoghq.ad.logs: '[{"source":"mysql_mcp","service":"mysql-mcp-exporter"}]'
 
 volumes:

@@ -6,8 +6,9 @@ import { resolveScriptPaths } from './utils.mjs';
 
 const execAsync = promisify(exec);
 
-const { ecosystemRoot, adamicRoot } = resolveScriptPaths(import.meta.url);
-const mysqlMcpRoot = join(adamicRoot, '..', 'mysql-mcp');
+const { ecosystemRoot, repoRoot } = resolveScriptPaths(import.meta.url);
+const standaloneRepoRoot = existsSync(join(repoRoot, 'examples', 'dashboards')) ? repoRoot : null;
+const siblingMysqlMcpRoot = standaloneRepoRoot === null ? join(repoRoot, '..', 'mysql-mcp') : null;
 
 const dashboards = [
     { id: "qwe-2un-us8", file: "datadog-tool-performance.json" },
@@ -20,15 +21,21 @@ const dashboards = [
     { id: "xij-4r3-br8", file: "datadog-dashboard.json" }
 ];
 
-const targetDirs = [
-    join(ecosystemRoot, 'config'),
-    join(mysqlMcpRoot, 'test-server', 'infrastructure', 'config'),
-    join(mysqlMcpRoot, 'examples', 'dashboards'),
-    join(mysqlMcpRoot, 'examples', 'full-observability-ecosystem', 'config')
-];
+const targetDirs = standaloneRepoRoot !== null
+    ? [
+        join(ecosystemRoot, 'config'),
+        join(standaloneRepoRoot, 'examples', 'dashboards'),
+        join(standaloneRepoRoot, 'examples', 'full-observability-ecosystem', 'config')
+    ]
+    : [
+        join(ecosystemRoot, 'config'),
+        join(siblingMysqlMcpRoot, 'test-server', 'infrastructure', 'config'),
+        join(siblingMysqlMcpRoot, 'examples', 'dashboards'),
+        join(siblingMysqlMcpRoot, 'examples', 'full-observability-ecosystem', 'config')
+    ];
 
-const adamicChanged = [];
-const mysqlMcpChanged = [];
+const primaryRepoChanged = [];
+const siblingMysqlChanged = [];
 
 for (const dashboard of dashboards) {
     console.log(`Downloading dashboard ${dashboard.file} (${dashboard.id})...`);
@@ -57,10 +64,10 @@ for (const dashboard of dashboards) {
                     writeFileSync(dest, dashboardJson, 'utf-8');
                     console.log(`  -> Saved to ${dest}`);
                     
-                    if (dest.includes('mysql-mcp')) {
-                        mysqlMcpChanged.push(relative(mysqlMcpRoot, dest).replace(/\\/g, '/'));
+                    if (siblingMysqlMcpRoot !== null && dest.startsWith(siblingMysqlMcpRoot)) {
+                        siblingMysqlChanged.push(relative(siblingMysqlMcpRoot, dest).replace(/\\/g, '/'));
                     } else {
-                        adamicChanged.push(relative(adamicRoot, dest).replace(/\\/g, '/'));
+                        primaryRepoChanged.push(relative(repoRoot, dest).replace(/\\/g, '/'));
                     }
                 }
             }
@@ -162,16 +169,18 @@ function commitRepoChanges(repoRoot, label, msg, changedFiles) {
 }
 
 commitRepoChanges(
-    adamicRoot,
-    'adamic',
+    repoRoot,
+    standaloneRepoRoot !== null ? 'mysql-mcp' : 'primary',
     'chore(observability): backup datadog dashboards',
-    adamicChanged
+    primaryRepoChanged
 );
-commitRepoChanges(
-    mysqlMcpRoot,
-    'mysql-mcp',
-    'chore(observability): sync datadog dashboards from adamic',
-    mysqlMcpChanged
-);
+if (siblingMysqlMcpRoot !== null) {
+    commitRepoChanges(
+        siblingMysqlMcpRoot,
+        'mysql-mcp',
+        'chore(observability): sync datadog dashboards',
+        siblingMysqlChanged
+    );
+}
 
 console.log("\nDashboards backup complete.");
