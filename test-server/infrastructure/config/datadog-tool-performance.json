@@ -242,7 +242,7 @@
               {
                 "data_source": "metrics",
                 "name": "query1",
-                "query": "sum:mysql_mcp.mysql_mcp_tool_errors.count{tool IN (mysqlsh_version,mysqlsh_check_upgrade,mysqlsh_export_table,mysqlsh_import_table,mysqlsh_import_json,mysqlsh_dump_instance,mysqlsh_dump_schemas,mysqlsh_dump_tables,mysqlsh_load_dump,mysqlsh_run_script)} by {tool}.as_count().rollup(sum)"
+                "query": "sum:mysql_mcp.mysql_mcp_tool_errors.count{tool IN (mysqlsh_version,mysqlsh_check_upgrade,mysqlsh_export_table,mysqlsh_import_table,mysqlsh_import_json,mysqlsh_dump_instance,mysqlsh_dump_schemas,mysqlsh_dump_tables,mysqlsh_load_dump,mysqlsh_run_script),!error_type:historical} by {tool}.as_count().rollup(sum)"
               }
             ],
             "response_format": "timeseries",
@@ -481,14 +481,33 @@
             "display_type": "line",
             "formulas": [
               {
-                "formula": "top(query1, 10, 'mean', 'desc')"
+                "alias": "Active",
+                "formula": "active"
+              },
+              {
+                "alias": "Idle",
+                "formula": "idle"
+              },
+              {
+                "alias": "Total",
+                "formula": "total"
               }
             ],
             "queries": [
               {
                 "data_source": "metrics",
-                "name": "query1",
-                "query": "avg:system.cpu.user{*} by {service}.rollup(avg)"
+                "name": "active",
+                "query": "avg:mysql_mcp.mysql_mcp_pool_connections_active{*}.rollup(avg)"
+              },
+              {
+                "data_source": "metrics",
+                "name": "idle",
+                "query": "avg:mysql_mcp.mysql_mcp_pool_connections_idle{*}.rollup(avg)"
+              },
+              {
+                "data_source": "metrics",
+                "name": "total",
+                "query": "avg:mysql_mcp.mysql_mcp_pool_connections_total{*}.rollup(avg)"
               }
             ],
             "response_format": "timeseries",
@@ -772,26 +791,21 @@
         "anomaly_detection": {
           "detection_sensitivity": "never_detect"
         },
-        "description": "Note: This captures all errors across all tools. The Error Logs widget only displays audited errors (Writes/Admin) unless the server is started with theÃ‚Â `--audit-reads`Ã‚Â flag.",
+        "description": "Note: This captures all errors across all tools. The Error Logs widget only displays audited errors (Writes/Admin) unless the server is started with the `--audit-reads` flag.",
         "legend_layout": "auto",
         "requests": [
           {
             "display_type": "line",
             "formulas": [
               {
-                "formula": "default_zero(query1) + default_zero(query2)"
+                "formula": "default_zero(query1)"
               }
             ],
             "queries": [
               {
                 "data_source": "metrics",
                 "name": "query1",
-                "query": "sum:mysql_mcp.mysql_mcp_tool_errors.count{*}.as_count().rollup(sum)"
-              },
-              {
-                "data_source": "metrics",
-                "name": "query2",
-                "query": "sum:mysql_mcp.mysql_mcp_tool_errors.count{*}.as_count().rollup(sum)"
+                "query": "sum:mysql_mcp.mysql_mcp_tool_errors.count{!error_type:historical}.as_count().rollup(sum)"
               }
             ],
             "response_format": "timeseries",
@@ -819,7 +833,7 @@
         "anomaly_detection": {
           "detection_sensitivity": "never_detect"
         },
-        "description": "Note: This captures all errors across all tools. The Error Logs widget only displays audited errors (Writes/Admin) unless the server is started with theÃ‚Â `--audit-reads`Ã‚Â flag.",
+        "description": "Note: This captures all errors across all tools. The Error Logs widget only displays audited errors (Writes/Admin) unless the server is started with the `--audit-reads` flag.",
         "legend_layout": "auto",
         "markers": [
           {
@@ -834,11 +848,11 @@
             "formulas": [
               {
                 "alias": "Total Calls",
-                "formula": "default_zero(calls) + default_zero(old_calls)"
+                "formula": "default_zero(calls)"
               },
               {
                 "alias": "Total Errors",
-                "formula": "default_zero(errors) + default_zero(old_errors)"
+                "formula": "default_zero(errors)"
               }
             ],
             "queries": [
@@ -850,17 +864,7 @@
               {
                 "data_source": "metrics",
                 "name": "errors",
-                "query": "sum:mysql_mcp.mysql_mcp_tool_errors.count{$tool}.as_count().rollup(sum)"
-              },
-              {
-                "data_source": "metrics",
-                "name": "old_calls",
-                "query": "sum:mysql_mcp.mysql_mcp_tool_calls.count{$tool}.as_count().rollup(sum)"
-              },
-              {
-                "data_source": "metrics",
-                "name": "old_errors",
-                "query": "sum:mysql_mcp.mysql_mcp_tool_errors.count{$tool}.as_count().rollup(sum)"
+                "query": "sum:mysql_mcp.mysql_mcp_tool_errors.count{$tool,!error_type:historical}.as_count().rollup(sum)"
               }
             ],
             "response_format": "timeseries",

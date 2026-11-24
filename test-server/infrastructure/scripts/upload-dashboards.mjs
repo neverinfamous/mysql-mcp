@@ -12,7 +12,8 @@ const dashboards = [
     { id: "h3a-dp2-4re", file: "datadog-logs.json" },
     { id: "4w2-tdx-wf7", file: "datadog-mysql.json" },
     { id: "khx-zry-d49", file: "datadog-redis.json" },
-    { id: "zi7-trq-jia", file: "lib-agent-exec.json" }
+    { id: "zi7-trq-jia", file: "lib-agent-exec.json" },
+    { id: "xij-4r3-br8", file: "datadog-dashboard.json" }
 ];
 
 const configDir = join(ecosystemRoot, 'config');

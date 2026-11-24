@@ -167,3 +167,7 @@ MYSQLSH_TIMEOUT=300000
 
 > [!CAUTION]
 > **[NEVER]** modify dump files if you intend to resume a load. Fix the schema mismatch on the DB side and re-run with the same `progressFile`, or restart with `resetProgress: true`.
+
+### 2.9 Related Ecosystem Skills
+
+See `mysql-router`, `proxysql`, and `mysql-mcp-infrastructure` for InnoDB Cluster Compose orchestration (`cluster-healer`) and routing, and `datadog` for `mysql-shell` log tagging (`mysql_mcp.shell.status`).

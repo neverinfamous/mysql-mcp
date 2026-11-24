@@ -111,8 +111,8 @@ async function collectMetrics() {
 
     pushMetric("mysqlrouter.connections.active", "Active connections per route", "{connection}", activeConnectionsPoints, "gauge");
     pushMetric("mysqlrouter.connections.total", "Total connections handled per route", "{connection}", totalConnectionsPoints, "sum");
-    pushMetric("mysqlrouter.bytes.client", "Bytes received from client", "By", bytesClientPoints, "sum");
-    pushMetric("mysqlrouter.bytes.server", "Bytes received from server", "By", bytesServerPoints, "sum");
+    pushMetric("mysqlrouter.bytes.client", "Active connection bytes received from client", "By", bytesClientPoints, "gauge");
+    pushMetric("mysqlrouter.bytes.server", "Active connection bytes received from server", "By", bytesServerPoints, "gauge");
     pushMetric("mysqlrouter.blocked_hosts", "Number of blocked hosts", "{host}", blockedHostsPoints, "gauge");
     pushMetric("mysqlrouter.destination.health", "Health of backend destinations", "1", destinationHealthPoints, "gauge");
 

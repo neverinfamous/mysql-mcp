@@ -322,7 +322,7 @@ await runSectionAsync('Routing & Proxy Validation', async () => {
 // ============================================================
 await runSectionAsync('Observability Stack', async () => {
     const up = await runObservabilityStackSection({
-        datadogUnifiedNode, prometheusNode, dockerExecAsync, settled, safeParse
+        runningContainers, datadogUnifiedNode, prometheusNode, dockerExecAsync, settled, safeParse
     });
     if (!up) allUp = false;
 });
@@ -343,7 +343,7 @@ runSection('Datadog Integration Status', () => {
 // ============================================================
 runSection('MCP Server Metrics', () => {
     const up = runMcpMetricsSection({
-        dockerExec, datadogUnifiedNode, execCommand, dockerCmd, statSync: fs.statSync, ddStatus
+        runningContainers, dockerExec, datadogUnifiedNode, execCommand, dockerCmd, statSync: fs.statSync, ddStatus
     });
     if (!up) allUp = false;
 });

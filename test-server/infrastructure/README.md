@@ -30,8 +30,8 @@ docker compose up -d
 | **Cluster Healer** | `cluster-healer` | Internal sidecar | `mysql:9.7.1` |
 | **MySQL Router** | `mysql-router` | `6446` (RW), `6447` (RO), `6448` (XRO), `8443` | `container-registry.oracle.com/mysql/community-router:9.7.1` |
 | **ProxySQL** | `proxysql` | `6032` (Admin), `6033` (Data) | `proxysql/proxysql:3.0.12` |
-| **Redis** | `redis-server` | `6379` | `redis:8.10.3` |
-| **Dozzle (Log Viewer)** | `dozzle` | `http://localhost:8080/` (`dozzle-data:/data`) | `amir20/dozzle:v11.4.3` |
+| **Redis** | `redis-server` | `6379` | `redis:8.12.0` |
+| **Dozzle (Log Viewer)** | `dozzle` | `http://localhost:8080/` (`dozzle-data:/data`) | `amir20/dozzle:v11.5.0` |
 | **Adminer (DB UI)** | `adminer` | `http://localhost:8081/` (System: `MySQL`, Server: `mysql-node1`, User: `root`, Pass: `root`) | `adminer:5.5.1` |
 | **Prometheus** | `prometheus` | `9090` | `prom/prometheus:v3.16.0` |
 | **MySQL MCP Exporter** | `mysql-mcp-exporter` | `3000` | `mysql-mcp-exporter:1.0.0` (`../..`) |
@@ -39,14 +39,14 @@ docker compose up -d
 | **Loki** | `loki` | `3100` | `grafana/loki:3.7.10` |
 | **Grafana Alloy** | `alloy` | `12345` (internal HTTP) | `grafana/alloy:v1.22.0` |
 | **Grafana** | `grafana` | `3001` | `grafana/grafana:13.3.1` |
-| **Datadog Agent** | `datadog-unified`| `8125/udp, 4318` | `gcr.io/datadoghq/agent:7.85.5` |
+| **Datadog Agent** | `datadog-unified`| `8125/udp, 4318` | `gcr.io/datadoghq/agent:7.86.0` |
 
 > **Version Pinning:** All images use explicit version tags defined in [`docker-compose.yml`](docker-compose.yml). See that file for current versions.
 > **Resilience:** All containers are configured with `restart: unless-stopped` to gracefully survive host laptop reboots without manual intervention.
 
-- **Datadog Dashboards**: [AI Efficiency](https://app.datadoghq.com/dashboard/q48-mq9-3i7) | [Token & Tool Metrics](https://app.datadoghq.com/dashboard/qwe-2un-us8) | [MySQL](https://app.datadoghq.com/dashboard/4w2-tdx-wf7) | [Redis](https://app.datadoghq.com/dashboard/khx-zry-d49) | [Host Map](https://app.datadoghq.com/infrastructure/map)
-  *(Note: Backups of custom Datadog dashboards like AI Efficiency (tracking `mysql-mcp` cache, connection pools, and error rates) and Token & Tool Metrics (tracking `MySQL-MCP Audit Log`) are stored as JSON files in `../../examples/dashboards/`. When syncing with `pup`, some fields like `anomaly_detection` and `legend` are stripped from list streams).*
-- **Grafana Dashboards**: Access the **MySQL-MCP Logs (Loki)** dashboard via Grafana at `http://localhost:3001` to view `mcp-audit.jsonl` logs aggregated by **Grafana Alloy** (replaces EOL Promtail; `agent-issues.jsonl` and `exporter-audit.jsonl` are ingested by Datadog via `mysql_mcp_logs.d`).
+- **Datadog Dashboards**: [AI Efficiency](https://app.datadoghq.com/dashboard/q48-mq9-3i7) | [Tool Performance](https://app.datadoghq.com/dashboard/qwe-2un-us8) | [Infrastructure](https://app.datadoghq.com/dashboard/hb6-7ex-vq7) | [Logs](https://app.datadoghq.com/dashboard/h3a-dp2-4re) | [MySQL](https://app.datadoghq.com/dashboard/4w2-tdx-wf7) | [Redis](https://app.datadoghq.com/dashboard/khx-zry-d49) | [Host Map](https://app.datadoghq.com/infrastructure/map)
+  *(Note: Backups of custom Datadog dashboards like AI Efficiency (AI token usage & cost), Tool Performance (calls, errors, latency, and connection pool), Infrastructure (Router/ProxySQL/Node.js), and Logs (MySQL-MCP Audit & Error Logs) are stored as JSON files in `../../examples/dashboards/`. When syncing with `pup`, fields like `anomaly_detection` and `legend` are normalized).*
+- **Grafana Dashboards**: Access the **MySQL-MCP Logs (Loki)** dashboard via Grafana at `http://localhost:3001` (`mem_limit: 512m`) to view `mcp-audit.jsonl` logs aggregated by **Grafana Alloy** (`tail_from_end = true` + `file_watch` `1s`–`5s` over WSL2 `9p`, pushing to **Loki** `512m` / `GOMEMLIMIT=400MiB`; `agent-issues.jsonl` and `mcp-audit.jsonl` are ingested by Datadog via `mysql_mcp_logs.d`, and `mysql-mcp-exporter` sets `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1`).
 
 ## 3. Datadog Agent
 

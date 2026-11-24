@@ -10,12 +10,12 @@ This template provides a full Enterprise HA MySQL cluster (3 nodes). It includes
 - **3x MySQL 9.7 Nodes + Async Replica + `cluster-healer` (`mysql:9.7.1`):** Group Replication (InnoDB Cluster) with automatic outage recovery and an async read replica (`:3310`).
 - **MySQL Router (`community-router:9.7.1`) & Telemetry Sidecar (`oven/bun:1.4.5-alpine`):** Routes traffic (`6446`/`6447`/`6448`) while `mysql-router-telemetry` polls Router REST (`:8443`) and pushes OTLP metrics to `:4318`.
 - **ProxySQL (`proxysql/proxysql:3.0.12`):** Connection pooling and query routing/caching (`6032`/`6033`).
-- **Redis (`redis:7.4.12`):** Distributed rate-limiting (`6379`).
-- **`mysql-mcp-exporter` (`:3000`):** Dedicated Prometheus/OpenMetrics exporter reading `../../logs/mcp-audit.jsonl` via `AUDIT_LOG_PATH`.
-- **Prometheus (`prom/prometheus:v3.16.0`) & Grafana (`grafana/grafana:13.3.1`):** Metrics collection (`:9090`) and auto-provisioned dashboards (`:3001`).
-- **Loki (`grafana/loki:3.7.10`) & Grafana Alloy (`grafana/alloy:v1.22.0`):** Scrapes and aggregates `mcp-audit.jsonl` into Loki (`:3100`).
-- **Dozzle (`amir20/dozzle:v11.4.3`, `dozzle-data:/data`) & Adminer (`adminer:5.5.1`):** Container log viewer (`:8080`) with persistent user/auth volume and database UI (`:8081`).
-- **Datadog Agent (`gcr.io/datadoghq/agent:7.85.5`):** Docker Autodiscovery + eBPF system-probe + OTLP (`:4318`).
+- **Redis (`redis:8.12.0`):** Distributed rate-limiting (`6379`).
+- **`mysql-mcp-exporter` (`:3000`):** Dedicated Prometheus/OpenMetrics exporter reading `../../logs/mcp-audit.jsonl` via `AUDIT_LOG_PATH` (with `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1`).
+- **Prometheus (`prom/prometheus:v3.16.0`) & Grafana (`grafana/grafana:13.3.1`):** Metrics collection (`:9090`) and auto-provisioned dashboards (`:3001`, `mem_limit: 512m`).
+- **Loki (`grafana/loki:3.7.10`, `512m` / `GOMEMLIMIT=400MiB`) & Grafana Alloy (`grafana/alloy:v1.22.0`):** Scrapes and aggregates `mcp-audit.jsonl` (`tail_from_end = true`, `file_watch` `1s`–`5s`) into Loki (`:3100`).
+- **Dozzle (`amir20/dozzle:v11.5.0`, `dozzle-data:/data`) & Adminer (`adminer:5.5.1`):** Container log viewer (`:8080`) with persistent user/auth volume and database UI (`:8081`).
+- **Datadog Agent (`gcr.io/datadoghq/agent:7.86.0`):** Docker Autodiscovery + eBPF system-probe + OTLP (`:4318`).
 
 ## Launch in Seconds
 

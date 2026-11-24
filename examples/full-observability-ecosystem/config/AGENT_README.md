@@ -10,15 +10,15 @@ This directory contains the configuration files and JSON backups for the local t
 
 ## Available Dashboards
 
-### Datadog (`../../dashboards/`)
-- `datadog-ai-efficiency.json`: Deep AI efficiency metrics (tokens, tool usage) and database insights.
-- `datadog-tool-performance.json`: Tool usage and latency metrics.
-- `datadog-infrastructure.json`: Infrastructure telemetry, including the live **MySQL-MCP Audit Log** stream.
+### Datadog (`../../dashboards/` and `config/`)
+- `datadog-ai-efficiency.json`: Deep AI efficiency metrics (tokens, cost, tool usage).
+- `datadog-tool-performance.json`: Core Tool Performance metrics (latencies, cache hits, connection pools, and errors).
+- `datadog-infrastructure.json`: Infrastructure telemetry (MySQL Router, ProxySQL, Node.js runtime, and InnoDB Cluster health).
 - `datadog-mysql.json`: MySQL cluster health, queries, and replication status.
 - `datadog-redis.json`: Redis rate-limiting, cache hits, memory usage, and command rates.
-- `datadog-logs.json`: Aggregates live MySQL-MCP audit logs and general container streams.
+- `datadog-logs.json`: Aggregates live MySQL-MCP audit/error logs (`source:mysql_mcp log_type:mcp_audit`) and container log streams.
 - `lib-agent-exec.json`: Observability for Antigravity's agent execution wrapper (lib-agent-exec).
-- `datadog-dashboard.json`: General dashboard metrics.
+- `datadog-dashboard.json`: ProxySQL overview dashboard metrics.
 
 ### Grafana (`config/grafana/dashboards/`)
 - `grafana-ai-dashboard.json`: Local Grafana equivalent of the AI dashboard (`MySQL-MCP AI Efficiency`).
@@ -26,4 +26,4 @@ This directory contains the configuration files and JSON backups for the local t
 - `grafana-logs.json`: Grafana Alloy/Loki log aggregation view (`MySQL-MCP Logs (Loki)`).
 
 ## Integration Configs
-The `datadog-integration-configs/` folder contains host system check defaults plus `mysql.d`, `mysql_mcp_logs.d`, `openmetrics.d`, `tcp_check.d`, `container.d`, and `docker.d` (containerized services like MySQL, ProxySQL, Redis, MySQL Router, and `mysql-mcp-exporter` use Docker Autodiscovery labels in `docker-compose.yml`).
+The `datadog-integration-configs/` folder contains host system check defaults plus `mysql.d`, `mysql_mcp_logs.d`, `tcp_check.d`, `container.d`, and `docker.d` (containerized services like MySQL, ProxySQL, Redis, MySQL Router, and `mysql-mcp-exporter` use Docker Autodiscovery labels in `docker-compose.yml`).

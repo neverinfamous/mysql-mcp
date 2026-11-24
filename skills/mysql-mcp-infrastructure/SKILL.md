@@ -79,13 +79,22 @@ When generating, modifying, or troubleshooting Docker Compose files or orchestra
 - **Resource Limits**: Always define a `mem_limit`. Ensure MySQL nodes have sufficient container headroom above their configured `innodb_buffer_pool_size`.
 - **Logging**: Enforce the `json-file` driver with rotation (`max-size`, `max-file`).
 - **Observability Constraints**:
-  - Enforce the `AUDIT_LOG_PATH` environment variable for audit-metrics standards.
-  - Database-tier proxies (`mysql-router`, `proxysql`) that handle active connections MUST use `stop_grace_period: 30s` to prevent in-flight query failures during restarts.
-  - Datadog integration MUST include `DD_EXTRA_PERFORMANCE_METRICS: false`.
-  - **Duplicate Autodiscovery**: STRICTLY FORBIDDEN to mix static `conf.d/<check>.d/conf.yaml` configurations with Docker Compose `com.datadoghq.ad.*` labels. Use labels exclusively for containerized services.
+  - Enforce `AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl` (separate from exporter `--audit-log /var/log/mysql-mcp/exporter-audit.jsonl`) and `--audit-reads` for audit-metrics parity.
+  - Configure `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1` on `mysql-mcp-exporter`, target the stable service-name OpenMetrics endpoint (`http://mysql-mcp-exporter:3000/metrics`, never `%%host%%`), set `timeout: 10`, and include `["mysql_mcp*", "gen_ai*", "nodejs*"]` in Datadog AD `metrics` globs.
+  - Database-tier proxies (`mysql-router`, `proxysql`) and Grafana/Loki/Alloy MUST use `stop_grace_period: 30s` (`15s` for stateless Dozzle/Adminer); `grafana` requires `mem_limit: 512m` (with `start_period: 120s`), and Loki `3.7+` requires `mem_limit: 512m`, `GOMEMLIMIT=400MiB`, and `healthcheck: { disable: true }` (distroless).
+  - On WSL2 `9p` bind mounts, Grafana Alloy `loki.source.file` MUST scope strictly to `mcp-audit.jsonl` (no `*` wildcards) with `sync_period = "10s"`, `tail_from_end = true`, and `file_watch { min_poll_frequency = "1s" max_poll_frequency = "5s" }`.
+  - Datadog Agent MUST set `DD_EXTRA_PERFORMANCE_METRICS=false`, `mem_limit: 1536m`, `pid: host`, `cgroup: host` (never `cgroupns_mode: host`), and anchored `DD_CONTAINER_EXCLUDE` to isolate co-located satellite stacks.
+  - **Duplicate Autodiscovery**: STRICTLY FORBIDDEN to mix static `conf.d/<check>.d/conf.yaml` configurations with Docker Compose `com.datadoghq.ad.*` labels for the same check. Use labels exclusively for containerized services.
 - **WSL Context**: 
   - Scripts executed within WSL MUST use dynamic discovery (e.g., `docker compose config --services`) and MUST use `docker exec` (no host binary coupling).
   - Datadog Agent containers running in WSL MUST include `pid: host` for accurate process collection. Compose v5+ rejects `cgroupns_mode: host`; use `cgroup: host` in Compose YAML or set `"default-cgroupns-mode": "host"` in `/etc/docker/daemon.json` instead.
   - All `reported_hostname` values for Datadog should use a consistent project hostname convention (e.g., `mysql-mcp-wsl2` or `project-wsl2`).
 - **Strict Tags**: All images must use explicit version tags. Never use `latest`.
 - **Exit Codes**: Orchestration scripts must explicitly `process.exit(1)` on failure to break CI/CD pipelines immediately.
+
+## 4. Related Skills
+
+- **`datadog`** & **`opentelemetry`**: OpenMetrics v2 scraping, `pup` CLI telemetry checks, OTLP `:4318` sidecar semantics, and Datadog container hardening.
+- **`mysql-router`**, **`mysqlsh`**, & **`proxysql`**: InnoDB Cluster AdminAPI (`cluster-healer`), Router REST `:8443` / `connection_sharing`, and ProxySQL `:6032`/`:6033` read-only config mounts.
+- **`docker`** & **`wsl`**: Compose v5 schema compliance (`cgroup: host`), BuildKit builds, and WSL2 `9p`/loopback networking.
+- **Workflow counterparts**: `observability-audit` and `docker-db-ecosystem`.

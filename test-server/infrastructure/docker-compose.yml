@@ -28,8 +28,7 @@ services:
     volumes:
       - mysql-node1-data-v4:/var/lib/mysql
       - ./config/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-      - ../../../mysql-mcp:/workspace/mysql-mcp
-      - ../../../adamic/.agents/scratch:/workspace/scratch
+      - ../..:/workspace/mysql-mcp
     stop_grace_period: 30s
     mem_limit: 1536m
     logging:
@@ -77,8 +76,7 @@ services:
       --sql-generate-invisible-primary-key=ON
     volumes:
       - mysql-node2-data-v4:/var/lib/mysql
-      - ../../../mysql-mcp:/workspace/mysql-mcp
-      - ../../../adamic/.agents/scratch:/workspace/scratch
+      - ../..:/workspace/mysql-mcp
     stop_grace_period: 30s
     mem_limit: 1536m
     logging:
@@ -126,8 +124,7 @@ services:
       --sql-generate-invisible-primary-key=ON
     volumes:
       - mysql-node3-data-v4:/var/lib/mysql
-      - ../../../mysql-mcp:/workspace/mysql-mcp
-      - ../../../adamic/.agents/scratch:/workspace/scratch
+      - ../..:/workspace/mysql-mcp
     stop_grace_period: 30s
     mem_limit: 1536m
     logging:
@@ -175,8 +172,7 @@ services:
       --sql-generate-invisible-primary-key=ON
     volumes:
       - mysql-async-replica-data-v4:/var/lib/mysql
-      - ../../../mysql-mcp:/workspace/mysql-mcp
-      - ../../../adamic/.agents/scratch:/workspace/scratch
+      - ../..:/workspace/mysql-mcp
     stop_grace_period: 30s
     mem_limit: 1536m
     logging:
@@ -367,7 +363,7 @@ services:
   # ==========================================
   mysql-mcp-exporter:
     build:
-      context: ../../../mysql-mcp
+      context: ../..
       dockerfile: Dockerfile
     image: mysql-mcp-exporter:1.0.0
     container_name: mysql-mcp-exporter
@@ -527,7 +523,7 @@ services:
       - ./config/grafana/provisioning:/etc/grafana/provisioning
       - ./config/grafana/dashboards:/var/lib/grafana/dashboards
     stop_grace_period: 30s
-    mem_limit: 384m
+    mem_limit: 512m
     logging:
       driver: json-file
       options:
@@ -624,6 +620,7 @@ services:
       # Logs
       - DD_LOGS_ENABLED=true
       - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true
+      - DD_CONTAINER_EXCLUDE=name:^mj-.*
       # Process monitoring
       - DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED=true
       - DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED=true

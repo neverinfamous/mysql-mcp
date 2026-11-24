@@ -268,6 +268,7 @@ services:
     stdin_open: true
     environment:
       - ALLOWED_IO_ROOTS=/var/log/mysql-mcp
+      - ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1
       - DB_ENCRYPTION_KEY=${DB_ENCRYPTION_KEY:-<your_secure_encryption_key>}
       - AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
@@ -290,7 +291,7 @@ services:
     labels:
       com.datadoghq.ad.check_names: '["openmetrics"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"openmetrics_endpoint": "http://%%host%%:3000/metrics", "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*"], "max_returned_metrics": 10000, "send_monotonic_counter": true, "timeout": 10, "min_collection_interval": 15, "reported_hostname": "adamic-wsl2", "tags": ["service:mysql_mcp", "env:development"]}]'
+      com.datadoghq.ad.instances: '[{"openmetrics_endpoint": "http://mysql-mcp-exporter:3000/metrics", "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*", "nodejs*"], "max_returned_metrics": 10000, "send_monotonic_counter": true, "timeout": 10, "min_collection_interval": 15, "reported_hostname": "adamic-wsl2", "tags": ["service:mysql_mcp", "env:development"]}]'
       com.datadoghq.ad.logs: '[{"source":"mysql_mcp","service":"mysql-mcp-exporter"}]'
 
 volumes:

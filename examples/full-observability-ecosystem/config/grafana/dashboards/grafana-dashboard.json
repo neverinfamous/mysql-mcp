@@ -356,7 +356,7 @@
             "type": "prometheus",
             "uid": "prometheus_datasource"
           },
-          "expr": "sum(rate(mysql_mcp_tool_errors_total{tool=~\"$tool\"}[1m])) by (tool)",
+          "expr": "sum(rate(mysql_mcp_tool_errors_total{tool=~\"$tool\",error_type!=\"historical\"}[1m])) by (tool)",
           "legendFormat": "{{tool}}",
           "refId": "A"
         }
@@ -603,7 +603,7 @@
             "type": "prometheus",
             "uid": "prometheus_datasource"
           },
-          "expr": "mysql_mcp_gen_ai_usage_prompt_tokens_per_call{tool=~\"$tool\"}",
+          "expr": "gen_ai_usage_prompt_tokens_per_call{tool=~\"$tool\"}",
           "legendFormat": "{{tool}}",
           "refId": "A"
         }
@@ -861,7 +861,7 @@
             "type": "prometheus",
             "uid": "prometheus_datasource"
           },
-          "expr": "(sum(mysql_mcp_tool_errors_total{tool=~\"$tool\"}) by (tool) / sum(mysql_mcp_tool_calls_total{tool=~\"$tool\"}) by (tool)) * 100",
+          "expr": "(sum(mysql_mcp_tool_errors_total{tool=~\"$tool\",error_type!=\"historical\"}) by (tool) / sum(mysql_mcp_tool_calls_total{tool=~\"$tool\"}) by (tool)) * 100",
           "legendFormat": "{{tool}}",
           "refId": "A"
         }
@@ -1066,7 +1066,7 @@
             "type": "prometheus",
             "uid": "prometheus_datasource"
           },
-          "expr": "sum(mysql_mcp_tool_errors_total)",
+          "expr": "sum(mysql_mcp_tool_errors_total{error_type!=\"historical\"})",
           "legendFormat": "Total Errors",
           "refId": "A"
         }

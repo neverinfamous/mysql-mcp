@@ -35,7 +35,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: [ "CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot" ]
+      test: [ "CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD:-root} 2>/dev/null || exit 1" ]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -76,7 +76,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: [ "CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot" ]
+      test: [ "CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD:-root} 2>/dev/null || exit 1" ]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -117,7 +117,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: [ "CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot" ]
+      test: [ "CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD:-root} 2>/dev/null || exit 1" ]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -158,7 +158,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: [ "CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot" ]
+      test: [ "CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$${MYSQL_ROOT_PASSWORD:-root} 2>/dev/null || exit 1" ]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -234,7 +234,7 @@ services:
       com.datadoghq.ad.init_configs: '[{}]'
       com.datadoghq.ad.instances: '[{"name": "mysql_router_rest_api", "url":
         "https://%%host%%:8443/api/20190715/router/status", "username":
-        "rest_api", "password": "router_api", "reported_hostname": "adamic-wsl2", "skip_cert_verify": true}]'
+        "rest_api", "password": "router_api", "reported_hostname": "adamic-wsl2", "skip_cert_verify": true, "tags": ["service:mysql-router", "component:rest_api"]}]'
       com.datadoghq.ad.logs: '[{"source":"mysqlrouter","service":"mysql-router"}]'
     healthcheck:
       test: ["CMD-SHELL", "curl -k -u rest_api:router_api -s https://127.0.0.1:8443/api/20190715/router/status > /dev/null || exit 1"]
@@ -279,7 +279,7 @@ services:
       retries: 10
 
   redis-server:
-    image: redis:7.4.12
+    image: redis:8.12.0
     container_name: redis-server
     restart: unless-stopped
     ports:
@@ -329,6 +329,7 @@ services:
       --audit-reads --mysql mysql://root:${MYSQL_ROOT_PASSWORD:-root}@mysql-router:6446/testdb
     environment:
       - ALLOWED_IO_ROOTS=/var/log/mysql-mcp
+      - ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1
       - DB_ENCRYPTION_KEY=${DB_ENCRYPTION_KEY:-<your_secure_encryption_key>}
       - AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
@@ -354,7 +355,7 @@ services:
       tags.datadoghq.com/version: 1.0.0
       com.datadoghq.ad.check_names: '["openmetrics"]'
       com.datadoghq.ad.init_configs: '[{}]'
-      com.datadoghq.ad.instances: '[{"openmetrics_endpoint": "http://%%host%%:3000/metrics", "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*"], "max_returned_metrics": 10000, "send_monotonic_counter": true, "timeout": 10, "min_collection_interval": 15, "reported_hostname": "adamic-wsl2", "tags": ["service:mysql_mcp", "env:development"]}]'
+      com.datadoghq.ad.instances: '[{"openmetrics_endpoint": "http://mysql-mcp-exporter:3000/metrics", "namespace": "mysql_mcp", "metrics": ["mysql_mcp*", "gen_ai*", "nodejs*"], "max_returned_metrics": 10000, "send_monotonic_counter": true, "timeout": 10, "min_collection_interval": 15, "reported_hostname": "adamic-wsl2", "tags": ["service:mysql_mcp", "env:development"]}]'
       com.datadoghq.ad.logs: '[{"source":"mysql_mcp","service":"mysql-mcp-exporter"}]'
 
   mysql-router-telemetry:
@@ -390,6 +391,7 @@ services:
       timeout: 5s
       retries: 3
     labels:
+      com.datadoghq.ad.check_names: '[]'
       com.datadoghq.ad.logs: '[{"source":"bun","service":"mysql-router-telemetry"}]'
 
   dozzle:
@@ -466,8 +468,8 @@ services:
     volumes:
       - ./config/grafana/provisioning:/etc/grafana/provisioning
       - ./config/grafana/dashboards:/var/lib/grafana/dashboards
-    stop_grace_period: 15s
-    mem_limit: 384m
+    stop_grace_period: 30s
+    mem_limit: 512m
     logging:
       driver: json-file
       options:
@@ -477,7 +479,8 @@ services:
       test: [ "CMD", "curl", "-s", "--fail", "http://localhost:3000/api/health" ]
       interval: 15s
       timeout: 5s
-      retries: 3
+      retries: 5
+      start_period: 120s
 
   loki:
     image: grafana/loki:3.7.10
@@ -486,8 +489,10 @@ services:
     ports:
       - "3100:3100"
     command: -config.file=/etc/loki/local-config.yaml
+    environment:
+      - GOMEMLIMIT=400MiB
     stop_grace_period: 30s
-    mem_limit: 256m
+    mem_limit: 512m
     logging:
       driver: json-file
       options:
@@ -503,6 +508,8 @@ services:
     image: grafana/alloy:v1.22.0
     container_name: alloy
     restart: unless-stopped
+    ports:
+      - "12345:12345"
     volumes:
       - ./config/alloy/alloy-config.alloy:/etc/alloy/config.alloy:ro
       - ../../logs:/var/log/mysql-mcp:ro
@@ -523,7 +530,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 40s
 
   datadog-unified:
     image: gcr.io/datadoghq/agent:7.86.0
@@ -560,8 +567,6 @@ services:
       # Process monitoring
       - DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED=true
       - DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED=true
-      # Container monitoring
-      - DD_CONTAINER_EXCLUDE=name:datadog-unified
       # System probe (eBPF network performance monitoring)
       - DD_SYSTEM_PROBE_ENABLED=true
       # APM tracing

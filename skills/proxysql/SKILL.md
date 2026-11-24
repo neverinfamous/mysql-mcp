@@ -176,4 +176,5 @@ PROXYSQL_PASSWORD=<your-admin-password>
 ```
 
 - **Docker Conventions:** Local test stacks (e.g., `mysql-mcp`) run `proxysql/proxysql:3.0.12` with `--idle-threads` and mount `proxysql.cnf` read-only (`:ro`) so runtime saves do not mutate host config files. Sidecar pods minimize hop latency (`localhost:6033` for MySQL, `localhost:6133` for PostgreSQL); centralized deployments simplify pool sharing.
+- **Observability & Ecosystem Integration:** See `datadog` for Docker AD `proxysql` check setup (port `6032`, `radmin`, `additional_metrics`), using `"group": "*"` on `check_status` widgets (since `%%host%%` resolves to the container IP rather than `localhost`), and expected `1064`/`1539` test-suite logs; see `mysql-mcp-infrastructure`, `mysql-router`, and `mysqlsh` for InnoDB Cluster topology and `stop_grace_period: 30s` shutdown rules.
 - **Tuning:** Size `mysql-threads` to CPU cores, tune `mysql-connect_timeout_server` / `mysql-connection_max_age_ms` using query digest telemetry, enable MySQL `zstd` compression (3.0.7+) for WAN/heavy payloads, and keep regex rules minimal.

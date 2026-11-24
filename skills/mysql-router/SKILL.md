@@ -93,6 +93,11 @@ MYSQL_ROUTER_PASSWORD=your_password
 MYSQL_ROUTER_INSECURE=true  # For self-signed certs
 ```
 
+**Observability & Ecosystem Integration:**
+- **Datadog (`datadog`)**: Monitor `:8443/api/20190715/router/status` via Docker AD `http_check` (`skip_cert_verify: true`, `reported_hostname`) and ports `6446`/`6447` via `tcp_check`. Expected TCP liveness disconnects appear as `classic::loop() processor failed: Bad message (generic:74)`.
+- **OpenTelemetry (`opentelemetry`)**: When polling `/routes/{name}/connections` (`bytesToServer` / `bytesFromServer`) for an OTLP sidecar, emit active open-connection byte totals as **`gauge`** (not cumulative monotonic `sum`, which decreases when connections close).
+- **Cluster Orchestration (`mysql-mcp-infrastructure`, `mysqlsh`)**: Use `stop_grace_period: 30s`, `depends_on` `cluster-healer` (`service_healthy`), and `bootstrap_ro.connection_sharing=1`.
+
 ### 1.5 TLS/SSL
 
 Router handles two distinct encrypted segments:
@@ -120,7 +125,7 @@ server_ssl_verify = TRUE
 
 ### 1.7 Docker Deployment
 
-- **Official Image**: `container-registry.oracle.com/mysql/community-router:8.4`
+- **Official Image**: `container-registry.oracle.com/mysql/community-router:8.4` (or `9.7.1` to match MySQL 9.x InnoDB Cluster stacks)
 - **Env-Driven Bootstrap**: Use `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`.
 - **Persistence**: Mount `/etc/mysqlrouter` as a volume to persist bootstrapped configuration across restarts.
 - **Ordering**: In `docker-compose`, use `depends_on` with health checks to ensure Router waits for InnoDB Cluster health before bootstrapping.
@@ -136,3 +141,7 @@ server_ssl_verify = TRUE
 
 > [!IMPORTANT]
 > Applications **MUST** handle disconnects and retry connection establishment during failover. Router does **NOT** replay in-flight queries that fail mid-failover.
+
+### 1.9 Related Skills
+
+`mysqlsh` (AdminAPI cluster bootstrap), `proxysql` (upstream multiplexing & admin pooling), `mysql-mcp-infrastructure` (Docker test topology), `datadog`, and `opentelemetry`.

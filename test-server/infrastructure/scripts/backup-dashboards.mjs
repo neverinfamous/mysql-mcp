@@ -23,7 +23,8 @@ const dashboards = [
 const targetDirs = [
     join(ecosystemRoot, 'config'),
     join(mysqlMcpRoot, 'test-server', 'infrastructure', 'config'),
-    join(mysqlMcpRoot, 'examples', 'dashboards')
+    join(mysqlMcpRoot, 'examples', 'dashboards'),
+    join(mysqlMcpRoot, 'examples', 'full-observability-ecosystem', 'config')
 ];
 
 const adamicChanged = [];

@@ -4,14 +4,7 @@
   "notify_list": null,
   "pause_auto_refresh": null,
   "reflow_type": null,
-  "template_variables": [
-    {
-      "available_values": [],
-      "default": "*",
-      "name": "tool",
-      "prefix": "tool"
-    }
-  ],
+  "template_variables": [],
   "title": "datadog-logs.json",
   "widgets": [
     {
@@ -89,7 +82,7 @@
     },
     {
       "definition": {
-        "description": "Note: The Error Logs widget only displays audited errors (Writes/Admin) unless the server is started with theÃ‚Â `--audit-reads`Ã‚Â flag.\"",
+        "description": "Note: The Error Logs widget only displays audited errors (Writes/Admin) unless the server is started with the `--audit-reads` flag.",
         "requests": [
           {
             "columns": [

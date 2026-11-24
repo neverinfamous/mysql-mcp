@@ -81,9 +81,6 @@ function appendLatencyAndTokenRateMetrics(
   lines: string[],
   tools: Map<string, ToolMetric>,
 ): void {
-  lines.push("# HELP mysql_mcp_db_query_latency_ms_p95 P95 DB Query Latency (ms)");
-  lines.push("# TYPE mysql_mcp_db_query_latency_ms_p95 gauge");
-
   lines.push("# HELP mysql_mcp_tool_latency_ms_p50 P50 Latency (ms)");
   lines.push("# TYPE mysql_mcp_tool_latency_ms_p50 gauge");
   for (const [name, metric] of tools.entries()) {
