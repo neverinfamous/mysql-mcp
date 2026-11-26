@@ -25,6 +25,7 @@
     "check": "pnpm run lint && pnpm run typecheck && pnpm run build && pnpm run test:coverage && pnpm run test:e2e && pnpm run test:badges",
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
     "generate:instructions": "tsx scripts/generate-server-instructions.ts",
+    "generate:code-map": "tsx scripts/update-code-map.ts",
     "generate:tests": "bun test-server/scripts/generate-tests.ts",
     "heal:cluster": "bun test-server/infrastructure/scripts/heal-cluster.ts",
     "bench": "vitest bench --run",
