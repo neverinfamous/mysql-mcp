@@ -83,7 +83,7 @@ If available in your workspace customization roots, load these skills (via slash
 ```text
 mysql-mcp/
 ├── .github/ (13 files)                     # GitHub Actions CI, Docker, CodeQL, and Dependabot workflows
-├── examples/ (61 files)                    # Observability, deployment, and client configuration examples
+├── examples/ (58 files)                    # Observability, deployment, and client configuration examples
 ├── releases/ (18 files)                    # Release notes archive
 ├── scripts/                                # Verification, generation, and smoke test scripts
 │   ├── lib/ (1 file)                       # Annotation audit rules and allowlists for test-tool-annotations.mjs
@@ -97,6 +97,7 @@ mysql-mcp/
 │   ├── test-subscriptions-sdk.mjs          # Resource subscription SDK verification script
 │   ├── test-tool-annotations.mjs           # Tool annotation policy verification script
 │   ├── test-zod-errors.mjs                 # Zod structured error formatting check
+│   ├── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
 │   └── verify-schemas.mjs                  # JSON schema & Zod contract verification script
 ├── skills/ (90 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
@@ -120,7 +121,7 @@ mysql-mcp/
 │   ├── index.ts                            # Programmatic library and server entrypoint
 │   └── version.ts                          # Runtime package.json version loader
 ├── test-server/                            # Deterministic testing matrices, infrastructure, and code maps
-│   ├── infrastructure/ (55 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
+│   ├── infrastructure/ (54 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
 │   ├── scripts/ (16 files)                 # Manifest-driven test generation and DB reset scripts
 │   ├── test-advanced/ (6 files)            # Deterministic second-pass Code Mode stress tests
 │   ├── test-tool-groups/ (151 files)       # Direct tool-group deterministic checklists
