@@ -1,0 +1,33 @@
+# mysql-mcp Agent Skills
+
+This directory contains AI agent skills (`agentskills.io`) for operating `mysql-mcp` and its MySQL ecosystem safely. The files are distributed with the repository for you to copy into your agent; `mysql-mcp` prompts (for example `mysql_setup_observability`) reference them by relative path, overridable with `MYSQL_SKILL_PATH`, `MYSQL_DD_SKILL_PATH`, `MYSQL_OTEL_SKILL_PATH`, and `MYSQL_INFRA_SKILL_PATH`. The server does not currently serve them over the MCP skills protocol.
+
+## Available Skills
+
+| Skill | Description |
+| --- | --- |
+| **`mysql-mcp`** | Server guidelines: tool filtering, Code Mode (`mysql_execute_code`), instructions, infrastructure and observability pointers. |
+| **`mysql-mcp-infrastructure`** | Recreating and verifying the local database test ecosystem, observability Compose templates, and examples. |
+| **`mysql`** | MySQL/MariaDB production rules: parameterized queries, connection pooling, strict schema configuration. |
+| **`mysql-router`** | MySQL Router routing and InnoDB Cluster integration standards. |
+| **`mysqlsh`** | MySQL Shell AdminAPI, dump/load utilities, and scripting automation. |
+| **`proxysql`** | ProxySQL hostgroups, query routing, multiplexing, and firewall configuration. |
+| **`opentelemetry`** | OpenTelemetry OTLP traces/metrics/logs, `gen_ai.*` conventions, and Prometheus `/metrics` hygiene. |
+| **`datadog`** | Datadog `pup` CLI, OpenMetrics v2 scraping, dashboards, and containerized Agent hardening (upstream MIT-licensed `dd-*` sub-skills; see `datadog/LICENSE`). |
+
+## Installation
+
+Copy the desired skill folders into your AI assistant's skills directory (Antigravity, Cursor, Claude Code, etc.):
+
+```bash
+cp -r skills/mysql-mcp <your-agent-skills-directory>/
+cp -r skills/mysql <your-agent-skills-directory>/
+```
+
+```powershell
+Copy-Item -Recurse skills/mysql-mcp <your-agent-skills-directory>/
+Copy-Item -Recurse skills/mysql <your-agent-skills-directory>/
+```
+
+> [!NOTE]
+> These skills are mirrored from a central source. Local edits may be overwritten on the next sync; propose changes upstream instead.

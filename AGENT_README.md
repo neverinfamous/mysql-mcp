@@ -99,7 +99,7 @@ mysql-mcp/
 │   ├── test-zod-errors.mjs                 # Zod structured error formatting check
 │   ├── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
 │   └── verify-schemas.mjs                  # JSON schema & Zod contract verification script
-├── skills/ (73 files)                      # Bundled SEP-2640 MySQL agent skills and references
+├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
 │   ├── __tests__/ (15 files)               # Co-located adapter, CLI, and core unit tests
 │   ├── adapters/ (436 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
