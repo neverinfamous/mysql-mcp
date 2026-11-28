@@ -36,9 +36,9 @@ docker compose up -d
 | **Prometheus** | `prometheus` | `9090` | `prom/prometheus:v3.16.0` |
 | **MySQL MCP Exporter** | `mysql-mcp-exporter` | `3000` | `mysql-mcp-exporter:1.0.0` (`../..`) |
 | **MySQL Router Telemetry** | `mysql-router-telemetry` | OTLP -> `:4318` (network-internal) | `oven/bun:1.4.5-alpine` |
-| **Loki** | `loki` | `3100` | `grafana/loki:3.7.10` |
+| **Loki** | `loki` | `3100` | `grafana/loki:3.7.11` |
 | **Grafana Alloy** | `alloy` | `12345` (internal HTTP) | `grafana/alloy:v1.22.0` |
-| **Grafana** | `grafana` | `3001` | `grafana/grafana:13.3.1` |
+| **Grafana** | `grafana` | `3001` | `grafana/grafana:13.3.2` |
 | **Datadog Agent** | `datadog-unified`| `8125/udp, 4318` | `gcr.io/datadoghq/agent:7.86.0` |
 
 > **Version Pinning:** All images use explicit version tags defined in [`docker-compose.yml`](docker-compose.yml). See that file for current versions.
