@@ -90,6 +90,8 @@ RUN apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/m
 
 # Copy built application from builder with non-root ownership (avoids overlayfs copy-up of node_modules)
 COPY --from=builder --chown=app:app /app/dist ./dist
+# Bundled SEP-2640 agent skills served over MCP (resolved as ../skills from dist/)
+COPY --chown=app:app skills ./skills
 RUN chown app:app /app
 
 # Switch to non-root user

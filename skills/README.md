@@ -1,6 +1,6 @@
 # mysql-mcp Agent Skills
 
-This directory contains AI agent skills (`agentskills.io`) for operating `mysql-mcp` and its MySQL ecosystem safely. The files are distributed with the repository for you to copy into your agent; `mysql-mcp` prompts (for example `mysql_setup_observability`) reference them by relative path, overridable with `MYSQL_SKILL_PATH`, `MYSQL_DD_SKILL_PATH`, `MYSQL_OTEL_SKILL_PATH`, and `MYSQL_INFRA_SKILL_PATH`. The server does not currently serve them over the MCP skills protocol.
+This directory contains AI agent skills (`agentskills.io`) for operating `mysql-mcp` and its MySQL ecosystem safely. The files are distributed with the npm package and Docker image, and `mysql-mcp` serves them read-only over the MCP skills protocol (SEP-2640): clients can call `skills/list` / `skills/get` or read `skill://<name>/SKILL.md` resources (for example `skill://mysql-mcp/SKILL.md`). Over HTTP, skill requests require the same authentication as every other request, plus `read` scope under OAuth. Prompts (for example `mysql_setup_observability`) point models at those `skill://` URIs first, falling back to the relative file paths, overridable with `MYSQL_SKILL_PATH`, `MYSQL_DD_SKILL_PATH`, `MYSQL_OTEL_SKILL_PATH`, and `MYSQL_INFRA_SKILL_PATH`. You can also copy the folders into your agent manually (see below).
 
 ## Available Skills
 

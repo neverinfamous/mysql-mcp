@@ -32,6 +32,8 @@ import { SystemDb } from "../../observability/system-db.js";
 import { cleanupCodeMode } from "../../adapters/mysql/tools/codemode/index.js";
 
 import { applySdkPatch } from "./sdk-patch.js";
+import { loadBundledSkillCatalog } from "./bundled-skills.js";
+import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import { DEFAULT_CONFIG } from "./config.js";
 import {
   registerHelpResources,
@@ -71,6 +73,8 @@ export class McpServer {
   public readonly subscriptionManager: SubscriptionManager;
   private healthInterval: NodeJS.Timeout | null = null;
   private metricsHttpServer: http.Server | null = null;
+  private skillCatalog: SkillCatalog | null = null;
+  private skillsAttached = false;
 
   constructor(config: Partial<McpServerConfig> = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
@@ -252,6 +256,13 @@ export class McpServer {
     }
 
     try {
+      // [INTENT] Serve bundled skills (SEP-2640) before any transport connects.
+      if (!this.skillsAttached) {
+        this.skillCatalog ??= (await loadBundledSkillCatalog()) ?? null;
+        this.skillCatalog?.attach(this.server);
+        this.skillsAttached = true;
+      }
+
       await this.startTransport(this.config.transport);
       this.started = true;
 
@@ -414,6 +425,10 @@ export class McpServer {
 
   getSdkServer(): SdkMcpServer {
     return this.server;
+  }
+
+  getSkillCatalog(): SkillCatalog | null {
+    return this.skillCatalog;
   }
 }
 

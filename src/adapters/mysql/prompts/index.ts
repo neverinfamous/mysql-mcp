@@ -101,8 +101,8 @@ export function getMySQLPrompts(adapter: MySQLAdapter): PromptDefinition[] {
 
 export function getSkillDirective(): string {
   const envPath = process.env["MYSQL_SKILL_PATH"]?.trim();
-  const skillPath = envPath && envPath.length > 0 ? envPath : "skills/mysql-mcp/SKILL.md";
-  return `\n\n> **CRITICAL**: Before proceeding, you MUST read the MySQL production standards skill file located at: \`${skillPath}\`. Adhere strictly to its rules for query safety, connection pooling, and schema configurations.`;
+  const fallbackPath = envPath && envPath.length > 0 ? envPath : "skills/mysql-mcp/SKILL.md";
+  return `\n\n> **CRITICAL**: Before proceeding, you MUST read the MySQL production standards skill by reading the MCP resource \`skill://mysql-mcp/SKILL.md\` (fallback if the resource is unavailable: the file \`${fallbackPath}\`). Adhere strictly to its rules for query safety, connection pooling, and schema configurations.`;
 }
 
 function createQueryBuilderPrompt(): PromptDefinition {

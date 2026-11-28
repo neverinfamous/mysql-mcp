@@ -64,8 +64,30 @@ describe("Prompt Handler Execution", () => {
       const prompt = findPrompt("mysql_query_builder");
       const result = String(await prompt!.handler({ operation: "SELECT", table: "users", description: "test" }, mockContext));
       expect(result).toContain("/custom/skill/path.md");
+      expect(result).toContain("skill://mysql-mcp/SKILL.md");
       expect(result).toContain("CRITICAL");
       delete process.env.MYSQL_SKILL_PATH;
+    });
+
+    it("should prefer skill:// URIs and default fallback paths for observability", async () => {
+      const prompt = findPrompt("mysql_setup_observability");
+      const result = String(await prompt!.handler({}, mockContext));
+      expect(result).toContain("skill://datadog/SKILL.md");
+      expect(result).toContain("skill://opentelemetry/SKILL.md");
+      expect(result).toContain("skill://mysql-mcp-infrastructure/SKILL.md");
+      expect(result).toContain("skills/datadog/SKILL.md");
+    });
+
+    it("should honor MYSQL_DD_SKILL_PATH as the observability fallback", async () => {
+      process.env.MYSQL_DD_SKILL_PATH = "/custom/dd.md";
+      try {
+        const prompt = findPrompt("mysql_setup_observability");
+        const result = String(await prompt!.handler({}, mockContext));
+        expect(result).toContain("/custom/dd.md");
+        expect(result).toContain("skill://datadog/SKILL.md");
+      } finally {
+        delete process.env.MYSQL_DD_SKILL_PATH;
+      }
     });
   });
 

@@ -78,6 +78,8 @@ export function createSessionSdkServer(mcpServer: McpServer): SdkMcpServer {
     adapter.registerPrompts(sessionServer);
   }
 
+  mcpServer.getSkillCatalog()?.attach(sessionServer);
+
   return sessionServer;
 }
 

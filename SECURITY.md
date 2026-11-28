@@ -194,6 +194,7 @@ docker run -i --memory=1g --cpus=1 -v ./data:/app/data:rw -e ALLOWED_IO_ROOTS=/a
 - ✅ **Dependabot** — automated dependency update PRs (weekly for npm and GitHub Actions)
 - ✅ **Secrets scanning** — dedicated workflow for leaked credential detection
 - ✅ **E2E transport parity** — Playwright suite validates streamable and stateless HTTP behavior
+- ✅ **Bundled Agent Skills (`skills/`)** — The npm package ships an explicit `package.json` `files` whitelist of eight skills as static Markdown (plus a few vendored helper scripts under `datadog/agent-observability/`) served read-only over SEP-2640 (`skills/list`, `skills/get`, `skill://` reads). The server never executes skill scripts. Over HTTP, skill requests pass through the same authentication as all other requests and additionally require `read` scope under OAuth. `src/server/mcp-server/__tests__/bundled-skills.test.ts` enforces zero load warnings, the whitelist, and a machine-local-path scan.
 
 ## 🚨 Implement Operational Security Best Practices
 

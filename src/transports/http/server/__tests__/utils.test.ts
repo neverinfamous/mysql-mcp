@@ -92,6 +92,39 @@ describe("HTTP Server Utils", () => {
       } as AuthenticatedContext;
     });
 
+    it("requires read scope for skills/* methods", () => {
+      vi.mocked(hasScope).mockReturnValue(false);
+      vi.mocked(formatOAuthError).mockReturnValue({
+        status: 403,
+        body: { error: "insufficient_scope" },
+      } as ReturnType<typeof formatOAuthError>);
+      for (const method of ["skills/list", "skills/get"]) {
+        expect(checkToolScope({ method }, authContext, mockRes)).toBe(false);
+      }
+      expect(hasScope).toHaveBeenCalledWith(["user"], "read");
+    });
+
+    it("requires read scope for skill:// resource and directory reads but allows other URIs", () => {
+      vi.mocked(hasScope).mockReturnValue(false);
+      vi.mocked(formatOAuthError).mockReturnValue({
+        status: 403,
+        body: { error: "insufficient_scope" },
+      } as ReturnType<typeof formatOAuthError>);
+      const skill = { method: "resources/read", params: { uri: "skill://mysql-mcp/SKILL.md" } };
+      expect(checkToolScope(skill, authContext, mockRes)).toBe(false);
+      const skillDir = { method: "resources/directory/read", params: { uri: "skill://datadog/" } };
+      expect(checkToolScope(skillDir, authContext, mockRes)).toBe(false);
+      const other = { method: "resources/read", params: { uri: "mysql://health" } };
+      expect(checkToolScope(other, authContext, mockRes)).toBe(true);
+      const otherDir = { method: "resources/directory/read", params: { uri: "mysql://health" } };
+      expect(checkToolScope(otherDir, authContext, mockRes)).toBe(true);
+    });
+
+    it("allows skills/* methods when read scope is granted", () => {
+      vi.mocked(hasScope).mockReturnValue(true);
+      expect(checkToolScope({ method: "skills/list" }, authContext, mockRes)).toBe(true);
+    });
+
     it("should return true if body is not a tool call", () => {
       const body = { method: "other/method" };
       expect(checkToolScope(body, authContext, mockRes)).toBe(true);

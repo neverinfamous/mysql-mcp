@@ -113,7 +113,7 @@ mysql-mcp/
 │   ├── observability/ (16 files)           # OpenTelemetry tracing, Prometheus metrics, and exporters
 │   ├── pool/ (2 files)                     # MySQL connection pool management
 │   ├── progress/ (3 files)                 # MCP progress token tracking and notification emitter
-│   ├── server/ (20 files)                  # MCP server initialization and request handlers
+│   ├── server/ (22 files)                  # MCP server initialization and request handlers
 │   ├── transports/ (18 files)              # stdio and Streamable HTTP transports
 │   ├── types/ (9 files)                    # Shared TypeScript interfaces and MCP type definitions
 │   ├── utils/ (19 files)                   # SQL identifier quoting, error formatting, and helpers

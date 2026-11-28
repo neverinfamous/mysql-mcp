@@ -1,0 +1,132 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { describe, it, expect } from "vitest";
+import { McpServer, InMemoryTransport } from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
+import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
+import {
+  resolveBundledSkillsDir,
+  loadBundledSkillCatalog,
+} from "../bundled-skills.js";
+
+const EXPECTED_SKILLS = [
+  "mysql-mcp",
+  "mysql-mcp-infrastructure",
+  "mysql",
+  "mysql-router",
+  "mysqlsh",
+  "proxysql",
+  "opentelemetry",
+  "datadog",
+];
+
+describe("Bundled SEP-2640 Skills over MCP", () => {
+  it("resolves the bundled skills directory containing mysql-mcp/SKILL.md", () => {
+    const dir = resolveBundledSkillsDir();
+    expect(dir).toBeDefined();
+    expect(dir).toMatch(/skills$/);
+  });
+
+  it("degrades gracefully when given a nonexistent skills directory", async () => {
+    const catalog = await loadBundledSkillCatalog("/nonexistent/skills/directory/path");
+    expect(catalog).toBeUndefined();
+  });
+
+  it("loads every bundled skill without warnings", async () => {
+    const dir = resolveBundledSkillsDir();
+    expect(dir).toBeDefined();
+    if (dir === undefined) return;
+    const warnings: string[] = [];
+    const catalog = await loadSkills(dir, {
+      onWarning: (w) => warnings.push(`${w.path}: ${w.message}`),
+    });
+    expect(warnings).toEqual([]);
+    const uris = catalog.entries.map((e) => e.uri);
+    for (const name of EXPECTED_SKILLS) {
+      expect(uris).toContain(`skill://${name}/SKILL.md`);
+    }
+    for (const entry of catalog.entries) {
+      expect(entry.frontmatter.description.length).toBeLessThanOrEqual(1024);
+    }
+  });
+
+  it("serves skills/list, skills/get, and verified skill:// reads via SkillsClient", async () => {
+    const catalog = await loadBundledSkillCatalog();
+    expect(catalog).toBeDefined();
+    if (catalog === undefined) return;
+
+    const server = new McpServer(
+      { name: "mysql-mcp", version: "1.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    catalog.attach(server);
+
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "test-skills-client", version: "1.0.0" });
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    try {
+      const skillsClient = new SkillsClient(client);
+      expect(skillsClient.supported).toBe(true);
+
+      const listing = await skillsClient.list();
+      expect(listing.invalid).toEqual([]);
+      const skill = listing.skills.find((s) => s.uri === "skill://mysql-mcp/SKILL.md");
+      expect(skill).toBeDefined();
+      if (skill === undefined) return;
+
+      const fetched = await skillsClient.get("skill://mysql-mcp/SKILL.md");
+      expect(fetched.skill.frontmatter.name).toBe("mysql-mcp");
+
+      const file = await skillsClient.read(skill);
+      expect(file.verified).toBe(true);
+      expect(file.body.length).toBeGreaterThan(0);
+
+      const resources = await client.listResources();
+      expect(resources.resources.map((r) => r.uri)).toContain("skill://mysql-mcp/SKILL.md");
+    } finally {
+      await Promise.all([client.close(), server.close()]);
+    }
+  });
+
+  it("lists every bundled top-level skill explicitly in package.json files (no blanket skills/)", () => {
+    const dir = resolveBundledSkillsDir();
+    expect(dir).toBeDefined();
+    if (dir === undefined) return;
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(path.dirname(dir), "package.json"), "utf8"),
+    ) as { files?: string[] };
+    const files = pkg.files ?? [];
+    expect(files).not.toContain("skills/");
+    expect(files).not.toContain("skills");
+    const skillDirs = fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name);
+    expect(skillDirs.length).toBeGreaterThanOrEqual(EXPECTED_SKILLS.length);
+    for (const name of skillDirs) {
+      expect(files).toContain(`skills/${name}/`);
+    }
+  });
+
+  it("keeps every bundled skill file free of machine-local paths", () => {
+    const dir = resolveBundledSkillsDir();
+    expect(dir).toBeDefined();
+    if (dir === undefined) return;
+    const forbidden = /[A-Za-z]:\\Users\\|\/Users\/(?!me\/)[a-z]|\/home\/[a-z]|\/mnt\/[a-z]\/Users\//i;
+    const offenders: string[] = [];
+    const walk = (current: string): void => {
+      for (const item of fs.readdirSync(current, { withFileTypes: true })) {
+        const full = path.join(current, item.name);
+        if (item.isDirectory()) {
+          walk(full);
+        } else if (/\.(md|py|json|ya?ml|txt|csv)$/i.test(item.name)) {
+          if (forbidden.test(fs.readFileSync(full, "utf8"))) offenders.push(full);
+        }
+      }
+    };
+    walk(dir);
+    expect(offenders).toEqual([]);
+  });
+});

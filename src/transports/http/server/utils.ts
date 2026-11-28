@@ -93,8 +93,31 @@ function checkSingleRpcMessage(
     );
     writeForbiddenResponse(res, error);
     return false;
+  } else if (
+    isSkillRequest(msg) &&
+    !hasScope(authContext.scopes, SCOPES.READ)
+  ) {
+    const error = new InsufficientScopeError(
+      [SCOPES.READ],
+      "Bundled skills require read scope",
+    );
+    writeForbiddenResponse(res, error);
+    return false;
   }
   return true;
+}
+
+/** True for `skills/*` methods and `skill://` resource reads/directory reads (SEP-2640). */
+function isSkillRequest(msg: JsonRpcMessageLike): boolean {
+  if (typeof msg.method === "string" && msg.method.startsWith("skills/")) {
+    return true;
+  }
+  return (
+    (msg.method === "resources/read" ||
+      msg.method === "resources/directory/read") &&
+    typeof msg.params?.uri === "string" &&
+    msg.params.uri.toLowerCase().startsWith("skill://")
+  );
 }
 
 /**

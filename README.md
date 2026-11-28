@@ -369,7 +369,9 @@ This implementation follows full OAuth 2.1 for production multi-tenant deploymen
 
 For optimal AI performance, `mysql-mcp` includes specialized agent instructions in the [`skills/`](skills) directory. These skills teach AI coding assistants (like Cline, Antigravity, or Copilot) how to effectively use the server's capabilities, tool filters, and Code Mode.
 
-To install: Copy the `.md` files from the `skills/` directory into your AI assistant's designated skills or custom instructions folder (e.g., `.cursor/rules/`, `.agents/skills/`, etc.). This enables your agent to autonomously navigate the `mysql-mcp` ecosystem without hallucinating usage patterns.
+The server also serves these bundled skills read-only over the MCP skills protocol ([SEP-2640](https://modelcontextprotocol.io)): clients that support it can use `skills/list`, `skills/get`, or read `skill://<name>/SKILL.md` resources (e.g. `skill://mysql-mcp/SKILL.md`) directly, and over HTTP the same OAuth / bearer authentication applies (`read` scope for OAuth).
+
+To install manually instead: Copy the skill folders from the `skills/` directory into your AI assistant's designated skills or custom instructions folder (e.g., `.cursor/rules/`, `.agents/skills/`, etc.). This enables your agent to autonomously navigate the `mysql-mcp` ecosystem without hallucinating usage patterns.
 
 ### Configure IDE Settings
 

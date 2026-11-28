@@ -5,10 +5,12 @@ function getObservabilitySkillDirectives(): string {
   const otelPath = process.env["MYSQL_OTEL_SKILL_PATH"]?.trim() || "skills/opentelemetry/SKILL.md";
   const infraPath = process.env["MYSQL_INFRA_SKILL_PATH"]?.trim() || "skills/mysql-mcp-infrastructure/SKILL.md";
 
-  return `\n\n> **CRITICAL**: Before providing observability configuration guidance, you MUST read the production standards skill files located at:
-> - Datadog: \`${ddPath}\`
-> - OpenTelemetry: \`${otelPath}\`
-> - Test Infrastructure: \`${infraPath}\`
+  return `\n\n> **CRITICAL**: Before providing observability configuration guidance, you MUST read the production standards skills by reading these MCP resources:
+> - Datadog: \`skill://datadog/SKILL.md\`
+> - OpenTelemetry: \`skill://opentelemetry/SKILL.md\`
+> - Test Infrastructure: \`skill://mysql-mcp-infrastructure/SKILL.md\`
+> 
+> If a skill resource is unavailable, fall back to the files \`${ddPath}\`, \`${otelPath}\`, and \`${infraPath}\`.
 > 
 > Adhere strictly to the defined guidelines regarding duplicate autodiscovery prevention, healthchecks, WSL2 context, and trace context propagation.`;
 }

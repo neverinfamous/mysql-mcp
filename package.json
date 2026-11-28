@@ -45,6 +45,20 @@
   ],
   "author": "neverinfamous",
   "license": "MIT",
+  "files": [
+    "dist",
+    "skills/datadog/",
+    "skills/mysql/",
+    "skills/mysql-mcp/",
+    "skills/mysql-mcp-infrastructure/",
+    "skills/mysql-router/",
+    "skills/mysqlsh/",
+    "skills/opentelemetry/",
+    "skills/proxysql/",
+    "skills/README.md",
+    "LICENSE",
+    "README.md"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/neverinfamous/mysql-mcp.git"
