@@ -578,10 +578,11 @@ describe("DatabaseAdapter", () => {
           "test_prompt",
           expect.objectContaining({
             description: "A test prompt",
-            argsSchema: undefined,
           }),
           expect.any(Function),
         );
+        const calledConfig = mockServer.registerPrompt.mock.calls[0][1];
+        expect(calledConfig.argsSchema).toBeUndefined();
       });
 
       it("should pass argsSchema for prompts with all-optional arguments", () => {
