@@ -3,28 +3,11 @@ name: mysqlsh
 version: 1.0.0
 tags:
   - "agent-skill"
-triggers:
-  - MySQL Shell
-  - mysqlsh
-  - AdminAPI
-  - util.dumpInstance
-  - util.loadDump
-  - InnoDB ClusterSet
-  - InnoDB ReplicaSet
-exclude:
-  - "generic MySQL queries without ecosystem context"
-  - "ORM-managed migrations"
-  - Postgres
-  - PostgreSQL
-  - SQLite
 description: |
   Production standards for MySQL Shell (mysqlsh), the advanced client and automation tool for MySQL.
   Use when configuring or troubleshooting AdminAPI (InnoDB Cluster management), parallel dump/load utilities, data import/export, or scripting automation.
   Triggers on: "MySQL Shell", "mysqlsh", "AdminAPI", "util.dumpInstance".
-  Do NOT trigger for basic MySQL queries or schema design (use `mysql` skill).
-references:
-  - mysql
-  - mysql-mcp
+  Do NOT use for basic MySQL queries or schema design (`mysql`), Router/ProxySQL routing, Docker stack teardown (`mysql-mcp-infrastructure`), or PostgreSQL/SQLite.
 ---
 
 # MySQL Shell (mysqlsh) Production Standards

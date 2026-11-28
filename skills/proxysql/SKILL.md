@@ -4,30 +4,8 @@ version: 2.0.0
 compatibility: ProxySQL >= 3.0.12 (Stable GA); MySQL/MariaDB and PostgreSQL Admin clients (mysql, psql)
 tags:
   - "agent-skill"
-triggers:
-  - ProxySQL
-  - proxysql
-  - "ProxySQL 3"
-  - "ProxySQL hostgroup"
-  - "ProxySQL read-write splitting"
-  - connection multiplexing
-  - query routing
-  - mysql_servers
-  - mysql_query_rules
-  - pgsql_servers
-  - pgsql_query_rules
-exclude:
-  - "MySQL Router"
-  - PgBouncer
-  - "generic MySQL or PostgreSQL queries without ProxySQL context"
-  - "ORM-managed migrations"
-  - SQLite
 description: >-
   Production standards for ProxySQL (v3.0.12 Stable), a high-performance MySQL, MariaDB, and PostgreSQL proxy for connection multiplexing, query routing, caching, causal reads, and firewalling. Use when configuring, troubleshooting, or tuning ProxySQL hostgroups, admin tables (`mysql_*`/`pgsql_*`), or query rules. Triggers on: "ProxySQL", "proxysql", "connection multiplexing", "query routing", "pgsql_servers". Do NOT use for MySQL Router, PgBouncer, or generic MySQL or PostgreSQL queries, schema design, or ORM migrations without ProxySQL context (use `mysql`, `mysql-router`, or `postgres` skills).
-references:
-  - mysql
-  - postgres
-  - mysql-mcp
 ---
 
 # ProxySQL Production Standards (v3.0.12 Stable)

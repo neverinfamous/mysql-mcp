@@ -5,7 +5,7 @@ tags:
   - "agent-skill"
 description: |
   Core guidelines and instruction pointers for the mysql-mcp server. Use when interacting with the mysql-mcp server, configuring tool filtering, using Code Mode (mysql_execute_code), setting up database infrastructure, configuring observability, recovering from failures, or when you need to review its tools and architecture.
-  Triggers on: "mysql-mcp", "mysql_execute_code", "Code Mode", "tool filtering", "mysql://help", "database setup", "observability stack", "InnoDB Cluster setup", "mysql-mcp examples".
+  Triggers on: "mysql-mcp", "mysql_execute_code", "Code Mode", "tool filtering", "mysql://help", "mysql-mcp setup", "mysql-mcp observability", "mysql-mcp examples".
   Do NOT trigger for generic MySQL queries without MCP context (use `mysql` skill instead).
   Do NOT trigger for Docker infrastructure teardown/rebuild (use `mysql-mcp-infrastructure` skill instead).
 references:
@@ -26,7 +26,7 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 | **`mysql`** | Writing SQL, schema design, MySQL 9.0+ features (Vector, JSON) | Engine production rules, parameterization, `STRICT_TRANS_TABLES`, ProxySQL multiplexing anti-patterns, `VECTOR` data type syntax |
 | **`mysql-mcp-infrastructure`** | Tearing down, rebuilding, or reseeding the local Docker test ecosystem | HITL-gated lifecycle scripts (`recreate-ecosystem.mjs`, `reset-database.mjs`), Docker Compose standards |
 | **`datadog`** | Debugging Datadog Agent, managing dashboards, interpreting InnoDB Cluster custom queries | `pup` CLI, custom YAML queries for Group Replication lag, expected proxy log noise, WSL agent configuration |
-| **`opentelemetry`** | Instrumenting MCP tool telemetry, configuring span attributes | `gen_ai.*` semantic conventions, `db.system` attributes, OTLP pipeline |
+| **`opentelemetry`** | Instrumenting MCP tool telemetry, configuring span attributes | `gen_ai.*` semantic conventions, `db.system.name` attributes, OTLP pipeline |
 | **`mysql-router`** | Working with MySQL Router or configuring cluster HA routing | Bootstrap mechanics, routing strategies, REST API monitoring, connection sharing |
 | **`mysqlsh`** | Using MySQL Shell, AdminAPI, or dump/load utilities | InnoDB Cluster management (`dba`), parallel dump/load (`util.*`), Upgrade Checker |
 | **`proxysql`** | Working with ProxySQL, connection multiplexing, or query routing | 3-layer config (MEMORY/RUNTIME/DISK), query rules, caching, firewalling |

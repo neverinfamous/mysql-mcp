@@ -3,24 +3,12 @@ name: mysql
 version: 1.0.0
 tags:
   - "agent-skill"
-triggers:
-  - MySQL
-  - MariaDB
-  - InnoDB
-  - my.cnf
-  - mysql-mcp
-  - STRICT_TRANS_TABLES
-exclude:
-  - "generic database setup without engine name"
-  - Postgres
-  - PostgreSQL
-  - SQLite
-  - ORM-managed migrations
 description: |
   Use when designing, querying, or managing a MySQL or MariaDB database.
   Enforces enterprise production rules for query safety (strict parameterization),
   connection pooling, and strict schema configurations (STRICT_TRANS_TABLES).
   Require the user to name the database engine explicitly before triggering. Never guess.
+  Do NOT use for PostgreSQL, SQLite, ORM migrations, ProxySQL/Router/mysqlsh orchestration, or mysql-mcp tool/Code Mode workflows.
 ---
 
 # MySQL / MariaDB Production Standards

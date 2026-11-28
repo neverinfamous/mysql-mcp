@@ -3,25 +3,11 @@ name: mysql-router
 version: 1.0.0
 tags:
   - "agent-skill"
-triggers:
-  - MySQL Router
-  - mysqlrouter
-  - mysqlrouter.conf
-  - InnoDB Cluster
-exclude:
-  - "generic MySQL queries without ecosystem context"
-  - "ORM-managed migrations"
-  - Postgres
-  - PostgreSQL
-  - SQLite
 description: |
   Production standards for MySQL Router, the lightweight middleware for transparent routing between applications and MySQL InnoDB Cluster servers.
   Use when configuring, troubleshooting, or making architectural decisions about HA routing, connection pooling, or cluster integration.
   Triggers on: "MySQL Router", "mysqlrouter", "InnoDB Cluster".
-  Do NOT trigger for basic MySQL queries or schema design (use `mysql` skill).
-references:
-  - mysql
-  - mysql-mcp
+  Do NOT use for basic MySQL queries or schema design (`mysql`), ProxySQL (`proxysql`), MySQL Shell AdminAPI (`mysqlsh`), or PostgreSQL/SQLite.
 ---
 
 # MySQL Router Production Standards
@@ -46,7 +32,7 @@ MySQL Router is lightweight middleware providing transparent routing between app
 - **Read/Write Splitting**: Router natively separates write traffic (port 6446 → primary) and read traffic (port 6447 → secondaries). Applications MUST use distinct connection strings for reads vs writes.
 - **Sidecar Deployment**: **[ALWAYS]** deploy Router as close to the application layer as possible (e.g., as a sidecar container) to eliminate single points of failure and minimize network latency.
 
-### 1.3 Connection Sharing (8.0.33+ / 8.4 LTS)
+### 1.3 Connection Sharing (8.0.33+ / 8.4 LTS / 9.x)
 
 - **Mechanism**: Instead of terminating server connections on client disconnect, idle connections are pooled and reused. Governed by `connection_sharing_delay`.
 - **Limitations**: Unsupported in `PASSTHROUGH` mode. Sessions using `GET_LOCK()` or `LAST_INSERT_ID()` may prevent safe pooling.

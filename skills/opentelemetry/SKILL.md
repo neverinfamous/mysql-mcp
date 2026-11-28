@@ -4,7 +4,7 @@ version: 1.0.0
 tags:
   - "agent-skill"
 description: |
-  Observability standards using OpenTelemetry. Use when instrumenting applications for distributed tracing, metrics, and structured logging. SECURITY: Ensure sensitive PII/secrets are scrubbed before logging.
+  Observability standards using OpenTelemetry. Use when instrumenting applications for distributed tracing, metrics, and structured logging, including GenAI/MCP `gen_ai.*` conventions and Prometheus `/metrics` hygiene. Do NOT use for Datadog-specific `pup`, dashboard, or Agent configs (use `datadog`) or SQL query authoring.
   Triggers on: "OpenTelemetry", "OTel", "distributed tracing", "metrics", "structured logging", "OTLP", "telemetry".
 ---
 
@@ -21,8 +21,8 @@ Production standards for instrumenting applications to achieve high-fidelity obs
   - Database queries
   - GenAI Observability (tracking LLM calls, token exchanges, tool invocations)
   - Background task executions
-- **Semantic Conventions**: Use standardized span attributes (e.g., `http.method`, `http.status_code`, `db.system`). Do not invent custom attribute names when standard ones exist.
-- **GenAI Semantic Conventions**: When tracing LLM interactions, agent orchestration, or Model Context Protocol (MCP) tool calls, you MUST use the official `gen_ai.*` semantic conventions (e.g., `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.prompt_tokens`). This ensures observability vendors (like Datadog) can properly map and analyze AI token usage and latency.
+- **Semantic Conventions**: Use standardized span attributes (e.g., `http.request.method`, `http.response.status_code`, `db.system.name`, `db.query.text`). Do not invent custom attribute names when standard ones exist.
+- **GenAI Semantic Conventions**: When tracing LLM interactions, agent orchestration, or Model Context Protocol (MCP) tool calls, use the official `gen_ai.*` semantic conventions (e.g., `gen_ai.system`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`). This ensures observability vendors (like Datadog) can properly map and analyze AI token usage and latency.
 
 ## 2. Span Implementation Guidelines
 
@@ -33,13 +33,14 @@ Production standards for instrumenting applications to achieve high-fidelity obs
 // Example: Creating a Span in Node.js
 tracer.startActiveSpan('database.query', (span) => {
   try {
-    span.setAttribute('db.statement', queryText)
+    span.setAttribute('db.query.text', queryText)
     const result = db.execute(queryText)
     span.setStatus({ code: SpanStatusCode.OK })
     return result
-  } catch (error) {
-    span.recordException(error)
-    span.setStatus({ code: SpanStatusCode.ERROR, message: error.message })
+  } catch (error: unknown) {
+    const err = error instanceof Error ? error : new Error(String(error))
+    span.recordException(err)
+    span.setStatus({ code: SpanStatusCode.ERROR, message: err.message })
     throw error
   } finally {
     span.end()
@@ -52,7 +53,8 @@ tracer.startActiveSpan('database.query', (span) => {
 - **RED Metrics**: Focus on Rate (requests/sec), Errors (error rate), and Duration (latency distribution).
 - **Histograms over Summaries**: Use Histograms for latency measurements to allow accurate percentile aggregations across distributed instances.
 - **OTLP Cumulative Monotonic Sum Invariant**: Only export `aggregationTemporality: CUMULATIVE` with `isMonotonic: true` for values that strictly increase over the process lifetime. Snapshots of active resources that drop when connections close (such as open MySQL Router connection byte totals) **MUST** be emitted as `gauge` (or accumulated monotonically across closed connections), never as monotonic cumulative sums.
-- **Prometheus 0.0.4 `/metrics` Hygiene**: Serve `Content-Type: text/plain; version=0.0.4; charset=utf-8`, escape `\`, `"`, and `\n` in label values, never emit `# HELP`/`# TYPE` headers with zero sample lines, and protect `0.0.0.0`-bound `/metrics` listeners with `ALLOWED_HOSTS` / loopback Host validation (exposing scrape endpoints to rate-limit bypass without unauthenticated leak).
+- **Prometheus 0.0.4 `/metrics` Hygiene**: Serve `Content-Type: text/plain; version=0.0.4; charset=utf-8`, escape `\`, `"`, and `\n` in label values, never emit `# HELP`/`# TYPE` headers with zero sample lines, and protect non-loopback `/metrics` listeners with `ALLOWED_HOSTS` / loopback Host validation or fail-closed bearer/OAuth authentication so scrape endpoints are never exposed unauthenticated.
+- **Label Cardinality**: Normalize dynamic identifiers (session IDs, URI `?query` strings, `#fragments`) before using them as metric label values.
 
 ## 4. Exporters and Infrastructure
 
@@ -69,7 +71,7 @@ tracer.startActiveSpan('database.query', (span) => {
 
 - **Native OTel Logs SDK**: The OpenTelemetry Logs signal is now stable. Prefer using the native OTel Logs SDK (or an OTel-native appender) to emit logs directly as OTLP rather than wrapping legacy, unstructured loggers.
 - **Correlated Logs**: Ensure all log lines emit the current `trace_id` and `span_id`. This allows bridging between logs and traces. (The native OTel Logs SDK handles this automatically via Context).
-- **JSON Format**: Output logs in JSON format in production. Avoid unstructured string logging.
+- **JSON Format & Stdio Framing**: Output logs in JSON format in production (avoid unstructured string logging). For MCP stdio servers, always route structured JSON logs with `requestId` correlation to `stderr` so `stdout` JSON-RPC framing stays intact.
 
 ## 7. Security Gates
 

@@ -8,7 +8,7 @@
 - **mysql-mcp** — install via `npx -y @neverinfamous/mysql-mcp` or clone the repo locally
 
 > [!IMPORTANT]
-> The current dev environment runs native `docker-ce` inside WSL2 Ubuntu 24.04 — Docker Desktop is NOT installed. All `docker compose` commands execute within the WSL2 distro.
+> On WSL2 hosts running native `docker-ce` without Docker Desktop, execute `docker compose` commands inside the WSL2 distro.
 
 ## Setup Decision Tree
 
