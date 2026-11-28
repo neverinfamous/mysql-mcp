@@ -6,9 +6,9 @@
 This template deploys an enterprise-grade High-Availability (HA) MySQL architecture. It is fully monitored by Datadog.
 
 ## Resilient Architecture
-- **3x MySQL 9.7 Nodes (`mysql:9.7.1`):** Configured for Group Replication (InnoDB Cluster).
-- **1x MySQL Router (`community-router:9.7.1`):** Automatically tracks cluster topology and routes traffic to the primary node.
-- **1x ProxySQL (`proxysql/proxysql:3.0.12`):** Connection pooling and query routing/caching on top of the router.
+- **3x MySQL 26.10 Nodes (`mysql:26.10.0`):** Configured for Group Replication (InnoDB Cluster).
+- **1x MySQL Router (`community-router:26.10.0`):** Automatically tracks cluster topology and routes traffic to the primary node.
+- **1x ProxySQL (`proxysql/proxysql:3.0.13`):** Connection pooling and query routing/caching on top of the router.
 - **1x `mysql-mcp-exporter` (`:3000`):** Exposes Prometheus/OpenMetrics tool, latency, and `gen_ai.*` token counters from `./logs/mcp-audit.jsonl` (with `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1`).
 - **1x Datadog Agent (`gcr.io/datadoghq/agent:7.86.0`):** Pre-configured with Docker Autodiscovery to parse metrics from MySQL, ProxySQL, and `mysql-mcp-exporter`.
 

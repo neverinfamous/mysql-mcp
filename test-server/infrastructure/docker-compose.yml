@@ -3,7 +3,7 @@ services:
   # INNODB CLUSTER
   # ==========================================
   mysql-node1:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: mysql-node1
     restart: unless-stopped
     hostname: mysql-node1
@@ -53,7 +53,7 @@ services:
       - 'tags.datadoghq.com/version=1.0.0'
 
   mysql-node2:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: mysql-node2
     restart: unless-stopped
     hostname: mysql-node2
@@ -101,7 +101,7 @@ services:
       - 'tags.datadoghq.com/version=1.0.0'
 
   mysql-node3:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: mysql-node3
     restart: unless-stopped
     hostname: mysql-node3
@@ -149,7 +149,7 @@ services:
       - 'tags.datadoghq.com/version=1.0.0'
 
   mysql-async-replica:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: mysql-async-replica
     restart: unless-stopped
     hostname: mysql-async-replica
@@ -197,7 +197,7 @@ services:
       - 'tags.datadoghq.com/version=1.0.0'
 
   cluster-healer:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: cluster-healer
     restart: unless-stopped
     entrypoint: [ "/bin/bash", "/scripts/cluster-healer.sh" ]
@@ -234,7 +234,7 @@ services:
   # ROUTING & PROXIES
   # ==========================================
   mysql-router:
-    image: container-registry.oracle.com/mysql/community-router:9.7.1
+    image: container-registry.oracle.com/mysql/community-router:26.10.0
     container_name: mysql-router
     restart: unless-stopped
     depends_on:
@@ -282,7 +282,7 @@ services:
       retries: 30
 
   proxysql:
-    image: proxysql/proxysql:3.0.12
+    image: proxysql/proxysql:3.0.13
     container_name: proxysql
     restart: unless-stopped
     depends_on:
@@ -470,7 +470,7 @@ services:
       retries: 3
 
   adminer:
-    image: adminer:5.5.1
+    image: adminer:6.3.1
     container_name: adminer
     restart: unless-stopped
     ports:

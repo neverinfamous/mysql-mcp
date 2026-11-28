@@ -1,6 +1,6 @@
 services:
   mysql-server:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: example-basic-mysql
     restart: unless-stopped
     ports:

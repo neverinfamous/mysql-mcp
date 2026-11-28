@@ -1,6 +1,6 @@
 services:
   example-ha-node1:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: example-ha-node1
     hostname: example-ha-node1
     restart: unless-stopped
@@ -38,7 +38,7 @@ services:
       com.datadoghq.ad.logs: '[{"source":"mysql","service":"mysql"}]'
 
   example-ha-node2:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: example-ha-node2
     hostname: example-ha-node2
     restart: unless-stopped
@@ -75,7 +75,7 @@ services:
       com.datadoghq.ad.logs: '[{"source":"mysql","service":"mysql"}]'
 
   example-ha-node3:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: example-ha-node3
     hostname: example-ha-node3
     restart: unless-stopped
@@ -112,7 +112,7 @@ services:
       com.datadoghq.ad.logs: '[{"source":"mysql","service":"mysql"}]'
 
   cluster-healer:
-    image: mysql:9.7.1
+    image: mysql:26.10.0
     container_name: example-ha-healer
     restart: unless-stopped
     entrypoint: ["/bin/bash", "-c", "echo 'cluster-healer not implemented in example' && tail -f /dev/null"]
@@ -140,7 +140,7 @@ services:
       com.datadoghq.ad.logs: '[{"source":"mysql-shell","service":"cluster-healer"}]'
 
   example-ha-router:
-    image: container-registry.oracle.com/mysql/community-router:9.7.1
+    image: container-registry.oracle.com/mysql/community-router:26.10.0
     container_name: example-ha-router
     restart: unless-stopped
     depends_on:
@@ -172,7 +172,7 @@ services:
       retries: 10
 
   example-ha-proxysql:
-    image: proxysql/proxysql:3.0.12
+    image: proxysql/proxysql:3.0.13
     container_name: example-ha-proxysql
     restart: unless-stopped
     depends_on:
