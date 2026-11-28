@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isRecord } from "../../../../../utils/type-guards.js";
 import { preprocessJsonColumnParams } from "../../../schemas/preprocess-utils.js";
 
 export {
@@ -11,7 +12,8 @@ export {
 } from "./schemas-base.js";
 
 function normalizeWindowBase(val: unknown): Record<string, unknown> {
-  const v = preprocessJsonColumnParams(val) as Record<string, unknown>;
+  const processed = preprocessJsonColumnParams(val);
+  const v: Record<string, unknown> = isRecord(processed) ? processed : {};
 
   let ob = v["orderBy"] ?? v["order_by"] ?? v["sort"] ?? v["sortBy"];
   if (Array.isArray(ob)) ob = ob.join(", ");

@@ -15,6 +15,7 @@ import {
   type SandboxResult,
 } from "./types.js";
 import { logger } from "../utils/logger.js";
+import { isRecord } from "../utils/type-guards.js";
 import { ValidationError, PoolError } from "../types/modules/errors.js";
 import { executeMysqlIsolate } from "./sandbox-ivm.js";
 
@@ -52,12 +53,12 @@ function checkObjectPatternProps(n: Record<string, unknown>): void {
   const properties = n["properties"];
   if (!Array.isArray(properties)) return;
   for (const prop of properties) {
-    if (typeof prop !== "object" || prop === null) continue;
-    const p = prop as Record<string, unknown>;
+    if (!isRecord(prop)) continue;
+    const p = prop;
     if (p["type"] !== "Property" || p["computed"] === true) continue;
     const key = p["key"];
-    if (typeof key !== "object" || key === null) continue;
-    const k = key as Record<string, unknown>;
+    if (!isRecord(key)) continue;
+    const k = key;
     const name =
       k["type"] === "Identifier" && typeof k["name"] === "string"
         ? k["name"]
@@ -71,9 +72,9 @@ function checkObjectPatternProps(n: Record<string, unknown>): void {
 }
 
 function checkMemberProperty(n: Record<string, unknown>): void {
-  if (typeof n["property"] !== "object" || n["property"] === null) return;
+  const prop = n["property"];
+  if (!isRecord(prop)) return;
   const computed = n["computed"] === true;
-  const prop = n["property"] as Record<string, unknown>;
   if (
     !computed &&
     prop["type"] === "Identifier" &&
@@ -103,8 +104,9 @@ function checkMemberProperty(n: Record<string, unknown>): void {
       Array.isArray(quasis) &&
       quasis.length === 1
     ) {
-      const q = quasis[0] as Record<string, unknown>;
-      const val = (q["value"] as Record<string, unknown> | undefined)?.["cooked"];
+      const q: unknown = quasis[0];
+      const qValue = isRecord(q) ? q["value"] : undefined;
+      const val = isRecord(qValue) ? qValue["cooked"] : undefined;
       if (typeof val === "string" && FORBIDDEN_MEMBER_PROPS.has(val)) {
         throw new ValidationError(`Property access to '${val}' is forbidden.`);
       }
@@ -118,10 +120,10 @@ function validateAstNode(
   parentKey?: string,
   parentComputed?: boolean,
 ): void {
-  if (node === null || node === undefined || typeof node !== "object") {
+  if (!isRecord(node)) {
     return;
   }
-  const n = node as Record<string, unknown>;
+  const n = node;
   const nodeType = typeof n["type"] === "string" ? n["type"] : "";
 
   if (

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { preprocessTableParams } from "./preprocess-utils.js";
+import { toRecord } from "../../../utils/type-guards.js";
 
 // =============================================================================
 // Performance Audit & Anomaly Schemas
@@ -31,7 +32,7 @@ export const IndexRecommendationSchema = z
     (data: unknown) => {
       const processed = preprocessTableParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = processed as Record<string, unknown>;
+      const record = toRecord(processed);
       return {
         ...record,
         schema: record["schema"] ?? record["database"] ?? record["db"],
@@ -164,7 +165,7 @@ export const DetectQueryAnomaliesSchema = z
   .preprocess(
     (data: unknown) => {
       if (typeof data !== "object" || data === null) return data;
-      const record = data as Record<string, unknown>;
+      const record = toRecord(data);
       return {
         ...record,
         threshold: record["threshold"] ?? record["stdDevThreshold"],
@@ -223,7 +224,7 @@ export const DetectBloatRiskSchema = z
     (data: unknown) => {
       const processed = preprocessTableParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = processed as Record<string, unknown>;
+      const record = toRecord(processed);
       return {
         ...record,
         schema: record["schema"] ?? record["database"] ?? record["db"],
@@ -295,7 +296,7 @@ export const DetectConnectionSpikeSchema = z
   .preprocess(
     (data: unknown) => {
       if (typeof data !== "object" || data === null) return data;
-      const record = data as Record<string, unknown>;
+      const record = toRecord(data);
       return {
         ...record,
         warningPercent: record["warningPercent"] ?? record["warning_percent"] ?? record["thresholdPercent"] ?? record["threshold"],

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isRecord } from "../../../../../utils/type-guards.js";
 
 export const CorrelationSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -30,7 +31,7 @@ export const CorrelationSchemaBase = z.object({
 export const CorrelationSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     return {
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
@@ -77,7 +78,7 @@ export const RegressionSchemaBase = z.object({
 export const RegressionSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     return {
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
@@ -125,7 +126,7 @@ export const HistogramSchemaBase = z.object({
 export const HistogramSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     let updateVal = obj["update"] ?? obj["force"] ?? obj["refresh"] ?? obj["create"];
     if (updateVal === "true") updateVal = true;
     if (updateVal === "false") updateVal = false;

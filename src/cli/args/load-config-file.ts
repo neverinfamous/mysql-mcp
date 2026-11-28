@@ -1,4 +1,5 @@
 import { logger } from "../../utils/logger.js";
+import { isRecord } from "../../utils/type-guards.js";
 import fs from "node:fs";
 import yaml from "yaml";
 import { z } from "zod";
@@ -26,10 +27,20 @@ const ConfigFileSchema = z.object({
   allowedIoRoots: z.array(z.string()).optional(),
 }).loose();
 
+type LoadedConfig = Partial<McpServerConfig> & {
+  databases?: DatabaseConfig[];
+  oauth?: OAuthConfig;
+};
+
+/** [BOUNDARY] Shape already validated by ConfigFileSchema above. */
+function isLoadedConfig(val: unknown): val is LoadedConfig {
+  return isRecord(val);
+}
+
 /**
  * Load configuration from a JSON or YAML file
  */
-export async function loadConfigFile(configPath: string): Promise<Partial<McpServerConfig> & { databases?: DatabaseConfig[], oauth?: OAuthConfig }> {
+export async function loadConfigFile(configPath: string): Promise<LoadedConfig> {
   try {
     const fileContent = await fs.promises.readFile(configPath, "utf-8");
     let parsed: unknown;
@@ -44,7 +55,10 @@ export async function loadConfigFile(configPath: string): Promise<Partial<McpSer
     
     // We can safely return this matching our expected types, 
     // letting Zod handle the boundary validation
-    return validated as unknown as Partial<McpServerConfig> & { databases?: DatabaseConfig[], oauth?: OAuthConfig };
+    if (!isLoadedConfig(validated)) {
+      throw new Error("Config file must contain an object");
+    }
+    return validated;
   } catch (error) {
     logger.error(`Failed to load config file: ${configPath}`, {
       error: error instanceof Error ? error : new Error(String(error)),

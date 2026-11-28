@@ -1,3 +1,4 @@
+import { isRecord, getString } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { ValidationError } from "../../../../types/modules/errors.js";
 
@@ -156,9 +157,9 @@ export async function checkCollectionExists(
     let hasDoc = false;
     let hasId = false;
     for (const row of result.rows) {
-      if (typeof row === 'object' && row !== null) {
-        const field = row['Field'] as string;
-        const type = (row['Type'] as string)?.toLowerCase();
+      if (isRecord(row)) {
+        const field = getString(row, 'Field');
+        const type = getString(row, 'Type').toLowerCase();
         if (field === 'doc' && type === 'json') {
           hasDoc = true;
         }

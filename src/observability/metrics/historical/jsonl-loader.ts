@@ -6,6 +6,7 @@
 
 import * as fs from "fs";
 import { findSuggestion, heuristicCategorize } from "../../../utils/error-suggestions.js";
+import { isRecord } from "../../../utils/type-guards.js";
 import { ResourceMetric } from "../models.js";
 import type { CacheMetric } from "../models.js";
 import type { JsonlState } from "../types.js";
@@ -17,7 +18,13 @@ function processResourceEntry(
   jsonlState: JsonlState,
 ): void {
   if (toolName === "mysql://pool/stats" && entry["args"] !== undefined) {
-    const args = entry["args"] as Record<string, number>;
+    const rawArgs = entry["args"];
+    const args: Record<string, number> = {};
+    if (isRecord(rawArgs)) {
+      for (const [k, v] of Object.entries(rawArgs)) {
+        if (typeof v === "number") args[k] = v;
+      }
+    }
     const pid = args["pid"] ?? 0;
     const current = jsonlState.poolStatsByPid.get(pid) ?? {
       total: 0,
@@ -41,10 +48,8 @@ function processResourceEntry(
     readBytes: 0,
   };
   stat.reads++;
-  const entryArgs =
-    typeof entry["args"] === "object" && entry["args"] !== null
-      ? (entry["args"] as Record<string, unknown>)
-      : undefined;
+  const rawEntryArgs = entry["args"];
+  const entryArgs = isRecord(rawEntryArgs) ? rawEntryArgs : undefined;
   const entryBytes =
     typeof entry["bytes"] === "number"
       ? entry["bytes"]
@@ -153,7 +158,8 @@ function ingestJsonlContent(
   for (const line of content.split("\n")) {
     if (line === "") continue;
     try {
-      const entry = JSON.parse(line) as Record<string, unknown>;
+      const entry: unknown = JSON.parse(line);
+      if (!isRecord(entry)) continue;
       processJsonlEntry(entry, jsonlState, since);
     } catch {
       // Ignore malformed individual lines

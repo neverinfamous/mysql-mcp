@@ -4,6 +4,8 @@
  * Extracted from optimizer-trace.ts to stay cleanly under file size limits.
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
+
 const MAX_TRACE_DEPTH = 20;
 const MAX_TRACE_BYTES = 256 * 1024;
 
@@ -200,7 +202,7 @@ function isRejectedTraceNode(val: unknown): boolean {
   if (typeof val !== "object" || val === null || Array.isArray(val)) {
     return false;
   }
-  const r = val as Record<string, unknown>;
+  const r: Record<string, unknown> = isRecord(val) ? val : {};
   return (
     r["usable"] === false ||
     r["chosen"] === false ||
@@ -240,7 +242,8 @@ export function deepCleanTrace(obj: unknown, depth = 0): unknown {
 export function parseTraceRows(rows: unknown[]): unknown[] {
   return rows.map((r) => {
     if (typeof r !== "object" || r === null || !("TRACE" in r)) return r;
-    const rawTrace = (r as Record<string, unknown>)["TRACE"];
+    const traceRow: Record<string, unknown> = isRecord(r) ? r : {};
+    const rawTrace = traceRow["TRACE"];
     if (typeof rawTrace !== "string") return r;
     try {
       const parsed = JSON.parse(rawTrace) as unknown;

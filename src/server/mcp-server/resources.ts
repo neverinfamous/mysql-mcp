@@ -9,6 +9,7 @@ import { TOOL_GROUPS } from "../../filtering/tool-constants.js";
 import { getEnabledGroups, getToolGroup } from "../../filtering/tool-filter.js";
 import { metrics } from "../../observability/metrics/index.js";
 import { logger } from "../../utils/logger.js";
+import { isRecord } from "../../utils/type-guards.js";
 import type { ToolDefinition, ToolGroup } from "../../types/index.js";
 import {
   extractJsonSchema,
@@ -154,7 +155,8 @@ function formatGroupToolsForHelp(
   annotations: Record<string, unknown>;
   hasOutputSchema: boolean;
 }[] {
-  const groupToolsList = TOOL_GROUPS[group as keyof typeof TOOL_GROUPS] ?? [];
+  const groupEntry = Object.entries(TOOL_GROUPS).find(([k]) => k === group);
+  const groupToolsList: readonly string[] = groupEntry?.[1] ?? [];
   const toolDefs = allTools.filter((t) => groupToolsList.includes(t.name));
 
   return toolDefs.map((tool) => {
@@ -186,7 +188,7 @@ function formatGroupToolsForHelp(
       title: tool.title ?? toolName,
       description: tool.description,
       parameters,
-      annotations: (tool.annotations ?? {}) as Record<string, unknown>,
+      annotations: isRecord(tool.annotations) ? tool.annotations : {},
       hasOutputSchema,
     };
   });
@@ -201,7 +203,8 @@ function buildHelpGroupResponse(
   ttlMs: number;
   cacheScope: "public";
 } {
-  const group = variables["group"] as string;
+  const rawGroup = variables["group"];
+  const group = Array.isArray(rawGroup) ? (rawGroup[0] ?? "") : (rawGroup ?? "");
   const content = HELP_CONTENT.get(group);
 
   if (!content) {

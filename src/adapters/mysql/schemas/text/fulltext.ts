@@ -4,12 +4,13 @@ import {
   preprocessQueryOnlyParams,
   defaultToEmpty,
 } from "../preprocess-utils.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 function preprocessFulltextParams(val: unknown): unknown {
   const v1 = preprocessTableParams(val);
   const v2 = preprocessQueryOnlyParams(v1);
   if (v2 !== null && typeof v2 === "object") {
-    const v = { ...(v2 as Record<string, unknown>) };
+    const v = { ...toRecord(v2) };
     // Agents often pass fulltextSearch(table, query, columns) resulting in:
     // columns = query (string), query = columns (array)
     if (typeof v["columns"] === "string" && Array.isArray(v["query"])) {
@@ -44,7 +45,7 @@ function preprocessFulltextParams(val: unknown): unknown {
 function preprocessFulltextCreateParams(val: unknown): unknown {
   const v = defaultToEmpty(val);
   if (v !== null && typeof v === "object") {
-    const obj = { ...(v as Record<string, unknown>) };
+    const obj = { ...toRecord(v) };
     if (typeof obj["columns"] === "string") obj["columns"] = obj["columns"].split(",").map((s: string) => s.trim());
     if (typeof obj["col"] === "string") obj["col"] = obj["col"].split(",").map((s: string) => s.trim());
     if (typeof obj["column"] === "string") obj["column"] = obj["column"].split(",").map((s: string) => s.trim());

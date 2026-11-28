@@ -3,6 +3,7 @@
  *
  * Query performance metrics and slow query information.
  */
+import { getString } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -97,8 +98,8 @@ async function handlePerformanceResource(
 
   const status: Record<string, number> = {};
   for (const row of statusResult.rows ?? []) {
-    status[row["Variable_name"] as string] = parseInt(
-      row["Value"] as string,
+    status[getString(row, "Variable_name")] = parseInt(
+      getString(row, "Value"),
       10,
     );
   }

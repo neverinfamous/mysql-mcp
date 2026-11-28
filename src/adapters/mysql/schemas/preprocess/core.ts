@@ -3,6 +3,7 @@
  */
 
 import { ValidationError } from "../../../../types/modules/errors.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 export function defaultToEmpty(input: unknown): unknown {
   return input ?? {};
@@ -40,7 +41,7 @@ export function ensureJsonPath(p: string | undefined): string | undefined {
 
 export function preprocessDatabaseParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
   if (result["database"] === undefined) {
     if (result["db"] !== undefined) result["database"] = result["db"];
     else if (result["schema"] !== undefined) result["database"] = result["schema"];
@@ -52,7 +53,7 @@ export function preprocessExecuteCodeParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     return input ?? {};
   }
-  const raw = input as Record<string, unknown>;
+  const raw = toRecord(input);
   const result: Record<string, unknown> = { ...raw };
   if (result["code"] === undefined) {
     result["code"] =
@@ -98,7 +99,7 @@ export function preprocessExecuteCodeParams(input: unknown): unknown {
 
 export function preprocessTableParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
 
   if (result["table"] === undefined) {
     result["table"] =
@@ -123,7 +124,7 @@ export function preprocessTableParams(input: unknown): unknown {
   }
 
   if (typeof result["table"] === "object" && result["table"] !== null) {
-    const nested = result["table"] as Record<string, unknown>;
+    const nested = toRecord(result["table"]);
     result["table"] = nested["name"] ?? nested["tableName"] ?? nested["table"] ?? result["table"];
   }
 
@@ -138,7 +139,7 @@ export function preprocessTableParams(input: unknown): unknown {
 }
 
 export function preprocessCheckVersionParams(input: unknown): unknown {
-  const result = preprocessTableParams(input) as Record<string, unknown>;
+  const result = toRecord(preprocessTableParams(input));
   if (typeof result !== "object" || result === null) return result;
   if (result["rowId"] === undefined && result["id"] !== undefined) {
     result["rowId"] = result["id"];
@@ -148,7 +149,7 @@ export function preprocessCheckVersionParams(input: unknown): unknown {
 
 export function preprocessQueryOnlyParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  const v = val as Record<string, unknown>;
+  const v = toRecord(val);
   return {
     ...v,
     query: v["query"] ?? v["sql"],
@@ -157,7 +158,7 @@ export function preprocessQueryOnlyParams(val: unknown): unknown {
 
 export function preprocessEventParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input ?? {};
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
   if (result["name"] === undefined && result["eventName"] !== undefined) {
     result["name"] = result["eventName"];
   }
@@ -166,7 +167,7 @@ export function preprocessEventParams(input: unknown): unknown {
 
 export function preprocessBinlogEventsParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input ?? {};
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
   if (result["logFile"] === undefined) {
     result["logFile"] =
       result["file"] ??
@@ -187,7 +188,7 @@ export function preprocessBinlogEventsParams(input: unknown): unknown {
 
 export function preprocessCreateTableParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
   if (result["name"] === undefined) {
     result["name"] = result["table"] ?? result["tableName"];
   }
@@ -213,15 +214,15 @@ export function preprocessCreateTableParams(input: unknown): unknown {
 
 export function preprocessIndexParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
   result["table"] ??= result["tableName"] ?? result["tbl"] ?? result["table_name"];
   if (typeof result["table"] === "object" && result["table"] !== null) {
-    const nested = result["table"] as Record<string, unknown>;
+    const nested = toRecord(result["table"]);
     result["table"] = nested["name"] ?? nested["tableName"] ?? nested["table"] ?? result["table"];
   }
   result["name"] ??= result["indexName"] ?? result["index_name"];
   if (typeof result["name"] === "object" && result["name"] !== null) {
-    const nested = result["name"] as Record<string, unknown>;
+    const nested = toRecord(result["name"]);
     result["name"] = nested["name"] ?? nested["indexName"] ?? result["name"];
   }
   result["type"] ??= result["indexType"];
@@ -229,7 +230,7 @@ export function preprocessIndexParams(input: unknown): unknown {
   if (typeof result["indexType"] === "string") result["indexType"] = result["indexType"].toUpperCase();
   result["columns"] ??= result["column"];
   if (typeof result["columns"] === "object" && result["columns"] !== null && !Array.isArray(result["columns"])) {
-    const obj = result["columns"] as Record<string, unknown>;
+    const obj = toRecord(result["columns"]);
     result["columns"] = [obj["name"] ?? obj["column"] ?? obj["columnName"] ?? obj["field"] ?? JSON.stringify(obj)];
   }
   if (typeof result["columns"] === "string") {
@@ -242,7 +243,7 @@ export function preprocessIndexParams(input: unknown): unknown {
     } else {
       result["columns"] = result["columns"].map((c: unknown) => {
         if (typeof c === "object" && c !== null) {
-          const obj = c as Record<string, unknown>;
+          const obj = toRecord(c);
           return obj["name"] ?? obj["column"] ?? obj["columnName"] ?? obj["field"] ?? JSON.stringify(c);
         }
         return c;

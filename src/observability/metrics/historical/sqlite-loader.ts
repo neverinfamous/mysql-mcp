@@ -8,6 +8,7 @@ import type { SystemDb } from "../../system-db.js";
 import { logger } from "../../../utils/logger.js";
 import { findSuggestion, heuristicCategorize } from "../../../utils/error-suggestions.js";
 import { z } from "zod";
+import { isRecord } from "../../../utils/type-guards.js";
 import { ToolMetric, ResourceMetric } from "../models.js";
 import type { CacheMetric } from "../models.js";
 import {
@@ -62,7 +63,12 @@ function parseJsonCounts(
 ): Record<string, number> | undefined {
   if (!raw) return undefined;
   try {
-    const parsed = JSON.parse(raw) as Record<string, number>;
+    const json: unknown = JSON.parse(raw);
+    if (!isRecord(json)) return undefined;
+    const parsed: Record<string, number> = {};
+    for (const [k, count] of Object.entries(json)) {
+      if (typeof count === "number") parsed[k] = count;
+    }
     for (const [k, count] of Object.entries(parsed)) {
       target[k] = Math.max(target[k] ?? 0, count);
     }
@@ -117,10 +123,13 @@ function queryLiveAuditDeltas(db: SqliteDbHandle): {
   parsedLiveRows: LiveMetricRow[];
   parsedLiveCategoryRows: LiveCategoryRow[];
 } {
-  const lastSnapshotResult = db
+  const lastSnapshotResult: unknown = db
     .prepare("SELECT MAX(timestamp) as last_ts FROM metrics_snapshots")
-    .get() as { last_ts: string | null };
-  const since = lastSnapshotResult?.last_ts ?? "1970-01-01T00:00:00.000Z";
+    .get();
+  const since =
+    isRecord(lastSnapshotResult) && typeof lastSnapshotResult["last_ts"] === "string"
+      ? lastSnapshotResult["last_ts"]
+      : "1970-01-01T00:00:00.000Z";
 
   const liveRows = db
     .prepare(
@@ -136,9 +145,13 @@ function queryLiveAuditDeltas(db: SqliteDbHandle): {
     .all(since);
   const parsedLiveRows = z.array(LiveRowSchema).parse(liveRows);
 
-  const liveErrorRows = db
-    .prepare("SELECT tool, error FROM audit_logs WHERE timestamp > ? AND success = 0")
-    .all(since) as { tool: string; error: string | null }[];
+  const liveErrorRows = z
+    .array(z.object({ tool: z.string(), error: z.string().nullable() }))
+    .parse(
+      db
+        .prepare("SELECT tool, error FROM audit_logs WHERE timestamp > ? AND success = 0")
+        .all(since),
+    );
 
   const parsedLiveCategoryRows: LiveCategoryRow[] = [];
   for (const row of liveErrorRows) {

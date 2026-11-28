@@ -3,6 +3,7 @@
  */
 
 import { preprocessTableParams } from "./core.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 function parseJsonArrayOrDropAlias(
   raw: unknown,
@@ -22,7 +23,7 @@ function parseJsonArrayOrDropAlias(
 
 function normalizeVectorItem(item: unknown): unknown {
   if (typeof item !== "object" || item === null) return item;
-  const orig = item as Record<string, unknown>;
+  const orig = toRecord(item);
   const itemObj = { ...orig };
   itemObj["id"] ??= itemObj["rowId"] ?? itemObj["recordId"];
   itemObj["vector"] ??=
@@ -47,10 +48,10 @@ function coerceNumericField(
 }
 
 export function preprocessVectorParams(input: unknown): unknown {
-  const result = preprocessTableParams(input) as Record<string, unknown>;
+  const result = toRecord(preprocessTableParams(input));
   if (typeof result !== "object" || result === null) return result;
 
-  const orig = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+  const orig = typeof input === "object" && input !== null ? toRecord(input) : {};
   result["queryVector"] ??=
     result["vector"] ?? result["query"] ?? result["sql"] ?? result["search"];
   result["vector"] ??= result["queryVector"];
@@ -87,7 +88,7 @@ export function preprocessVectorParams(input: unknown): unknown {
 }
 
 export function preprocessSpatialParams(input: unknown): unknown {
-  const result = preprocessTableParams(input) as Record<string, unknown>;
+  const result = toRecord(preprocessTableParams(input));
   if (typeof result !== "object" || result === null) return result;
 
   if (Array.isArray(input)) {
@@ -109,7 +110,7 @@ export function preprocessSpatialParams(input: unknown): unknown {
       result["columns"];
     if (Array.isArray(col)) col = col[0];
     if (typeof col === "object" && col !== null) {
-      const colObj = col as Record<string, unknown>;
+      const colObj = toRecord(col);
       col = colObj["name"] ?? colObj["column"] ?? JSON.stringify(col);
     }
     if (col !== undefined) result["spatialColumn"] = col;
@@ -146,7 +147,7 @@ export function preprocessSpatialParams(input: unknown): unknown {
 }
 
 export function preprocessStatsParams(input: unknown): unknown {
-  const result = preprocessTableParams(input) as Record<string, unknown>;
+  const result = toRecord(preprocessTableParams(input));
   if (typeof result !== "object" || result === null) return result;
 
   result["column"] ??= result["columnName"] ?? result["col"] ?? result["fieldName"];

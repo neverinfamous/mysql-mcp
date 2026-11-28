@@ -2,6 +2,7 @@
  * MySQL Schema View Zod Schemas
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z } from "zod";
 import { BaseOutputSchema } from "../../schemas/output-schemas.js";
 
@@ -55,7 +56,7 @@ export const ListViewsSchema = z
   .preprocess(
     (val: unknown) => {
       if (typeof val === "object" && val !== null) {
-        const obj = val as Record<string, unknown>;
+        const obj = (isRecord(val) ? val : {});
         return {
           ...obj,
           schema: firstNonEmptyString(obj, SCHEMA_ALIAS_KEYS),
@@ -127,7 +128,7 @@ function parseBoolFlag(v: unknown): boolean {
 export const CreateViewSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       return {
         ...obj,
         name: firstNonEmptyString(obj, VIEW_NAME_ALIAS_KEYS) ?? "",
@@ -205,7 +206,7 @@ export const DropViewSchemaBase = z.object({
 export const DropViewSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       return {
         ...obj,
         name: firstNonEmptyString(obj, VIEW_NAME_ALIAS_KEYS) ?? "",

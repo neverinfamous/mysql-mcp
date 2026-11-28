@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 export function stripUnknownKeys(
   target: Record<string, unknown>,
@@ -25,7 +26,7 @@ export const ProxySQLBaseInputSchemaBase = z.object({}).loose();
 
 export const ProxySQLBaseInputSchema = z.preprocess((val: unknown) => {
   if (typeof val !== "object" || val === null) return val ?? {};
-  const result = { ...(val as Record<string, unknown>) };
+  const result = { ...toRecord(val) };
   stripUnknownKeys(result, BASE_NOISE_KEYS);
   return result;
 }, z.object({}).strict());
@@ -57,7 +58,7 @@ export const ProxySQLUsersInputSchema = z.preprocess(
     if (typeof val === "string") return { username: val };
     if (typeof val === "number") return { username: String(val) };
     if (typeof val !== "object" || val === null) return val ?? {};
-    const result = { ...(val as Record<string, unknown>) };
+    const result = { ...toRecord(val) };
 
     if (result["username"] === undefined) {
       result["username"] = result["user"] ?? result["name"] ?? result["id"];
@@ -116,7 +117,7 @@ export const ProxySQLStatusInputSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "boolean") return { summary: val };
     if (typeof val !== "object" || val === null) return val ?? {};
-    const result = { ...(val as Record<string, unknown>) };
+    const result = { ...toRecord(val) };
 
     for (const key of STATUS_ALIAS_KEYS) {
       const candidate = result[key];

@@ -8,12 +8,35 @@ import type {
 import { metrics } from "../../observability/metrics/index.js";
 import { ValidationError } from "../../types/index.js";
 import { escapeLikeLiteral } from "../../utils/validators.js";
+import {
+  getOptionalDate,
+  getOptionalString,
+  getString,
+  isOneOf,
+  isRecord,
+} from "../../utils/type-guards.js";
 
 export interface QueryExecutor {
   executeQuery(sql: string, params?: unknown[]): Promise<QueryResult>;
 }
 
 const MAX_CACHE_ENTRIES = 500;
+
+const INDEX_TYPES = ["BTREE", "HASH", "FULLTEXT", "SPATIAL"] as const;
+
+// [BOUNDARY] Cache holds unknown values; these guards only check the container shape.
+function isIndexInfoArray(val: unknown): val is IndexInfo[] {
+  return Array.isArray(val);
+}
+function isColumnInfoArray(val: unknown): val is ColumnInfo[] {
+  return Array.isArray(val);
+}
+function isTableInfoArray(val: unknown): val is TableInfo[] {
+  return Array.isArray(val);
+}
+function isTableInfo(val: unknown): val is TableInfo {
+  return isRecord(val);
+}
 
 /**
  * Default cache TTL in milliseconds (configurable via METADATA_CACHE_TTL_MS env var)
@@ -122,8 +145,8 @@ export class SchemaManager {
    */
   private async getAllIndexes(): Promise<IndexInfo[]> {
     const cacheKey = `all_indexes:${this.getDbNamespace()}`;
-    const cached = this.getCached(cacheKey) as IndexInfo[] | undefined;
-    if (cached) return cached;
+    const cached = this.getCached(cacheKey);
+    if (isIndexInfoArray(cached)) return cached;
 
     const result = await this.executor.executeQuery(`
             SELECT 
@@ -145,20 +168,22 @@ export class SchemaManager {
     const indexMap = new Map<string, IndexInfo>();
 
     for (const row of result.rows ?? []) {
-      const tableName = row["tableName"] as string;
-      const indexName = row["name"] as string;
+      const tableName = getString(row, "tableName");
+      const indexName = getString(row, "name");
       const mapKey = `${tableName}.${indexName}`;
       const existing = indexMap.get(mapKey);
+      const columnName = getString(row, "columnName");
+      const rawType = row["type"];
 
       if (existing) {
-        existing.columns.push(row["columnName"] as string);
+        existing.columns.push(columnName);
       } else {
         indexMap.set(mapKey, {
           name: indexName,
           tableName,
-          columns: [row["columnName"] as string],
+          columns: [columnName],
           unique: row["nonUnique"] === 0,
-          type: row["type"] as "BTREE" | "HASH" | "FULLTEXT" | "SPATIAL",
+          type: isOneOf(rawType, INDEX_TYPES) ? rawType : "BTREE",
           ...(row["cardinality"] != null ? { cardinality: Number(row["cardinality"]) } : {}),
         });
       }
@@ -175,10 +200,14 @@ export class SchemaManager {
    */
   private async getAllColumns(): Promise<Map<string, ColumnInfo[]>> {
     const cacheKey = `all_columns:${this.getDbNamespace()}`;
-    const cached = this.getCached(cacheKey) as
-      | Map<string, ColumnInfo[]>
-      | undefined;
-    if (cached) return cached;
+    const cached = this.getCached(cacheKey);
+    if (cached instanceof Map) {
+      const restored = new Map<string, ColumnInfo[]>();
+      for (const [k, v] of cached) {
+        if (typeof k === "string" && isColumnInfoArray(v)) restored.set(k, v);
+      }
+      return restored;
+    }
 
     const result = await this.executor.executeQuery(`
             SELECT 
@@ -200,19 +229,22 @@ export class SchemaManager {
     const columnMap = new Map<string, ColumnInfo[]>();
 
     for (const row of result.rows ?? []) {
-      const tableName = row["tableName"] as string;
+      const tableName = getString(row, "tableName");
       const columns = columnMap.get(tableName) ?? [];
 
-      const characterSet = row["characterSet"] as string | undefined;
-      const collation = row["collation"] as string | undefined;
-      const comment = row["comment"] as string | undefined;
+      const characterSet = getOptionalString(row, "characterSet");
+      const collation = getOptionalString(row, "collation");
+      const comment = getOptionalString(row, "comment");
+      const extra = getOptionalString(row, "extra");
       columns.push({
-        name: row["name"] as string,
-        type: row["type"] as string,
+        name: getString(row, "name"),
+        type: getString(row, "type"),
         nullable: row["nullable"] === "YES",
         primaryKey: row["columnKey"] === "PRI",
         defaultValue: row["defaultValue"],
-        autoIncrement: (row["extra"] as string)?.includes("auto_increment"),
+        ...(extra !== undefined
+          ? { autoIncrement: extra.includes("auto_increment") }
+          : {}),
         ...(characterSet !== undefined ? { characterSet } : {}),
         ...(collation !== undefined ? { collation } : {}),
         ...(comment !== undefined ? { comment } : {}),
@@ -229,8 +261,8 @@ export class SchemaManager {
 
   async listTables(databaseName?: string): Promise<TableInfo[]> {
     const cacheKey = `tables:${databaseName ?? this.getDbNamespace()}`;
-    const cached = this.getCached(cacheKey) as TableInfo[] | undefined;
-    if (cached) return cached;
+    const cached = this.getCached(cacheKey);
+    if (isTableInfoArray(cached)) return cached;
 
     const schemaClause = databaseName
       ? "TABLE_SCHEMA = ?"
@@ -258,15 +290,15 @@ export class SchemaManager {
     );
 
     const tables: TableInfo[] = (result.rows ?? []).map((row) => {
-      const engine = row["engine"] as string | undefined;
-      const createTime = row["createTime"] as Date | undefined;
-      const updateTime = row["updateTime"] as Date | undefined;
-      const collation = row["collation"] as string | undefined;
-      const comment = row["comment"] as string | undefined;
+      const engine = getOptionalString(row, "engine");
+      const createTime = getOptionalDate(row, "createTime");
+      const updateTime = getOptionalDate(row, "updateTime");
+      const collation = getOptionalString(row, "collation");
+      const comment = getOptionalString(row, "comment");
       return {
-        name: row["name"] as string,
+        name: getString(row, "name"),
         type:
-          (row["type"] as string) === "VIEW"
+          row["type"] === "VIEW"
             ? ("view" as const)
             : ("table" as const),
         ...(engine !== undefined ? { engine } : {}),
@@ -291,8 +323,8 @@ export class SchemaManager {
     }
 
     const cacheKey = `describe:${tableName.includes(".") ? tableName : `${this.getDbNamespace()}.${tableName}`}`;
-    const cached = this.getCached(cacheKey) as TableInfo | undefined;
-    if (cached) return cached;
+    const cached = this.getCached(cacheKey);
+    if (isTableInfo(cached)) return cached;
 
     const [part1, part2] = tableName.split(".");
     let schemaName: string | undefined;
@@ -316,16 +348,19 @@ export class SchemaManager {
     ]);
 
     const columns: ColumnInfo[] = (columnsResult.rows ?? []).map((row) => {
-      const characterSet = (row["Collation"] as string | undefined)?.split("_")[0];
-      const collation = row["Collation"] as string | undefined;
-      const comment = row["Comment"] as string | undefined;
+      const collation = getOptionalString(row, "Collation");
+      const characterSet = collation?.split("_")[0];
+      const comment = getOptionalString(row, "Comment");
+      const extra = getOptionalString(row, "Extra");
       return {
-        name: row["Field"] as string,
-        type: row["Type"] as string,
+        name: getString(row, "Field"),
+        type: getString(row, "Type"),
         nullable: row["Null"] === "YES",
         primaryKey: row["Key"] === "PRI",
         defaultValue: row["Default"],
-        autoIncrement: (row["Extra"] as string)?.includes("auto_increment"),
+        ...(extra !== undefined
+          ? { autoIncrement: extra.includes("auto_increment") }
+          : {}),
         ...(characterSet !== undefined ? { characterSet } : {}),
         ...(collation !== undefined ? { collation } : {}),
         ...(comment !== undefined ? { comment } : {}),
@@ -333,14 +368,23 @@ export class SchemaManager {
     });
 
     const tableRow = tableResult.rows?.[0];
-    const tableEngine = tableRow?.["Engine"] as string | undefined;
-    const tableCollation = tableRow?.["Collation"] as string | undefined;
-    const tableComment = tableRow?.["Comment"] as string | undefined;
+    const tableEngine =
+      tableRow !== undefined ? getOptionalString(tableRow, "Engine") : undefined;
+    const tableCollation =
+      tableRow !== undefined
+        ? getOptionalString(tableRow, "Collation")
+        : undefined;
+    const tableComment =
+      tableRow !== undefined ? getOptionalString(tableRow, "Comment") : undefined;
 
     const result: TableInfo = {
       name: tableName,
       type: tableRow?.["Comment"] === "VIEW" || (tableRow && tableRow["Engine"] == null) ? "view" : "table",
-      ...(tableEngine !== undefined ? { engine: tableEngine } : {}),
+      ...(tableEngine !== undefined
+        ? { engine: tableEngine }
+        : tableRow?.["Engine"] === null
+          ? { engine: null }
+          : {}),
       ...(tableRow?.["Rows"] != null ? { rowCount: Number(tableRow["Rows"]) } : {}),
       ...(tableCollation !== undefined ? { collation: tableCollation } : {}),
       ...(tableComment !== undefined ? { comment: tableComment } : {}),
@@ -355,7 +399,7 @@ export class SchemaManager {
     const result = await this.executor.executeQuery(`SHOW DATABASES`);
     return (result.rows ?? []).map((row) => {
       const values = Object.values(row);
-      return values[0] as string;
+      return String(values[0]);
     });
   }
 
@@ -389,18 +433,20 @@ export class SchemaManager {
     const indexMap = new Map<string, IndexInfo>();
 
     for (const row of result.rows ?? []) {
-      const name = row["Key_name"] as string;
+      const name = getString(row, "Key_name");
       const existing = indexMap.get(name);
+      const columnName = getString(row, "Column_name");
+      const rawType = row["Index_type"];
 
       if (existing) {
-        existing.columns.push(row["Column_name"] as string);
+        existing.columns.push(columnName);
       } else {
         indexMap.set(name, {
           name,
           tableName,
-          columns: [row["Column_name"] as string],
+          columns: [columnName],
           unique: row["Non_unique"] === 0,
-          type: row["Index_type"] as "BTREE" | "HASH" | "FULLTEXT" | "SPATIAL",
+          type: isOneOf(rawType, INDEX_TYPES) ? rawType : "BTREE",
           ...(row["Cardinality"] != null ? { cardinality: Number(row["Cardinality"]) } : {}),
         });
       }

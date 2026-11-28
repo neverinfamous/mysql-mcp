@@ -4,6 +4,7 @@
  * Constants, SQL builders, and utilities used by migration tool factories.
  */
 
+import { getString, getNumber, getOptionalString } from "../../../../utils/type-guards.js";
 import { createHash } from "node:crypto";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
@@ -58,7 +59,7 @@ export async function resolveMigrationTarget(
   if (!targetSchema) {
     const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
       .rows?.[0];
-    targetSchema = (dbRow?.["db"] as string) || "mysql";
+    targetSchema = (dbRow ? getString(dbRow, "db") : "") || "mysql";
   }
   if (verifySchemaExists && typeof database === "string") {
     const schemaCheck = await adapter.executeReadQuery(
@@ -143,7 +144,7 @@ export async function ensureTrackingTable(
   if (!targetSchema) {
     const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
       .rows?.[0];
-    targetSchema = (dbRow?.["db"] as string) || "mysql";
+    targetSchema = (dbRow ? getString(dbRow, "db") : "") || "mysql";
   }
 
   const check = await adapter.executeReadQuery(
@@ -214,7 +215,7 @@ async function checkVersionConflict(
       false,
     );
   }
-  const status = firstRow["status"] as string;
+  const status = getString(firstRow, "status");
   return buildDuplicateHashError(
     `Migration "${version}" has already been ${status}.`,
     status === "applied" ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
@@ -242,7 +243,7 @@ export async function checkDuplicateHash(
   if (!targetSchema) {
     const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
       .rows?.[0];
-    targetSchema = (dbRow?.["db"] as string) || "mysql";
+    targetSchema = (dbRow ? getString(dbRow, "db") : "") || "mysql";
   }
   const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
   const migrationHash = hashMigrationSql(migrationSql);
@@ -265,9 +266,9 @@ export async function checkDuplicateHash(
   const dupRows = dupCheck.rows ?? [];
   if (dupRows.length > 0) {
     const dup = dupRows[0] ?? {};
-    const dupId = dup["id"] as number;
-    const dupVersion = dup["version"] as string;
-    const dupStatus = dup["status"] as string;
+    const dupId = getNumber(dup, "id");
+    const dupVersion = getString(dup, "version");
+    const dupStatus = getString(dup, "status");
 
     if (dupVersion === version) {
       return {
@@ -313,17 +314,17 @@ export function formatRecord(row: Record<string, unknown>): FormattedRecord {
       ? appliedAt.toISOString()
       : ((typeof appliedAt === "string" ? appliedAt : null) ?? "");
   return {
-    id: row["id"] as number,
-    version: row["version"] as string,
-    description: (row["description"] as string | null) ?? null,
+    id: getNumber(row, "id"),
+    version: getString(row, "version"),
+    description: getOptionalString(row, "description") ?? null,
     appliedAt: appliedAtStr,
-    appliedBy: (row["applied_by"] as string | null) ?? null,
-    migrationHash: row["migration_hash"] as string,
-    sourceSystem: (row["source_system"] as string | null) ?? null,
-    status: row["status"] as string,
+    appliedBy: getOptionalString(row, "applied_by") ?? null,
+    migrationHash: getString(row, "migration_hash"),
+    sourceSystem: getOptionalString(row, "source_system") ?? null,
+    status: getString(row, "status"),
     ...(row["error_information"] !== undefined
       ? {
-          errorInformation: (row["error_information"] as string | null) ?? null,
+          errorInformation: getOptionalString(row, "error_information") ?? null,
         }
       : {}),
     ...(row["out_of_order"] !== undefined

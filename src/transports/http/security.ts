@@ -101,10 +101,11 @@ if current == 1 then
 end
 return current
 `;
-      const current = await redisClient.eval(luaScript, {
+      const evalResult: unknown = await redisClient.eval(luaScript, {
         keys: [key],
         arguments: [windowMs.toString()],
-      }) as number;
+      });
+      const current = typeof evalResult === "number" ? evalResult : Number(evalResult);
       
       if (current > maxRequests) {
         const ttl = await redisClient.pTTL(key);

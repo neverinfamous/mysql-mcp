@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../utils/type-guards.js";
 import mysql from "mysql2/promise";
 import type { ProxySQLConfig } from "../../schemas/proxysql.js";
 import { execFile } from "node:child_process";
@@ -83,7 +84,7 @@ async function runProxyQueryOnHost(
     if (Array.isArray(rows)) {
       for (const r of rows) {
         if (typeof r === "object" && r !== null) {
-          validRows.push({ ...(r as Record<string, unknown>) });
+          validRows.push({ ...(isRecord(r) ? r : {}) });
         }
       }
     }

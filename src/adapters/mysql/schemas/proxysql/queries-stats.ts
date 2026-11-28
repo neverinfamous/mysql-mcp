@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { stripUnknownKeys } from "./servers-rules.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 export const ProxySQLLimitInputSchemaBase = z
   .object({
@@ -38,7 +39,7 @@ export const ProxySQLLimitInputSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "number") return { limit: val };
     if (typeof val !== "object" || val === null) return val ?? {};
-    const result = { ...(val as Record<string, unknown>) };
+    const result = { ...toRecord(val) };
 
     if (result["limit"] === undefined) {
       for (const alias of LIMIT_ALIASES) {
@@ -103,7 +104,7 @@ export const ProxySQLHostgroupInputSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "number") return { hostgroup_id: val };
     if (typeof val !== "object" || val === null) return val ?? {};
-    const result = { ...(val as Record<string, unknown>) };
+    const result = { ...toRecord(val) };
     if (result["hostgroup_id"] === undefined) {
       result["hostgroup_id"] = result["hostgroup"] ?? result["id"];
     }
@@ -177,7 +178,7 @@ const VAR_FILTER_NOISE_KEYS = [
 export const ProxySQLVariableFilterSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val !== "object" || val === null) return val ?? {};
-    const result = { ...(val as Record<string, unknown>) };
+    const result = { ...toRecord(val) };
 
     if (result["like"] === undefined) {
       for (const alias of LIKE_ALIASES) {

@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z } from "zod";
 
 import {
@@ -42,7 +43,7 @@ const ListObjectsSchemaBase = z.object({
 const ListObjectsSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       return {
         ...obj,
         schema: (obj['schema'] === "" ? undefined : obj['schema']) ?? (obj['database'] === "" ? undefined : obj['database']) ?? (obj['dbName'] === "" ? undefined : obj['dbName']),

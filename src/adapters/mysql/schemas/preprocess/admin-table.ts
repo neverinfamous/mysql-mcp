@@ -3,10 +3,11 @@
  */
 
 import { preprocessTableParams } from "./core.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 function normalizeConditionItem(c: unknown): unknown {
   if (typeof c === "object" && c !== null && !Array.isArray(c)) {
-    const obj = c as Record<string, unknown>;
+    const obj = toRecord(c);
     if ("column" in obj) return obj;
     const keys = Object.keys(obj);
     if (keys.length > 0) {
@@ -17,7 +18,7 @@ function normalizeConditionItem(c: unknown): unknown {
 }
 
 export function preprocessConditionalUpdateParams(input: unknown): unknown {
-  const result = preprocessTableParams(input) as Record<string, unknown>;
+  const result = toRecord(preprocessTableParams(input));
   if (typeof result !== "object" || result === null) return result;
 
   const conditions = result["conditions"];
@@ -58,7 +59,7 @@ function unwrapAdminTableValue(raw: unknown): unknown {
     }
   }
   if (typeof val === "object" && val !== null && !Array.isArray(val)) {
-    const nested = val as Record<string, unknown>;
+    const nested = toRecord(val);
     return (
       nested["name"] ??
       nested["tableName"] ??
@@ -72,7 +73,7 @@ function unwrapAdminTableValue(raw: unknown): unknown {
 
 export function preprocessAdminTableParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  const v = { ...(val as Record<string, unknown>) };
+  const v = { ...toRecord(val) };
 
   for (const key of ["tables", "table", "tableName", "name"] as const) {
     v[key] = unwrapAdminTableValue(v[key]);
@@ -91,7 +92,7 @@ export function preprocessAdminTableParams(val: unknown): unknown {
     v["tables"] = v["tables"].flatMap((t: unknown) => {
       let item = t;
       if (typeof item === "object" && item !== null) {
-        const obj = item as Record<string, unknown>;
+        const obj = toRecord(item);
         item = obj["name"] ?? obj["tableName"] ?? obj["table"] ?? JSON.stringify(obj);
       }
       if (typeof item === "string" && item.includes(",")) {

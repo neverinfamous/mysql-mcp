@@ -314,13 +314,22 @@ class ModuleLogger {
 
 export const logger = new Logger();
 
+const LOG_LEVELS: readonly LogLevel[] = [
+  "emergency",
+  "alert",
+  "critical",
+  "error",
+  "warning",
+  "notice",
+  "info",
+  "debug",
+];
+
 function resolveLogLevel(rawLevel: string): LogLevel | null {
   if (rawLevel === "warn") {
     return "warning";
   }
-  return Object.hasOwn(LEVEL_PRIORITY, rawLevel)
-    ? (rawLevel as LogLevel)
-    : null;
+  return LOG_LEVELS.find((l) => l === rawLevel) ?? null;
 }
 
 // Initialize log level from environment

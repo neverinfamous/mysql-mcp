@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -40,10 +41,12 @@ function stripRouterConfiguration(
 ): void {
   if (cluster?.["router_options"] == null) return;
   try {
-    const opts =
+    const rawOpts: unknown =
       typeof cluster["router_options"] === "string"
-        ? (JSON.parse(cluster["router_options"]) as Record<string, unknown>)
-        : (cluster["router_options"] as Record<string, unknown>);
+        ? JSON.parse(cluster["router_options"])
+        : cluster["router_options"];
+    if (!isRecord(rawOpts)) return;
+    const opts = rawOpts;
     delete opts["Configuration"];
     cluster["router_options"] = opts;
   } catch {

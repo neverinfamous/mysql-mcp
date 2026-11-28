@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z } from "zod";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
@@ -28,7 +29,7 @@ const ListConstraintsSchemaBase = z.object({
 const extractNestedString = (v: unknown): string | undefined => {
   if (typeof v === "string") return v === "" ? undefined : v;
   if (typeof v === "object" && v !== null) {
-    const inner = v as Record<string, unknown>;
+    const inner = (isRecord(v) ? v : {});
     const extracted = inner['name'] ?? inner['tableName'] ?? inner['table'] ?? inner['schema'] ?? inner['database'];
     if (typeof extracted === "string" && extracted !== "") return extracted;
   }
@@ -38,7 +39,7 @@ const extractNestedString = (v: unknown): string | undefined => {
 const ListConstraintsSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       return {
         ...obj,
         table: extractNestedString(obj['table']) ?? extractNestedString(obj['tableName']) ?? extractNestedString(obj['name']),

@@ -12,6 +12,7 @@ import {
   ErrorCategory,
 } from "../../../../types/index.js";
 import { assertSafeIoPath } from "../../../../utils/security-utils.js";
+import { parseShellJsonLine } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
   getShellConfig,
@@ -108,12 +109,8 @@ export async function executeLoadDumpDryRun(
   for (let i = lines.length - 1; i >= 0; i--) {
     const trimmedLine = lines[i]?.trim();
     if (!trimmedLine?.startsWith("{")) continue;
-    let parsed: { success: boolean; result?: unknown; error?: string };
-    try {
-      parsed = JSON.parse(trimmedLine) as { success: boolean; result?: unknown; error?: string };
-    } catch {
-      continue;
-    }
+    const parsed = parseShellJsonLine(trimmedLine);
+    if (parsed === null) continue;
     if (!parsed.success) {
       const msg = typeof parsed.error === "string" ? parsed.error : "Unknown MySQL Shell error";
       throw mapLoadDumpError(new MySQLMcpError(msg, "QUERY_ERROR", ErrorCategory.QUERY));

@@ -1,3 +1,4 @@
+import { toRecord } from "../../../../../utils/type-guards.js";
 import { z } from "zod";
 
 export const SummarySchemaBase = z.object({
@@ -13,7 +14,7 @@ export const SummarySchema = z.preprocess((val) => {
     if (val === "false") return { summary: false };
   }
   if (val !== null && typeof val === "object" && "summary" in val) {
-    const v = val as Record<string, unknown>;
+    const v = toRecord(val);
     if (typeof v["summary"] === "string") {
       if (v["summary"] === "true") return { ...val, summary: true };
       if (v["summary"] === "false") return { ...val, summary: false };
@@ -40,7 +41,7 @@ export const LimitSchema = z.preprocess((val) => {
     if (!isNaN(num)) return { limit: num };
   }
   if (val !== null && typeof val === "object") {
-    const v = val as Record<string, unknown>;
+    const v = toRecord(val);
     let newLimit = v["limit"];
     if (typeof newLimit === "string") {
       const num = parseInt(newLimit, 10);

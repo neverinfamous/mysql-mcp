@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
 import { stripUnknownKeys } from "./servers-rules.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 const PROXYSQL_COMMANDS = [
   "LOAD MYSQL USERS TO RUNTIME",
@@ -59,7 +60,7 @@ export const ProxySQLCommandInputSchema = z.preprocess(
       return { command: val.toUpperCase().replace(/\bMEMORY\b/g, "RUNTIME") };
     }
     if (typeof val !== "object" || val === null) return val ?? {};
-    const result = { ...(val as Record<string, unknown>) };
+    const result = { ...toRecord(val) };
 
     if (result["command"] === undefined) {
       result["command"] =

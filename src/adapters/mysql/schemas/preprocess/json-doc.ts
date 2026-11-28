@@ -7,6 +7,7 @@ import {
   validateIdentifier,
 } from "../../../../utils/validators.js";
 import { ensureJsonPath } from "./core.js";
+import { toRecord, toOptionalString } from "../../../../utils/type-guards.js";
 
 function escapeSqlString(raw: string): string {
   return `'${raw.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
@@ -33,7 +34,7 @@ function formatFilterPredicate(column: string, rawVal: unknown): string {
 function resolveWhereParam(v: Record<string, unknown>): unknown {
   let where = v["where"] ?? v["filter"] ?? v["condition"] ?? v["query"] ?? v["sql"];
   if (where !== undefined && typeof where === "object" && where !== null && !Array.isArray(where)) {
-    const obj = where as Record<string, unknown>;
+    const obj = toRecord(where);
     const conditions: string[] = [];
     for (const k of Object.keys(obj)) {
       conditions.push(formatFilterPredicate(k, obj[k]));
@@ -67,7 +68,7 @@ function coerceString(val: unknown, isWhere = false): unknown {
 
 export function preprocessJsonColumnParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  const v = val as Record<string, unknown>;
+  const v = toRecord(val);
   const where = resolveWhereParam(v);
 
   const rawTable = v["table"] ?? v["tableName"] ?? v["name"] ?? v["tbl"] ?? v["table_name"];
@@ -88,15 +89,15 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
   let finalPaths: unknown = rawPaths;
   if (rawPaths !== undefined) {
     finalPaths = Array.isArray(rawPaths)
-      ? rawPaths.map((p) => ensureJsonPath((coerceString(p) as string | undefined) ?? ""))
-      : ensureJsonPath((coerceString(rawPaths) as string | undefined) ?? "");
+      ? rawPaths.map((p) => ensureJsonPath(toOptionalString(coerceString(p)) ?? ""))
+      : ensureJsonPath(toOptionalString(coerceString(rawPaths)) ?? "");
   }
 
   const result: Record<string, unknown> = {
     ...v,
     table: coerceString(rawTable),
     column: coerceString(rawColumn),
-    path: ensureJsonPath(coerceString(rawPath) as string | undefined),
+    path: ensureJsonPath(toOptionalString(coerceString(rawPath))),
     paths: finalPaths,
     where: coerceString(where, true),
     searchValue: coerceString(rawSearchValue),
@@ -140,7 +141,7 @@ function coerceDocStringField(val: unknown): unknown {
 
 export function preprocessDocCollectionParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
   result["name"] ??=
     result["collection"] ??
     result["collectionName"] ??
@@ -210,7 +211,7 @@ function parseJsonOrCsvList(raw: string): unknown[] {
 
 export function preprocessDocFilterParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  const result = { ...(preprocessDocCollectionParams(val) as Record<string, unknown>) };
+  const result = { ...toRecord(preprocessDocCollectionParams(val)) };
 
   if (result["schema"] === undefined && result["database"] !== undefined) {
     result["schema"] = result["database"];
@@ -242,7 +243,7 @@ export function preprocessDocFilterParams(val: unknown): unknown {
     if (typeof result["filter"] !== "string") {
       result["filter"] = JSON.stringify(result["filter"]);
     }
-    if (["{}", "[]", '""', ""].includes(result["filter"] as string)) {
+    if (["{}", "[]", '""', ""].includes(String(result["filter"]))) {
       result["filter"] = undefined;
     }
   }
@@ -274,7 +275,7 @@ export function preprocessDocFilterParams(val: unknown): unknown {
 
 export function preprocessDocIndexParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  const result = { ...(val as Record<string, unknown>) };
+  const result = { ...toRecord(val) };
 
   result["collection"] ??=
     result["collectionName"] ?? result["table"] ?? result["tableName"] ?? result["tbl"];
@@ -298,7 +299,7 @@ export function preprocessDocIndexParams(val: unknown): unknown {
     result["fields"] = result["fields"].map((f: unknown) => {
       if (typeof f === "string") return { path: ensureJsonPath(f) };
       if (typeof f !== "object" || f === null) return f;
-      const fieldObj = { ...(f as Record<string, unknown>) };
+      const fieldObj = { ...toRecord(f) };
       if (fieldObj["path"] === undefined && fieldObj["field"] !== undefined) {
         fieldObj["path"] = fieldObj["field"];
         delete fieldObj["field"];

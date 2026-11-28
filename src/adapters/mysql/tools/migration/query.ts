@@ -4,6 +4,7 @@
  * Extracted from migration-query.ts for modularity.
  */
 
+import { getString } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -122,11 +123,11 @@ async function fetchMigrationStatusData(
    WHERE source_system IS NOT NULL
    ORDER BY source_system`,
   );
-  const sourceSystems = (systemsResult.rows ?? []).map((r) => r["source_system"] as string);
+  const sourceSystems = (systemsResult.rows ?? []).map((r) => getString(r, "source_system"));
 
   return {
     initialized: true,
-    latestVersion: latestRow != null ? (latestRow["version"] as string) : null,
+    latestVersion: latestRow != null ? (getString(latestRow, "version")) : null,
     latestAppliedAt: latestRow != null ? formatAppliedAt(latestRow["applied_at"]) : null,
     counts: {
       total: Number(statsRow["total"]) || 0,

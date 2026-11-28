@@ -50,7 +50,7 @@ export function getAllToolNames(): string[] {
   if (cachedAllToolNames) {
     return cachedAllToolNames;
   }
-  const groups = Object.keys(TOOL_GROUPS) as ToolGroup[];
+  const groups = getToolGroupNames();
   cachedAllToolNames = groups.flatMap((group) => TOOL_GROUPS[group]);
   return cachedAllToolNames;
 }
@@ -64,7 +64,7 @@ function getToolToGroupMap(): Map<string, ToolGroup> {
   }
 
   toolToGroupMap = new Map<string, ToolGroup>();
-  const groups = Object.keys(TOOL_GROUPS) as ToolGroup[];
+  const groups = getToolGroupNames();
   for (const group of groups) {
     for (const tool of TOOL_GROUPS[group]) {
       toolToGroupMap.set(tool, group);
@@ -92,6 +92,10 @@ export function clearToolFilterCaches(): void {
 /**
  * Check if a name is a valid tool group
  */
+function getToolGroupNames(): ToolGroup[] {
+  return Object.keys(TOOL_GROUPS).filter(isToolGroup);
+}
+
 function isToolGroup(name: string): name is ToolGroup {
   return Object.hasOwn(TOOL_GROUPS, name);
 }
@@ -167,10 +171,10 @@ function applyToolFilterPart(
     isGroup: targetIsGroup || targetIsMetaGroup,
   });
 
-  if (targetIsMetaGroup) {
-    updateToolSet(enabledTools, getMetaGroupTools(target as MetaGroup), isExclude);
-  } else if (targetIsGroup) {
-    updateToolSet(enabledTools, TOOL_GROUPS[target as ToolGroup], isExclude);
+  if (isMetaGroup(target)) {
+    updateToolSet(enabledTools, getMetaGroupTools(target), isExclude);
+  } else if (isToolGroup(target)) {
+    updateToolSet(enabledTools, TOOL_GROUPS[target], isExclude);
   } else if (isExclude) {
     enabledTools.delete(target);
   } else {
@@ -315,7 +319,7 @@ export function getFilterSummary(config: ToolFilterConfig): string {
   const disabledGroups: string[] = [];
   const partialGroups: string[] = [];
 
-  const groups = Object.keys(TOOL_GROUPS) as ToolGroup[];
+  const groups = getToolGroupNames();
   for (const group of groups) {
     const groupTools = TOOL_GROUPS[group];
     const enabledInGroup = groupTools.filter((t) =>
@@ -356,7 +360,7 @@ export function getToolGroupInfo(): {
   count: number;
   tools: string[];
 }[] {
-  const groups = Object.keys(TOOL_GROUPS) as ToolGroup[];
+  const groups = getToolGroupNames();
   return groups.map((group) => ({
     group,
     count: TOOL_GROUPS[group].length,
@@ -372,9 +376,9 @@ export function getMetaGroupInfo(): {
   groups: ToolGroup[];
   count: number;
 }[] {
-  return Object.entries(META_GROUPS).map(([metaGroup, groups]) => ({
-    metaGroup: metaGroup as MetaGroup,
-    groups,
-    count: getMetaGroupTools(metaGroup as MetaGroup).length,
-  }));
+  return Object.entries(META_GROUPS).flatMap(([metaGroup, groups]) =>
+    isMetaGroup(metaGroup)
+      ? [{ metaGroup, groups, count: getMetaGroupTools(metaGroup).length }]
+      : [],
+  );
 }

@@ -65,8 +65,17 @@ export function attachByteTracking(
   rxBytes: number,
 ): void {
   let txBytes = 0;
-  const rawWrite = res.write.bind(res) as (...args: unknown[]) => boolean;
-  const rawEnd = res.end.bind(res) as (...args: unknown[]) => ServerResponse;
+  const origWrite: unknown = Reflect.get(res, "write");
+  const origEnd: unknown = Reflect.get(res, "end");
+  const rawWrite = (...args: unknown[]): boolean => {
+    if (typeof origWrite !== "function") return false;
+    const r: unknown = Reflect.apply(origWrite, res, args);
+    return r === true;
+  };
+  const rawEnd = (...args: unknown[]): ServerResponse => {
+    if (typeof origEnd === "function") Reflect.apply(origEnd, res, args);
+    return res;
+  };
 
   const trackedWrite: typeof res.write = (
     chunk: unknown,
@@ -128,11 +137,9 @@ export function parseAndValidateContentLength(
   if (rawHeader === undefined) {
     return { valid: true, rxBytes: 0 };
   }
-  const headerValue: string | undefined = Array.isArray(rawHeader)
-    ? typeof (rawHeader as unknown[])[0] === "string"
-      ? ((rawHeader as unknown[])[0] as string)
-      : undefined
-    : rawHeader;
+  const firstHeader: unknown = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  const headerValue: string | undefined =
+    typeof firstHeader === "string" ? firstHeader : undefined;
   if (headerValue === undefined || !/^\d+$/.test(headerValue)) {
     res.writeHead(400, { "Content-Type": "application/json" });
     res.end(

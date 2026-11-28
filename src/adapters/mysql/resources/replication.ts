@@ -3,6 +3,7 @@
  *
  * Replication status, lag monitoring, and GTID information.
  */
+import { getString } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -67,7 +68,7 @@ async function handleReplicationResource(
       )
     `);
     for (const row of gtidResult.rows ?? []) {
-      gtidInfo[row["Variable_name"] as string] = row["Value"] as string;
+      gtidInfo[getString(row, "Variable_name")] = getString(row, "Value");
     }
   } catch {
     // GTID may not be available

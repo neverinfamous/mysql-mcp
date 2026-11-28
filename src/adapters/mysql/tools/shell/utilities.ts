@@ -8,6 +8,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import {
   MySQLMcpError,
   ErrorCategory,
@@ -80,8 +81,10 @@ function filterUpgradeChecks(
   return checks.filter((check) => {
     const hasProblems = Array.isArray(check.detectedProblems) && check.detectedProblems.length > 0;
     if (hasProblems && outputFormat !== "TEXT") {
-      const allProblems = check.detectedProblems as { level?: string }[];
-      const errorsOnly = allProblems.filter((p) => p.level === "Error");
+      const allProblems: unknown[] = check.detectedProblems ?? [];
+      const errorsOnly = allProblems.filter(
+        (p) => isRecord(p) && p["level"] === "Error",
+      );
       if (allProblems.length > errorsOnly.length) {
         check.detectedProblems = errorsOnly;
         const omitted = allProblems.length - errorsOnly.length;

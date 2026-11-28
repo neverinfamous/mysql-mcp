@@ -1,4 +1,5 @@
 import { ValidationError } from "../../../../../types/index.js";
+import { isRecord } from "../../../../../utils/type-guards.js";
 import { escapeIdentifier, escapeQualifiedTable } from "../../../../../utils/validators.js";
 import { logger } from "../../../../../utils/logger.js";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
@@ -56,9 +57,12 @@ export function truncateRowValues(
 export function parseFulltextCursor(cursor: string | undefined): number {
   if (!cursor) return 0;
   try {
-    const cursorData = JSON.parse(
+    const cursorData: unknown = JSON.parse(
       Buffer.from(cursor, "base64").toString("utf8"),
-    ) as Record<string, unknown>;
+    );
+    if (!isRecord(cursorData)) {
+      throw new ValidationError("Invalid cursor format");
+    }
     return typeof cursorData["offset"] === "number" ? cursorData["offset"] : 0;
   } catch {
     throw new ValidationError("Invalid cursor format", undefined, {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { preprocessTableParams } from "./preprocess-utils.js";
+import { toRecord } from "../../../utils/type-guards.js";
 
 // =============================================================================
 // Backup Schemas
@@ -15,7 +16,10 @@ export const ExportTableSchemaBase = z.object({
   path: z.string().optional().describe("FORBIDDEN: Do not pass a path. Tool returns data directly."),
   format: z
     .enum(["SQL", "CSV", "JSON", "sql", "csv", "json"])
-    .transform((val) => val.toUpperCase() as "SQL" | "CSV" | "JSON")
+    .transform((val) => {
+      const u = val.toUpperCase();
+      return u === "CSV" ? "CSV" : u === "JSON" ? "JSON" : "SQL";
+    })
     .optional()
     .default("SQL")
     .describe("Export format"),
@@ -49,7 +53,10 @@ export const ExportTableSchema = z
       path: z.unknown().optional(),
       format: z
         .enum(["SQL", "CSV", "JSON", "sql", "csv", "json"])
-        .transform((val) => val.toUpperCase() as "SQL" | "CSV" | "JSON")
+        .transform((val) => {
+      const u = val.toUpperCase();
+      return u === "CSV" ? "CSV" : u === "JSON" ? "JSON" : "SQL";
+    })
         .optional()
         .default("SQL"),
       where: z.string().optional(),
@@ -112,7 +119,7 @@ export const ImportDataSchema = z
     (input) => {
       const data = preprocessTableParams(input);
       if (typeof data !== "object" || data === null) return data;
-      const rec = data as Record<string, unknown>;
+      const rec = toRecord(data);
       for (const key of ["data", "rows", "values", "items"]) {
         if (typeof rec[key] === "string") {
           try {

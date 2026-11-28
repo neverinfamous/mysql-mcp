@@ -4,6 +4,7 @@
  * Extracted from audit.ts for modularity.
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -51,7 +52,7 @@ const MODE_ALIAS_MAP: Record<string, string> = {
 const FirewallRulesSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val !== "object" || val === null) return val;
-    const raw = val as Record<string, unknown>;
+    const raw = (isRecord(val) ? val : {});
     const rawMode = raw["mode"];
     const mappedMode =
       typeof rawMode === "string"

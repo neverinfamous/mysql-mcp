@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -66,7 +67,7 @@ export const StatsOutliersSchemaBase = z.object({
 export const StatsOutliersSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     return {
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
@@ -247,11 +248,10 @@ async function detectZScoreOutliers(
     ${whereClause}
   `;
   const statsResult = await adapter.executeQuery(statsSql);
-  const statsRow = statsResult.rows?.[0] as
-    | { mean: unknown; stddev: unknown; total_count: unknown }
-    | undefined;
+  const statsRowRaw: unknown = statsResult.rows?.[0];
+  const statsRow = isRecord(statsRowRaw) ? statsRowRaw : undefined;
 
-  if (statsRow?.mean == null || statsRow.stddev == null) {
+  if (statsRow?.["mean"] == null || statsRow["stddev"] == null) {
     return {
       success: true,
       data: {
@@ -265,9 +265,9 @@ async function detectZScoreOutliers(
     };
   }
 
-  const mean = Number(statsRow.mean);
-  const stdDev = Number(statsRow.stddev);
-  const totalRows = Number(statsRow.total_count);
+  const mean = Number(statsRow["mean"]);
+  const stdDev = Number(statsRow["stddev"]);
+  const totalRows = Number(statsRow["total_count"]);
 
   if (stdDev === 0) {
     return {
@@ -294,7 +294,7 @@ async function detectZScoreOutliers(
 
   const outlierResult = await adapter.executeQuery(outlierSql);
   const allOutliers = (outlierResult.rows ?? []).map((row) => ({
-    value: Number((row as { value: unknown }).value),
+    value: Number(isRecord(row) ? row["value"] : undefined),
   }));
 
   const truncated = allOutliers.length > maxOutliers;
@@ -356,8 +356,8 @@ async function detectIqrOutliers(
   const countResult = await adapter.executeQuery(
     `SELECT COUNT(\`${column}\`) AS total_count FROM ${table} ${iqrWhereClause}`,
   );
-  const countRow = countResult.rows?.[0] as { total_count: unknown } | undefined;
-  const totalRows = Number(countRow?.total_count ?? 0);
+  const countRow: unknown = countResult.rows?.[0];
+  const totalRows = Number((isRecord(countRow) ? countRow["total_count"] : undefined) ?? 0);
 
   if (totalRows === 0) {
     return {
@@ -400,7 +400,7 @@ async function detectIqrOutliers(
   `;
   const outlierResult = await adapter.executeQuery(outlierSql);
   const allOutliers = (outlierResult.rows ?? []).map((row) => ({
-    value: Number((row as { value: unknown }).value),
+    value: Number(isRecord(row) ? row["value"] : undefined),
   }));
 
   const truncated = allOutliers.length > maxOutliers;

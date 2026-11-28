@@ -6,6 +6,7 @@ import {
   isValidWKT,
   parseSpatialNumber,
 } from "./setup.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 function validatePolygonRings(coords: number[][][]): boolean {
   if (coords.length === 0) return false;
@@ -58,7 +59,7 @@ export const PointSchema = z
   .preprocess(
     (val: unknown) => {
       if (typeof val !== "object" || val === null) return val ?? {};
-      const data = { ...(val as Record<string, unknown>) };
+      const data = { ...toRecord(val) };
 
       let lon = data["longitude"];
       let lat = data["latitude"];
@@ -139,7 +140,7 @@ export const PolygonSchema = z
   .preprocess(
     (val: unknown) => {
       if (typeof val !== "object" || val === null) return val;
-      const data = val as Record<string, unknown>;
+      const data = toRecord(val);
       const poly = data["polygon"] ?? data["wkt"] ?? data["geometry"];
       let coords = data["coordinates"] ?? data["coords"] ?? data["points"];
 
@@ -169,7 +170,8 @@ export const PolygonSchema = z
             coords = [coords];
           }
         }
-        coords = (coords as unknown[]).map((ring: unknown) =>
+        const ringList: unknown[] = Array.isArray(coords) ? coords : [];
+        coords = ringList.map((ring: unknown) =>
           Array.isArray(ring)
             ? ring.map((pt: unknown) =>
                 Array.isArray(pt)

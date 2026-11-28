@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -45,12 +46,12 @@ const UserSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = val as Record<string, unknown> & { user?: unknown; username?: unknown; userName?: unknown; user_name?: unknown; account?: unknown; limit?: unknown; max?: unknown; count?: unknown };
-    const resolvedUser = v.user ?? v.username ?? v.userName ?? v.user_name ?? v.account;
+    const v: Record<string, unknown> = isRecord(val) ? val : {};
+    const resolvedUser = v["user"] ?? v["username"] ?? v["userName"] ?? v["user_name"] ?? v["account"];
     return {
       ...v,
       user: resolvedUser === "" ? undefined : resolvedUser,
-      limit: v.limit ?? v.max ?? v.count,
+      limit: v["limit"] ?? v["max"] ?? v["count"],
     };
   },
   z.object({
@@ -82,12 +83,12 @@ const HostSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = val as Record<string, unknown> & { host?: unknown; hostname?: unknown; hostName?: unknown; host_name?: unknown; ip?: unknown; address?: unknown; limit?: unknown; max?: unknown; count?: unknown };
-    const resolvedHost = v.host ?? v.hostname ?? v.hostName ?? v.host_name ?? v.ip ?? v.address;
+    const v: Record<string, unknown> = isRecord(val) ? val : {};
+    const resolvedHost = v["host"] ?? v["hostname"] ?? v["hostName"] ?? v["host_name"] ?? v["ip"] ?? v["address"];
     return {
       ...v,
       host: resolvedHost === "" ? undefined : resolvedHost,
-      limit: v.limit ?? v.max ?? v.count,
+      limit: v["limit"] ?? v["max"] ?? v["count"],
     };
   },
   z.object({

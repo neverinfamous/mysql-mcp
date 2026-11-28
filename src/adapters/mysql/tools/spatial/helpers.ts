@@ -8,6 +8,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
   parseQualifiedTable,
@@ -196,7 +197,7 @@ export function handleSpatialQueryError(
     msg.includes("Table") &&
     (msg.includes("does not exist") || msg.includes("doesn't exist"))
   ) {
-    const paramsRec = params as Record<string, unknown> | undefined;
+    const paramsRec: Record<string, unknown> | undefined = isRecord(params) ? params : undefined;
     const tblObj =
       paramsRec?.["table"] ?? paramsRec?.["tableName"] ?? paramsRec?.["name"];
     const tbl = typeof tblObj === "string" ? tblObj : "unknown";

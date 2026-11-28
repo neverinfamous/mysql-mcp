@@ -36,8 +36,7 @@ function appendVersioningCondition(
   if (upperOp === "BETWEEN") {
     clauses.push(`${col} BETWEEN ? AND ?`);
     if (Array.isArray(cond.value) && cond.value.length === 2) {
-      const pair = cond.value as [unknown, unknown];
-      params.push(pair[0], pair[1]);
+      params.push(cond.value[0], cond.value[1]);
     } else {
       params.push(cond.value, cond.value);
     }

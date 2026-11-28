@@ -5,10 +5,11 @@ import {
   preprocessTableParams,
   preprocessCreateTableParams,
 } from "../preprocess-utils.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 function extractTableNameField(val: unknown): unknown {
   if (typeof val === "object" && val !== null) {
-    const obj = val as Record<string, unknown>;
+    const obj = toRecord(val);
     return obj["name"] ?? obj["tableName"] ?? obj["table"] ?? JSON.stringify(val);
   }
   return val;

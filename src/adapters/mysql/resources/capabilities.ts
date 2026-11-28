@@ -3,6 +3,7 @@
  *
  * Provides server version, available features, and tool categories.
  */
+import { getString } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -34,8 +35,10 @@ export function createCapabilitiesResource(
       const versionResult = await adapter.executeQuery(
         "SELECT VERSION() as version",
       );
-      const version =
-        (versionResult.rows?.[0]?.["version"] as string) ?? "unknown";
+      const versionRow = versionResult.rows?.[0];
+      const version = versionRow
+        ? getString(versionRow, "version", "unknown")
+        : "unknown";
 
       // Parse major version for feature detection (handles 8.x, 9.x, 10.x+)
       const majorVersion = parseInt(version.split(".")[0] ?? "0", 10) || 0;

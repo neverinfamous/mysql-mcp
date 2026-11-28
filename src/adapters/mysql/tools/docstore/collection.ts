@@ -1,3 +1,4 @@
+import { getString } from "../../../../utils/type-guards.js";
 import { z } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -65,8 +66,8 @@ async function handleListCollections(
     const infoResult = await adapter.executeQuery(infoQuery);
     const tableCols = new Map<string, Set<string>>();
     for (const row of infoResult.rows ?? []) {
-      const tName = row["TABLE_NAME"] as string;
-      const cName = row["COLUMN_NAME"] as string;
+      const tName = getString(row, "TABLE_NAME");
+      const cName = getString(row, "COLUMN_NAME");
       const dType = typeof row["DATA_TYPE"] === "string" ? row["DATA_TYPE"].toLowerCase() : "";
 
       if (!tableCols.has(tName)) tableCols.set(tName, new Set());
@@ -84,7 +85,7 @@ async function handleListCollections(
 
     const collections: Record<string, unknown>[] = [];
     for (const row of tables) {
-      const tableName = row["Name"] as string;
+      const tableName = getString(row, "Name");
       if (!tableName) continue;
       if (validCollections.has(tableName)) {
         collections.push({

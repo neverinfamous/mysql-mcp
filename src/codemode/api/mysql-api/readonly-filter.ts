@@ -6,6 +6,7 @@
  */
 
 import type { MysqlApi } from "./mysql-api.js";
+import { isAsyncFn, isRecord } from "../../../utils/type-guards.js";
 import { METHOD_ALIASES, GROUP_EXAMPLES } from "../constants/index.js";
 
 /** Groups that are completely write-oriented and blocked in readonly mode */
@@ -164,8 +165,8 @@ function blockGroupWriteMethods(
   writeFnRegistry: ReadonlySet<(...args: unknown[]) => Promise<unknown>>,
 ): void {
   for (const [subKey, subVal] of Object.entries(subObj)) {
-    if (subKey === "help" || typeof subVal !== "function") continue;
-    if (!writeFnRegistry.has(subVal as (...args: unknown[]) => Promise<unknown>)) continue;
+    if (subKey === "help" || !isAsyncFn(subVal)) continue;
+    if (!writeFnRegistry.has(subVal)) continue;
     subObj[subKey] = (): { success: false; error: string } => ({
       success: false,
       error: `Readonly mode: '${groupName}.${subKey}()' is a write operation and cannot be used when readonly is true`,
@@ -193,16 +194,13 @@ export function enforceFailClosedWriteSweep(
 
   for (const [key, val] of Object.entries(bindings)) {
     if (key === "help" || key === "reportProgress") continue;
-    if (
-      typeof val === "function" &&
-      writeFnRegistry.has(val as (...args: unknown[]) => Promise<unknown>)
-    ) {
+    if (isAsyncFn(val) && writeFnRegistry.has(val)) {
       bindings[key] = (): { success: false; error: string } => ({
         success: false,
         error: `Readonly mode: 'mysql.${key}()' is a write operation and cannot be used when readonly is true`,
       });
-    } else if (typeof val === "object" && val !== null) {
-      blockGroupWriteMethods(key, val as Record<string, unknown>, writeFnRegistry);
+    } else if (isRecord(val)) {
+      blockGroupWriteMethods(key, val, writeFnRegistry);
     }
   }
 }

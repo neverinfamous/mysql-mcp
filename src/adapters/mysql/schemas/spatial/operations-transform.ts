@@ -6,6 +6,7 @@ import {
   isValidWKT,
   parseSpatialNumber,
 } from "./setup.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 export const BufferSchemaBase = z.object({
   geometry: z
@@ -202,7 +203,7 @@ const VALID_GEOJSON_TYPES = new Set([
 function isValidGeoJsonString(geoJson: string): boolean {
   if (geoJson.trim() === "") return false;
   try {
-    const parsed = JSON.parse(geoJson) as Record<string, unknown>;
+    const parsed = toRecord(JSON.parse(geoJson));
     if (typeof parsed !== "object" || parsed === null || !("type" in parsed)) {
       return false;
     }

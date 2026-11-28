@@ -3,6 +3,7 @@
  *
  * Index usage statistics and recommendations.
  */
+import { getString } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -58,7 +59,8 @@ async function handleIndexesResource(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
   const dbResult = await adapter.executeQuery("SELECT DATABASE() as db");
-  const database = (dbResult.rows?.[0]?.["db"] as string) ?? "";
+  const dbRow = dbResult.rows?.[0];
+  const database = dbRow ? getString(dbRow, "db") : "";
 
   if (!database) {
     return { error: "No database selected" };

@@ -12,6 +12,7 @@ import type { BackupManager, SnapshotQueryAdapter } from "./backup-manager/index
 import type { AuditCategory } from "./types.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import { getRequiredScope } from "../auth/scope-map.js";
+import { isRecord } from "../utils/type-guards.js";
 import { estimateTokens, estimateObjectTokens } from "../utils/tokens.js";
 import { metrics } from "../observability/metrics/index.js";
 import { findSuggestion, heuristicCategorize } from "../utils/error-suggestions.js";
@@ -135,7 +136,7 @@ async function tryPreMutationSnapshot(
   try {
     return await backupManager.createSnapshot(
       toolName,
-      (args ?? {}) as Record<string, unknown>,
+      isRecord(args) ? args : {},
       requestId,
       queryAdapter,
       logAs,
@@ -171,7 +172,7 @@ function emitAuditEntry(
       error,
       tokenEstimate: promptTokenEstimate,
       completionTokens,
-    } as Parameters<typeof auditLogger.log>[0]);
+    });
     return;
   }
 
@@ -189,7 +190,9 @@ function emitAuditEntry(
     error,
     args: auditLogger.config.redact
       ? undefined
-      : (args as Record<string, unknown>),
+      : isRecord(args)
+        ? args
+        : undefined,
     scopes: authCtx?.scopes ?? [],
     backup: backupRef,
     tokenEstimate: promptTokenEstimate,

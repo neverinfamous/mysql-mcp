@@ -1,4 +1,5 @@
 
+import { isRecord } from "../../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -35,10 +36,12 @@ function formatFullRouterRow(
   let processed = r;
   if (r["attributes"] != null) {
     try {
-      const attrs =
+      const rawAttrs: unknown =
         typeof r["attributes"] === "string"
-          ? (JSON.parse(r["attributes"]) as Record<string, unknown>)
-          : (r["attributes"] as Record<string, unknown>);
+          ? JSON.parse(r["attributes"])
+          : r["attributes"];
+      if (!isRecord(rawAttrs)) throw new TypeError("attributes not an object");
+      const attrs = rawAttrs;
       delete attrs["Configuration"];
       processed = { ...r, attributes: attrs };
     } catch {

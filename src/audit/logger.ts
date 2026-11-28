@@ -10,22 +10,80 @@ import { dirname } from "node:path";
 import type { AuditConfig, AuditEntry, AuditCategory } from "./types.js";
 import type { SystemDb } from "../observability/system-db.js";
 import { sanitizeLogText, sanitizeLogValue } from "../utils/log-sanitizer.js";
+import {
+  getNumber,
+  getOptionalString,
+  getString,
+  isOneOf,
+  isRecord,
+  isStringArray,
+} from "../utils/type-guards.js";
 
-interface AuditLogRow {
-  timestamp: string;
-  requestId: string;
-  tool: string;
-  category: string;
-  scope: string;
-  user: string | null;
-  scopesJson: string | null;
-  durationMs: number;
-  success: number;
-  tokenEstimate: number | null;
-  completionTokens: number | null;
-  error: string | null;
-  argsJson: string | null;
-  backupPath: string | null;
+const AUDIT_CATEGORIES: readonly AuditCategory[] = [
+  "read",
+  "write",
+  "admin",
+  "auth",
+  "error",
+  "resource",
+];
+
+function optionalNumber(rec: Record<string, unknown>, key: string): number | undefined {
+  return typeof rec[key] === "number" ? getNumber(rec, key) : undefined;
+}
+
+/** [BOUNDARY] Narrow an untrusted JSON value into an AuditEntry. */
+function toAuditEntry(val: unknown): AuditEntry {
+  if (!isRecord(val)) throw new Error("Audit entry is not an object");
+  const category = val["category"];
+  const user = val["user"];
+  const args = val["args"];
+  const status = val["status"];
+  const scopes = val["scopes"];
+  return {
+    timestamp: getString(val, "timestamp"),
+    requestId: getString(val, "requestId"),
+    tool: getString(val, "tool"),
+    category: isOneOf(category, AUDIT_CATEGORIES) ? category : "read",
+    scope: getString(val, "scope"),
+    user: typeof user === "string" ? user : null,
+    scopes: isStringArray(scopes) ? scopes : [],
+    durationMs: getNumber(val, "durationMs"),
+    success: val["success"] === true,
+    ...(status === "error" || status === "info" ? { status } : {}),
+    error: getOptionalString(val, "error"),
+    args: isRecord(args) ? args : undefined,
+    backup: getOptionalString(val, "backup"),
+    tokenEstimate: optionalNumber(val, "tokenEstimate"),
+    completionTokens: optionalNumber(val, "completionTokens"),
+  };
+}
+
+/** [BOUNDARY] Narrow an untrusted SQLite row into an AuditEntry. */
+function mapRowToAuditEntry(row: unknown): AuditEntry {
+  if (!isRecord(row)) throw new Error("Audit row is not an object");
+  const scopesJson = getOptionalString(row, "scopesJson");
+  const argsJson = getOptionalString(row, "argsJson");
+  const parsedScopes: unknown = scopesJson ? JSON.parse(scopesJson) : [];
+  const parsedArgs: unknown = argsJson ? JSON.parse(argsJson) : undefined;
+  const category = row["category"];
+  const user = row["user"];
+  return {
+    timestamp: getString(row, "timestamp"),
+    requestId: getString(row, "requestId"),
+    tool: getString(row, "tool"),
+    category: isOneOf(category, AUDIT_CATEGORIES) ? category : "read",
+    scope: getString(row, "scope"),
+    user: typeof user === "string" ? user : null,
+    scopes: isStringArray(parsedScopes) ? parsedScopes : [],
+    durationMs: getNumber(row, "durationMs"),
+    success: row["success"] === 1,
+    tokenEstimate: optionalNumber(row, "tokenEstimate"),
+    completionTokens: optionalNumber(row, "completionTokens"),
+    error: getOptionalString(row, "error"),
+    args: isRecord(parsedArgs) ? parsedArgs : undefined,
+    backup: getOptionalString(row, "backupPath"),
+  };
 }
 
 const BUFFER_HIGH_WATER = 50;
@@ -35,7 +93,18 @@ const STDERR_SENTINEL = "stderr";
 const TAIL_READ_BYTES = 65_536;
 const MAX_SQLITE_RETRY_LINES = 500;
 
-function sanitizeAuditEntry(entry: AuditEntry): AuditEntry {
+/** Entry accepted by log(): read-category entries omit user/scopes. */
+export type AuditLogInput = Omit<AuditEntry, "user" | "scopes"> & {
+  user?: string | null | undefined;
+  scopes?: string[] | undefined;
+};
+
+function sanitizedArgs(args: Record<string, unknown>): { args?: Record<string, unknown> } {
+  const clean: unknown = sanitizeLogValue(args);
+  return isRecord(clean) ? { args: clean } : {};
+}
+
+function sanitizeAuditEntry(entry: AuditLogInput): AuditLogInput {
   return {
     ...entry,
     ...(entry.user != null ? { user: sanitizeLogText(entry.user) } : {}),
@@ -43,29 +112,8 @@ function sanitizeAuditEntry(entry: AuditEntry): AuditEntry {
       ? { error: sanitizeLogText(entry.error) }
       : {}),
     ...(entry.args !== undefined
-      ? { args: sanitizeLogValue(entry.args) as Record<string, unknown> }
+      ? sanitizedArgs(entry.args)
       : {}),
-  };
-}
-
-function mapRowToAuditEntry(row: AuditLogRow): AuditEntry {
-  return {
-    timestamp: row.timestamp,
-    requestId: row.requestId,
-    tool: row.tool,
-    category: row.category as AuditCategory,
-    scope: row.scope,
-    user: row.user,
-    scopes: row.scopesJson ? (JSON.parse(row.scopesJson) as string[]) : [],
-    durationMs: row.durationMs,
-    success: row.success === 1,
-    tokenEstimate: row.tokenEstimate ?? undefined,
-    completionTokens: row.completionTokens ?? undefined,
-    error: row.error ?? undefined,
-    args: row.argsJson
-      ? (JSON.parse(row.argsJson) as Record<string, unknown>)
-      : undefined,
-    backup: row.backupPath ?? undefined,
   };
 }
 
@@ -96,7 +144,7 @@ export class AuditLogger {
   /**
    * Append an audit entry to the buffer after redaction and sanitization.
    */
-  log(entry: AuditEntry): void {
+  log(entry: AuditLogInput): void {
     if (this.closed || !this.config.enabled) return;
 
     const cleanEntry = sanitizeAuditEntry(entry);
@@ -134,7 +182,7 @@ export class AuditLogger {
 
       const transaction = db.transaction((entries: string[]) => {
         for (const line of entries) {
-          const log = JSON.parse(line) as AuditEntry;
+          const log = toAuditEntry(JSON.parse(line));
           stmt.run(
             log.timestamp,
             log.requestId,
@@ -230,11 +278,11 @@ export class AuditLogger {
     if (this.systemDb) {
       try {
         const db = this.systemDb.getDb();
-        const rows = db
+        const rows: unknown[] = db
           .prepare(
             `SELECT * FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT ?`,
           )
-          .all(count) as AuditLogRow[];
+          .all(count);
         return rows.map((row) => mapRowToAuditEntry(row));
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -268,7 +316,7 @@ export class AuditLogger {
 
         return tail.reduce<AuditEntry[]>((acc, line) => {
           try {
-            acc.push(JSON.parse(line) as AuditEntry);
+            acc.push(toAuditEntry(JSON.parse(line)));
           } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             process.stderr.write(`[AUDIT] Skipping malformed log line: ${msg}\n`);
@@ -379,14 +427,14 @@ export class AuditLogger {
         params.push(searchTerm, searchTerm, searchTerm);
       }
 
-      const totalCount = (db.prepare(countSql).get(...params) as { c: number })
-        .c;
+      const countRow: unknown = db.prepare(countSql).get(...params);
+      const totalCount = isRecord(countRow) ? getNumber(countRow, "c") : 0;
 
       sql += " ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?";
       params.push(filters.limit ?? 50);
       params.push(filters.offset ?? 0);
 
-      const rows = db.prepare(sql).all(...params) as AuditLogRow[];
+      const rows: unknown[] = db.prepare(sql).all(...params);
       return { entries: rows.map((row) => mapRowToAuditEntry(row)), totalCount };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

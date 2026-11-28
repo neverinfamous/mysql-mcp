@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z } from "zod";
 
 import {
@@ -37,7 +38,7 @@ const ListSchemasSchemaBase = z.object({
 const ListSchemasSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       const { filter, search, tableName, database, schemaName, databaseName, schema_name, database_name, ...rest } = obj;
       return {
         ...rest,
@@ -96,7 +97,7 @@ const CreateSchemaSchemaBase = z.object({
 const CreateSchemaSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       const { schema, database, schemaName, databaseName, schema_name, database_name, tableName, fields, ...rest } = obj;
       return {
         ...rest,
@@ -163,7 +164,7 @@ const DropSchemaSchemaBase = z.object({
 const DropSchemaSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       const { schema, database, schemaName, databaseName, schema_name, database_name, tableName, ...rest } = obj;
       return {
         ...rest,
@@ -356,7 +357,9 @@ export function createDropSchemaTool(adapter: MySQLAdapter): ToolDefinition {
     annotations: DESTRUCTIVE,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { name, ifExists } = DropSchemaSchema.parse(params) as { name: string; ifExists: boolean };
+        const parsedDrop = DropSchemaSchema.parse(params);
+        const name = parsedDrop.name ?? "";
+        const ifExists = parsedDrop.ifExists;
 
         try {
           validateIdentifier(name, "schema");

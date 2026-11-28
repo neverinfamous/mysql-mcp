@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 function serializePrimitiveOrJson(val: unknown): string {
   if (
@@ -47,7 +48,7 @@ export const ServerConfigSchema = z
       if (obj === null || obj === undefined || typeof obj !== "object") {
         return { action: "get" };
       }
-      const result = obj as Record<string, unknown>;
+      const result = toRecord(obj);
       let actionVal = result["action"];
       let settingVal = result["setting"];
       const keyVal = result["key"];
@@ -100,7 +101,7 @@ export const ServerConfigSchema = z
         const firstKey = Object.keys(configVal)[0];
         if (firstKey !== undefined) {
           settingVal = firstKey;
-          const firstVal = (configVal as Record<string, unknown>)[firstKey];
+          const firstVal = toRecord(configVal)[firstKey];
           valueVal = serializePrimitiveOrJson(firstVal);
         }
       }
@@ -175,7 +176,7 @@ export const AuditSearchSchemaBase = z
 
 export const AuditSearchSchema = z.preprocess((obj: unknown) => {
   if (obj === null || obj === undefined || typeof obj !== "object") return obj;
-  const result = { ...(obj as Record<string, unknown>) };
+  const result = { ...toRecord(obj) };
   if (
     result["search"] === undefined &&
     (result["query"] !== undefined || result["sql"] !== undefined)
@@ -233,7 +234,7 @@ export const AppendInsightSchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
-      const data = obj as Record<string, unknown>;
+      const data = toRecord(obj);
       let insightVal =
         data["insight"] ??
         data["text"] ??
@@ -275,7 +276,7 @@ export const AuditListBackupsSchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
-      const data = obj as Record<string, unknown>;
+      const data = toRecord(obj);
       const rawLimit = data["limit"];
       let parsedLimit: unknown = rawLimit;
       if (typeof rawLimit === "string") {
@@ -330,7 +331,7 @@ export const AuditRestoreBackupSchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
-      const data = obj as Record<string, unknown>;
+      const data = toRecord(obj);
       const rawIncludeData =
         data["includeData"] ?? data["withData"] ?? data["data"];
       const rawDryRun = data["dryRun"];
@@ -406,7 +407,7 @@ export const AuditDiffBackupSchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
-      const data = obj as Record<string, unknown>;
+      const data = toRecord(obj);
       let filename =
         data["filename"] ??
         data["file"] ??

@@ -4,6 +4,7 @@
  * Tools for generating mysqldump and mysql restore commands.
  */
 
+import { toRecord } from "../../../../utils/type-guards.js";
 import { z } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -40,7 +41,7 @@ function coerceToBoolean(value: unknown): unknown {
 
 function preprocessCreateDumpInput(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const res = { ...(input as Record<string, unknown>) };
+  const res = toRecord(input);
   if (res["database"] === undefined) {
     res["database"] =
       res["db"] ?? res["dbName"] ?? res["schema"] ?? res["schemaName"];
@@ -74,7 +75,7 @@ function preprocessCreateDumpInput(input: unknown): unknown {
 
 function preprocessRestoreDumpInput(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const res = { ...(input as Record<string, unknown>) };
+  const res = toRecord(input);
   if (res["database"] === undefined) {
     res["database"] =
       res["db"] ?? res["dbName"] ?? res["schema"] ?? res["schemaName"];

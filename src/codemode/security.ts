@@ -117,10 +117,11 @@ end
 return current
 `;
         const evalStart = performance.now();
-        const current = (await this.redisClient.eval(luaScript, {
+        const evalResult: unknown = await this.redisClient.eval(luaScript, {
           keys: [key],
           arguments: [this.windowMs.toString()],
-        })) as number;
+        });
+        const current = typeof evalResult === "number" ? evalResult : Number(evalResult);
 
         metrics.recordRedisLuaEvalLatency(performance.now() - evalStart);
         const allowed = current <= this.config.maxExecutionsPerMinute;

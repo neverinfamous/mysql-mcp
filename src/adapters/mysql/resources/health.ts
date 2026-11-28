@@ -4,6 +4,7 @@
  * Comprehensive database health status including connection pool,
  * thread activity, and InnoDB status.
  */
+import { getString } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -97,11 +98,12 @@ async function handleHealthResource(
 
   const status: Record<string, string> = {};
   for (const row of statusResult.rows ?? []) {
-    status[row["Variable_name"] as string] = row["Value"] as string;
+    status[getString(row, "Variable_name")] = getString(row, "Value");
   }
 
+  const maxRow = maxConnResult.rows?.[0];
   const maxConnections = parseInt(
-    (maxConnResult.rows?.[0]?.["Value"] as string) ?? "151",
+    maxRow ? getString(maxRow, "Value", "151") : "151",
     10,
   );
 

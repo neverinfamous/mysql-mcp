@@ -5,6 +5,7 @@
  * Re-exports createOptimizerTraceTool from ./optimizer-trace.js.
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -125,7 +126,7 @@ const QueryRewriteSchema = z
     (data: unknown) => {
       const processed = preprocessQueryOnlyParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = processed as Record<string, unknown>;
+      const record = (isRecord(processed) ? processed : {});
       return { ...record, table: record["table"] ?? record["tableName"] };
     },
     z

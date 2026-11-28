@@ -8,6 +8,17 @@
 import type { ToolDefinition, RequestContext } from "../../../../types/index.js";
 import { logger } from "../../../../utils/logger.js";
 import type { LogLevel } from "../../../../utils/logger.js";
+
+const LOG_LEVEL_LIST: readonly LogLevel[] = [
+  "debug",
+  "info",
+  "notice",
+  "warning",
+  "error",
+  "critical",
+  "alert",
+  "emergency",
+];
 import { getAuthContext } from "../../../../auth/auth-context.js";
 import { hasScope, SCOPES } from "../../../../auth/scopes.js";
 import { InsufficientScopeError } from "../../../../auth/errors.js";
@@ -66,7 +77,8 @@ function handleServerConfig(params: unknown): Promise<unknown> {
         );
       }
 
-      logger.setLevel(value.toLowerCase() as LogLevel);
+      const newLevel = LOG_LEVEL_LIST.find((l) => l === value.toLowerCase());
+      if (newLevel !== undefined) logger.setLevel(newLevel);
       logger.info(
         `Log level dynamically changed to ${value} via mysql_server_config tool`,
         {

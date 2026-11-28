@@ -1,6 +1,7 @@
 /**
  * MySQL Resource - Variables
  */
+import { getString } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -24,7 +25,7 @@ export function createVariablesResource(
       const result = await adapter.executeQuery("SHOW GLOBAL VARIABLES");
       const variables: Record<string, string> = {};
       for (const row of result.rows ?? []) {
-        variables[row["Variable_name"] as string] = row["Value"] as string;
+        variables[getString(row, "Variable_name")] = getString(row, "Value");
       }
       return { variables };
     },

@@ -248,14 +248,7 @@ async function executeDependencyGraph(
   params: unknown,
 ): Promise<unknown> {
   try {
-    const parsed = DependencyGraphSchema.parse(params) as {
-      schema: string;
-      table?: string;
-      compact?: boolean;
-      includeRowCounts?: boolean;
-      limit?: number;
-      maxDepth?: number;
-    };
+    const parsed = DependencyGraphSchema.parse(params);
 
     await checkSchemaExists(adapter, parsed.schema);
     if (parsed.table) {

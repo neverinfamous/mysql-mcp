@@ -1,3 +1,5 @@
+import { isRecord, isStringArray } from "../../utils/type-guards.js";
+
 /**
  * Standard Schema interface (subset of the ~standard protocol)
  * Used for safely extracting JSON Schema from Zod 4 objects
@@ -55,12 +57,15 @@ export interface ParameterSummary {
 export function extractParameterSummary(
   jsonSchema: Record<string, unknown>,
 ): ParameterSummary[] {
-  const properties = jsonSchema['properties'] as
-    | Record<string, Record<string, unknown>>
-    | undefined;
-  if (!properties) return [];
+  const rawProps = jsonSchema['properties'];
+  if (!isRecord(rawProps)) return [];
+  const properties: Record<string, Record<string, unknown>> = {};
+  for (const [k, v] of Object.entries(rawProps)) {
+    if (isRecord(v)) properties[k] = v;
+  }
 
-  const requiredSet = new Set((jsonSchema['required'] as string[]) ?? []);
+  const rawRequired = jsonSchema['required'];
+  const requiredSet = new Set(isStringArray(rawRequired) ? rawRequired : []);
 
   return Object.entries(properties).map(([name, prop]) => ({
     name,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { preprocessTableParams } from "./preprocess-utils.js";
 import { BaseOutputSchema } from "./output-schemas.js";
+import { toRecord } from "../../../utils/type-guards.js";
 
 // =============================================================================
 // Partitioning Schemas
@@ -69,7 +70,7 @@ export const AddPartitionSchema = z
     (val) => {
       const v = preprocessTableParams(val);
       if (typeof v === "object" && v !== null) {
-        const obj = v as Record<string, unknown>;
+        const obj = toRecord(v);
         if (typeof obj["partitionType"] === "string") {
           obj["partitionType"] = obj["partitionType"].toUpperCase();
         } else if (obj["partitionType"] === undefined && typeof obj["type"] === "string") {
@@ -142,7 +143,7 @@ export const DropPartitionSchema = z
     (val) => {
       const v = preprocessTableParams(val);
       if (typeof v === "object" && v !== null) {
-        const obj = v as Record<string, unknown>;
+        const obj = toRecord(v);
         if (
           obj["partitionName"] === undefined
         ) {
@@ -233,7 +234,7 @@ export const ReorganizePartitionSchema = z
     (val) => {
       const v = preprocessTableParams(val);
       if (typeof v === "object" && v !== null) {
-        const obj = v as Record<string, unknown>;
+        const obj = toRecord(v);
         if (typeof obj["partitionType"] === "string") {
           obj["partitionType"] = obj["partitionType"].toUpperCase();
         } else if (obj["partitionType"] === undefined && typeof obj["type"] === "string") {

@@ -7,9 +7,26 @@
 
 import mysql from "mysql2/promise";
 import type { Pool, PoolConnection } from "mysql2/promise";
+import type { ExecuteValues } from "mysql2";
 import type { PoolConfig, PoolStats, HealthStatus } from "../types/index.js";
 import { PoolError, ConnectionError } from "../types/modules/errors.js";
 import { logger } from "../utils/logger.js";
+import { getErrorCode, isRecord, toError } from "../utils/type-guards.js";
+
+/** [BOUNDARY] Coerce an arbitrary param into a prepared-statement value. */
+export function toExecuteValue(v: unknown): ExecuteValues {
+  if (
+    v === null ||
+    typeof v === "string" ||
+    typeof v === "number" ||
+    typeof v === "bigint" ||
+    typeof v === "boolean" ||
+    v instanceof Date
+  ) {
+    return v;
+  }
+  return v === undefined ? null : JSON.stringify(v);
+}
 
 /**
  * Connection pool configuration with defaults
@@ -86,9 +103,9 @@ export class ConnectionPool {
       error instanceof Error &&
       error.name === "AggregateError" &&
       "errors" in error &&
-      Array.isArray((error as { errors?: unknown[] }).errors)
+      Array.isArray(error.errors)
     ) {
-      return ((error as { errors?: unknown[] }).errors ?? [])
+      return error.errors
         .map((e) => (e instanceof Error ? e.message : String(e)))
         .join(", ");
     }
@@ -182,7 +199,7 @@ export class ConnectionPool {
       this.initializedConnections.add(connection);
     } catch (error) {
       connection.release();
-      const err = error as Error;
+      const err = toError(error);
       throw new PoolError(`Failed to initialize connection: ${err.message}`);
     }
   }
@@ -205,7 +222,7 @@ export class ConnectionPool {
       this.stats.active++;
       return connection;
     } catch (error) {
-      const err = error as Error;
+      const err = toError(error);
       throw new PoolError(`Failed to get connection: ${err.message}`);
     }
   }
@@ -226,7 +243,7 @@ export class ConnectionPool {
    * Execute a query using a pooled connection
    * Returns full result tuple [rows, fields] for compatibility with rawQuery
    */
-  async query<T = unknown>(
+  async query<T extends mysql.QueryResult = mysql.QueryResult>(
     sql: string,
     params?: unknown[],
   ): Promise<[T, mysql.FieldPacket[]]> {
@@ -238,11 +255,10 @@ export class ConnectionPool {
 
     const connection = await this.getConnection();
     try {
-      const result = await connection.query(sql, params);
-      return result as [T, mysql.FieldPacket[]];
+      return await connection.query<T>(sql, params);
     } catch (error) {
-      const err = error as Error & { code?: string };
-      throw new PoolError(`Query failed: ${err.message}`, { sql }, err.code);
+      const err = toError(error);
+      throw new PoolError(`Query failed: ${err.message}`, { sql }, getErrorCode(error));
     } finally {
       this.releaseConnection(connection);
     }
@@ -251,7 +267,7 @@ export class ConnectionPool {
   /**
    * Execute a query and return full result with metadata
    */
-  async execute<T = unknown>(
+  async execute<T extends mysql.QueryResult = mysql.QueryResult>(
     sql: string,
     params?: unknown[],
   ): Promise<[T, mysql.FieldPacket[]]> {
@@ -263,14 +279,10 @@ export class ConnectionPool {
 
     const connection = await this.getConnection();
     try {
-      const result = await connection.execute(
-        sql,
-        params as (string | number | null)[],
-      );
-      return result as [T, mysql.FieldPacket[]];
+      return await connection.execute<T>(sql, params?.map(toExecuteValue));
     } catch (error) {
-      const err = error as Error & { code?: string };
-      throw new PoolError(`Execute failed: ${err.message}`, { sql }, err.code);
+      const err = toError(error);
+      throw new PoolError(`Execute failed: ${err.message}`, { sql }, getErrorCode(error));
     } finally {
       this.releaseConnection(connection);
     }
@@ -314,8 +326,11 @@ export class ConnectionPool {
 
         // Get server version
         const [rows] = await connection.query("SELECT VERSION() as version");
-        const result = rows as { version: string }[];
-        const version = result[0]?.version;
+        const first: unknown = Array.isArray(rows) ? rows[0] : undefined;
+        const version =
+          isRecord(first) && typeof first["version"] === "string"
+            ? first["version"]
+            : undefined;
 
         const latencyMs = Date.now() - startTime;
 

@@ -6,6 +6,7 @@
  */
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
+import { toError } from "../../../../utils/type-guards.js";
 import {
   type ToolDefinition,
   type RequestContext,
@@ -108,7 +109,7 @@ export function createRegexpMatchTool(adapter: MySQLAdapter): ToolDefinition {
           new RegExp(pattern);
         } catch (e) {
           throw new ValidationError(
-            `Invalid regular expression pattern: ${(e as Error).message}`,
+            `Invalid regular expression pattern: ${toError(e).message}`,
             { pattern }
           );
         }

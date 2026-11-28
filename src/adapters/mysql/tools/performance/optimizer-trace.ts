@@ -4,6 +4,7 @@
  * Extracted from optimization.ts for modularity and trace bounds safety.
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
 import type { PoolConnection } from "mysql2/promise";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
@@ -145,7 +146,8 @@ export function createOptimizerTraceTool(
           "SELECT * FROM information_schema.OPTIMIZER_TRACE",
         );
         if (Array.isArray(rows) && rows.length > 0) {
-          const queryVal = (rows[0] as Record<string, unknown>)["QUERY"];
+          const firstTraceRow: unknown = rows[0];
+          const queryVal = isRecord(firstTraceRow) ? firstTraceRow["QUERY"] : undefined;
           const traceQuery = typeof queryVal === "string" ? queryVal : "";
           if (
             traceQuery.trim().replace(/;+$/, "") !==

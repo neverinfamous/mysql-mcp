@@ -6,11 +6,12 @@ import {
   isValidWKT,
   parseSpatialNumber,
 } from "./setup.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 function objectToPointWkt(raw: unknown): string {
   if (typeof raw === "string") return raw;
   if (typeof raw !== "object" || raw === null) return "";
-  const p = raw as Record<string, unknown>;
+  const p = toRecord(raw);
   const lon = p["longitude"] ?? p["lon"] ?? p["lng"];
   const lat = p["latitude"] ?? p["lat"];
   if (lon === undefined || lat === undefined) return "";
@@ -97,11 +98,11 @@ export const DistanceSchema = z
     }
 
     let longitude = parseSpatialNumber(
-      (data.point as Record<string, unknown> | undefined)?.["longitude"] ??
+      toRecord(data.point)["longitude"] ??
         data.longitude,
     );
     let latitude = parseSpatialNumber(
-      (data.point as Record<string, unknown> | undefined)?.["latitude"] ??
+      toRecord(data.point)["latitude"] ??
         data.latitude,
     );
 

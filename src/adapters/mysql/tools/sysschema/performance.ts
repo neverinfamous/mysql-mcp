@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -57,11 +58,11 @@ const StatementSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = val as Record<string, unknown> & { orderBy?: unknown; order?: unknown; sort?: unknown; sortBy?: unknown; sort_by?: unknown; order_by?: unknown; limit?: unknown; max?: unknown; count?: unknown };
+    const v: Record<string, unknown> = isRecord(val) ? val : {};
     return {
       ...v,
-      orderBy: v.orderBy ?? v.order_by ?? v.sortBy ?? v.sort_by ?? v.order ?? v.sort,
-      limit: v.limit ?? v.max ?? v.count,
+      orderBy: v["orderBy"] ?? v["order_by"] ?? v["sortBy"] ?? v["sort_by"] ?? v["order"] ?? v["sort"],
+      limit: v["limit"] ?? v["max"] ?? v["count"],
     };
   },
   z.object({
@@ -98,11 +99,11 @@ const WaitSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = val as Record<string, unknown> & { type?: unknown; waitType?: unknown; wait_type?: unknown; limit?: unknown; max?: unknown; count?: unknown };
+    const v: Record<string, unknown> = isRecord(val) ? val : {};
     return {
       ...v,
-      type: v.type ?? v.waitType ?? v.wait_type,
-      limit: v.limit ?? v.max ?? v.count,
+      type: v["type"] ?? v["waitType"] ?? v["wait_type"],
+      limit: v["limit"] ?? v["max"] ?? v["count"],
     };
   },
   z.object({
@@ -131,11 +132,11 @@ const IOSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = val as Record<string, unknown> & { type?: unknown; ioType?: unknown; io_type?: unknown; limit?: unknown; max?: unknown; count?: unknown };
+    const v: Record<string, unknown> = isRecord(val) ? val : {};
     return {
       ...v,
-      type: v.type ?? v.ioType ?? v.io_type,
-      limit: v.limit ?? v.max ?? v.count,
+      type: v["type"] ?? v["ioType"] ?? v["io_type"],
+      limit: v["limit"] ?? v["max"] ?? v["count"],
     };
   },
   z.object({

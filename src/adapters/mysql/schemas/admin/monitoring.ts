@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 function parseStrictLimit(val: unknown): number {
   if (typeof val === "number") return val;
@@ -24,7 +25,7 @@ function normalizeStatusSummaryPreprocess(
   includeJson = false,
 ): unknown {
   if (typeof obj !== "object" || obj === null) return obj ?? {};
-  const data = { ...(obj as Record<string, unknown>) };
+  const data = { ...toRecord(obj) };
   let summaryVal = data["summary"];
   const formatVal = data["format"];
   let rawVal = data["raw"];
@@ -82,10 +83,7 @@ export const ShowProcesslistSchemaBase = z
 
 export const ShowProcesslistSchema = z.preprocess((obj: unknown) => {
   if (typeof obj !== "object" || obj === null) return obj;
-  const { all, verbose, complete, full, ...rest } = obj as Record<
-    string,
-    unknown
-  >;
+  const { all, verbose, complete, full, ...rest } = toRecord(obj);
   return {
     ...rest,
     full: normalizeFlagValue(full ?? all ?? verbose ?? complete),
@@ -138,7 +136,7 @@ export const ShowStatusSchemaBase = z
 
 export const ShowStatusSchema = z.preprocess((obj: unknown) => {
   if (typeof obj !== "object" || obj === null) return obj;
-  const rec = { ...(obj as Record<string, unknown>) };
+  const rec = { ...toRecord(obj) };
   let likeVal = rec["like"];
   for (const key of SHOW_LIKE_ALIASES) {
     if (likeVal === undefined && rec[key] !== undefined) likeVal = rec[key];
@@ -201,7 +199,7 @@ export const ShowVariablesSchemaBase = z
 export const ShowVariablesSchema = z
   .preprocess((obj: unknown) => {
     if (typeof obj !== "object" || obj === null) return obj;
-    const rec = { ...(obj as Record<string, unknown>) };
+    const rec = { ...toRecord(obj) };
     let likeVal = rec["like"];
     for (const key of SHOW_LIKE_ALIASES) {
       if (likeVal === undefined && rec[key] !== undefined) likeVal = rec[key];

@@ -5,6 +5,7 @@
  * Re-exports firewall tools from ./firewall.js for backwards compatibility.
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -49,7 +50,7 @@ const AuditLogSchemaBase = z
 const AuditLogSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val !== "object" || val === null) return val;
-    const raw = val as Record<string, unknown>;
+    const raw = (isRecord(val) ? val : {});
     return {
       limit: raw["limit"] ?? raw["count"],
       user: raw["user"] ?? raw["username"] ?? raw["userName"],

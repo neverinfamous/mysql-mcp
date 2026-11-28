@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 
 // =============================================================================
 // Constants
@@ -63,7 +64,7 @@ export const StatsTopNSchemaBase = z.object({
 export const StatsTopNSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     const rawN = obj["n"] ?? obj["limit"];
     const rawSelectCols = obj["selectColumns"];
     return {
@@ -112,7 +113,7 @@ export const StatsDistinctSchemaBase = z.object({
 export const StatsDistinctSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     const rawLimit = obj["limit"] ?? obj["n"];
     return {
       ...obj,
@@ -159,7 +160,7 @@ export const StatsFrequencySchemaBase = z.object({
 export const StatsFrequencySchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     const rawLimit = obj["limit"] ?? obj["n"];
     return {
       ...obj,
@@ -203,7 +204,7 @@ export const StatsSummarySchemaBase = z.object({
 export const StatsSummarySchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     return {
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"] ?? obj["collection"] ?? obj["coll"],

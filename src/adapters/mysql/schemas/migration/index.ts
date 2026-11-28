@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 // Migration Tracking Input Schemas
 // =============================================================================
@@ -18,7 +19,7 @@ export const MigrationInitSchemaBase = z.object({
 
 export const MigrationInitSchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
     
     const stringFields = ["database", "db", "schema"];
@@ -108,7 +109,7 @@ const MigrationRecordParseSchema = z.object({
 
 export const MigrationRecordSchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
 
     const stringFields = ["version", "migrationName", "migration", "description", "name", "migrationSql", "sql", "query", "rollbackSql", "sourceSystem", "appliedBy", "database", "db", "schema"];
@@ -179,7 +180,7 @@ export const MigrationRollbackSchemaBase = z.object({
 
 export const MigrationRollbackSchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
 
     if (out["migrationId"] !== undefined && out["id"] === undefined) out["id"] = out["migrationId"];
@@ -255,7 +256,7 @@ export const MigrationHistorySchemaBase = z.object({
 
 export const MigrationHistorySchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
 
     const stringFields = ["database", "db", "schema", "status", "state", "filter", "sourceSystem", "source", "system"];
@@ -323,7 +324,7 @@ export const MigrationStatusSchemaBase = z.object({
 
 export const MigrationStatusSchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
     const stringFields = ["database", "db", "schema"];
     for (const field of stringFields) {

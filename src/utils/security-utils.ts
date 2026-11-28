@@ -232,8 +232,8 @@ export function parseAllowedIoRoots(
       const parsed: unknown = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         paths = parsed.filter(
-          (p) => typeof p === "string" && isAbsolute(p),
-        ) as string[];
+          (p): p is string => typeof p === "string" && isAbsolute(p),
+        );
         const nonAbsolute = parsed.filter(
           (p) => typeof p !== "string" || !isAbsolute(p),
         );

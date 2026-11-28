@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
+import { toRecord } from "../../../utils/type-guards.js";
 
 // =============================================================================
 // Input Schemas
@@ -22,7 +23,7 @@ export const MemberSchema = z.preprocess(
       return { memberId: val };
     }
     if (val !== null && typeof val === "object") {
-      const v = val as Record<string, unknown>;
+      const v = toRecord(val);
       let resultMemberId = v["memberId"];
       if (resultMemberId === undefined || resultMemberId === null || resultMemberId === "") {
         if ("id" in v) resultMemberId = v["id"];

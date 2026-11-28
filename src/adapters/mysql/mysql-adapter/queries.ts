@@ -2,11 +2,31 @@ import type { MySQLAdapter } from "./mysql-adapter.js";
 import type { PoolConnection, FieldPacket } from "mysql2/promise";
 import type { QueryResult } from "../../../types/index.js";
 import { ConnectionError, QueryError, TransactionError } from "../../../types/index.js";
+import { toExecuteValue } from "../../../pool/connection-pool.js";
+import { getErrorCode, isRecord, toError } from "../../../utils/type-guards.js";
 import {
   assertWriteAllowedInContext,
   isReadonlyContextActive,
   isReadOnlyMysqlStatement,
 } from "../../../codemode/readonly-context.js";
+
+interface ResultInfo {
+  affectedRows?: number;
+  insertId?: number | bigint;
+  warningStatus?: number;
+}
+
+function toResultInfo(val: unknown): ResultInfo {
+  const info: ResultInfo = {};
+  if (!isRecord(val)) return info;
+  const { affectedRows, insertId, warningStatus } = val;
+  if (typeof affectedRows === "number") info.affectedRows = affectedRows;
+  if (typeof insertId === "number" || typeof insertId === "bigint") {
+    info.insertId = insertId;
+  }
+  if (typeof warningStatus === "number") info.warningStatus = warningStatus;
+  return info;
+}
 
 export class QueryExecutor {
   constructor(private adapter: MySQLAdapter) {}
@@ -49,11 +69,11 @@ export class QueryExecutor {
           const [results, fields] = await this.adapter.pool.query(sql, params);
           return this.processExecutionResult(results, fields, startTime);
         } catch (fallbackError) {
-          const err = fallbackError as Error;
+          const err = toError(fallbackError);
           throw new QueryError(`Query fallback failed: ${err.message}`, { sql });
         }
       }
-      const err = error as Error;
+      const err = toError(error);
       throw new QueryError(`Query failed: ${err.message}`, { sql });
     }
   }
@@ -75,7 +95,7 @@ export class QueryExecutor {
       } else {
         [results, fields] = await connection.execute(
           sql,
-          params as (string | number | null)[],
+          params.map(toExecuteValue),
         );
       }
       return this.processExecutionResult(results, fields, startTime);
@@ -85,11 +105,11 @@ export class QueryExecutor {
           const [results, fields] = await connection.query(sql, params);
           return this.processExecutionResult(results, fields, startTime);
         } catch (fallbackError) {
-          const err = fallbackError as Error;
+          const err = toError(fallbackError);
           throw new QueryError(`Query fallback failed: ${err.message}`, { sql });
         }
       }
-      const err = error as Error;
+      const err = toError(error);
       throw new QueryError(`Query failed: ${err.message}`, { sql });
     }
   }
@@ -109,15 +129,19 @@ export class QueryExecutor {
       const [results, fields] = await this.adapter.pool.query(sql);
       return this.processExecutionResult(results, fields, startTime);
     } catch (error) {
-      const err = error as Error;
+      const err = toError(error);
       throw new QueryError(`Raw query failed: ${err.message}`, { sql });
     }
   }
 
   private isUnsupportedPreparedStatementError(error: unknown): boolean {
-    const err = error as { code?: string; message?: string };
-    const code = err?.code;
-    const message = typeof err?.message === "string" ? err.message : "";
+    const code = getErrorCode(error);
+    const message =
+      error instanceof Error
+        ? error.message
+        : isRecord(error) && typeof error["message"] === "string"
+          ? error["message"]
+          : "";
 
     return (
       code === "ER_UNSUPPORTED_PS" ||
@@ -136,9 +160,9 @@ export class QueryExecutor {
     const executionTimeMs = Date.now() - startTime;
 
     if (Array.isArray(results)) {
-      if (results.length > 0 && Array.isArray(results[0])) {
-        const flatRows = results[0] as Record<string, unknown>[];
-        return { rows: flatRows, executionTimeMs };
+      const first: unknown = results[0];
+      if (Array.isArray(first)) {
+        return { rows: first.filter(isRecord), executionTimeMs };
       }
 
       if (
@@ -149,11 +173,7 @@ export class QueryExecutor {
         !("Table" in results[0]) &&
         !("name" in results[0])
       ) {
-        const resultInfo = results[0] as {
-          affectedRows?: number;
-          insertId?: number | bigint;
-          warningStatus?: number;
-        };
+        const resultInfo = toResultInfo(results[0]);
         return {
           ...(resultInfo.affectedRows !== undefined ? { rowsAffected: resultInfo.affectedRows } : {}),
           ...(resultInfo.insertId !== undefined ? { lastInsertId: resultInfo.insertId } : {}),
@@ -163,7 +183,7 @@ export class QueryExecutor {
       }
 
       return {
-        rows: results as Record<string, unknown>[],
+        rows: results.filter(isRecord),
         executionTimeMs,
         ...(Array.isArray(fields)
           ? {
@@ -176,11 +196,7 @@ export class QueryExecutor {
       };
     }
 
-    const resultInfo = results as {
-      affectedRows?: number;
-      insertId?: number | bigint;
-      warningStatus?: number;
-    };
+    const resultInfo = toResultInfo(results);
 
     return {
       ...(resultInfo.affectedRows !== undefined ? { rowsAffected: resultInfo.affectedRows } : {}),

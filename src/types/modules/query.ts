@@ -67,7 +67,7 @@ export interface TableInfo {
   name: string;
   schema?: string;
   type: "table" | "view" | "materialized_view";
-  engine?: string;
+  engine?: string | null;
   rowCount?: number;
   dataLength?: number;
   indexLength?: number;

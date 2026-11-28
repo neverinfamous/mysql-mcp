@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -44,7 +45,7 @@ export const RoleDropSchema = RoleDropSchemaBase.refine(
 
 function extractRoleNameFromParams(params: unknown): string {
   if (params === null || typeof params !== "object") return "unknown";
-  const record = params as Record<string, unknown>;
+  const record = (isRecord(params) ? params : {});
   for (const key of ["name", "role", "roleName"]) {
     if (typeof record[key] === "string") return record[key];
   }

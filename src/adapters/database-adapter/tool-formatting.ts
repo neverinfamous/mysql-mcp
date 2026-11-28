@@ -19,9 +19,22 @@ export function isRecord(obj: unknown): obj is Record<string, unknown> {
   return typeof obj === "object" && obj !== null && !Array.isArray(obj);
 }
 
+interface StandardLike {
+  jsonSchema: {
+    input: () => Record<string, unknown>;
+    output?: () => Record<string, unknown>;
+  };
+}
+
+function isStandardLike(val: unknown): val is StandardLike {
+  if (!isRecord(val)) return false;
+  const js = val["jsonSchema"];
+  return isRecord(js) && typeof js["input"] === "function";
+}
+
 function stripAdditionalProperties(obj: unknown): void {
-  if (typeof obj !== "object" || obj === null) return;
-  const rec = obj as Record<string, unknown>;
+  if (!isRecord(obj)) return;
+  const rec = obj;
   if (rec["type"] === "object" && rec["additionalProperties"] === false) {
     delete rec["additionalProperties"];
   }
@@ -35,23 +48,16 @@ function stripAdditionalProperties(obj: unknown): void {
  * to remove `additionalProperties: false` that would block MCP SDK `_meta` injection.
  */
 export function patchSchemaForMcp<T extends z.ZodType>(schema: T): T {
-  interface StandardLike {
-    jsonSchema: {
-      input: () => Record<string, unknown>;
-      output?: () => Record<string, unknown>;
-    };
-  }
-  const std = (schema as unknown as { "~standard": StandardLike | undefined })[
-    "~standard"
-  ];
-  if (std?.jsonSchema?.input === undefined) return schema;
+  const std: unknown = Reflect.get(schema, "~standard");
+  if (!isStandardLike(std)) return schema;
   const original = std;
 
   let cachedInput: Record<string, unknown> | null = null;
   let cachedOutput: Record<string, unknown> | null = null;
 
   function cloneAndStrip(raw: Record<string, unknown>): Record<string, unknown> {
-    const cloned = JSON.parse(JSON.stringify(raw)) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(JSON.stringify(raw));
+    const cloned: Record<string, unknown> = isRecord(parsed) ? parsed : {};
     stripAdditionalProperties(cloned);
     return cloned;
   }
@@ -72,9 +78,9 @@ export function patchSchemaForMcp<T extends z.ZodType>(schema: T): T {
   return new Proxy(schema, {
     get(target, prop, receiver): unknown {
       if (prop === "~standard") {
-        const existing = Reflect.get(target, prop, receiver) as object;
+        const existing: unknown = Reflect.get(target, prop, receiver);
         return {
-          ...existing,
+          ...(isRecord(existing) ? existing : {}),
           jsonSchema: {
             input: () => getPatchedInput(),
             output: () => getPatchedOutput(),
@@ -123,10 +129,9 @@ export function extractProgressToken(
   if (typeof ctx !== "object" || ctx === null || !("mcpReq" in ctx)) {
     return undefined;
   }
-  const req = (
-    ctx as { mcpReq?: { _meta?: { progressToken?: string | number } } }
-  ).mcpReq;
-  const pt = req?._meta?.progressToken;
+  const req: unknown = ctx.mcpReq;
+  const meta: unknown = isRecord(req) ? req["_meta"] : undefined;
+  const pt: unknown = isRecord(meta) ? meta["progressToken"] : undefined;
   return typeof pt === "string" || typeof pt === "number" ? pt : undefined;
 }
 

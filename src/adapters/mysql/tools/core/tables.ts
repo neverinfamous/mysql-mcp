@@ -200,7 +200,14 @@ function buildColumnDefinition(col: {
     def += " AUTO_INCREMENT";
   }
   if (col.default !== undefined) {
-    let defaultVal = col.default as string | number | boolean | null;
+    const rawDefault: unknown = col.default;
+    let defaultVal: string | number | boolean | null =
+      typeof rawDefault === "string" ||
+      typeof rawDefault === "number" ||
+      typeof rawDefault === "boolean" ||
+      rawDefault === null
+        ? rawDefault
+        : (JSON.stringify(rawDefault) ?? "");
     if (typeof defaultVal === "boolean") {
       defaultVal = defaultVal ? 1 : 0;
     }

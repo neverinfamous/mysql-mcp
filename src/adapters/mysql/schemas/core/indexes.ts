@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
 import {
+  toOptionalString,
+  isStringArray,
+} from "../../../../utils/type-guards.js";
+import {
   preprocessIndexParams,
   preprocessTableParams,
 } from "../preprocess-utils.js";
@@ -76,17 +80,17 @@ export const CreateIndexSchema = z
   .preprocess(preprocessIndexParams, CreateIndexSchemaBase)
   .transform((data) => ({
     name:
-      (data.name as string | undefined) ??
-      (data.indexName as string | undefined) ??
-      (data.index_name as string | undefined),
+      toOptionalString(data.name) ??
+      toOptionalString(data.indexName) ??
+      toOptionalString(data.index_name),
     table:
-      (data.table as string | undefined) ??
-      (data.tableName as string | undefined) ??
-      (data.tbl as string | undefined) ??
-      (data.table_name as string | undefined) ??
+      toOptionalString(data.table) ??
+      toOptionalString(data.tableName) ??
+      toOptionalString(data.tbl) ??
+      toOptionalString(data.table_name) ??
       "",
-    columns: Array.isArray(data.columns)
-      ? (data.columns as string[])
+    columns: isStringArray(data.columns)
+      ? data.columns
       : typeof data.columns === "string"
         ? [data.columns]
         : undefined,
@@ -155,9 +159,9 @@ export const GetIndexesSchema = z
   .preprocess(preprocessTableParams, GetIndexesSchemaBase)
   .transform((data) => ({
     table:
-      (data.table as string | undefined) ??
-      (data.tableName as string | undefined) ??
-      (data.name as string | undefined) ??
+      toOptionalString(data.table) ??
+      toOptionalString(data.tableName) ??
+      toOptionalString(data.name) ??
       "",
   }))
   .refine((data) => data.table !== "", {

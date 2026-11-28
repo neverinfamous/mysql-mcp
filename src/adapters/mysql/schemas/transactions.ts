@@ -1,5 +1,16 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
+import { isRecord } from "../../../utils/type-guards.js";
+
+type StatementItem = string | { sql: string; params?: unknown[] };
+
+function isStatementItem(val: unknown): val is StatementItem {
+  return typeof val === "string" || (isRecord(val) && typeof val["sql"] === "string");
+}
+
+function toStatementList(val: unknown): StatementItem[] {
+  return Array.isArray(val) ? val.filter(isStatementItem) : [];
+}
 import {
   preprocessTransactionIdParams,
   preprocessSavepointParams,
@@ -134,7 +145,7 @@ export const TransactionExecuteSchemaBase = z.object({
 export const TransactionExecuteSchema = z
   .preprocess(preprocessTransactionExecuteParams, TransactionExecuteSchemaBase)
   .transform((data) => ({
-    statements: (data.statements ?? data.queries ?? []) as (string | { sql: string, params?: unknown[] })[],
+    statements: toStatementList(data.statements ?? data.queries),
     isolationLevel: data.isolationLevel,
   }))
   .refine((data) => data.statements.length > 0, {

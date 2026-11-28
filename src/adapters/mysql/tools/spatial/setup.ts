@@ -10,6 +10,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -37,13 +38,8 @@ import { WRITE } from "../../../../utils/annotations.js";
 
 /** Safely extract a string field from raw params for error context */
 function paramStr(params: unknown, key: string): string {
-  if (
-    params !== null &&
-    params !== undefined &&
-    typeof params === "object" &&
-    key in params
-  ) {
-    const val = (params as Record<string, unknown>)[key];
+  if (isRecord(params) && key in params) {
+    const val = params[key];
     return typeof val === "string" ? val : "";
   }
   return "";

@@ -4,6 +4,7 @@ import { authorizeToolCallScope } from "../../../auth/scope-enforcement.js";
 import { hasScope, SCOPES } from "../../../auth/scopes.js";
 import { InsufficientScopeError } from "../../../auth/errors.js";
 import { logger } from "../../../utils/logger.js";
+import { isRecord } from "../../../utils/type-guards.js";
 import { formatOAuthError } from "../../../auth/middleware.js";
 
 /**
@@ -149,13 +150,10 @@ export function checkToolScope(
       return false;
     }
     for (const item of body) {
+      const entry: unknown = item;
       if (
-        !checkSingleRpcMessage(
-          item as JsonRpcMessageLike,
-          authContext,
-          res,
-          defaultDatabase,
-        )
+        !isRecord(entry) ||
+        !checkSingleRpcMessage(entry, authContext, res, defaultDatabase)
       ) {
         return false;
       }

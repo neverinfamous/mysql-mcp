@@ -4,6 +4,7 @@
  * Extracted from migration-query.ts for modularity.
  */
 
+import { getString, getNumber, getOptionalString } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -95,8 +96,8 @@ async function resolveRollbackRow(
   }
 
   const row = findRows[0] ?? {};
-  const rowId = row["id"] as number;
-  const rowVersion = row["version"] as string;
+  const rowId = getNumber(row, "id");
+  const rowVersion = getString(row, "version");
   if (row["status"] === "rolled_back") {
     return {
       errorResult: withTokenEstimate(
@@ -111,7 +112,7 @@ async function resolveRollbackRow(
     };
   }
 
-  const rollbackSql = (row["rollback_sql"] as string | null) ?? null;
+  const rollbackSql = getOptionalString(row, "rollback_sql") ?? null;
   if (rollbackSql === null) {
     return {
       errorResult: withTokenEstimate(

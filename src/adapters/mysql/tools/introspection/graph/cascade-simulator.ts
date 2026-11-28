@@ -127,11 +127,7 @@ async function executeCascadeSimulator(
   params: unknown,
 ): Promise<unknown> {
   try {
-    const parsed = CascadeSimulatorSchema.parse(params) as {
-      table: string;
-      schema?: string;
-      operation?: "DELETE" | "DROP" | "TRUNCATE";
-    };
+    const parsed = CascadeSimulatorSchema.parse(params);
 
     let schema = parsed.schema;
     if (!schema) {

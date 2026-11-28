@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
+import { toRecord, toOptionalString } from "../../../utils/type-guards.js";
 
 // =============================================================================
 // Router Status Types
@@ -140,7 +141,7 @@ export const RouteNameWithLimitInputSchemaBase = RouteNameInputSchemaBase.extend
 export const RouteNameInputSchema = z.preprocess(
   (data: unknown) => {
     if (typeof data !== "object" || data === null) return data;
-    const obj = data as Record<string, unknown>;
+    const obj = toRecord(data);
     let finalName = obj["routeName"] ?? obj["route"] ?? obj["route_name"] ?? 
                     obj["name"] ?? obj["routename"] ?? obj["routerName"] ?? 
                     obj["clusterName"] ?? obj["cluster_name"] ?? 
@@ -164,13 +165,13 @@ export const RouteNameInputSchema = z.preprocess(
   message: "routeName must be a non-empty string",
   path: ["routeName"]
 }).transform((data) => ({
-  routeName: (data.routeName ?? "") as string,
+  routeName: toOptionalString(data.routeName) ?? "",
 }));
 
 export const RouteNameWithLimitInputSchema = z.preprocess(
   (data: unknown) => {
     if (typeof data !== "object" || data === null) return data;
-    const obj = data as Record<string, unknown>;
+    const obj = toRecord(data);
     let finalName = obj["routeName"] ?? obj["route"] ?? obj["route_name"] ?? 
                     obj["name"] ?? obj["routename"] ?? obj["routerName"] ?? 
                     obj["clusterName"] ?? obj["cluster_name"] ?? 
@@ -201,7 +202,7 @@ export const RouteNameWithLimitInputSchema = z.preprocess(
   message: "routeName must be a non-empty string",
   path: ["routeName"]
 }).transform((data) => ({
-  routeName: (data.routeName ?? "") as string,
+  routeName: toOptionalString(data.routeName) ?? "",
   limit: data.limit,
 }));
 
@@ -224,7 +225,7 @@ export const MetadataNameInputSchemaBase = z.object({
 export const MetadataNameInputSchema = z.preprocess(
   (data: unknown) => {
     if (typeof data !== "object" || data === null) return data;
-    const obj = data as Record<string, unknown>;
+    const obj = toRecord(data);
     let finalName = obj["metadataName"] ?? obj["metadata"] ?? obj["metadata_name"] ?? 
                     obj["name"] ?? obj["metadataname"] ?? obj["clusterName"] ?? 
                     obj["cluster_name"] ?? obj["routeName"] ?? obj["poolName"] ?? obj["id"];
@@ -247,7 +248,7 @@ export const MetadataNameInputSchema = z.preprocess(
   message: "metadataName must not be empty",
   path: ["metadataName"]
 }).transform((data) => ({
-  metadataName: (data.metadataName ?? "") as string,
+  metadataName: toOptionalString(data.metadataName) ?? "",
 }));
 
 export const ConnectionPoolNameInputSchemaBase = z.object({
@@ -266,7 +267,7 @@ export const ConnectionPoolNameInputSchemaBase = z.object({
 export const ConnectionPoolNameInputSchema = z.preprocess(
   (data: unknown) => {
     if (typeof data !== "object" || data === null) return data;
-    const obj = data as Record<string, unknown>;
+    const obj = toRecord(data);
     let finalName = obj["poolName"] ?? obj["pool"] ?? obj["pool_name"] ?? 
                     obj["name"] ?? obj["poolname"] ?? obj["clusterName"] ?? 
                     obj["cluster_name"] ?? obj["routeName"] ?? obj["metadataName"] ?? obj["id"];
@@ -291,7 +292,7 @@ export const ConnectionPoolNameInputSchema = z.preprocess(
   message: "poolName must not be empty",
   path: ["poolName"]
 }).transform((data) => ({
-  poolName: (data.poolName ?? "") as string,
+  poolName: toOptionalString(data.poolName) ?? "",
 }));
 
 // =============================================================================

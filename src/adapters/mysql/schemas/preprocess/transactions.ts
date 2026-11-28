@@ -1,3 +1,4 @@
+import { toRecord } from "../../../../utils/type-guards.js";
 /**
  * Transaction and query parameter preprocessors.
  */
@@ -7,7 +8,7 @@ function coerceTxField(raw: unknown, aliasKeys: readonly string[]): unknown {
   if (typeof raw === "number") return String(raw);
   if (Array.isArray(raw)) return String(raw[0] ?? "");
   if (typeof raw === "object" && raw !== null) {
-    const obj = raw as Record<string, unknown>;
+    const obj = toRecord(raw);
     let extracted: unknown;
     for (const k of aliasKeys) {
       if (obj[k] !== undefined) {
@@ -23,7 +24,7 @@ function coerceTxField(raw: unknown, aliasKeys: readonly string[]): unknown {
 
 export function preprocessQueryParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
   if (result["query"] === undefined && result["sql"] !== undefined) {
     result["query"] = result["sql"];
   }
@@ -38,7 +39,7 @@ export function preprocessQueryParams(input: unknown): unknown {
 export function preprocessTransactionIdParams(input: unknown): unknown {
   const normalized: Record<string, unknown> =
     typeof input === "object" && input !== null && !Array.isArray(input)
-      ? { ...(input as Record<string, unknown>) }
+      ? { ...toRecord(input) }
       : {};
   normalized["transactionId"] ??=
     normalized["txId"] ?? normalized["tx"] ?? normalized["transaction_id"];
@@ -58,7 +59,7 @@ export function preprocessTransactionIdParams(input: unknown): unknown {
 
 export function preprocessSavepointParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
   result["transactionId"] ??= result["txId"] ?? result["tx"] ?? result["transaction_id"];
   result["savepoint"] ??=
     result["name"] ?? result["savepointName"] ?? result["id"] ?? result["savepoint_name"];
@@ -85,7 +86,7 @@ export function preprocessSavepointParams(input: unknown): unknown {
 
 export function preprocessTransactionBeginParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input ?? {};
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
   result["isolationLevel"] ??= result["isolation_level"] ?? result["level"];
 
   const coerced = coerceTxField(result["isolationLevel"], [
@@ -102,7 +103,7 @@ export function preprocessTransactionBeginParams(input: unknown): unknown {
 
 function normalizeStatementEntry(s: unknown): unknown {
   if (typeof s !== "object" || s === null) return s;
-  const obj = s as Record<string, unknown>;
+  const obj = toRecord(s);
   let params = obj["params"] ?? obj["parameters"] ?? obj["values"];
   if (typeof params === "string" && params.trim().startsWith("[")) {
     try {
@@ -120,7 +121,7 @@ function normalizeStatementEntry(s: unknown): unknown {
 
 export function preprocessTransactionExecuteParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  const result = { ...toRecord(input) };
 
   result["isolationLevel"] ??= result["isolation_level"] ?? result["level"];
   const coercedIso = coerceTxField(result["isolationLevel"], [

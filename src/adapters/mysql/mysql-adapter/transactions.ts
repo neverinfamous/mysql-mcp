@@ -1,5 +1,6 @@
 import type { PoolConnection } from "mysql2/promise";
 import type { MySQLAdapter } from "./mysql-adapter.js";
+import { isRecord } from "../../../utils/type-guards.js";
 import { ConnectionError, TransactionError } from "../../../types/index.js";
 import { assertWriteAllowedInContext } from "../../../codemode/readonly-context.js";
 
@@ -59,9 +60,9 @@ export class TransactionManager {
         const [rows] = await connection.query(
           "SELECT @@SESSION.transaction_isolation AS iso",
         );
-        const results = rows as { iso: string }[];
-        if (results.length > 0 && results[0]) {
-          const origIso = results[0].iso.replace("-", " ");
+        const first: unknown = Array.isArray(rows) ? rows[0] : undefined;
+        if (isRecord(first) && typeof first["iso"] === "string") {
+          const origIso = first["iso"].replace("-", " ");
           this.adapter.origIsolationLevels.set(transactionId, origIso);
         }
 

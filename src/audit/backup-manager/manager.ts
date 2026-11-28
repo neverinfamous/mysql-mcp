@@ -33,11 +33,44 @@ import {
   captureTableData,
   captureSchemaDropSnapshot,
 } from "./capture.js";
+import { getNumber, getString, isRecord } from "../../utils/type-guards.js";
 import {
   parseQualifiedTable,
   validateIdentifier,
   validateQualifiedIdentifier,
 } from "../../utils/validators.js";
+
+/** [BOUNDARY] Narrow untrusted snapshot JSON into SnapshotContent. */
+function toSnapshotContent(val: unknown): SnapshotContent {
+  const meta = isRecord(val) ? val["metadata"] : undefined;
+  if (!isRecord(val) || !isRecord(meta) || typeof val["ddl"] !== "string") {
+    throw new Error("Invalid snapshot content");
+  }
+  const rowCount = meta["rowCount"];
+  const totalSizeBytes = meta["totalSizeBytes"];
+  const reason = meta["dataSkippedReason"];
+  const filename = meta["filename"];
+  const dataSkipped = meta["dataSkipped"];
+  const metadata: SnapshotMetadata = {
+    timestamp: getString(meta, "timestamp"),
+    tool: getString(meta, "tool"),
+    target: getString(meta, "target"),
+    schema: getString(meta, "schema"),
+    type: meta["type"] === "ddl+data" ? "ddl+data" : "ddl",
+    requestId: getString(meta, "requestId"),
+    sizeBytes: getNumber(meta, "sizeBytes"),
+    ...(typeof filename === "string" ? { filename } : {}),
+    ...(typeof rowCount === "number" ? { rowCount } : {}),
+    ...(typeof totalSizeBytes === "number" ? { totalSizeBytes } : {}),
+    ...(typeof dataSkipped === "boolean" ? { dataSkipped } : {}),
+    ...(typeof reason === "string" ? { dataSkippedReason: reason } : {}),
+  };
+  return {
+    metadata,
+    ddl: val["ddl"],
+    ...(typeof val["data"] === "string" ? { data: val["data"] } : {}),
+  };
+}
 
 function pickStringArg(
   args: Record<string, unknown>,
@@ -429,10 +462,10 @@ export class BackupManager {
 
     if (raw[0] === 0x1f && raw[1] === 0x8b) {
       const decompressed = gunzipSync(raw);
-      return JSON.parse(decompressed.toString("utf-8")) as SnapshotContent;
+      return toSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
     }
 
-    return JSON.parse(raw.toString("utf-8")) as SnapshotContent;
+    return toSnapshotContent(JSON.parse(raw.toString("utf-8")));
   }
 
   private async ensureDirectory(): Promise<void> {

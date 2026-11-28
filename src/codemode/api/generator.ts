@@ -7,6 +7,20 @@ import { runInReadonlyContext } from "../readonly-context.js";
 import { formatHandlerErrorResponse } from "../../adapters/mysql/tools/core/error-helpers.js";
 
 import { z } from "zod";
+import { isRecord } from "../../utils/type-guards.js";
+
+function isZodType(val: unknown): val is z.ZodType {
+  return isRecord(val) && typeof val["safeParse"] === "function";
+}
+
+function toRawShape(val: unknown): Record<string, z.ZodType> {
+  const shape: Record<string, z.ZodType> = {};
+  if (!isRecord(val)) return shape;
+  for (const [k, v] of Object.entries(val)) {
+    if (isZodType(v)) shape[k] = v;
+  }
+  return shape;
+}
 
 /**
  * Dynamic API generator for tool groups.
@@ -36,10 +50,9 @@ export function createGroupApi(
       const normalizedParams = normalizeParams(methodName, args, groupName) ?? {};
 
       // Build Zod schema from inputSchema (may be ZodObject or ZodRawShape)
-      const schema: z.ZodType =
-        typeof (tool.inputSchema as z.ZodType).safeParse === "function"
-          ? (tool.inputSchema as z.ZodType)
-          : z.object(tool.inputSchema as z.ZodRawShape);
+      const schema: z.ZodType = isZodType(tool.inputSchema)
+        ? tool.inputSchema
+        : z.object(toRawShape(tool.inputSchema));
 
       const context = adapter.createContext();
       context.isCodeMode = true;

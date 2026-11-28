@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { preprocessAdminTableParams } from "../preprocess-utils.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 function coerceBoolFields(
   obj: unknown,
@@ -7,7 +8,7 @@ function coerceBoolFields(
 ): unknown {
   const data = preprocessAdminTableParams(obj);
   if (typeof data !== "object" || data === null) return data;
-  const record = data as Record<string, unknown>;
+  const record = toRecord(data);
   for (const field of fields) {
     const val = record[field];
     if (typeof val === "string") {
@@ -118,7 +119,7 @@ export const CheckTableSchema = z
     (obj: unknown) => {
       const data = preprocessAdminTableParams(obj);
       if (typeof data === "object" && data !== null) {
-        const record = data as Record<string, unknown>;
+        const record = toRecord(data);
         if (typeof record["option"] === "string") {
           record["option"] = record["option"].toUpperCase().trim();
         }
@@ -234,7 +235,7 @@ export const KillQuerySchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
-      const data = { ...(obj as Record<string, unknown>) };
+      const data = { ...toRecord(obj) };
       const conn = data["connection"];
       if (typeof conn === "string") {
         if (conn === "true" || conn === "1") data["connection"] = true;

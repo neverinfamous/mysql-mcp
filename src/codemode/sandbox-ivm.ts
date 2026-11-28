@@ -11,6 +11,7 @@ import type ivm from "isolated-vm";
 import type { SandboxResult } from "./types.js";
 import { transformAutoReturn } from "./auto-return.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { isRecord, isAsyncFn } from "../utils/type-guards.js";
 import { SANDBOX_SETUP_CLOSURE } from "./sandbox-ivm-bootstrap.js";
 
 const MAX_RPC_CALLS = 1000;
@@ -32,9 +33,15 @@ const DDL_TOOL_NAMES = new Set([
 function reviveBuffers(obj: unknown): unknown {
   if (obj === null || typeof obj !== "object") return obj;
   if (Array.isArray(obj)) return obj.map((item) => reviveBuffers(item));
-  const record = obj as Record<string, unknown>;
-  if (record["type"] === "Buffer" && Array.isArray(record["data"])) {
-    return Buffer.from(record["data"] as number[]);
+  if (!isRecord(obj)) return obj;
+  const record = obj;
+  const bufData = record["data"];
+  if (
+    record["type"] === "Buffer" &&
+    Array.isArray(bufData) &&
+    bufData.every((b): b is number => typeof b === "number")
+  ) {
+    return Buffer.from(bufData);
   }
   const revived: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(record)) {
@@ -48,11 +55,7 @@ function shouldDelayAfterDdl(
   args: unknown[],
   parsedResult: unknown,
 ): boolean {
-  if (
-    parsedResult !== null &&
-    typeof parsedResult === "object" &&
-    (parsedResult as Record<string, unknown>)["success"] === false
-  ) {
+  if (isRecord(parsedResult) && parsedResult["success"] === false) {
     return false;
   }
   if (DDL_TOOL_NAMES.has(methodLabel)) {
@@ -63,8 +66,8 @@ function shouldDelayAfterDdl(
   }
   const firstArg = args[0];
   let sql = typeof firstArg === "string" ? firstArg : "";
-  if (sql === "" && firstArg !== null && typeof firstArg === "object") {
-    const record = firstArg as Record<string, unknown>;
+  if (sql === "" && isRecord(firstArg)) {
+    const record = firstArg;
     if (typeof record["query"] === "string") sql = record["query"];
     else if (typeof record["sql"] === "string") sql = record["sql"];
   }
@@ -105,7 +108,8 @@ function createRpcReferenceFactory(
             message: `RateLimitError: QuotaExceededError: Maximum number of host tool calls (${String(MAX_RPC_CALLS)}) exceeded (attempted call ${String(rpcCount)}).`,
           };
         }
-        const revivedArgs = reviveBuffers(args) as unknown[];
+        const revived = reviveBuffers(args);
+        const revivedArgs: unknown[] = Array.isArray(revived) ? revived : [];
         const res = await fn(...revivedArgs);
         const jsonStr = JSON.stringify(res, (_k, v: unknown) => {
           if (typeof v === "bigint") return v.toString();
@@ -143,21 +147,19 @@ function bindApiToIsolate(
   let batchedClosureBody = "";
 
   for (const [groupName, groupValue] of Object.entries(apiBindings)) {
-    if (typeof groupValue === "object" && groupValue !== null) {
+    if (isRecord(groupValue)) {
       batchedClosureBody += `globalThis.mysql[${JSON.stringify(groupName)}] = {};\n`;
-      for (const [methodName, methodFn] of Object.entries(
-        groupValue as Record<string, unknown>,
-      )) {
-        if (typeof methodFn !== "function") continue;
-        const idx = makeRpcRef(methodFn as (...args: unknown[]) => Promise<unknown>, methodName);
+      for (const [methodName, methodFn] of Object.entries(groupValue)) {
+        if (!isAsyncFn(methodFn)) continue;
+        const idx = makeRpcRef(methodFn, methodName);
         batchedClosureBody += buildRpcBindingSnippet(
           `globalThis.mysql[${JSON.stringify(groupName)}][${JSON.stringify(methodName)}]`,
           idx,
           methodName,
         );
       }
-    } else if (typeof groupValue === "function") {
-      const idx = makeRpcRef(groupValue as (...args: unknown[]) => Promise<unknown>, groupName);
+    } else if (isAsyncFn(groupValue)) {
+      const idx = makeRpcRef(groupValue, groupName);
       batchedClosureBody += buildRpcBindingSnippet(
         `globalThis.mysql[${JSON.stringify(groupName)}]`,
         idx,
@@ -269,9 +271,15 @@ async function runIsolateScriptWithTimeout(
   scriptPromise.catch(() => undefined);
 
   try {
-    return (await Promise.race([scriptPromise, timeoutPromise])) as
-      | { __isIsolateSuccess?: boolean; data?: unknown; message?: string }
-      | undefined;
+    const raw: unknown = await Promise.race([scriptPromise, timeoutPromise]);
+    if (!isRecord(raw)) return undefined;
+    const success = raw["__isIsolateSuccess"];
+    const message = raw["message"];
+    return {
+      ...(typeof success === "boolean" ? { __isIsolateSuccess: success } : {}),
+      ...("data" in raw ? { data: raw["data"] } : {}),
+      ...(typeof message === "string" ? { message } : {}),
+    };
   } finally {
     if (timeoutTimer) clearTimeout(timeoutTimer);
   }

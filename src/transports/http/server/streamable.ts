@@ -223,7 +223,8 @@ export async function handleStreamableRequest(
   onConnect?: (transport: Transport) => void | Promise<void>,
   options?: StreamableRequestOptions,
 ): Promise<void> {
-  const sessionId = req.headers["mcp-session-id"] as string | undefined;
+  const rawSessionId: unknown = req.headers["mcp-session-id"];
+  const sessionId = typeof rawSessionId === "string" ? rawSessionId : undefined;
 
   if (req.method === "DELETE") {
     handleStreamableDelete(res, sessionManager, sessionId, options?.onSessionClose);

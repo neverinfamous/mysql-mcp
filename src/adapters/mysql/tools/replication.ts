@@ -6,6 +6,22 @@
  */
 
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
+import { getErrorCode, getOptionalString, isRecord } from "../../../utils/type-guards.js";
+
+/** [BOUNDARY] Narrow an unknown thrown value to the fields inspected here. */
+function describeDbError(error: unknown): {
+  code: string | undefined;
+  errno: number | undefined;
+  message: string | undefined;
+} {
+  const errno = isRecord(error) ? error["errno"] : undefined;
+  const message = isRecord(error) ? error["message"] : undefined;
+  return {
+    code: getErrorCode(error),
+    errno: typeof errno === "number" ? errno : undefined,
+    message: typeof message === "string" ? message : undefined,
+  };
+}
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import { ErrorCategory, MySQLMcpError } from "../../../types/index.js";
 import {
@@ -65,7 +81,7 @@ function createMasterStatusTool(adapter: MySQLAdapter): ToolDefinition {
         };
         return withTokenEstimate(response);
       } catch (error) {
-        const e = error as { code?: string; errno?: number; message?: string };
+        const e = describeDbError(error);
         if (e.code === "ER_PARSE_ERROR" || e.errno === 1064 || e.message?.toLowerCase().includes("syntax")) {
           try {
             const result = await adapter.executeQuery("SHOW MASTER STATUS");
@@ -133,7 +149,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
           return withTokenEstimate(response);
         }
       } catch (error) {
-        const e = error as { code?: string; errno?: number; message?: string };
+        const e = describeDbError(error);
         if (e.code === "ER_PARSE_ERROR" || e.errno === 1064 || e.message?.toLowerCase().includes("syntax")) {
           try {
             const result = await adapter.executeQuery(`SHOW SLAVE STATUS${channelClause}`);
@@ -143,7 +159,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
               return withTokenEstimate(response);
             }
           } catch (error2) {
-            const e2 = error2 as { message?: string };
+            const e2 = describeDbError(error2);
             return formatHandlerErrorResponse(
               new MySQLMcpError(
                 `Failed to retrieve slave status: ${stripErrorPrefix(e2.message || String(error2))}`,
@@ -182,7 +198,8 @@ async function resolveEffectiveBinlogFile(
     } catch {
       masterResult = await adapter.executeQuery("SHOW MASTER STATUS");
     }
-    const currentFile = masterResult.rows?.[0]?.["File"] as string | undefined;
+    const firstRow = masterResult.rows?.[0];
+    const currentFile = firstRow ? getOptionalString(firstRow, "File") : undefined;
     return currentFile || undefined;
   } catch {
     return undefined;
@@ -363,7 +380,7 @@ async function fetchLegacySlaveLag(
       data: { lagSeconds: null },
     });
   } catch (error2) {
-    const e2 = error2 as { message?: string };
+    const e2 = describeDbError(error2);
     return formatHandlerErrorResponse(
       new MySQLMcpError(
         `Failed to retrieve slave status: ${stripErrorPrefix(e2.message || String(error2))}`,
@@ -412,7 +429,7 @@ async function executeReplicationLag(
       });
     }
   } catch (error) {
-    const e = error as { code?: string; errno?: number; message?: string };
+    const e = describeDbError(error);
     if (
       e.code === "ER_PARSE_ERROR" ||
       e.errno === 1064 ||

@@ -5,6 +5,7 @@
  */
 
 import { spawn, type ChildProcessByStdio } from "child_process";
+import { parseShellJsonLine } from "../../../../utils/type-guards.js";
 import type { Readable, Writable } from "stream";
 import * as path from "path";
 import * as fs from "fs";
@@ -72,16 +73,8 @@ function interpretShellJsonResult(
     const trimmedLine = lines[i]?.trim();
     if (!trimmedLine?.startsWith("{")) continue;
 
-    let parsed: { success: boolean; result?: unknown; error?: string };
-    try {
-      parsed = JSON.parse(trimmedLine) as {
-        success: boolean;
-        result?: unknown;
-        error?: string;
-      };
-    } catch {
-      continue;
-    }
+    const parsed = parseShellJsonLine(trimmedLine);
+    if (parsed === null) continue;
 
     if (!parsed.success) {
       const errorMsg = parsed.error ?? "Unknown MySQL Shell error";

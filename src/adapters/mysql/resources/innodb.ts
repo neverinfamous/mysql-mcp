@@ -3,6 +3,7 @@
  *
  * InnoDB buffer pool and engine status metrics.
  */
+import { getString } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -97,21 +98,21 @@ async function handleInnodbResource(
 
   const bufferPool: Record<string, number> = {};
   for (const row of bufferPoolResult.rows ?? []) {
-    bufferPool[row["Variable_name"] as string] = parseInt(
-      row["Value"] as string,
+    bufferPool[getString(row, "Variable_name")] = parseInt(
+      getString(row, "Value"),
       10,
     );
   }
 
   const config: Record<string, string> = {};
   for (const row of configResult.rows ?? []) {
-    config[row["Variable_name"] as string] = row["Value"] as string;
+    config[getString(row, "Variable_name")] = getString(row, "Value");
   }
 
   const operations: Record<string, number> = {};
   for (const row of opsResult.rows ?? []) {
-    operations[row["Variable_name"] as string] = parseInt(
-      row["Value"] as string,
+    operations[getString(row, "Variable_name")] = parseInt(
+      getString(row, "Value"),
       10,
     );
   }

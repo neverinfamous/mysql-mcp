@@ -4,6 +4,7 @@ import {
   preprocessQueryOnlyParams,
 } from "./preprocess-utils.js";
 import { validateSqlSafety } from "../../database-adapter/validation.js";
+import { toRecord } from "../../../utils/type-guards.js";
 
 // =============================================================================
 // Performance Query & Stats Schemas
@@ -30,7 +31,7 @@ export const ExplainSchema = z
     (data: unknown) => {
       const processed = preprocessQueryOnlyParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = processed as Record<string, unknown>;
+      const record = toRecord(processed);
       return {
         ...record,
         table: record["table"] ?? record["tableName"],
@@ -86,7 +87,7 @@ export const ExplainAnalyzeSchema = z
     (data: unknown) => {
       const processed = preprocessQueryOnlyParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = processed as Record<string, unknown>;
+      const record = toRecord(processed);
       return {
         ...record,
         table: record["table"] ?? record["tableName"],
@@ -303,7 +304,7 @@ export const ThreadStatsSchema = z
   .preprocess(
     (data: unknown) => {
       if (typeof data !== "object" || data === null) return data;
-      const record = data as Record<string, unknown>;
+      const record = toRecord(data);
       return {
         ...record,
         limit: record["limit"] ?? record["maxThreads"] ?? record["threads"],

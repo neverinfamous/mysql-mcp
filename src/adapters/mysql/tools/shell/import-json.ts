@@ -3,6 +3,7 @@
  */
 
 import { withTokenEstimate } from "../core/error-helpers.js";
+import { parseShellJsonLine } from "../../../../utils/type-guards.js";
 import {
   MySQLMcpError,
   ErrorCategory,
@@ -47,12 +48,8 @@ function parseImportJsonResult(rawResult: ExecResult): unknown {
   for (let i = lines.length - 1; i >= 0; i--) {
     const trimmed = lines[i]?.trim();
     if (!trimmed?.startsWith("{")) continue;
-    let parsed: { success: boolean; result?: unknown; error?: string };
-    try {
-      parsed = JSON.parse(trimmed) as { success: boolean; result?: unknown; error?: string };
-    } catch {
-      continue;
-    }
+    const parsed = parseShellJsonLine(trimmed);
+    if (parsed === null) continue;
     if (!parsed.success) {
       throw mapImportJsonErrorMessage(parsed.error ?? "Unknown MySQL Shell error");
     }

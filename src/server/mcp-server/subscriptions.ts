@@ -1,6 +1,7 @@
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import type { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
 import type { SubscriptionManager } from "../subscription-manager.js";
+import { isRecord } from "../../utils/type-guards.js";
 
 const VALID_TABLE_URI_RE =
   /^mysql:\/\/table\/(?:[a-zA-Z0-9_$]+\.)?[a-zA-Z0-9_$]+$/;
@@ -13,24 +14,18 @@ function extractSessionId(ctx: {
     return ctx.sessionId;
   }
   const headers = ctx.http?.req?.headers;
-  if (
-    typeof headers === "object" &&
-    headers !== null &&
-    "get" in headers &&
-    typeof headers.get === "function"
-  ) {
-    const val = (headers as { get: (k: string) => string | null }).get(
-      "mcp-session-id",
-    );
-    if (val !== null && val !== "") {
-      return val;
-    }
-  } else if (typeof headers === "object" && headers !== null) {
-    const val = (headers as Record<string, string | undefined>)[
-      "mcp-session-id"
-    ];
-    if (val !== undefined && val !== "") {
-      return val;
+  if (isRecord(headers)) {
+    const getter = headers["get"];
+    if (typeof getter === "function") {
+      const val: unknown = Reflect.apply(getter, headers, ["mcp-session-id"]);
+      if (typeof val === "string" && val !== "") {
+        return val;
+      }
+    } else {
+      const val = headers["mcp-session-id"];
+      if (typeof val === "string" && val !== "") {
+        return val;
+      }
     }
   }
   return "default";

@@ -2,13 +2,14 @@
  * MySQL Schema Trigger Zod Schemas
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z } from "zod";
 import { BaseOutputSchema } from "../../schemas/output-schemas.js";
 
 const extractNestedString = (v: unknown): string | undefined => {
   if (typeof v === "string") return v === "" ? undefined : v;
   if (typeof v === "object" && v !== null) {
-    const inner = v as Record<string, unknown>;
+    const inner = (isRecord(v) ? v : {});
     const extracted =
       inner["name"] ??
       inner["triggerName"] ??
@@ -41,7 +42,7 @@ export const ListTriggersSchemaBase = z.object({
 export const ListTriggersSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       return {
         ...obj,
         table:
@@ -108,7 +109,7 @@ export const CreateTriggerSchemaBase = z.object({
 export const CreateTriggerSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       return {
         ...obj,
         name:
@@ -184,7 +185,7 @@ export const DropTriggerSchemaBase = z.object({
 export const DropTriggerSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       return {
         ...obj,
         name:

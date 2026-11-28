@@ -3,6 +3,7 @@ import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import type { AuditInterceptor } from "../../../audit/interceptor.js";
 import { toolNameToMethodName, createGroupApi } from "../generator.js";
 import { buildSandboxBindings } from "./bindings.js";
+import { isAsyncFn } from "../../../utils/type-guards.js";
 
 type GroupApiRecord = Record<string, (...args: unknown[]) => Promise<unknown>>;
 type AsyncMethodFn = (...args: unknown[]) => Promise<unknown>;
@@ -121,8 +122,8 @@ export class MysqlApi {
       const groupObj: unknown = Reflect.get(this, tool.group);
       if (typeof groupObj === "object" && groupObj !== null) {
         const fn: unknown = Reflect.get(groupObj, methodName);
-        if (typeof fn === "function") {
-          this.writeFnSet.add(fn as AsyncMethodFn);
+        if (isAsyncFn(fn)) {
+          this.writeFnSet.add(fn);
         }
       }
     }

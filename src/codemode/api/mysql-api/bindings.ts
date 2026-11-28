@@ -1,4 +1,5 @@
 import type { MysqlApi } from "./mysql-api.js";
+import { isRecord, isAsyncFn } from "../../../utils/type-guards.js";
 import {
   WRITE_ONLY_GROUPS,
   createBlockedWriteOnlyGroup,
@@ -158,9 +159,18 @@ const TOP_LEVEL_ALIAS_SPECS: readonly TopLevelAliasSpec[] = [
   },
 ];
 
+function toGroupApi(val: unknown): GroupApiRecord | undefined {
+  if (!isRecord(val)) return undefined;
+  const out: GroupApiRecord = {};
+  for (const [k, v] of Object.entries(val)) {
+    if (isAsyncFn(v)) out[k] = v;
+  }
+  return out;
+}
+
 function bindTopLevelAliases(bindings: Record<string, unknown>): void {
   for (const spec of TOP_LEVEL_ALIAS_SPECS) {
-    const groupApi = bindings[spec.group] as GroupApiRecord | undefined;
+    const groupApi = toGroupApi(bindings[spec.group]);
     if (groupApi === undefined) continue;
     for (const method of spec.methods) {
       const fn = groupApi[method];
@@ -174,7 +184,7 @@ function bindTopLevelAliases(bindings: Record<string, unknown>): void {
     }
   }
 
-  const coreApi = bindings["core"] as GroupApiRecord | undefined;
+  const coreApi = toGroupApi(bindings["core"]);
   if (coreApi !== undefined) {
     const versioningAlias: Record<string, unknown> = {};
     if (coreApi["enableVersioning"]) versioningAlias["enable"] = coreApi["enableVersioning"];

@@ -4,6 +4,7 @@
  * Extracted from data-protection.ts for modularity.
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -54,7 +55,7 @@ const SensitiveTablesSchema = z
   .preprocess(
     (val: unknown) => {
       if (typeof val !== "object" || val === null) return val;
-      const obj = val as Record<string, unknown>;
+      const obj = (isRecord(val) ? val : {});
       let schema = obj["schema"];
       if (!("schema" in obj)) {
         schema =

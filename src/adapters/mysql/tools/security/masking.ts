@@ -4,6 +4,7 @@
  * Extracted from data-protection.ts for modularity.
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -65,7 +66,7 @@ function parseBoolFlag(val: unknown): unknown {
 const MaskDataSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val !== "object" || val === null) return val;
-    const raw = val as Record<string, unknown>;
+    const raw = (isRecord(val) ? val : {});
     const rawType = raw["type"] ?? raw["maskType"];
     let mappedType = rawType;
     if (typeof rawType === "string") {

@@ -10,6 +10,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
   type ToolDefinition,
@@ -48,13 +49,13 @@ function parseGeoJsonResult(value: unknown): Record<string, unknown> | null {
   if (typeof value === "string") {
     try {
       const parsed: unknown = JSON.parse(value);
-      return (parsed !== null) ? (parsed as Record<string, unknown>) : {};
+      return isRecord(parsed) ? parsed : {};
     } catch {
       return null;
     }
   }
   if (typeof value === "object") {
-    return value as Record<string, unknown>;
+    return isRecord(value) ? value : null;
   }
   return null;
 }
@@ -389,10 +390,7 @@ async function convertGeoJsonToWkt(
     success: true,
     data: {
       wkt: truncateWktPrecision(row?.["wkt"]),
-      geoJson:
-        typeof parsedGeoJson === "object" && parsedGeoJson !== null
-          ? (parsedGeoJson as Record<string, unknown>)
-          : {},
+      geoJson: isRecord(parsedGeoJson) ? parsedGeoJson : {},
       conversion: "GeoJSON to WKT",
     },
   });

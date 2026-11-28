@@ -19,6 +19,7 @@ import type {
   OAuthConfig,
 } from "../../types/index.js";
 import { logger } from "../../utils/logger.js";
+import { getErrorCode, isStringArray } from "../../utils/type-guards.js";
 import { parseAllowedIoRoots } from "../../utils/security-utils.js";
 import { loadConfigFile } from "./load-config-file.js";
 import { loadEnvConfig } from "./load-env-config.js";
@@ -56,13 +57,17 @@ function parseRawCliArgs(
       strict: true,
       allowPositionals: false,
     });
-    return {
-      values: result.values as Record<string, string | boolean | string[] | undefined>,
-    };
+    const values: Record<string, string | boolean | string[] | undefined> = {};
+    for (const [k, v] of Object.entries(result.values)) {
+      if (typeof v === "string" || typeof v === "boolean" || isStringArray(v)) {
+        values[k] = v;
+      } else if (v === undefined) {
+        values[k] = undefined;
+      }
+    }
+    return { values };
   } catch (err: unknown) {
-    const code = err instanceof Error && "code" in err
-      ? (err as NodeJS.ErrnoException).code
-      : undefined;
+    const code = getErrorCode(err);
     if (code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" || code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
       process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
       printHelp();
@@ -192,14 +197,20 @@ function buildCliConfigAndOauth(
 }
 
 function mergeDefined<T extends object>(...layers: (Partial<T> | undefined)[]): Partial<T> {
-  const result: Record<string, unknown> = {};
+  const result: Partial<T> = {};
   for (const layer of layers) {
     if (!layer) continue;
     for (const [k, v] of Object.entries(layer)) {
-      if (v !== undefined) result[k] = v;
+      if (v === undefined) continue;
+      Object.defineProperty(result, k, {
+        value: v,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
   }
-  return result as Partial<T>;
+  return result;
 }
 
 function buildMergedAuditConfig(

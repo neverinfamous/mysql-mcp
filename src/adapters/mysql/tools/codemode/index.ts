@@ -5,6 +5,7 @@
  * with access to all MySQL tools via the mysql.* API.
  */
 
+import { isRecord, isAsyncFn } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -82,8 +83,8 @@ function extractTxIdArg(args: unknown[]): string | undefined {
   if (typeof first === "string" && first !== "") {
     return first;
   }
-  if (typeof first === "object" && first !== null && !Array.isArray(first)) {
-    const id = (first as Record<string, unknown>)["transactionId"];
+  if (isRecord(first)) {
+    const id = first["transactionId"];
     if (typeof id === "string" && id !== "") {
       return id;
     }
@@ -105,10 +106,10 @@ function wrapTxMethod(
   if (TX_BEGIN_METHODS.has(methodName)) {
     wrapped = async (...args: unknown[]): Promise<unknown> => {
       const res = await fn(...args);
-      if (typeof res === "object" && res !== null) {
-        const data = (res as Record<string, unknown>)["data"];
-        if (typeof data === "object" && data !== null) {
-          const txId = (data as Record<string, unknown>)["transactionId"];
+      if (isRecord(res)) {
+        const data = res["data"];
+        if (isRecord(data)) {
+          const txId = data["transactionId"];
           if (typeof txId === "string" && txId !== "") {
             executionTxIds.add(txId);
           }
@@ -142,9 +143,9 @@ function trackExecutionTransactions(
     for (const key of Object.keys(obj)) {
       if (!TX_BEGIN_METHODS.has(key) && !TX_END_METHODS.has(key)) continue;
       const fn = obj[key];
-      if (typeof fn === "function") {
+      if (isAsyncFn(fn)) {
         obj[key] = wrapTxMethod(
-          fn as (...args: unknown[]) => Promise<unknown>,
+          fn,
           key,
           executionTxIds,
           wrappedMap,
@@ -153,8 +154,8 @@ function trackExecutionTransactions(
     }
   };
   const txGroup = bindings["transactions"];
-  if (typeof txGroup === "object" && txGroup !== null) {
-    wrapTarget(txGroup as Record<string, unknown>);
+  if (isRecord(txGroup)) {
+    wrapTarget(txGroup);
   }
   wrapTarget(bindings);
 }

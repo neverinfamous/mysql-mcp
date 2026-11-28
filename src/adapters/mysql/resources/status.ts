@@ -1,6 +1,7 @@
 /**
  * MySQL Resource - Status
  */
+import { getString } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -24,7 +25,7 @@ export function createStatusResource(
       const result = await adapter.executeQuery("SHOW GLOBAL STATUS");
       const status: Record<string, string> = {};
       for (const row of result.rows ?? []) {
-        status[row["Variable_name"] as string] = row["Value"] as string;
+        status[getString(row, "Variable_name")] = getString(row, "Value");
       }
       return { status };
     },

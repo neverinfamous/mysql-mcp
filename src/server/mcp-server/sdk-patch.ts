@@ -3,6 +3,20 @@ import { ErrorCategory } from "../../types/index.js";
 
 let isPatched = false;
 
+interface ToolErrorResult {
+  content: { type: string; text: string }[];
+  isError: boolean;
+}
+
+type CreateToolErrorFn = (
+  this: SdkMcpServer,
+  errorMessage: string,
+) => ToolErrorResult;
+
+function isCreateToolErrorFn(val: unknown): val is CreateToolErrorFn {
+  return typeof val === "function";
+}
+
 /**
  * Monkey-patch McpServer to return structured JSON errors for validation failures.
  * This ensures that SDK-level Zod validation errors match the handler error format
@@ -11,19 +25,11 @@ let isPatched = false;
 export function applySdkPatch(): void {
   if (isPatched) return;
 
-  const proto = SdkMcpServer.prototype as unknown as Record<
-    string,
-    (
-      this: SdkMcpServer,
-      errorMessage: string,
-    ) => {
-      content: { type: string; text: string }[];
-      isError: boolean;
-    }
-  >;
+  const proto: object = SdkMcpServer.prototype;
+  const original: unknown = Reflect.get(proto, "createToolError");
 
-  if (typeof proto["createToolError"] === "function") {
-    const originalCreateToolError = proto["createToolError"];
+  if (isCreateToolErrorFn(original)) {
+    const originalCreateToolError = original;
     const patchedFn = function (this: SdkMcpServer, errorMessage: string): { content: { type: string; text: string }[]; isError: boolean } {
       const result = originalCreateToolError.call(this, errorMessage);
       if (result.content?.[0]?.type === "text") {
@@ -66,7 +72,7 @@ export function applySdkPatch(): void {
       }
       return result;
     };
-    proto["createToolError"] = patchedFn;
+    Reflect.set(proto, "createToolError", patchedFn);
     isPatched = true;
   }
 }

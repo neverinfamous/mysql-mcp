@@ -238,9 +238,10 @@ export function createMigrationRisksTool(
     annotations: READ_ONLY,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = MigrationRisksSchema.parse(params) as {
-          statements: string[];
-          schema?: string;
+        const rawParsed = MigrationRisksSchema.parse(params);
+        const parsed = {
+          schema: rawParsed.schema,
+          statements: rawParsed.statements ?? [],
         };
 
         if (parsed.statements.length === 0) {

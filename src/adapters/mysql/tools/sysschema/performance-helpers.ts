@@ -2,6 +2,14 @@
  * MySQL sys Schema Tools - Performance Formatting & Query Helpers
  */
 
+/** [INTENT] Coerce an arbitrary row value into a formatter input without assertions. */
+function toFormatInput(value: unknown): string | number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string" || typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
+  return null;
+}
+
 /** Format picoseconds into a human-readable duration string. */
 export function formatTime(
   picoseconds: number | string | null | undefined,
@@ -60,7 +68,7 @@ export function cleanLatencyRow(
 ): Record<string, unknown> {
   return cleanSysMetricRow(row, (key, value) =>
     key === "total_latency" || key === "avg_latency"
-      ? formatTime(value as string | number)
+      ? formatTime(toFormatInput(value))
       : value,
   );
 }
@@ -71,7 +79,7 @@ export function cleanIOMetricRow(
   row: Record<string, unknown>,
 ): Record<string, unknown> {
   return cleanSysMetricRow(row, (key, value) => {
-    if (key.endsWith("_latency")) return formatTime(value as string | number);
+    if (key.endsWith("_latency")) return formatTime(toFormatInput(value));
     if (
       key === "total_read" ||
       key === "avg_read" ||
@@ -79,7 +87,7 @@ export function cleanIOMetricRow(
       key === "avg_write" ||
       (type === "file" && key === "total")
     ) {
-      return formatBytes(value as string | number);
+      return formatBytes(toFormatInput(value));
     }
     return value;
   });

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isRecord } from "../../../../../utils/type-guards.js";
 
 export const DescriptiveStatsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -21,7 +22,7 @@ export const DescriptiveStatsSchemaBase = z.object({
 export const DescriptiveStatsSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     return {
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
@@ -61,7 +62,7 @@ export const PercentilesSchemaBase = z.object({
 export const PercentilesSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     
     let p = obj["percentiles"] ?? obj["p"] ?? obj["pct"] ?? obj["percentile"];
     if (typeof p === "number") {
@@ -115,7 +116,7 @@ export const DistributionSchemaBase = z.object({
 export const DistributionSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     return {
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
@@ -163,7 +164,7 @@ export const TimeSeriesSchemaBase = z.object({
 export const TimeSeriesSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     return {
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
@@ -208,7 +209,7 @@ export const SamplingSchemaBase = z.object({
 export const SamplingSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = val as Record<string, unknown>;
+    const obj = isRecord(val) ? val : {};
     return {
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],

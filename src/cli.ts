@@ -15,6 +15,7 @@ import type {
 import { parseArgs } from "./cli/args/index.js";
 import { parseToolFilter, getToolGroup } from "./filtering/tool-filter.js";
 import { logger } from "./utils/logger.js";
+import { isRecord } from "./utils/type-guards.js";
 import { cliError, cliInfo, cliFatal } from "./cli/output.js";
 
 /**
@@ -52,17 +53,15 @@ function canSkipMySQLConnection(toolFilter: string | undefined): boolean {
   return nonAutoInjectedCount > 0;
 }
 
-function redactDatabaseConfig(db: {
-  password?: string;
-  connectionString?: string;
-  ssl?: { ca?: string; cert?: string; key?: string; passphrase?: string; [k: string]: unknown };
-  [key: string]: unknown;
-}): void {
-  if (typeof db.password === "string") db.password = "***REDACTED***";
-  if (typeof db.connectionString === "string") db.connectionString = "***REDACTED***";
-  if (!db.ssl || typeof db.ssl !== "object") return;
+function redactDatabaseConfig(db: Record<string, unknown>): void {
+  if (typeof db["password"] === "string") db["password"] = "***REDACTED***";
+  if (typeof db["connectionString"] === "string") {
+    db["connectionString"] = "***REDACTED***";
+  }
+  const ssl = db["ssl"];
+  if (!isRecord(ssl)) return;
   for (const field of ["key", "passphrase", "cert", "ca"] as const) {
-    if (typeof db.ssl[field] === "string") db.ssl[field] = "***REDACTED***";
+    if (typeof ssl[field] === "string") ssl[field] = "***REDACTED***";
   }
 }
 
@@ -71,21 +70,20 @@ function redactConfigForDump(payload: {
   databases: DatabaseConfig[];
   oauth: OAuthConfig | undefined;
 }): Record<string, unknown> {
-  const safeConfig = JSON.parse(JSON.stringify(payload)) as {
-    config?: { authToken?: string; [key: string]: unknown };
-    oauth?: { jwksUri?: string; [key: string]: unknown };
-    databases?: Parameters<typeof redactDatabaseConfig>[0][];
-  };
-
-  if (typeof safeConfig.config?.authToken === "string") {
-    safeConfig.config.authToken = "***REDACTED***";
+  const parsed: unknown = JSON.parse(JSON.stringify(payload));
+  const safeConfig: Record<string, unknown> = isRecord(parsed) ? parsed : {};
+  const config = safeConfig["config"];
+  if (isRecord(config) && typeof config["authToken"] === "string") {
+    config["authToken"] = "***REDACTED***";
   }
-  if (typeof safeConfig.oauth?.jwksUri === "string") {
-    safeConfig.oauth.jwksUri = "***REDACTED***";
+  const oauth = safeConfig["oauth"];
+  if (isRecord(oauth) && typeof oauth["jwksUri"] === "string") {
+    oauth["jwksUri"] = "***REDACTED***";
   }
-  if (Array.isArray(safeConfig.databases)) {
-    for (const db of safeConfig.databases) {
-      redactDatabaseConfig(db);
+  const databases = safeConfig["databases"];
+  if (Array.isArray(databases)) {
+    for (const db of databases) {
+      if (isRecord(db)) redactDatabaseConfig(db);
     }
   }
   return safeConfig;
