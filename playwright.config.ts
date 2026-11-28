@@ -1,4 +1,4 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig } from "@playwright/test";
 import { tmpdir } from "node:os";
 
 const mysqlshPath = process.env.MYSQLSH_PATH?.trim();
@@ -16,7 +16,7 @@ const mysqlshEnv =
 export default defineConfig({
   testDir: "./tests/e2e",
   testIgnore: process.env.CI ? ['**/ecosystem*.spec.ts', '**/payloads-ecosystem-*.spec.ts', '**/proxysql-*.spec.ts'] : undefined,
-  globalTeardown: "./test-server/infrastructure/scripts/teardown.ts",
+  globalTeardown: "./tests/e2e/global-teardown.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 1,
@@ -32,7 +32,6 @@ export default defineConfig({
   projects: [
     {
       name: "api",
-      use: { ...devices["Desktop Chrome"] },
     },
   ],
   webServer: {

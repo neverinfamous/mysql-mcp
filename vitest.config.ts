@@ -23,6 +23,7 @@ export default defineConfig({
       include: ["src/**/*.ts"],
     },
     pool: "forks",
+    maxWorkers: 4,
     fileParallelism: true,
   },
 });

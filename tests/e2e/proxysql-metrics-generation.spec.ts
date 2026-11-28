@@ -37,8 +37,11 @@ test.describe("ProxySQL Metrics Generation & Verification", () => {
   });
 
   test.afterAll(async () => {
-    await client.close();
-    stopServer(PORT);
+    try {
+      if (client) await client.close();
+    } finally {
+      stopServer(PORT);
+    }
   });
 
   test("generates and verifies query cache metrics", async () => {

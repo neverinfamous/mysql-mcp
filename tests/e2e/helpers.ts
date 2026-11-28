@@ -6,7 +6,7 @@
  * stopServer for isolated server instances with custom CLI flags.
  */
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -215,6 +215,34 @@ export function expectHandlerError(
 
 const serverProcesses = new Map<number, ChildProcess>();
 
+function killProcessTreeSync(proc: ChildProcess): void {
+  if (proc.exitCode !== null) return;
+  if (process.platform === "win32" && proc.pid !== undefined) {
+    try {
+      execFileSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+        timeout: 5_000,
+      });
+    } catch {
+      // Process may have already exited
+    }
+    return;
+  }
+  try {
+    proc.kill("SIGKILL");
+  } catch {
+    // Process may have already exited
+  }
+}
+
+process.once("exit", () => {
+  for (const proc of serverProcesses.values()) {
+    killProcessTreeSync(proc);
+  }
+  serverProcesses.clear();
+});
+
 /**
  * Start a mysql-mcp server on a custom port.
  *
@@ -232,6 +260,10 @@ export async function startServer(
   label = "test",
   extraEnv: Record<string, string> = {},
 ): Promise<void> {
+  if (serverProcesses.has(port)) {
+    stopServer(port);
+  }
+
   const hasMysql = extraArgs.includes("--mysql");
   const proc = spawn(
     "node",
@@ -249,6 +281,7 @@ export async function startServer(
     {
       cwd: process.cwd(),
       stdio: "pipe",
+      windowsHide: true,
       env: {
         ...process.env,
         MCP_RATE_LIMIT_MAX: "10000",
@@ -299,21 +332,11 @@ export async function startServer(
 /**
  * Stop a server started by `startServer()`.
  */
-import { execSync } from "node:child_process";
-
 export function stopServer(port: number): void {
   const proc = serverProcesses.get(port);
   if (proc) {
-    if (process.platform === "win32" && proc.pid) {
-      try {
-        execSync(`taskkill /pid ${proc.pid} /T /F`, { stdio: "ignore" });
-      } catch {
-        // ignore
-      }
-    } else {
-      proc.kill("SIGKILL");
-    }
     serverProcesses.delete(port);
+    killProcessTreeSync(proc);
   }
 }
 
