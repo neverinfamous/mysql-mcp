@@ -1,8 +1,8 @@
 ---
 name: mysql-mcp
-version: 1.1.0
-tags:
-  - "agent-skill"
+metadata:
+  version: "1.2.0"
+  tags: "agent-skill"
 description: |
   Core guidelines and instruction pointers for the mysql-mcp server. Use when interacting with the mysql-mcp server, configuring tool filtering, using Code Mode (mysql_execute_code), setting up database infrastructure, configuring observability, recovering from failures, or when you need to review its tools and architecture.
   Triggers on: "mysql-mcp", "mysql_execute_code", "Code Mode", "tool filtering", "mysql://help", "mysql-mcp setup", "mysql-mcp observability", "mysql-mcp examples".
@@ -23,7 +23,7 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 
 | Skill | Load When | Provides |
 |---|---|---|
-| **`mysql`** | Writing SQL, schema design, MySQL 9.0+ features (Vector, JSON) | Engine production rules, parameterization, `STRICT_TRANS_TABLES`, ProxySQL multiplexing anti-patterns, `VECTOR` data type syntax |
+| **`mysql`** | Writing SQL, schema design, MySQL 9.0+ / 26.10+ features (Vector, JSON) | Engine production rules, parameterization, `STRICT_TRANS_TABLES`, ProxySQL multiplexing anti-patterns, `VECTOR` data type syntax |
 | **`mysql-mcp-infrastructure`** | Tearing down, rebuilding, or reseeding the local Docker test ecosystem | HITL-gated lifecycle scripts (`recreate-ecosystem.mjs`, `reset-database.mjs`), Docker Compose standards |
 | **`datadog`** | Debugging Datadog Agent, managing dashboards, interpreting InnoDB Cluster custom queries | `pup` CLI, custom YAML queries for Group Replication lag, expected proxy log noise, WSL agent configuration |
 | **`opentelemetry`** | Instrumenting MCP tool telemetry, configuring span attributes | `gen_ai.*` semantic conventions, `db.system.name` attributes, OTLP pipeline |
@@ -57,7 +57,7 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 
 | Need | Recommended Setup | Key Details |
 |---|---|---|
-| Quick local dev / single MySQL | `examples/basic-mysql-datadog` | Single MySQL 9.x + Datadog Agent. Simplest path. |
+| Quick local dev / single MySQL | `examples/basic-mysql-datadog` | Single MySQL 26.10 + Datadog Agent. Simplest path. |
 | HA cluster testing | `examples/enterprise-ha-mysql` | 3-node Group Replication + Router + ProxySQL + Datadog. Run `init-cluster.sh` after `docker compose up -d`. |
 | Full observability stack | `examples/full-observability-ecosystem` | Enterprise HA + Redis + Prometheus + Grafana + Loki + Alloy + Dozzle + Adminer + Exporter + Datadog. |
 | Internal `mysql-mcp` development | `test-server/infrastructure/` | Load **`mysql-mcp-infrastructure`** skill for lifecycle scripts. |
@@ -80,9 +80,9 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 - **Tool Filtering**: Due to IDE limits, you cannot load all tools at once. **\[ALWAYS\]** use tool filtering (e.g., `--tool-filter starter` or `--tool-filter codemode`) when deploying or instructing the user on setup.
 - **Connection Safety**: **\[ALWAYS\]** respect strict schema configurations (like `STRICT_TRANS_TABLES`) and use parameterized queries, even when executing scripts within Code Mode. Load the **`mysql`** skill for engine-specific production rules.
 
-- **MySQL Version Awareness**: **\[WHEN\]** using vector tools (`mysql_vector_*`) -> **\[ALWAYS\]** verify the target database is MySQL 9.0+ (9.1+ required for HNSW indexes). **\[WHEN\]** writing SQL that uses `VECTOR` data type or `VECTOR_DISTANCE()` -> **\[ALWAYS\]** load the **`mysql`** skill for MySQL 9.0+ syntax rules.
+- **MySQL Version Awareness**: **\[WHEN\]** using vector tools (`mysql_vector_*`) -> **\[ALWAYS\]** verify the target database is MySQL 9.0+ / 26.10+ (9.1+ required for HNSW indexes). **\[WHEN\]** writing SQL that uses `VECTOR` data type or `VECTOR_DISTANCE()` -> **\[ALWAYS\]** load the **`mysql`** skill for MySQL 9.0+ / 26.10+ syntax rules.
 
-- **Server Instructions Architecture**: The server uses a two-tier on-demand instruction system. A slim base payload is auto-injected at init. Group-specific help is served lazily via `mysql://help/{group}` resources. There are many group help resources plus `mysql://help` (gotchas). The server instructions own tool-level mechanics (parameter aliases, pagination defaults, error codes). This skill owns orchestration and cross-cutting concerns.
+- **Server Instructions & SEP-2640 Bundled Skills**: The server uses a two-tier on-demand instruction system (slim init payload + lazy `mysql://help/{group}` and `mysql://help` gotchas resources) and serves all 8 companion skills over MCP via SEP-2640 (`skills/list`, `skills/get`, `skill://<name>/SKILL.md`). Server instructions own tool-level mechanics (parameter aliases, pagination defaults, error codes); this skill owns orchestration and cross-cutting concerns.
 
 ## 5. Telemetry & Observability
 
@@ -147,7 +147,7 @@ node test-server/infrastructure/scripts/heal-primary.mjs
 
 ## 7. Testing Infrastructure Directives
 
-**\[CRITICAL\]** When working on the `mysql-mcp` codebase itself, manual editing of the generated markdown test files in `test-usability/`, `test-usability-direct/`, `test-advanced/`, and `test-tool-groups/` is **STRICTLY FORBIDDEN**.
+**\[CRITICAL\]** When working on the `mysql-mcp` codebase itself, manual editing of the generated markdown test files in `test-server/test-usability/`, `test-server/test-usability-direct/`, `test-server/test-advanced/`, and `test-server/test-tool-groups/` is **STRICTLY FORBIDDEN**.
 **\[ALWAYS\]** make modifications through `test-server/scripts/test-manifest.ts` or the `test-server/scripts/content/*.content.md` partials, which act as the single source of truth for the test generation engine.
 
 ## 8. Closed-Loop Self-Improvement

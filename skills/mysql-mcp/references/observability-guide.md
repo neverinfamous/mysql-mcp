@@ -83,7 +83,7 @@ Key sections to verify:
 
 Custom queries: InnoDB Cluster replication lag is monitored via `performance_schema.replication_group_member_stats` (configured via Docker Autodiscovery labels `com.datadoghq.ad.instances`).
 
-Pre-configured Datadog JSON dashboard templates live in `examples/dashboards/` (`datadog-ai-efficiency.json`, `datadog-tool-performance.json`, `datadog-infrastructure.json`, `datadog-logs.json`, `datadog-mysql.json`, `datadog-redis.json`).
+Pre-configured Datadog JSON dashboard templates live in `examples/dashboards/` (`datadog-ai-efficiency.json`, `datadog-tool-performance.json`, `datadog-infrastructure.json`, `datadog-logs.json`, `datadog-mysql.json`, `datadog-redis.json`, `datadog-dashboard.json`).
 
 ### Audit Log Pipeline (Alloy → Loki → Grafana)
 
@@ -139,5 +139,5 @@ pup --read-only dashboards get <id> -o json --jq "{title, description, widgets, 
 | Skill | Load When |
 |---|---|
 | `datadog` | Debugging Datadog Agent, managing dashboards via `pup` CLI, interpreting custom metric queries, configuring InnoDB Cluster custom queries |
-| `opentelemetry` | Standardizing `gen_ai.*` span attributes for MCP tool telemetry, configuring `db.system` attributes, OTLP exporter pipeline setup |
+| `opentelemetry` | Standardizing `gen_ai.*` span attributes for MCP tool telemetry, configuring `db.system.name` attributes, OTLP exporter pipeline setup |
 | `mysql-mcp-infrastructure` | Rebuilding local Docker observability stack, spinning up `examples/`, reseeding test data, running `recreate-ecosystem.mjs` |

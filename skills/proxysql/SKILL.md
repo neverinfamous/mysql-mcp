@@ -1,16 +1,16 @@
 ---
 name: proxysql
-version: 2.0.0
-compatibility: ProxySQL >= 3.0.12 (Stable GA); MySQL/MariaDB and PostgreSQL Admin clients (mysql, psql)
-tags:
-  - "agent-skill"
+compatibility: "ProxySQL >= 3.0.13 (Stable GA); MySQL/MariaDB and PostgreSQL Admin clients (mysql, psql)"
+metadata:
+  version: "2.1.0"
+  tags: "agent-skill"
 description: >-
-  Production standards for ProxySQL (v3.0.12 Stable), a high-performance MySQL, MariaDB, and PostgreSQL proxy for connection multiplexing, query routing, caching, causal reads, and firewalling. Use when configuring, troubleshooting, or tuning ProxySQL hostgroups, admin tables (`mysql_*`/`pgsql_*`), or query rules. Triggers on: "ProxySQL", "proxysql", "connection multiplexing", "query routing", "pgsql_servers". Do NOT use for MySQL Router, PgBouncer, or generic MySQL or PostgreSQL queries, schema design, or ORM migrations without ProxySQL context (use `mysql`, `mysql-router`, or `postgres` skills).
+  Production standards for ProxySQL (v3.0.13 Stable), a high-performance MySQL, MariaDB, and PostgreSQL proxy for connection multiplexing, query routing, caching, causal reads, and firewalling. Use when configuring, troubleshooting, or tuning ProxySQL hostgroups, admin tables (`mysql_*`/`pgsql_*`), or query rules. Triggers on: "ProxySQL", "proxysql", "connection multiplexing", "query routing", "pgsql_servers". Do NOT use for MySQL Router, PgBouncer, or generic MySQL or PostgreSQL queries, schema design, or ORM migrations without ProxySQL context (use `mysql`, `mysql-router`, or `postgres` skills).
 ---
 
-# ProxySQL Production Standards (v3.0.12 Stable)
+# ProxySQL Production Standards (v3.0.13 Stable)
 
-ProxySQL is a high-performance SQL proxy providing connection multiplexing, query routing, caching, causal-read awareness, and firewalling across **MySQL/MariaDB** and **PostgreSQL** (native in **3.0+**). Target **v3.0.12 Stable (GA)** for production deployments (`3.1.x` is the **Innovative** short-term feature track and `4.0.x` is prerelease; note that `mysql-passthrough_auth_enabled` is gated to `3.1.x`/`4.0.x` and rejected on `3.0.x` Stable).
+ProxySQL is a high-performance SQL proxy providing connection multiplexing, query routing, caching, causal-read awareness, and firewalling across **MySQL/MariaDB** and **PostgreSQL** (native in **3.0+**). Target **v3.0.13 Stable (GA)** for production deployments (`3.1.x` is the **Innovative** short-term feature track and `4.0.x` is prerelease; note that `mysql-passthrough_auth_enabled` is gated to `3.1.x`/`4.0.x` and rejected on `3.0.x` Stable).
 
 ## 1. Architecture & Three-Layer Configuration
 
@@ -74,7 +74,7 @@ LOAD MYSQL QUERY RULES TO RUNTIME;
 SAVE MYSQL QUERY RULES TO DISK;
 ```
 
-## 4. Native PostgreSQL Proxy (3.0.0–3.0.12)
+## 4. Native PostgreSQL Proxy (3.0.0–3.0.13)
 
 ProxySQL 3.0+ natively proxies PostgreSQL alongside MySQL on dedicated ports and admin tables:
 
@@ -137,7 +137,7 @@ ORDER BY avg_time_us DESC LIMIT 20;
 
 ## 10. Security & Destructive Operations (HITL Gate)
 
-- **Upgrade Baseline (`v3.0.12+`):** Embeds OpenSSL 3.5.7 and patches eight published security advisories (4 High, 4 Medium) covering auth packets, PROXY protocol v1, compressed packets, and malformed client frames.
+- **Upgrade Baseline (`v3.0.13+`):** Includes OpenSSL 3.5.7 and patches eight published security advisories (4 High, 4 Medium) covering auth packets, PROXY protocol v1, compressed packets, and malformed client frames.
 - **Admin Isolation:** Restrict ports `6032` (MySQL Admin) and `6132` (PgSQL Admin) to management networks only; rotate **both** default `admin:admin` and `radmin:radmin` credentials in `admin-admin_credentials` immediately; enforce TLS on both frontend and backend legs.
 - **Firewall Whitelist:** Build rules in `DETECTING` mode before switching to `PROTECTING`.
 
@@ -153,6 +153,6 @@ PROXYSQL_USER=<admin-or-radmin-user>   # use radmin for remote Admin when admin 
 PROXYSQL_PASSWORD=<your-admin-password>
 ```
 
-- **Docker Conventions:** Local test stacks (e.g., `mysql-mcp`) run `proxysql/proxysql:3.0.12` with `--idle-threads` and mount `proxysql.cnf` read-only (`:ro`) so runtime saves do not mutate host config files. Sidecar pods minimize hop latency (`localhost:6033` for MySQL, `localhost:6133` for PostgreSQL); centralized deployments simplify pool sharing.
+- **Docker Conventions:** Local test stacks (e.g., `mysql-mcp`) run `proxysql/proxysql:3.0.13` with `--idle-threads` and mount `proxysql.cnf` read-only (`:ro`) so runtime saves do not mutate host config files. Sidecar pods minimize hop latency (`localhost:6033` for MySQL, `localhost:6133` for PostgreSQL); centralized deployments simplify pool sharing.
 - **Observability & Ecosystem Integration:** See `datadog` for Docker AD `proxysql` check setup (port `6032`, `radmin`, `additional_metrics`), using `"group": "*"` on `check_status` widgets (since `%%host%%` resolves to the container IP rather than `localhost`), and expected `1064`/`1539` test-suite logs; see `mysql-mcp-infrastructure`, `mysql-router`, and `mysqlsh` for InnoDB Cluster topology and `stop_grace_period: 30s` shutdown rules.
 - **Tuning:** Size `mysql-threads` to CPU cores, tune `mysql-connect_timeout_server` / `mysql-connection_max_age_ms` using query digest telemetry, enable MySQL `zstd` compression (3.0.7+) for WAN/heavy payloads, and keep regex rules minimal.

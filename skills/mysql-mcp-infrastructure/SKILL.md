@@ -1,9 +1,9 @@
 ---
 name: mysql-mcp-infrastructure
-version: 1.1.0
 disable-model-invocation: true
-tags:
-  - "agent-skill"
+metadata:
+  version: "1.2.0"
+  tags: "agent-skill"
 description: |
   Master guide for orchestrating, recreating, and verifying the local database test ecosystems, observability Compose templates, and examples in the mysql-mcp repository.
   Use when setting up local test infrastructure, spinning up `examples/`, validating Compose healthchecks/Alloy/Datadog parity, or troubleshooting database clusters.
@@ -23,11 +23,11 @@ If the test infrastructure breaks, has port conflicts, or needs to be completely
 
 > **⚠️ SAFETY GATE**: This script **permanently destroys all containers and transient database/metrics volumes** in the test ecosystem (preserving only `dozzle-data:/data` by omitting `-v` on `docker compose down`). You MUST obtain explicit user confirmation (e.g., "yes, destroy everything") before running this command. Never infer intent.
 
-```bash
-# Natively on Windows (via PowerShell or cmd)
+```pwsh
+# Run from repo root (PowerShell, cmd, or bash)
 node test-server/infrastructure/scripts/recreate-ecosystem.mjs
 ```
-> **Note:** This tears down the containers, purges transient MySQL/Prometheus volumes while preserving `dozzle-data`, initializes the InnoDB cluster, joins secondary nodes and the async replica, and runs the `reset-database.mjs` seed script.
+> **Note:** This tears down the containers, purges transient MySQL/Prometheus volumes while preserving `dozzle-data`, initializes the InnoDB cluster, joins secondary nodes and the async replica, and runs the `reset-database.mjs` seed script. Verify health afterward with `node test-server/infrastructure/scripts/check-status.mjs`.
 
 **To Re-seed Data (Without Teardown):**
 If the cluster is healthy but the data is dirty:
@@ -84,7 +84,7 @@ When generating, modifying, or troubleshooting Docker Compose files or orchestra
 - **Observability Constraints**:
   - Enforce `AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl` (separate from exporter `--audit-log /var/log/mysql-mcp/exporter-audit.jsonl`) and `--audit-reads` for audit-metrics parity.
   - Configure `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1` on `mysql-mcp-exporter`, target the stable service-name OpenMetrics endpoint (`http://mysql-mcp-exporter:3000/metrics`, never `%%host%%`), set `timeout: 10`, and include `["mysql_mcp*", "gen_ai*", "nodejs*"]` in Datadog AD `metrics` globs.
-  - Database-tier proxies (`mysql-router`, `proxysql`) and Grafana/Loki/Alloy MUST use `stop_grace_period: 30s` (`15s` for stateless Dozzle/Adminer); `grafana` requires `mem_limit: 512m` (with `start_period: 120s`), and Loki `3.7+` requires `mem_limit: 512m`, `GOMEMLIMIT=400MiB`, and `healthcheck: { disable: true }` (distroless).
+  - Database-tier proxies (`mysql-router`, `proxysql`) and Grafana/Loki/Alloy MUST use `stop_grace_period: 30s` (`15s` for stateless Dozzle/Adminer); `grafana` requires `mem_limit: 512m` (with `start_period: 120s`), and Loki `3.7+` requires `mem_limit: 512m`, `GOMEMLIMIT=400MiB`, and `healthcheck: { disable: true }` (distroless). Current pinned baseline: `mysql:26.10.0`, `community-router:26.10.0`, `proxysql:3.0.13`, `adminer:6.3.1`, `grafana:13.3.2`, `loki:3.7.11`.
   - On WSL2 `9p` bind mounts, Grafana Alloy `loki.source.file` MUST scope strictly to `mcp-audit.jsonl` (no `*` wildcards) with `sync_period = "10s"`, `tail_from_end = true`, and `file_watch { min_poll_frequency = "1s" max_poll_frequency = "5s" }`.
   - Datadog Agent MUST set `DD_EXTRA_PERFORMANCE_METRICS=false`, `mem_limit: 1536m`, `pid: host`, `cgroup: host` (never `cgroupns_mode: host`), and anchored `DD_CONTAINER_EXCLUDE` to isolate co-located satellite stacks.
   - **Duplicate Autodiscovery**: STRICTLY FORBIDDEN to mix static `conf.d/<check>.d/conf.yaml` configurations with Docker Compose `com.datadoghq.ad.*` labels for the same check. Use labels exclusively for containerized services.

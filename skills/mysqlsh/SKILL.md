@@ -1,8 +1,9 @@
 ---
 name: mysqlsh
-version: 1.0.0
-tags:
-  - "agent-skill"
+compatibility: "MySQL Shell (mysqlsh) >= 26.10.0 (single-version model; compatible with MySQL 8.4 LTS, 9.7 LTS, and 26.10+)"
+metadata:
+  version: "2.0.0"
+  tags: "agent-skill"
 description: |
   Production standards for MySQL Shell (mysqlsh), the advanced client and automation tool for MySQL.
   Use when configuring or troubleshooting AdminAPI (InnoDB Cluster management), parallel dump/load utilities, data import/export, or scripting automation.
@@ -12,9 +13,12 @@ description: |
 
 # MySQL Shell (mysqlsh) Production Standards
 
-MySQL Shell is an advanced client and automation tool with JavaScript, Python, and SQL modes. It is the **only supported interface** for InnoDB Cluster management via the AdminAPI.
+MySQL Shell (`26.10.0` single-version model) is an advanced client and automation tool with JavaScript, Python, and SQL modes. It is the **only supported interface** for InnoDB Cluster management via the AdminAPI.
 
-### 2.1 Execution Modes
+> [!CAUTION]
+> **HITL GATE**: Obtain explicit user confirmation before running destructive or failover AdminAPI mutations (`cluster.removeInstance`, `cluster.setPrimaryInstance`, `cluster.switchToMultiPrimaryMode`, `dba.rebootClusterFromCompleteOutage`) or bulk `util.loadDump` runs (`skipBinlog: true`, `resetProgress: true`) on live instances.
+
+## 1. Execution Modes
 
 | Mode | Activate | Use Case |
 |---|---|---|
@@ -25,7 +29,7 @@ MySQL Shell is an advanced client and automation tool with JavaScript, Python, a
 - **[ALWAYS]** use `\js` or `\py` modes for administrative and automation tasks.
 - **[ALWAYS]** use `\sql` mode strictly for ad-hoc querying.
 
-### 2.2 AdminAPI & InnoDB Cluster Management
+## 2. AdminAPI & InnoDB Cluster Management
 
 The `dba` global object (AdminAPI) is the **only recommended way** to deploy and manage InnoDB Cluster, ClusterSet, and ReplicaSet topologies.
 
@@ -59,7 +63,7 @@ cluster.status()
 | `cluster.rescan()` | Re-scan for topology changes |
 | `dba.createClusterSet()` | Create multi-datacenter ClusterSet |
 
-### 2.3 Dump & Load Utilities (`util.*`)
+## 3. Dump & Load Utilities (`util.*`)
 
 MySQL Shell utilities process data in parallel with chunking, providing significantly higher throughput than legacy tools.
 
@@ -90,18 +94,18 @@ util.loadDump("/backup/dir", {
 ```
 
 
-### 2.4 Upgrade Checker
+## 4. Upgrade Checker
 
 `util.checkForServerUpgrade()` performs pre-flight compatibility checks before MySQL version upgrades.
 
 ```javascript
-util.checkForServerUpgrade('user@host', {targetVersion: "x.x.x"})
+util.checkForServerUpgrade('user@host', {targetVersion: "26.10.0"})
 ```
 
 - Output categorized into **Errors** (must fix), **Warnings**, and **Notices**.
 - **[ALWAYS]** run on a replica instance first to avoid impacting production.
 
-### 2.5 Scripting & Batch Automation
+## 5. Scripting & Batch Automation
 
 ```bash
 # Execute script (auto-detects mode by extension)
@@ -115,7 +119,7 @@ mysqlsh --js --file=migrate.js
 - **[ALWAYS]** use `--login-path` or environment secrets. **[NEVER]** pass plaintext passwords via CLI flags.
 - Access CLI arguments via `os.argv` (JS) or `sys.argv` (Python).
 
-### 2.6 Security
+## 6. Security
 
 - **[NEVER]** use plaintext passwords (`-p`) in CLI flags — they leak into shell history.
 - **[ALWAYS]** use `mysql_config_editor` to store credentials in `~/.mylogin.cnf`:
@@ -125,7 +129,7 @@ mysqlsh --js --file=migrate.js
   ```
 - Restrict file permissions: `chmod 600 ~/.mylogin.cnf`.
 
-### 2.7 MCP Configuration
+## 7. MCP Configuration
 
 ```bash
 # Path to mysqlsh binary (if not in PATH)
@@ -138,7 +142,7 @@ MYSQLSH_WORK_DIR=/tmp/mysql-dumps
 MYSQLSH_TIMEOUT=300000
 ```
 
-### 2.8 Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -151,6 +155,6 @@ MYSQLSH_TIMEOUT=300000
 > [!CAUTION]
 > **[NEVER]** modify dump files if you intend to resume a load. Fix the schema mismatch on the DB side and re-run with the same `progressFile`, or restart with `resetProgress: true`.
 
-### 2.9 Related Ecosystem Skills
+## 9. Related Ecosystem Skills
 
 See `mysql-router`, `proxysql`, and `mysql-mcp-infrastructure` for InnoDB Cluster Compose orchestration (`cluster-healer`) and routing, and `datadog` for `mysql-shell` log tagging (`mysql_mcp.shell.status`).
