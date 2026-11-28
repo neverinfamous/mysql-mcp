@@ -151,20 +151,21 @@ export class BackupManager {
     try {
       await this.ensureDirectory();
       const files = await readdir(this.snapshotDir);
-      const snapshots: SnapshotMetadata[] = [];
-
-      for (const file of files) {
-        if (!file.endsWith(SNAPSHOT_EXT) && !file.endsWith(SNAPSHOT_EXT_LEGACY))
-          continue;
-        try {
-          const parsed = await this.readSnapshotFile(file);
-          if (parsed) {
-            snapshots.push({ ...parsed.metadata, filename: file });
+      const matchingFiles = files.filter(
+        (file) => file.endsWith(SNAPSHOT_EXT) || file.endsWith(SNAPSHOT_EXT_LEGACY),
+      );
+      const loaded = await Promise.all(
+        matchingFiles.map(async (file): Promise<SnapshotMetadata | null> => {
+          try {
+            const parsed = await this.readSnapshotFile(file);
+            return parsed ? { ...parsed.metadata, filename: file } : null;
+          } catch {
+            // Skip corrupt or symlink entries
+            return null;
           }
-        } catch {
-          // Skip corrupt or symlink entries
-        }
-      }
+        }),
+      );
+      const snapshots = loaded.filter((s): s is SnapshotMetadata => s !== null);
 
       snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
       return snapshots;
@@ -194,39 +195,51 @@ export class BackupManager {
 
       if (snapshotFiles.length === 0) return 0;
 
-      const fileInfos: { name: string; mtime: Date; path: string }[] = [];
-      for (const file of snapshotFiles) {
-        const filePath = join(this.snapshotDir, file);
-        try {
-          const stats = await lstat(filePath);
-          if (!stats.isSymbolicLink()) {
-            fileInfos.push({ name: file, mtime: stats.mtime, path: filePath });
+      const statResults = await Promise.all(
+        snapshotFiles.map(async (file) => {
+          const filePath = join(this.snapshotDir, file);
+          try {
+            const stats = await lstat(filePath);
+            if (!stats.isSymbolicLink()) {
+              return { name: file, mtime: stats.mtime, path: filePath };
+            }
+          } catch {
+            // skip inaccessible
           }
-        } catch {
-          // skip inaccessible
-        }
-      }
+          return null;
+        }),
+      );
+      const fileInfos = statResults.filter(
+        (info): info is { name: string; mtime: Date; path: string } => info !== null,
+      );
 
       fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
 
-      let deleted = 0;
       const now = Date.now();
       const maxAgeMs = this.config.maxAgeDays * 24 * 60 * 60 * 1000;
+      const toDelete: string[] = [];
 
       for (const info of fileInfos) {
         const age = now - info.mtime.getTime();
         const overAge = age > maxAgeMs;
-        const overCount = fileInfos.length - deleted > this.config.maxCount;
-
+        const overCount = fileInfos.length - toDelete.length > this.config.maxCount;
         if (overAge || overCount) {
-          try {
-            await unlink(info.path);
-            deleted++;
-          } catch {
-            // skip undeletable
-          }
+          toDelete.push(info.path);
         }
       }
+
+      const deleteResults = await Promise.all(
+        toDelete.map(async (filePath) => {
+          try {
+            await unlink(filePath);
+            return 1;
+          } catch {
+            // skip undeletable
+            return 0;
+          }
+        }),
+      );
+      const deleted = deleteResults.reduce<number>((sum, n) => sum + n, 0);
 
       if (deleted > 0) {
         process.stderr.write(
@@ -260,15 +273,20 @@ export class BackupManager {
       let totalSize = 0;
       let oldestMtime: Date | undefined;
 
-      for (const file of snapshotFiles) {
-        try {
-          const stats = await stat(join(this.snapshotDir, file));
-          totalSize += stats.size;
-          if (!oldestMtime || stats.mtime < oldestMtime) {
-            oldestMtime = stats.mtime;
+      const statEntries = await Promise.all(
+        snapshotFiles.map(async (file) => {
+          try {
+            return await stat(join(this.snapshotDir, file));
+          } catch {
+            return null;
           }
-        } catch {
-          // skip
+        }),
+      );
+      for (const stats of statEntries) {
+        if (stats === null) continue;
+        totalSize += stats.size;
+        if (!oldestMtime || stats.mtime < oldestMtime) {
+          oldestMtime = stats.mtime;
         }
       }
 

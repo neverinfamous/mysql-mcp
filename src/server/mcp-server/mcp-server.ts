@@ -339,16 +339,18 @@ export class McpServer {
       logger.info("Stopping MCP server...");
       mcpLogger.setConnected(false);
 
-      for (const [key, adapter] of this.adapters) {
-        try {
-          await adapter.disconnect();
-          logger.info(`Disconnected adapter: ${key}`);
-        } catch (error) {
-          logger.error(`Error disconnecting adapter ${key}`, {
-            error: String(error),
-          });
-        }
-      }
+      await Promise.allSettled(
+        [...this.adapters.entries()].map(async ([key, adapter]) => {
+          try {
+            await adapter.disconnect();
+            logger.info(`Disconnected adapter: ${key}`);
+          } catch (error) {
+            logger.error(`Error disconnecting adapter ${key}`, {
+              error: String(error),
+            });
+          }
+        }),
+      );
 
       if (this.activeTransport) {
         try {

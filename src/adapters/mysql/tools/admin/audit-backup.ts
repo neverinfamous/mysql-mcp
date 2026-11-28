@@ -168,12 +168,15 @@ async function executeRestoreStatements(
   }
 
   try {
-    for (let i = 0; i < statements.length; i++) {
-      const stmt = statements[i];
-      if (!stmt) continue;
-      reporter?.progress(i, statements.length, `Executing statement ${i + 1}/${statements.length}`);
-      await adapter.executeOnConnection(conn, stmt);
-    }
+    await statements.reduce(
+      (chain, stmt, i) =>
+        chain.then(async () => {
+          if (!stmt) return;
+          reporter?.progress(i, statements.length, `Executing statement ${i + 1}/${statements.length}`);
+          await adapter.executeOnConnection(conn, stmt);
+        }),
+      Promise.resolve(),
+    );
     await adapter.commitTransaction(transactionId);
     reporter?.complete();
   } catch (restoreErr) {

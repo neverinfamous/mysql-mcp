@@ -25,6 +25,74 @@ import {
   calculateMaxDepth,
 } from "../algorithms.js";
 
+function buildReverseAdjacency(
+  adjacency: Map<string, string[]>,
+): Map<string, string[]> {
+  const reverseAdjacency = new Map<string, string[]>();
+  for (const [from, tos] of adjacency) {
+    for (const to of tos) {
+      const existing = reverseAdjacency.get(to) ?? [];
+      existing.push(from);
+      reverseAdjacency.set(to, existing);
+    }
+  }
+  return reverseAdjacency;
+}
+
+function collectConnectedNodes(
+  targetName: string,
+  adjacency: Map<string, string[]>,
+): Set<string> {
+  const connected = new Set<string>([targetName]);
+  const queue = [targetName];
+  const reverseAdjacency = buildReverseAdjacency(adjacency);
+
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head++];
+    if (current === undefined) continue;
+    const forward = adjacency.get(current) ?? [];
+    const backward = reverseAdjacency.get(current) ?? [];
+
+    for (const neighbor of [...forward, ...backward]) {
+      if (!connected.has(neighbor)) {
+        connected.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+  }
+  return connected;
+}
+
+function computeNodeDepths(
+  rootTables: string[],
+  adjacency: Map<string, string[]>,
+  maxDepth: number,
+): Map<string, number> {
+  const nodeDepth = new Map<string, number>();
+  for (const root of rootTables) {
+    nodeDepth.set(root, 0);
+  }
+
+  const reverseAdjacency = buildReverseAdjacency(adjacency);
+  let currentLevel = [...rootTables];
+  let depth = 0;
+  while (currentLevel.length > 0 && depth < maxDepth) {
+    const nextLevel: string[] = [];
+    for (const node of currentLevel) {
+      for (const dependent of reverseAdjacency.get(node) ?? []) {
+        if (!nodeDepth.has(dependent)) {
+          nodeDepth.set(dependent, depth + 1);
+          nextLevel.push(dependent);
+        }
+      }
+    }
+    currentLevel = nextLevel;
+    depth++;
+  }
+  return nodeDepth;
+}
+
 export function createDependencyGraphTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -115,35 +183,7 @@ export function createDependencyGraphTool(
 
         if (parsed.table) {
           const targetName = qualifiedName(parsed.schema, parsed.table);
-          const connected = new Set<string>();
-          const queue = [targetName];
-          connected.add(targetName);
-          
-          // Build reverse adjacency for backward traversal
-          const reverseAdjacency = new Map<string, string[]>();
-          for (const [from, tos] of adjacency) {
-            for (const to of tos) {
-              const existing = reverseAdjacency.get(to) ?? [];
-              existing.push(from);
-              reverseAdjacency.set(to, existing);
-            }
-          }
-
-          // BFS to find all reachable nodes (both directions)
-          let head = 0;
-          while (head < queue.length) {
-            const current = queue[head++];
-            if (current === undefined) continue;
-            const forward = adjacency.get(current) ?? [];
-            const backward = reverseAdjacency.get(current) ?? [];
-            
-            for (const neighbor of [...forward, ...backward]) {
-              if (!connected.has(neighbor)) {
-                connected.add(neighbor);
-                queue.push(neighbor);
-              }
-            }
-          }
+          const connected = collectConnectedNodes(targetName, adjacency);
 
           // Filter allNodes
           for (const node of [...allNodes]) {
@@ -155,35 +195,11 @@ export function createDependencyGraphTool(
 
         // Filter by maxDepth if specified
         if (parsed.maxDepth !== undefined && parsed.maxDepth >= 0) {
-          const nodeDepth = new Map<string, number>();
-          for (const root of rootTables) {
-            nodeDepth.set(root, 0);
-          }
-
-          const reverseAdjacency = new Map<string, string[]>();
-          for (const [from, tos] of adjacency) {
-            for (const to of tos) {
-              const existing = reverseAdjacency.get(to) ?? [];
-              existing.push(from);
-              reverseAdjacency.set(to, existing);
-            }
-          }
-
-          let currentLevel = [...rootTables];
-          let depth = 0;
-          while (currentLevel.length > 0 && depth < parsed.maxDepth) {
-            const nextLevel = [];
-            for (const node of currentLevel) {
-              for (const dependent of reverseAdjacency.get(node) ?? []) {
-                if (!nodeDepth.has(dependent)) {
-                  nodeDepth.set(dependent, depth + 1);
-                  nextLevel.push(dependent);
-                }
-              }
-            }
-            currentLevel = nextLevel;
-            depth++;
-          }
+          const nodeDepth = computeNodeDepths(
+            rootTables,
+            adjacency,
+            parsed.maxDepth,
+          );
 
           const allowedNodes = new Set<string>();
           for (const node of allNodes) {

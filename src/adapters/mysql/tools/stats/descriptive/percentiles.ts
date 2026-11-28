@@ -88,11 +88,10 @@ export function createPercentilesTool(adapter: MySQLAdapter): ToolDefinition {
         }
 
         // Calculate each percentile
-        const percentileResults: Record<string, unknown> = {};
-
-        for (const p of percentiles) {
-          const offset = Math.floor((p / 100) * (totalCount - 1));
-          const query = `
+        const entries = await Promise.all(
+          percentiles.map(async (p): Promise<[string, unknown]> => {
+            const offset = Math.floor((p / 100) * (totalCount - 1));
+            const query = `
                     SELECT \`${column}\` as value
                     FROM ${escapeQualifiedTable(table)}
                     ${whereClause}
@@ -100,10 +99,12 @@ export function createPercentilesTool(adapter: MySQLAdapter): ToolDefinition {
                     LIMIT 1 OFFSET ${String(offset)}
                 `;
 
-          const result = await adapter.executeQuery(query);
-          const valueRow = result.rows?.[0];
-          percentileResults[`p${String(p)}`] = valueRow?.["value"] ?? null;
-        }
+            const result = await adapter.executeQuery(query);
+            const valueRow = result.rows?.[0];
+            return [`p${String(p)}`, valueRow?.["value"] ?? null];
+          }),
+        );
+        const percentileResults: Record<string, unknown> = Object.fromEntries(entries);
 
         return withTokenEstimate({
           success: true,

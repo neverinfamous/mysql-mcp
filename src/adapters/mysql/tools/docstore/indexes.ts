@@ -55,34 +55,38 @@ export function getTools(adapter: MySQLAdapter): ToolDefinition[] {
             /^(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|FLOAT|DOUBLE|DECIMAL|CHAR|VARCHAR|DATE|DATETIME|TIMESTAMP|TIME|YEAR|TEXT|STRING|BOOLEAN|JSON|BINARY|VARBINARY)(?:\(\d+(?:,\s*\d+)?\))?$/i;
 
           const tableRef = escapeTableRef(collection, schema);
-          for (const field of fields) {
-            const cleanPath = field.path.replace(/^\$\.?/, "");
-            if (!/^[a-zA-Z0-9_.]+$/.test(cleanPath)) {
-              throw new ValidationError(`Invalid field path: "${field.path}". Paths must contain only letters, digits, underscores, and dots.`);
-            }
-            const trimmedType = field.type.trim();
-            if (!SINGLE_TYPE_RE.test(trimmedType)) {
-              throw new ValidationError(`Invalid field type: "${field.type}". Type must be a single valid MySQL column data type.`);
-            }
-            const colName = `_idx_${cleanPath.replace(/\./g, "_")}`;
-            const typeUpper = trimmedType.toUpperCase();
-            const cast = (typeUpper === "TEXT" || typeUpper === "STRING" || typeUpper === "VARCHAR")
-              ? "VARCHAR(255)"
-              : typeUpper.replace(/^(TEXT|STRING)\(/, "VARCHAR(");
-            const nullability = field.required ? " NOT NULL" : "";
-            try {
-              await adapter.executeQuery(
-                `ALTER TABLE ${tableRef} ADD COLUMN \`${colName}\` ${cast}
+          await fields.reduce(
+            (chain, field) =>
+              chain.then(async () => {
+                const cleanPath = field.path.replace(/^\$\.?/, "");
+                if (!/^[a-zA-Z0-9_.]+$/.test(cleanPath)) {
+                  throw new ValidationError(`Invalid field path: "${field.path}". Paths must contain only letters, digits, underscores, and dots.`);
+                }
+                const trimmedType = field.type.trim();
+                if (!SINGLE_TYPE_RE.test(trimmedType)) {
+                  throw new ValidationError(`Invalid field type: "${field.type}". Type must be a single valid MySQL column data type.`);
+                }
+                const colName = `_idx_${cleanPath.replace(/\./g, "_")}`;
+                const typeUpper = trimmedType.toUpperCase();
+                const cast = (typeUpper === "TEXT" || typeUpper === "STRING" || typeUpper === "VARCHAR")
+                  ? "VARCHAR(255)"
+                  : typeUpper.replace(/^(TEXT|STRING)\(/, "VARCHAR(");
+                const nullability = field.required ? " NOT NULL" : "";
+                try {
+                  await adapter.executeQuery(
+                    `ALTER TABLE ${tableRef} ADD COLUMN \`${colName}\` ${cast}
                              GENERATED ALWAYS AS (JSON_UNQUOTE(JSON_EXTRACT(doc, '$.${cleanPath}'))) STORED${nullability}`,
-              );
-            } catch (colError: unknown) {
-              const colMessage = colError instanceof Error ? colError.message : String(colError);
-              if (!colMessage.toLowerCase().includes("duplicate column")) {
-                throw colError;
-              }
-              // Ignore duplicate column and reuse the existing one
-            }
-          }
+                  );
+                } catch (colError: unknown) {
+                  const colMessage = colError instanceof Error ? colError.message : String(colError);
+                  if (!colMessage.toLowerCase().includes("duplicate column")) {
+                    throw colError;
+                  }
+                  // Ignore duplicate column and reuse the existing one
+                }
+              }),
+            Promise.resolve(),
+          );
 
           const cols = fields
             .map((f) => `\`_idx_${f.path.replace(/^\$\.?/, "").replace(/\./g, "_")}\``)

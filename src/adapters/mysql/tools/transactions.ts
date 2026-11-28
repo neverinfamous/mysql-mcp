@@ -329,34 +329,30 @@ function createTransactionExecuteTool(adapter: MySQLAdapter): ToolDefinition {
       }[] = [];
 
       try {
-        for (let i = 0; i < statements.length; i++) {
-          const stmt = statements[i];
-          if (stmt === undefined || stmt === null || stmt === "") continue;
-          
-          let sql: string;
-          let params: unknown[] | undefined;
-          
-          if (typeof stmt === "string") {
-            sql = stmt;
-          } else {
-            sql = stmt.sql;
-            params = stmt.params;
-          }
-          
-          const result = await adapter.executeOnConnection(connection, sql, params);
-          if (result.rows) {
-            results.push({
-              statement: i + 1,
-              rows: result.rows,
-              rowCount: result.rows.length,
-            });
-          } else {
-            results.push({
-              statement: i + 1,
-              ...(result.rowsAffected !== undefined ? { rowsAffected: result.rowsAffected } : {}),
-            });
-          }
-        }
+        await statements.reduce(
+          (chain, stmt, i) =>
+            chain.then(async () => {
+              if (stmt === undefined || stmt === null || stmt === "") return;
+
+              const sql = typeof stmt === "string" ? stmt : stmt.sql;
+              const params = typeof stmt === "string" ? undefined : stmt.params;
+
+              const result = await adapter.executeOnConnection(connection, sql, params);
+              if (result.rows) {
+                results.push({
+                  statement: i + 1,
+                  rows: result.rows,
+                  rowCount: result.rows.length,
+                });
+              } else {
+                results.push({
+                  statement: i + 1,
+                  ...(result.rowsAffected !== undefined ? { rowsAffected: result.rowsAffected } : {}),
+                });
+              }
+            }),
+          Promise.resolve(),
+        );
 
         await adapter.commitTransaction(transactionId);
 

@@ -113,16 +113,14 @@ export function createTopologicalSortTool(
             const deps = dependsOn.get(node);
             if (!deps || deps.size === 0) {
               levelMap.set(node, 0);
-            } else {
-              let maxParentLevel = 0;
-              for (const dep of deps) {
-                const parentLevel = levelMap.get(dep) ?? 0;
-                if (parentLevel >= maxParentLevel) {
-                  maxParentLevel = parentLevel + 1;
-                }
-              }
-              levelMap.set(node, maxParentLevel);
+              continue;
             }
+            let maxParentLevel = 0;
+            for (const dep of deps) {
+              const parentLevel = levelMap.get(dep) ?? 0;
+              maxParentLevel = Math.max(maxParentLevel, parentLevel + 1);
+            }
+            levelMap.set(node, maxParentLevel);
           }
         }
 

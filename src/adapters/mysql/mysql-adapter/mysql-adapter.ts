@@ -125,10 +125,11 @@ export class MySQLAdapter extends DatabaseAdapter {
     }
 
     let lastError: unknown;
-
-    for (const host of attemptHosts) {
+    const tryHost = async (index: number): Promise<boolean> => {
+      if (index >= attemptHosts.length) return false;
+      const host = attemptHosts[index];
+      if (host === undefined) return false;
       this.pool = new ConnectionPool({ ...poolConfig, host });
-
       try {
         await this.pool.initialize();
         const pool = this.pool;
@@ -137,27 +138,34 @@ export class MySQLAdapter extends DatabaseAdapter {
           return pool.getStats();
         });
         this.connected = true;
-        
+
         logger.info("MySQL adapter connected", {
           host: host,
           originalHost: poolConfig.host !== host ? poolConfig.host : undefined,
           port: poolConfig.port,
           database: poolConfig.database,
         });
-        return; // Success
+        return true;
       } catch (error) {
         lastError = error;
         this.pool = null; // Reset for next attempt
-        
-        // Only try the next host if it was a connection refusal
         const errMessage = String(error);
         if (!errMessage.includes("ECONNREFUSED") && !errMessage.includes("connect ETIMEDOUT")) {
-          break;
+          return false;
         }
+        return tryHost(index + 1);
       }
-    }
+    };
+
+    if (await tryHost(0)) return;
 
     throw new ConnectionError(`Failed to connect: ${String(lastError)}`);
+  }
+
+  private async waitForConnecting(remaining: number): Promise<void> {
+    if (!this.isConnecting || remaining <= 0) return;
+    await new Promise((r) => setTimeout(r, 100));
+    return this.waitForConnecting(remaining - 1);
   }
 
   /**
@@ -168,12 +176,7 @@ export class MySQLAdapter extends DatabaseAdapter {
     if (!this.config) throw new ConnectionError("No configuration available for reconnection");
 
     if (this.isConnecting) {
-      // Wait for the active connection attempt to finish
-      let attempts = 0;
-      while (this.isConnecting && attempts < 50) {
-        await new Promise((r) => setTimeout(r, 100));
-        attempts++;
-      }
+      await this.waitForConnecting(50);
       if (this.pool && this.connected) return;
       throw new ConnectionError("Reconnection failed");
     }
@@ -194,22 +197,24 @@ export class MySQLAdapter extends DatabaseAdapter {
       return;
     }
 
-    for (const [id, conn] of this.activeTransactions) {
-      try {
-        await conn.rollback();
-        logger.warn(`Rolled back orphaned transaction: ${id}`);
-      } catch (error) {
-        logger.warn(
-          `Failed to rollback orphaned transaction ${id}: ${String(error)}`,
-        );
-      } finally {
+    await Promise.allSettled(
+      [...this.activeTransactions.entries()].map(async ([id, conn]) => {
         try {
-          conn.release();
-        } catch {
-          // Ignore release errors
+          await conn.rollback();
+          logger.warn(`Rolled back orphaned transaction: ${id}`);
+        } catch (error) {
+          logger.warn(
+            `Failed to rollback orphaned transaction ${id}: ${String(error)}`,
+          );
+        } finally {
+          try {
+            conn.release();
+          } catch {
+            // Ignore release errors
+          }
         }
-      }
-    }
+      }),
+    );
     this.activeTransactions.clear();
     this.origIsolationLevels.clear();
 

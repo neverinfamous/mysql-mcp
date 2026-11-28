@@ -102,20 +102,23 @@ export function createAnalyzeTableTool(adapter: MySQLAdapter): ToolDefinition {
         const reporter = progressFactory.create(_context.progressToken);
         const modifier = local ? "LOCAL " : "";
 
-        for (let i = 0; i < tables.length; i++) {
-          const t = tables[i];
-          if (!t) continue;
-          reporter?.progress(i, tables.length, `Analyzing table: ${t}`);
-          let query = `ANALYZE ${modifier}TABLE ${escapeQualifiedTable(t)}`;
-          if (update_histograms) {
-            const columnList = await getTableColumnList(adapter, t);
-            query += ` UPDATE HISTOGRAM ON ${columnList}`;
-          }
-          const result = await adapter.rawQuery(query);
-          if (result.rows) {
-            rows.push(...result.rows);
-          }
-        }
+        await tables.reduce(
+          (chain, t, i) =>
+            chain.then(async () => {
+              if (!t) return;
+              reporter?.progress(i, tables.length, `Analyzing table: ${t}`);
+              let query = `ANALYZE ${modifier}TABLE ${escapeQualifiedTable(t)}`;
+              if (update_histograms) {
+                const columnList = await getTableColumnList(adapter, t);
+                query += ` UPDATE HISTOGRAM ON ${columnList}`;
+              }
+              const result = await adapter.rawQuery(query);
+              if (result.rows) {
+                rows.push(...result.rows);
+              }
+            }),
+          Promise.resolve(),
+        );
         reporter?.complete();
         return formatMaintenanceResult(rows);
       } catch (err) {
@@ -145,16 +148,19 @@ export function createCheckTableTool(adapter: MySQLAdapter): ToolDefinition {
         const rows: Record<string, unknown>[] = [];
         const reporter = progressFactory.create(_context.progressToken);
 
-        for (let i = 0; i < tables.length; i++) {
-          const t = tables[i];
-          if (!t) continue;
-          reporter?.progress(i, tables.length, `Checking table: ${t}`);
-          // Use rawQuery - CHECK TABLE not supported in prepared statement protocol
-          const result = await adapter.rawQuery(`CHECK TABLE ${escapeQualifiedTable(t)}${optionClause}`);
-          if (result.rows) {
-            rows.push(...result.rows);
-          }
-        }
+        await tables.reduce(
+          (chain, t, i) =>
+            chain.then(async () => {
+              if (!t) return;
+              reporter?.progress(i, tables.length, `Checking table: ${t}`);
+              // Use rawQuery - CHECK TABLE not supported in prepared statement protocol
+              const result = await adapter.rawQuery(`CHECK TABLE ${escapeQualifiedTable(t)}${optionClause}`);
+              if (result.rows) {
+                rows.push(...result.rows);
+              }
+            }),
+          Promise.resolve(),
+        );
         reporter?.complete();
         return formatMaintenanceResult(rows);
       } catch (err) {

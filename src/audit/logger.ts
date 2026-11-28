@@ -301,11 +301,15 @@ export class AuditLogger {
       const info = await stat(this.config.logPath).catch(() => null);
       if (!info || info.size < this.config.maxSizeBytes) return;
 
-      for (let i = 4; i >= 1; i--) {
-        const oldFile = `${this.config.logPath}.${String(i)}`;
-        const newFile = `${this.config.logPath}.${String(i + 1)}`;
-        await rename(oldFile, newFile).catch(() => null);
-      }
+      await [4, 3, 2, 1].reduce(
+        (chain, i) =>
+          chain.then(async () => {
+            const oldFile = `${this.config.logPath}.${String(i)}`;
+            const newFile = `${this.config.logPath}.${String(i + 1)}`;
+            await rename(oldFile, newFile).catch(() => null);
+          }),
+        Promise.resolve(),
+      );
 
       const rotatedPath = `${this.config.logPath}.1`;
       await rename(this.config.logPath, rotatedPath);

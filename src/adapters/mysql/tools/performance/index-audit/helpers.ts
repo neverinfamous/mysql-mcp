@@ -48,23 +48,25 @@ export async function getAllUserIndexes(
     throw new ValidationError(`Failed to list tables: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  for (const t of tables) {
-    try {
-      const indexes = await adapter.getTableIndexes(t);
-      byTable.set(
-        t,
-        indexes.map((i) => ({
-          name: i.name,
-          table: t,
-          columns: i.columns,
-          unique: i.unique,
-          type: i.type,
-        })),
-      );
-    } catch {
-      // Ignore errors for individual tables (e.g. views)
-    }
-  }
+  await Promise.all(
+    tables.map(async (t) => {
+      try {
+        const indexes = await adapter.getTableIndexes(t);
+        byTable.set(
+          t,
+          indexes.map((i) => ({
+            name: i.name,
+            table: t,
+            columns: i.columns,
+            unique: i.unique,
+            type: i.type,
+          })),
+        );
+      } catch {
+        // Ignore errors for individual tables (e.g. views)
+      }
+    }),
+  );
 
   return byTable;
 }
@@ -231,27 +233,26 @@ export async function analyzeQueriesWithExplain(
   const findings: IndexFinding[] = [];
   const reporter = progressFactory.create(progressToken);
 
-  for (let i = 0; i < queries.length; i++) {
-    const query = queries[i];
+  await queries.reduce(async (chain, query, i) => {
+    await chain;
     if (query) {
       reporter?.progress(i, queries.length, `Analyzing query ${i + 1}/${queries.length}`);
     }
     // Safety check: Only analyze SELECT queries
     if (!query || !/^\s*SELECT/i.test(query)) {
-      continue;
+      return;
     }
 
+    const cleanQuery = query.replace(/^\s*EXPLAIN\s+(?:FORMAT=JSON\s+)?/i, "");
+    const explainResult = await adapter.executeReadQuery(
+      `EXPLAIN FORMAT=JSON ${cleanQuery}`,
+    );
+    const rows = explainResult.rows ?? [];
+    if (rows.length === 0) return;
 
-      const cleanQuery = query.replace(/^\s*EXPLAIN\s+(?:FORMAT=JSON\s+)?/i, "");
-      const explainResult = await adapter.executeReadQuery(
-        `EXPLAIN FORMAT=JSON ${cleanQuery}`,
-      );
-      const rows = explainResult.rows ?? [];
-      if (rows.length === 0) continue;
-
-      const explainRaw = rows[0]?.["EXPLAIN"];
-      if (typeof explainRaw !== "string") continue;
-      const explainStr = explainRaw;
+    const explainRaw = rows[0]?.["EXPLAIN"];
+    if (typeof explainRaw !== "string") return;
+    const explainStr = explainRaw;
 
       const parsedExplain: unknown = JSON.parse(explainStr);
 
@@ -365,8 +366,7 @@ export async function analyzeQueriesWithExplain(
       };
 
       analyzeNodeInternal(parsedExplain);
-
-  }
+  }, Promise.resolve());
 
   return findings;
 }
@@ -386,53 +386,55 @@ export async function heuristicColumnRecommendations(
     ? [targetTable]
     : Array.from(indexesByTable.keys());
 
-  for (const table of tablesToAnalyze) {
-    try {
-      const tableInfo = await adapter.describeTable(table);
-      if (!tableInfo.columns) continue;
+  await Promise.all(
+    tablesToAnalyze.map(async (table) => {
+      try {
+        const tableInfo = await adapter.describeTable(table);
+        if (!tableInfo.columns) return;
 
-      const tableIndexes = indexesByTable.get(table) ?? [];
-      const indexedColumns = new Set(tableIndexes.flatMap((i) => i.columns));
+        const tableIndexes = indexesByTable.get(table) ?? [];
+        const indexedColumns = new Set(tableIndexes.flatMap((i) => i.columns));
 
-      for (const col of tableInfo.columns) {
-        if (indexedColumns.has(col.name)) continue;
+        for (const col of tableInfo.columns) {
+          if (indexedColumns.has(col.name)) continue;
 
-        const idxName = `idx_${table}_${col.name}`;
-        let rationale = "";
+          const idxName = `idx_${table}_${col.name}`;
+          let rationale = "";
 
-        if (col.name.endsWith("_id") || col.name === "id") {
-          rationale = "Foreign key or ID column often benefits from indexing";
-        } else if (
-          ["created_at", "updated_at", "date", "timestamp"].some((s) =>
-            col.name.includes(s),
-          )
-        ) {
-          rationale = "Timestamp columns often used in range queries";
-        } else if (
-          col.name === "status" ||
-          col.name === "type" ||
-          col.name === "category"
-        ) {
-          rationale = "Status/type columns often used in filtering";
+          if (col.name.endsWith("_id") || col.name === "id") {
+            rationale = "Foreign key or ID column often benefits from indexing";
+          } else if (
+            ["created_at", "updated_at", "date", "timestamp"].some((s) =>
+              col.name.includes(s),
+            )
+          ) {
+            rationale = "Timestamp columns often used in range queries";
+          } else if (
+            col.name === "status" ||
+            col.name === "type" ||
+            col.name === "category"
+          ) {
+            rationale = "Status/type columns often used in filtering";
+          }
+
+          if (rationale) {
+            findings.push({
+              type: "heuristic",
+              severity: "info",
+              table,
+              column: col.name,
+              columns: [col.name],
+              rationale,
+              suggestion: `Consider adding an index on \`${col.name}\`.`,
+              createStatement: `CREATE INDEX \`${idxName}\` ON \`${table}\`(\`${col.name}\`);`,
+            });
+          }
         }
-
-        if (rationale) {
-          findings.push({
-            type: "heuristic",
-            severity: "info",
-            table,
-            column: col.name,
-            columns: [col.name],
-            rationale,
-            suggestion: `Consider adding an index on \`${col.name}\`.`,
-            createStatement: `CREATE INDEX \`${idxName}\` ON \`${table}\`(\`${col.name}\`);`,
-          });
-        }
+      } catch {
+        // Ignore schema describe errors
       }
-    } catch {
-      // Ignore schema describe errors
-    }
-  }
+    }),
+  );
 
   return findings;
 }

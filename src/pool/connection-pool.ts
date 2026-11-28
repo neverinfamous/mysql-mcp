@@ -174,9 +174,10 @@ export class ConnectionPool {
         "SET SESSION sql_mode = 'STRICT_ALL_TABLES,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'",
       );
       if (this.config.initializationSql && this.config.initializationSql.length > 0) {
-        for (const sql of this.config.initializationSql) {
-          await connection.query(sql);
-        }
+        await this.config.initializationSql.reduce(
+          (chain, sql) => chain.then(async () => { await connection.query(sql); }),
+          Promise.resolve(),
+        );
       }
       this.initializedConnections.add(connection);
     } catch (error) {

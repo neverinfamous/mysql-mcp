@@ -1,0 +1,344 @@
+import { z } from "zod";
+import { preprocessTableParams } from "./preprocess-utils.js";
+
+// =============================================================================
+// Performance Audit & Anomaly Schemas
+// =============================================================================
+
+// --- IndexRecommendation ---
+
+// Base schema for MCP visibility
+export const IndexRecommendationSchemaBase = z.object({
+  table: z.string().optional().describe("Table to analyze"),
+  tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
+  queries: z.array(z.string()).optional()
+    .describe("SQL queries to analyze with EXPLAIN for composite index recommendations"),
+  includeRedundant: z.boolean().optional()
+    .describe("Detect redundant/duplicate indexes (default: true)"),
+  includeUnindexed: z.boolean().optional()
+    .describe("Flag large tables without secondary indexes (default: true)"),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query string. This tool expects an array of queries in the `queries` field."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a sql string. This tool expects an array of queries in the `queries` field."),
+}).strict();
+
+// Transformed schema for handler parsing
+export const IndexRecommendationSchema = z
+  .preprocess(
+    (data: unknown) => {
+      const processed = preprocessTableParams(data);
+      if (typeof processed !== "object" || processed === null) return processed;
+      const record = processed as Record<string, unknown>;
+      return {
+        ...record,
+        schema: record["schema"] ?? record["database"] ?? record["db"],
+        query: record["query"] ?? record["sql"],
+      };
+    },
+    z.object({
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      name: z.string().optional(),
+      queries: z.array(z.string()).optional(),
+      includeRedundant: z.boolean().optional(),
+      includeUnindexed: z.boolean().optional(),
+      schema: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+      query: z.string().optional(),
+      sql: z.string().optional(),
+    }).refine((data) => !data.schema && !data.database && !data.db, {
+      message: "Anti-Hallucination Hint: mysql_index_recommendation executes against the current database. It does NOT accept a schema, database, or db string.",
+    }).refine((data) => !data.query && !data.sql, {
+      message: "Anti-Hallucination Hint: mysql_index_recommendation expects an array of queries in the `queries` field. It does NOT accept a single query or sql string.",
+    })
+  )
+  .transform((data) => ({
+    table: data.table ?? data.tableName ?? data.name,
+    queries: data.queries,
+    includeRedundant: data.includeRedundant,
+    includeUnindexed: data.includeUnindexed,
+  }))
+  .refine(
+    (data) => {
+      if (data.queries) {
+        return data.queries.every((q) => /^\s*SELECT/i.test(q));
+      }
+      return true;
+    },
+    { message: "Only SELECT queries are supported for EXPLAIN analysis" }
+  )
+  .refine(
+    (data) => !data.queries || data.queries.length <= 20,
+    { message: "Maximum of 20 queries can be analyzed at once" }
+  );
+
+// --- ForceIndex ---
+
+// Base schema for MCP visibility
+export const ForceIndexSchemaBase = z.object({
+  table: z.string().optional().describe("Table name"),
+  tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
+  tbl: z.string().optional().describe("Alias for table"),
+  table_name: z.string().optional().describe("Alias for table"),
+  query: z.string().optional().describe("Original query"),
+  sql: z.string().optional().describe("Alias for query"),
+  indexName: z.string().optional().describe("Index name to force"),
+  index: z.string().optional().describe("Alias for index name"),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+}).strict();
+
+// Transformed schema for handler parsing
+export const ForceIndexSchema = z
+  .preprocess(
+    (data: unknown) => {
+      const newData =
+        typeof data === "string"
+          ? { table: data }
+          : typeof data === "object" && data !== null
+            ? { ...data }
+            : {};
+      return preprocessTableParams(newData);
+    },
+    z.object({
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      name: z.string().optional(),
+      tbl: z.string().optional(),
+      table_name: z.string().optional(),
+      query: z.string().optional(),
+      sql: z.string().optional(),
+      indexName: z.string().optional(),
+      index: z.string().optional(),
+      schema: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+    }).strict().refine((data) => !data.schema && !data.database && !data.db, {
+      message: "Anti-Hallucination Hint: mysql_force_index executes against the current database. It does NOT accept a schema, database, or db string.",
+    }),
+  )
+  .transform((data) => ({
+    table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? data.table_name ?? "",
+    query: data.query ?? data.sql ?? "",
+    indexName: data.indexName ?? data.index ?? "",
+  }))
+  .refine((data) => data.table !== "", {
+    message: "table (or tableName/name alias) is required",
+  })
+  .refine((data) => data.query !== "", {
+    message: "query (or sql alias) is required",
+  })
+  .refine((data) => data.indexName !== "", {
+    message: "indexName (or index alias) is required",
+  });
+
+// --- Anomaly Detection ---
+
+export const DetectQueryAnomaliesSchemaBase = z.object({
+  threshold: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Max/Avg variance multiplier threshold (default: 10.0)"),
+  stdDevThreshold: z.union([z.number(), z.string()]).optional().describe("Alias for threshold"),
+  minCalls: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Minimum call count to filter noise (default: 50)"),
+  minExecutions: z.union([z.number(), z.string()]).optional().describe("Alias for minCalls"),
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query anomalies."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query anomalies."),
+  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query anomalies."),
+  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query anomalies."),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool analyzes global workload variance."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool analyzes global workload variance."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool analyzes global workload variance."),
+}).strict();
+
+export const DetectQueryAnomaliesSchema = z
+  .preprocess(
+    (data: unknown) => {
+      if (typeof data !== "object" || data === null) return data;
+      const record = data as Record<string, unknown>;
+      return {
+        ...record,
+        threshold: record["threshold"] ?? record["stdDevThreshold"],
+        minCalls: record["minCalls"] ?? record["minExecutions"],
+      };
+    },
+    z.object({
+      threshold: z.coerce.number().min(2).max(10000).optional().default(10.0),
+      stdDevThreshold: z.coerce.number().optional(),
+      minCalls: z.coerce.number().int().min(1).max(100000).optional().default(50),
+      minExecutions: z.coerce.number().optional(),
+      query: z.string().optional(),
+      sql: z.string().optional(),
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      schema: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+    }).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
+      message: "Anti-Hallucination Hint: mysql_detect_query_anomalies analyzes global workload variance. It does NOT accept a specific query, sql, table, tableName, schema, database, or db string.",
+    }),
+  )
+  .transform((data) => ({
+    threshold: data.threshold ?? data.stdDevThreshold ?? 10.0,
+    minCalls: data.minCalls ?? data.minExecutions ?? 50,
+  }));
+
+export const DetectBloatRiskSchemaBase = z.object({
+  schema: z
+    .string()
+    .optional()
+    .describe("Filter to a specific database schema"),
+  table: z
+    .string()
+    .optional()
+    .describe("Filter to a specific table"),
+  tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
+  database: z.string().optional().describe("Alias for schema"),
+  db: z.string().optional().describe("Alias for schema"),
+  minSizeMb: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Minimum table size in MB to include (default: 10)"),
+  minSize: z.union([z.number(), z.string()]).optional().describe("Alias for minSizeMb"),
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes tables, not queries."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes tables, not queries."),
+  limit: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a limit. This tool returns the top 50 bloated tables automatically."),
+  orderBy: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass orderBy. This tool orders by fragmentation automatically."),
+  sort: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass sort. This tool orders by fragmentation automatically."),
+  sortBy: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass sortBy. This tool orders by fragmentation automatically."),
+}).strict();
+
+export const DetectBloatRiskSchema = z
+  .preprocess(
+    (data: unknown) => {
+      const processed = preprocessTableParams(data);
+      if (typeof processed !== "object" || processed === null) return processed;
+      const record = processed as Record<string, unknown>;
+      return {
+        ...record,
+        schema: record["schema"] ?? record["database"] ?? record["db"],
+        minSizeMb: record["minSizeMb"] ?? record["minSize"],
+      };
+    },
+    z.object({
+      schema: z.string().optional(),
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      name: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+      minSizeMb: z.coerce.number().min(0).optional().default(10),
+      minSize: z.coerce.number().optional(),
+      query: z.string().optional(),
+      sql: z.string().optional(),
+      limit: z.union([z.number(), z.string()]).optional(),
+      orderBy: z.string().optional(),
+      sort: z.string().optional(),
+      sortBy: z.string().optional(),
+    }).strict().refine((data) => !data.query && !data.sql && data.limit === undefined && !data.orderBy && !data.sort && !data.sortBy, {
+      message: "Anti-Hallucination Hint: mysql_detect_bloat_risk analyzes tables, not queries. Do NOT pass a query, sql, limit, orderBy, sort, or sortBy.",
+    }),
+  )
+  .transform((data) => ({
+    schema: data.schema,
+    table: data.table ?? data.tableName ?? data.name,
+    minSizeMb: data.minSizeMb,
+  }));
+
+export const DetectConnectionSpikeSchemaBase = z.object({
+  warningPercent: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Percentage threshold for flagging concentration (default: 70)"),
+  windowMinutes: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Idle time window in minutes to flag connections (default: 5)"),
+  warning_percent: z.union([z.number(), z.string()]).optional().describe("Alias for warningPercent"),
+  window_minutes: z.union([z.number(), z.string()]).optional().describe("Alias for windowMinutes"),
+  window: z.union([z.number(), z.string()]).optional().describe("Alias for windowMinutes"),
+  time: z.union([z.number(), z.string()]).optional().describe("Alias for windowMinutes"),
+  duration: z.union([z.number(), z.string()]).optional().describe("Alias for windowMinutes"),
+  thresholdPercent: z.union([z.number(), z.string()]).optional().describe("Alias for warningPercent"),
+  threshold: z.union([z.number(), z.string()]).optional().describe("Alias for warningPercent"),
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool analyzes global connections."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool analyzes global connections."),
+  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool analyzes global connections."),
+  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool analyzes global connections."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool analyzes global connections."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool analyzes global connections."),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool analyzes global connections."),
+  user: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a user name. This tool analyzes global connections."),
+  username: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a username. This tool analyzes global connections."),
+  host: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a host. This tool analyzes global connections."),
+  client: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a client. This tool analyzes global connections."),
+  clientHost: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a clientHost. This tool analyzes global connections."),
+  ip: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass an ip. This tool analyzes global connections."),
+  address: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass an address. This tool analyzes global connections."),
+  id: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass an id. This tool analyzes global connections."),
+  processId: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a processId. This tool analyzes global connections."),
+  threadId: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a threadId. This tool analyzes global connections."),
+  connectionId: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a connectionId. This tool analyzes global connections."),
+}).strict();
+
+export const DetectConnectionSpikeSchema = z
+  .preprocess(
+    (data: unknown) => {
+      if (typeof data !== "object" || data === null) return data;
+      const record = data as Record<string, unknown>;
+      return {
+        ...record,
+        warningPercent: record["warningPercent"] ?? record["warning_percent"] ?? record["thresholdPercent"] ?? record["threshold"],
+        windowMinutes: record["windowMinutes"] ?? record["window_minutes"] ?? record["window"] ?? record["time"] ?? record["duration"],
+      };
+    },
+    z.object({
+      warningPercent: z.coerce.number().min(0).max(100).optional().default(70),
+      windowMinutes: z.coerce.number().int().min(1).max(1440).optional().default(5),
+      warning_percent: z.coerce.number().optional(),
+      window_minutes: z.coerce.number().optional(),
+      window: z.coerce.number().optional(),
+      time: z.coerce.number().optional(),
+      duration: z.coerce.number().optional(),
+      thresholdPercent: z.coerce.number().optional(),
+      threshold: z.coerce.number().optional(),
+      query: z.string().optional(),
+      sql: z.string().optional(),
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+      schema: z.string().optional(),
+      user: z.string().optional(),
+      username: z.string().optional(),
+      host: z.string().optional(),
+      client: z.string().optional(),
+      clientHost: z.string().optional(),
+      ip: z.string().optional(),
+      address: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass an address. This tool analyzes global connections."),
+      id: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass an id. This tool analyzes global connections."),
+      processId: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a processId. This tool analyzes global connections."),
+      threadId: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a threadId. This tool analyzes global connections."),
+      connectionId: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a connectionId. This tool analyzes global connections."),
+      connection_id: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a connection_id. This tool analyzes global connections."),
+      process_id: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a process_id. This tool analyzes global connections."),
+      thread_id: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a thread_id. This tool analyzes global connections."),
+      client_host: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a client_host. This tool analyzes global connections."),
+    }).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.database && !data.db && !data.schema && !data.user && !data.username && !data.host && !data.client && !data.clientHost && !data.client_host && !data.ip && !data.address && data.id === undefined && data.processId === undefined && data.threadId === undefined && data.connectionId === undefined && data.connection_id === undefined && data.process_id === undefined && data.thread_id === undefined, {
+      message: "Anti-Hallucination Hint: mysql_detect_connection_spike analyzes global connection pool patterns. It does NOT accept a specific query, sql, table, database, schema, user, host, client, or connection id.",
+    }),
+  )
+  .transform((data) => ({
+    warningPercent: data.warningPercent,
+    windowMinutes: data.windowMinutes,
+  }));

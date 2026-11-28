@@ -59,23 +59,24 @@ export function createJsonNormalizeTool(adapter: MySQLAdapter): ToolDefinition {
         const uniqueKeys = (keysResult.rows ?? []).map((r) => String(r["key_name"]));
 
         // Get type distribution for each key
-        const keyStats: Record<string, unknown>[] = [];
-        for (const key of uniqueKeys.slice(0, 20)) {
-          // Limit to 20 keys
-          const jsonPath = '$."' + key.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-          const typeQuery = `
+        const keyStats: Record<string, unknown>[] = await Promise.all(
+          uniqueKeys.slice(0, 20).map(async (key) => {
+            // Limit to 20 keys
+            const jsonPath = '$."' + key.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+            const typeQuery = `
                     SELECT 
                         JSON_TYPE(JSON_EXTRACT(CASE WHEN JSON_VALID(sample.\`${column}\`) THEN sample.\`${column}\` ELSE '{}' END, ?)) as value_type,
                         COUNT(*) as count
                     FROM ${sampleSubquery} as sample
                     GROUP BY value_type
                 `;
-          const typeResult = await adapter.executeQuery(typeQuery, [jsonPath]);
-          keyStats.push({
-            key,
-            types: typeResult.rows ?? [],
-          });
-        }
+            const typeResult = await adapter.executeQuery(typeQuery, [jsonPath]);
+            return {
+              key,
+              types: typeResult.rows ?? [],
+            };
+          }),
+        );
 
         return withTokenEstimate({
           success: true,

@@ -206,16 +206,23 @@ async function collectUserPrivilegeRecords(
   const userPrivileges: Record<string, unknown>[] = [];
   const userRows = usersResult.rows ?? [];
   const BATCH_SIZE = 10;
+  const chunks: Record<string, unknown>[][] = [];
   for (let i = 0; i < userRows.length; i += BATCH_SIZE) {
-    const chunk = userRows.slice(i, i + BATCH_SIZE);
-    const roleMap = includeRoles
-      ? await fetchRoleMap(adapter, chunk)
-      : new Map<string, string[]>();
-    const chunkResults = await Promise.all(
-      chunk.map((u) => buildUserPrivilegeRecord(adapter, u, includeRoles, summary, roleMap)),
-    );
-    userPrivileges.push(...chunkResults);
+    chunks.push(userRows.slice(i, i + BATCH_SIZE));
   }
+  await chunks.reduce(
+    (chain, chunk) =>
+      chain.then(async () => {
+        const roleMap = includeRoles
+          ? await fetchRoleMap(adapter, chunk)
+          : new Map<string, string[]>();
+        const chunkResults = await Promise.all(
+          chunk.map((u) => buildUserPrivilegeRecord(adapter, u, includeRoles, summary, roleMap)),
+        );
+        userPrivileges.push(...chunkResults);
+      }),
+    Promise.resolve(),
+  );
   return userPrivileges;
 }
 

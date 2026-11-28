@@ -1,0 +1,377 @@
+import { z } from "zod";
+import {
+  preprocessTableParams,
+  preprocessQueryOnlyParams,
+} from "./preprocess-utils.js";
+import { validateSqlSafety } from "../../database-adapter/validation.js";
+
+// =============================================================================
+// Performance Query & Stats Schemas
+// =============================================================================
+
+// --- Explain ---
+export const ExplainSchemaBase = z.object({
+  query: z.string().optional().describe("SQL query to explain"),
+  sql: z.string().optional().describe("Alias for query"),
+  format: z
+    .enum(["TRADITIONAL", "JSON", "TREE"])
+    .optional()
+    .default("TREE")
+    .describe("Output format"),
+  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
+  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+}).strict();
+
+export const ExplainSchema = z
+  .preprocess(
+    (data: unknown) => {
+      const processed = preprocessQueryOnlyParams(data);
+      if (typeof processed !== "object" || processed === null) return processed;
+      const record = processed as Record<string, unknown>;
+      return {
+        ...record,
+        table: record["table"] ?? record["tableName"],
+        format: typeof record["format"] === "string" ? record["format"].toUpperCase() : record["format"],
+      };
+    },
+    z.object({
+      query: z.string().optional(),
+      sql: z.string().optional(),
+      format: z
+        .enum(["TRADITIONAL", "JSON", "TREE"])
+        .optional()
+        .default("TREE"),
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      schema: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+    }).refine((data) => !data.schema && !data.database && !data.db, {
+      message: "Anti-Hallucination Hint: mysql_explain executes against the current database. It does NOT accept a schema, database, or db string.",
+    }),
+  )
+  .transform((data) => ({
+    query: data.query ?? data.sql ?? "",
+    format: data.format,
+    table: data.table,
+  }))
+  .refine((data) => !data.table, {
+    message: "Anti-Hallucination Hint: mysql_explain expects a query, not a table name.",
+  })
+  .refine((data) => data.query !== "", {
+    message: "query (or sql alias) is required",
+  });
+
+// --- ExplainAnalyze ---
+export const ExplainAnalyzeSchemaBase = z.object({
+  query: z.string().optional().describe("SQL query to analyze"),
+  sql: z.string().optional().describe("Alias for query"),
+  format: z
+    .enum(["TREE"])
+    .optional()
+    .default("TREE")
+    .describe("Output format"),
+  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
+  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+}).strict();
+
+export const ExplainAnalyzeSchema = z
+  .preprocess(
+    (data: unknown) => {
+      const processed = preprocessQueryOnlyParams(data);
+      if (typeof processed !== "object" || processed === null) return processed;
+      const record = processed as Record<string, unknown>;
+      return {
+        ...record,
+        table: record["table"] ?? record["tableName"],
+        format: typeof record["format"] === "string" ? record["format"].toUpperCase() : record["format"],
+      };
+    },
+    z.object({
+      query: z.string().optional(),
+      sql: z.string().optional(),
+      format: z.enum(["TREE"]).optional().default("TREE"),
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      schema: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+    }).refine((data) => !data.schema && !data.database && !data.db, {
+      message: "Anti-Hallucination Hint: mysql_explain_analyze executes against the current database. It does NOT accept a schema, database, or db string.",
+    }),
+  )
+  .transform((data) => ({
+    query: data.query ?? data.sql ?? "",
+    format: data.format,
+    table: data.table,
+  }))
+  .refine((data) => !data.table, {
+    message: "Anti-Hallucination Hint: mysql_explain_analyze expects a query, not a table name.",
+  })
+  .refine((data) => data.query !== "", {
+    message: "query (or sql alias) is required",
+  })
+  .refine((data) => {
+    if (!data.query) return true;
+    if (!/^\s*(SELECT|WITH)\b/i.test(data.query)) return false;
+    try {
+      validateSqlSafety(data.query, true);
+      return true;
+    } catch {
+      return false;
+    }
+  }, {
+    message: "Anti-Hallucination Hint: EXPLAIN ANALYZE actually executes the query and can mutate data. Only SELECT or WITH queries are permitted.",
+  });
+
+// --- SlowQuery (no table/query aliases — simple passthrough) ---
+export const SlowQuerySchemaBase = z.object({
+  limit: z.union([z.number(), z.string()]).optional().describe("Number of slow queries to return (max 100)"),
+  minTime: z.union([z.number(), z.string()]).optional().describe("Minimum query time in seconds"),
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server slow queries."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server slow queries."),
+  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server slow queries."),
+  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server slow queries."),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server slow queries."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server slow queries."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server slow queries."),
+}).strict();
+
+export const SlowQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(100)
+    .optional()
+    .default(3)
+    .describe("Number of slow queries to return"),
+  minTime: z.coerce
+    .number()
+    .min(0)
+    .max(86400) // 1 day max to prevent Infinity math issues
+    .optional()
+    .describe("Minimum query time in seconds"),
+  query: z.string().optional(),
+  sql: z.string().optional(),
+  table: z.string().optional(),
+  tableName: z.string().optional(),
+  schema: z.string().optional(),
+  database: z.string().optional(),
+  db: z.string().optional(),
+}).refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
+  message: "Anti-Hallucination Hint: mysql_slow_queries returns overall server slow queries. It does NOT accept a specific query, sql, table, tableName, schema, or database string.",
+});
+
+// --- QueryStats (no table/query aliases — simple passthrough) ---
+export const QueryStatsSchemaBase = z.object({
+  orderBy: z.enum(["total_time", "avg_time", "executions"]).optional().describe("Order results by metric"),
+  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of queries to return (max 100)"),
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query stats. Use explain or explainAnalyze instead."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query stats. Use explain or explainAnalyze instead."),
+  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query stats."),
+  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query stats."),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server query stats."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server query stats."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server query stats."),
+}).strict();
+
+export const QueryStatsSchema = z.object({
+  orderBy: z
+    .enum(["total_time", "avg_time", "executions"])
+    .optional()
+    .default("total_time")
+    .describe("Order results by metric"),
+  limit: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(100)
+    .optional()
+    .default(3)
+    .describe("Maximum number of queries to return"),
+  query: z.string().optional(),
+  sql: z.string().optional(),
+  table: z.string().optional(),
+  tableName: z.string().optional(),
+  schema: z.string().optional(),
+  database: z.string().optional(),
+  db: z.string().optional(),
+}).refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
+  message: "Anti-Hallucination Hint: mysql_query_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, or database string. Use explain or explainAnalyze to analyze a specific query.",
+});
+
+// --- IndexUsage ---
+export const IndexUsageSchemaBase = z.object({
+  table: z.string().optional().describe("Filter by table name"),
+  tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
+  tbl: z.string().optional().describe("Alias for table"),
+  table_name: z.string().optional().describe("Alias for table"),
+  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of indexes to return (max 100)"),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool only uses the current database."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes index usage."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes index usage."),
+  orderBy: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass an orderBy string. This tool orders by usage automatically."),
+  sort: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a sort string. This tool orders by usage automatically."),
+  sortBy: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a sortBy string. This tool orders by usage automatically."),
+}).strict();
+
+export const IndexUsageSchema = z
+  .preprocess(
+    preprocessTableParams,
+    z.object({
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      name: z.string().optional(),
+      tbl: z.string().optional(),
+      table_name: z.string().optional(),
+      limit: z.coerce.number().int().positive().max(100).optional().default(5),
+      schema: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+      query: z.string().optional(),
+      sql: z.string().optional(),
+      orderBy: z.string().optional(),
+      sort: z.string().optional(),
+      sortBy: z.string().optional(),
+    })
+    .strict()
+    .refine((data) => !data.schema && !data.database && !data.db && !data.query && !data.sql && !data.orderBy && !data.sort && !data.sortBy, {
+      message: "Anti-Hallucination Hint: mysql_index_usage operates on the current database and table. It does NOT accept a schema, database, db, query, sql, orderBy, sort, or sortBy string.",
+    }),
+  )
+  .transform((data) => ({
+    table: data.table ?? data.tableName ?? data.name ?? "",
+    limit: data.limit,
+  }));
+
+// --- BufferPoolStats ---
+export const BufferPoolStatsSchemaBase = z.object({
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server buffer pool stats."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server buffer pool stats."),
+  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server buffer pool stats."),
+  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server buffer pool stats."),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server buffer pool stats."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server buffer pool stats."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server buffer pool stats."),
+  limit: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a limit. This tool returns all buffer pool stats."),
+}).strict();
+
+export const BufferPoolStatsSchema = z
+  .object({
+    query: z.string().optional(),
+    sql: z.string().optional(),
+    table: z.string().optional(),
+    tableName: z.string().optional(),
+    schema: z.string().optional(),
+    database: z.string().optional(),
+    db: z.string().optional(),
+    limit: z.union([z.number(), z.string()]).optional(),
+  })
+  .strict()
+  .refine((data) => data.query === undefined && data.sql === undefined && data.table === undefined && data.tableName === undefined && data.schema === undefined && data.database === undefined && data.db === undefined && data.limit === undefined, {
+    message: "Anti-Hallucination Hint: mysql_buffer_pool_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, database, db, or limit string.",
+  });
+
+// --- ThreadStats ---
+export const ThreadStatsSchemaBase = z.object({
+  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of threads to return (default: 5, max: 100)"),
+  maxThreads: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
+  threads: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server thread stats."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server thread stats."),
+  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server thread stats."),
+  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server thread stats."),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server thread stats."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server thread stats."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server thread stats."),
+  status: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a status. This tool returns all active threads."),
+  state: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a state. This tool returns all active threads."),
+  user: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a user. This tool returns all active threads."),
+}).strict();
+
+export const ThreadStatsSchema = z
+  .preprocess(
+    (data: unknown) => {
+      if (typeof data !== "object" || data === null) return data;
+      const record = data as Record<string, unknown>;
+      return {
+        ...record,
+        limit: record["limit"] ?? record["maxThreads"] ?? record["threads"],
+      };
+    },
+    z.object({
+      limit: z.coerce.number().int().positive().max(100).optional().default(5),
+      maxThreads: z.coerce.number().optional(),
+      threads: z.coerce.number().optional(),
+      query: z.string().optional(),
+      sql: z.string().optional(),
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      schema: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+      status: z.string().optional(),
+      state: z.string().optional(),
+      user: z.string().optional(),
+    })
+    .strict()
+    .refine((data) => data.query === undefined && data.sql === undefined && data.table === undefined && data.tableName === undefined && data.schema === undefined && data.database === undefined && data.db === undefined && data.status === undefined && data.state === undefined && data.user === undefined, {
+      message: "Anti-Hallucination Hint: mysql_thread_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, database, db, status, state, or user.",
+    }),
+  )
+  .transform((data) => ({
+    limit: data.limit,
+  }));
+
+// --- TableStats ---
+export const TableStatsSchemaBase = z.object({
+  table: z.string().optional().describe("Table name"),
+  tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
+  tbl: z.string().optional().describe("Alias for table"),
+  table_name: z.string().optional().describe("Alias for table"),
+  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool only uses the current database."),
+  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
+  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
+  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes table stats."),
+  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes table stats."),
+  limit: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a limit. This tool returns stats for a single table."),
+}).strict();
+
+export const TableStatsSchema = z
+  .preprocess(
+    preprocessTableParams,
+    z.object({
+      table: z.string().optional(),
+      tableName: z.string().optional(),
+      name: z.string().optional(),
+      tbl: z.string().optional(),
+      table_name: z.string().optional(),
+      schema: z.string().optional(),
+      database: z.string().optional(),
+      db: z.string().optional(),
+      query: z.string().optional(),
+      sql: z.string().optional(),
+      limit: z.union([z.number(), z.string()]).optional(),
+    })
+    .strict()
+    .refine((data) => !data.schema && !data.database && !data.db && !data.query && !data.sql && data.limit === undefined, {
+      message: "Anti-Hallucination Hint: mysql_table_stats operates on the current database and table. It does NOT accept a schema, database, db, query, sql, or limit.",
+    }),
+  )
+  .transform((data) => ({
+    table: data.table ?? data.tableName ?? data.name ?? "",
+  }))
+  .refine((data) => data.table !== "", {
+    message: "table (or tableName/name alias) is required",
+  });

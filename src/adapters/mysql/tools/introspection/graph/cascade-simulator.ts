@@ -139,14 +139,6 @@ export function createCascadeSimulatorTool(
                 path: [...current.path, refQName],
                 depth: current.depth + 1,
               });
-              // Continue traversal for cascade only if not already visited (prevents infinite loops)
-              if (!isAlreadyVisited) {
-                queue.push({
-                  tableName: refQName,
-                  path: [...current.path, refQName],
-                  depth: current.depth + 1,
-                });
-              }
             } else if (action === "RESTRICT" || action === "NO ACTION") {
               blockingActions++;
               affected.push({
@@ -164,6 +156,15 @@ export function createCascadeSimulatorTool(
                 schema: ref.fromSchema,
                 action,
                 estimatedRows: tableInfo?.rowCount,
+                path: [...current.path, refQName],
+                depth: current.depth + 1,
+              });
+            }
+
+            // Continue traversal for cascade only if not already visited (prevents infinite loops)
+            if (action === "CASCADE" && !isAlreadyVisited) {
+              queue.push({
+                tableName: refQName,
                 path: [...current.path, refQName],
                 depth: current.depth + 1,
               });

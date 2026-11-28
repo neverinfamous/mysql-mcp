@@ -165,14 +165,17 @@ async function cleanupExecutionTransactions(
 ): Promise<void> {
   if (executionTxIds.size === 0) return;
   const active = new Set(adapter.getActiveTransactionIds());
-  for (const txId of executionTxIds) {
-    if (!active.has(txId)) continue;
-    try {
-      await adapter.rollbackTransaction(txId);
-    } catch {
-      // Best-effort cleanup
-    }
-  }
+  await Promise.allSettled(
+    [...executionTxIds]
+      .filter((txId) => active.has(txId))
+      .map(async (txId) => {
+        try {
+          await adapter.rollbackTransaction(txId);
+        } catch {
+          // Best-effort cleanup
+        }
+      }),
+  );
 }
 
 function buildValidatedCodemodeBindings(

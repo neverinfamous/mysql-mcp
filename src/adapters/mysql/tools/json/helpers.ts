@@ -82,14 +82,9 @@ export function createJsonGetTool(adapter: MySQLAdapter): ToolDefinition {
           } else if (typeof rawValue === "string") {
             try {
               const parsed: unknown = JSON.parse(rawValue);
-              if (parsed !== null && typeof parsed === "object") {
-                response = {
-                  success: true as const,
-                  data: { value: parsed },
-                };
-              } else {
-                response = { success: true as const, data: { value: rawValue } };
-              }
+              const resolvedValue =
+                parsed !== null && typeof parsed === "object" ? parsed : rawValue;
+              response = { success: true as const, data: { value: resolvedValue } };
             } catch {
               response = { success: true as const, data: { value: rawValue } };
             }

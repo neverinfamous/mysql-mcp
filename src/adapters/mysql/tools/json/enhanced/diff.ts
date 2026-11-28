@@ -121,9 +121,15 @@ export function createJsonDiffTool(adapter: MySQLAdapter): ToolDefinition {
           } else if (sharedKeys.length > 0) {
             // Batch process keys to avoid N+1 queries and placeholder limits
             const BATCH_SIZE = 500;
+            const batches: string[][] = [];
             for (let i = 0; i < sharedKeys.length; i += BATCH_SIZE) {
-              const batchKeys = sharedKeys.slice(i, i + BATCH_SIZE);
-              
+              batches.push(sharedKeys.slice(i, i + BATCH_SIZE));
+            }
+
+            await batches.reduce(async (chain, batchKeys) => {
+              await chain;
+              if (truncated) return;
+
               const selectParts: string[] = [];
               const params: unknown[] = [];
 
@@ -158,13 +164,12 @@ export function createJsonDiffTool(adapter: MySQLAdapter): ToolDefinition {
                   });
                 }
               });
-              
+
               if (differences.length >= MAX_KEYS) {
                 differences.length = MAX_KEYS;
                 truncated = true;
-                break;
               }
-            }
+            }, Promise.resolve());
           }
         }
 

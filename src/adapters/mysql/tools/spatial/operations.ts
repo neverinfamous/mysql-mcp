@@ -353,22 +353,25 @@ export function createSpatialGeoJSONTool(
           // Check for embedded CRS in geoJson to prevent connection drops
           let embeddedSrid: number | undefined;
           try {
-             const parsed: unknown = JSON.parse(geoJson);
-             if (typeof parsed === "object" && parsed !== null && "crs" in parsed) {
-                 const crs = parsed.crs;
-                 if (typeof crs === "object" && crs !== null && "properties" in crs) {
-                     const properties = crs.properties;
-                     if (typeof properties === "object" && properties !== null && "name" in properties) {
-                         const crsName = properties.name;
-                         if (typeof crsName === "string") {
-                             const match = /EPSG:{1,2}(\d+)/i.exec(crsName);
-                             if (match?.[1]) embeddedSrid = parseInt(match[1], 10);
-                         }
-                     }
-                 }
-             }
+            const parsed: unknown = JSON.parse(geoJson);
+            const crs =
+              typeof parsed === "object" && parsed !== null && "crs" in parsed
+                ? parsed.crs
+                : undefined;
+            const properties =
+              typeof crs === "object" && crs !== null && "properties" in crs
+                ? crs.properties
+                : undefined;
+            const crsName =
+              typeof properties === "object" && properties !== null && "name" in properties
+                ? properties.name
+                : undefined;
+            const match = typeof crsName === "string" ? /EPSG:{1,2}(\d+)/i.exec(crsName) : null;
+            if (match?.[1]) {
+              embeddedSrid = parseInt(match[1], 10);
+            }
           } catch {
-             // Ignore JSON parse errors here, let MySQL handle invalid JSON
+            // Ignore JSON parse errors here, let MySQL handle invalid JSON
           }
           if (embeddedSrid !== undefined) {
              if (!(await validateSrid(embeddedSrid))) {

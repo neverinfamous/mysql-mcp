@@ -7,6 +7,44 @@ export const IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 export const JSON_PATH_RE =
   /^(\$)((\.([a-zA-Z_][a-zA-Z0-9_]*))|((\[\d+\])|(\[\*\])))*$/;
 
+function parseJsonObjectFilter(filter: string): {
+  where: string;
+  params: unknown[];
+} | null {
+  try {
+    const parsed: unknown = JSON.parse(filter);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const entries = Object.entries(parsed);
+    if (entries.length === 0) {
+      return null;
+    }
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    for (const [field, value] of entries) {
+      if (!IDENTIFIER_RE.test(field)) {
+        throw new ValidationError(
+          `Invalid field name in filter: "${field}". Field names must be valid identifiers.`,
+        );
+      }
+      const numVal = Number(value);
+      const isNumeric =
+        typeof value === "number" ||
+        (typeof value === "string" && !isNaN(numVal) && value.trim() !== "");
+      conditions.push(`JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`);
+      params.push(`$.${field}`, isNumeric ? String(numVal) : String(value));
+    }
+    return {
+      where: conditions.join(" AND "),
+      params,
+    };
+  } catch (e) {
+    if (e instanceof ValidationError) throw e;
+    return null;
+  }
+}
+
 /**
  * Parse filter string into a WHERE clause.
  * Supports:
@@ -25,45 +63,9 @@ export function parseDocFilter(filter: string): {
 
   // Check if it's a stringified JSON object (e.g. from criteria: {"name":"Alice"})
   if (filter.trim().startsWith("{") && filter.trim().endsWith("}")) {
-    try {
-      const parsed: unknown = JSON.parse(filter);
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        !Array.isArray(parsed)
-      ) {
-        const keys = Object.keys(parsed);
-        if (keys.length > 0) {
-          const conditions: string[] = [];
-          const params: unknown[] = [];
-          for (const field of keys) {
-            const value = (parsed as Record<string, unknown>)[field];
-            if (!IDENTIFIER_RE.test(field)) {
-              throw new ValidationError(`Invalid field name in filter: "${field}". Field names must be valid identifiers.`);
-            }
-            const numVal = Number(value);
-            if (
-              typeof value === "number" ||
-              (typeof value === "string" &&
-                !isNaN(numVal) &&
-                value.trim() !== "")
-            ) {
-              conditions.push(`JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`);
-              params.push(`$.${field}`, String(numVal));
-            } else {
-              conditions.push(`JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`);
-              params.push(`$.${field}`, String(value));
-            }
-          }
-          return {
-            where: conditions.join(" AND "),
-            params,
-          };
-        }
-      }
-    } catch (e) {
-      if (e instanceof ValidationError) throw e;
-      // Ignore parse error and fall through
+    const jsonFilter = parseJsonObjectFilter(filter);
+    if (jsonFilter !== null) {
+      return jsonFilter;
     }
   }
 
