@@ -23,6 +23,190 @@ import {
   checkTableExists,
 } from "../helpers.js";
 
+interface AffectedEntry {
+  table: string;
+  schema: string;
+  action: string;
+  estimatedRows?: number | undefined;
+  path: string[];
+  depth: number;
+}
+
+function traverseCascadeBfs(
+  sourceQName: string,
+  operation: "DELETE" | "DROP" | "TRUNCATE",
+  referencedBy: Map<string, FkEdge[]>,
+  tableMap: Map<string, { rowCount?: number | undefined }>,
+): {
+  affected: AffectedEntry[];
+  cascadeActions: number;
+  blockingActions: number;
+  setNullActions: number;
+} {
+  const affected: AffectedEntry[] = [];
+  const visited = new Set<string>([sourceQName]);
+  const queue: { tableName: string; path: string[]; depth: number }[] = [
+    { tableName: sourceQName, path: [sourceQName], depth: 0 },
+  ];
+
+  let cascadeActions = 0;
+  let blockingActions = 0;
+  let setNullActions = 0;
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === undefined) break;
+    const refs = referencedBy.get(current.tableName) ?? [];
+
+    for (const ref of refs) {
+      const refQName = qualifiedName(ref.fromSchema, ref.fromTable);
+      const isAlreadyVisited = visited.has(refQName);
+      visited.add(refQName);
+
+      const action = operation === "DELETE" ? ref.onDelete : "RESTRICT";
+      const tableInfo = tableMap.get(refQName);
+
+      if (action === "CASCADE") {
+        cascadeActions++;
+      } else if (action === "RESTRICT" || action === "NO ACTION") {
+        blockingActions++;
+      } else if (action === "SET NULL" || action === "SET DEFAULT") {
+        setNullActions++;
+      }
+
+      if (
+        action === "CASCADE" ||
+        action === "RESTRICT" ||
+        action === "NO ACTION" ||
+        action === "SET NULL" ||
+        action === "SET DEFAULT"
+      ) {
+        affected.push({
+          table: ref.fromTable,
+          schema: ref.fromSchema,
+          action,
+          estimatedRows: tableInfo?.rowCount,
+          path: [...current.path, refQName],
+          depth: current.depth + 1,
+        });
+      }
+
+      if (action === "CASCADE" && !isAlreadyVisited) {
+        queue.push({
+          tableName: refQName,
+          path: [...current.path, refQName],
+          depth: current.depth + 1,
+        });
+      }
+    }
+  }
+
+  return { affected, cascadeActions, blockingActions, setNullActions };
+}
+
+function assessCascadeSeverity(
+  operation: "DELETE" | "DROP" | "TRUNCATE",
+  blockingActions: number,
+  cascadeActions: number,
+  maxDepth: number,
+): "low" | "medium" | "high" | "critical" {
+  if (blockingActions > 0) {
+    return operation === "DELETE" ? "high" : "critical";
+  }
+  if (cascadeActions > 5 || maxDepth > 3) {
+    return "high";
+  }
+  if (cascadeActions > 0) {
+    return "medium";
+  }
+  return "low";
+}
+
+async function executeCascadeSimulator(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = CascadeSimulatorSchema.parse(params) as {
+      table: string;
+      schema?: string;
+      operation?: "DELETE" | "DROP" | "TRUNCATE";
+    };
+
+    let schema = parsed.schema;
+    if (!schema) {
+      const dbRow = (
+        await adapter.executeReadQuery("SELECT DATABASE() as db")
+      ).rows?.[0];
+      schema = typeof dbRow?.["db"] === "string" ? dbRow["db"] : "mysql";
+    }
+
+    await checkTableExists(adapter, parsed.table, schema);
+
+    const operation = parsed.operation ?? "DELETE";
+    const sourceQName = qualifiedName(schema, parsed.table);
+
+    const [fks, tables] = await Promise.all([
+      fetchForeignKeys(adapter, undefined),
+      fetchTableNodes(adapter, undefined),
+    ]);
+
+    const tableMap = new Map(
+      tables.map((t) => [qualifiedName(t.schema, t.table), t]),
+    );
+
+    if (!tableMap.has(sourceQName)) {
+      throw new MySQLMcpError(
+        `Table '${sourceQName}' does not exist. Use mysql_list_tables to verify.`,
+        "TABLE_NOT_FOUND",
+        ErrorCategory.VALIDATION,
+        {
+          suggestion: "Ensure you are specifying the correct table and schema.",
+          recoverable: true,
+        },
+      );
+    }
+
+    const referencedBy = new Map<string, FkEdge[]>();
+    for (const fk of fks) {
+      const to = qualifiedName(fk.toSchema, fk.toTable);
+      const existing = referencedBy.get(to) ?? [];
+      existing.push(fk);
+      referencedBy.set(to, existing);
+    }
+
+    const { affected, cascadeActions, blockingActions, setNullActions } =
+      traverseCascadeBfs(sourceQName, operation, referencedBy, tableMap);
+    const maxDepth = affected.reduce((max, a) => Math.max(max, a.depth), 0);
+    const severity = assessCascadeSeverity(
+      operation,
+      blockingActions,
+      cascadeActions,
+      maxDepth,
+    );
+
+    const data = {
+      sourceTable: sourceQName,
+      operation,
+      ...(affected.length > 0 ? { affectedTables: affected } : {}),
+      severity,
+      stats: {
+        totalTablesAffected: affected.length,
+        cascadeActions,
+        blockingActions,
+        setNullActions,
+        maxDepth,
+      },
+    };
+    const tokenEstimate = Math.ceil(
+      Buffer.byteLength(JSON.stringify(data), "utf8") / 4,
+    );
+    return withTokenEstimate({ success: true, data, metrics: { tokenEstimate } });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 export function createCascadeSimulatorTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -35,177 +219,7 @@ export function createCascadeSimulatorTool(
     inputSchema: CascadeSimulatorSchemaBase,
     outputSchema: CascadeSimulatorOutputSchema,
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = CascadeSimulatorSchema.parse(params) as {
-          table: string;
-          schema?: string;
-          operation?: "DELETE" | "DROP" | "TRUNCATE";
-        };
-        
-
-        
-        let schema = parsed.schema;
-
-        if (!schema) {
-          const dbRow = (
-            await adapter.executeReadQuery("SELECT DATABASE() as db")
-          ).rows?.[0];
-          schema = typeof dbRow?.["db"] === "string" ? dbRow["db"] : "mysql";
-        }
-
-        await checkTableExists(adapter, parsed.table, schema);
-
-        const operation = parsed.operation ?? "DELETE";
-        const sourceQName = qualifiedName(schema, parsed.table);
-
-        // Cascade simulator must include ALL schemas for accurate cascade path tracing
-        const [fks, tables] = await Promise.all([
-          fetchForeignKeys(adapter, undefined),
-          fetchTableNodes(adapter, undefined),
-        ]);
-
-        const tableMap = new Map(
-          tables.map((t) => [qualifiedName(t.schema, t.table), t]),
-        );
-
-        // Check if source table exists
-        if (!tableMap.has(sourceQName)) {
-          throw new MySQLMcpError(
-            `Table '${sourceQName}' does not exist. Use mysql_list_tables to verify.`,
-            "TABLE_NOT_FOUND",
-            ErrorCategory.VALIDATION,
-            {
-              suggestion:
-                "Ensure you are specifying the correct table and schema.",
-              recoverable: true,
-            },
-          );
-        }
-
-        // Build reverse adjacency: for each table, find what references it
-        // (which tables have FKs pointing TO this table)
-        const referencedBy = new Map<string, FkEdge[]>();
-        for (const fk of fks) {
-          const to = qualifiedName(fk.toSchema, fk.toTable);
-          const existing = referencedBy.get(to) ?? [];
-          existing.push(fk);
-          referencedBy.set(to, existing);
-        }
-
-        // BFS from source table following cascade paths
-        interface AffectedEntry {
-          table: string;
-          schema: string;
-          action: string;
-          estimatedRows?: number | undefined;
-          path: string[];
-          depth: number;
-        }
-
-        const affected: AffectedEntry[] = [];
-        const visited = new Set<string>();
-        const queue: {
-          tableName: string;
-          path: string[];
-          depth: number;
-        }[] = [{ tableName: sourceQName, path: [sourceQName], depth: 0 }];
-        visited.add(sourceQName);
-
-        let cascadeActions = 0;
-        let blockingActions = 0;
-        let setNullActions = 0;
-
-        while (queue.length > 0) {
-          const current = queue.shift();
-          if (current === undefined) break;
-          const refs = referencedBy.get(current.tableName) ?? [];
-
-          for (const ref of refs) {
-            const refQName = qualifiedName(ref.fromSchema, ref.fromTable);
-            const isAlreadyVisited = visited.has(refQName);
-            visited.add(refQName);
-
-            const action = operation === "DELETE" ? ref.onDelete : "RESTRICT";
-            const tableInfo = tableMap.get(refQName);
-
-            if (action === "CASCADE") {
-              cascadeActions++;
-              affected.push({
-                table: ref.fromTable,
-                schema: ref.fromSchema,
-                action: "CASCADE",
-                estimatedRows: tableInfo?.rowCount,
-                path: [...current.path, refQName],
-                depth: current.depth + 1,
-              });
-            } else if (action === "RESTRICT" || action === "NO ACTION") {
-              blockingActions++;
-              affected.push({
-                table: ref.fromTable,
-                schema: ref.fromSchema,
-                action,
-                estimatedRows: tableInfo?.rowCount,
-                path: [...current.path, refQName],
-                depth: current.depth + 1,
-              });
-            } else if (action === "SET NULL" || action === "SET DEFAULT") {
-              setNullActions++;
-              affected.push({
-                table: ref.fromTable,
-                schema: ref.fromSchema,
-                action,
-                estimatedRows: tableInfo?.rowCount,
-                path: [...current.path, refQName],
-                depth: current.depth + 1,
-              });
-            }
-
-            // Continue traversal for cascade only if not already visited (prevents infinite loops)
-            if (action === "CASCADE" && !isAlreadyVisited) {
-              queue.push({
-                tableName: refQName,
-                path: [...current.path, refQName],
-                depth: current.depth + 1,
-              });
-            }
-          }
-        }
-
-        const maxDepth = affected.reduce((max, a) => Math.max(max, a.depth), 0);
-
-        // Severity assessment
-        let severity: "low" | "medium" | "high" | "critical";
-        if (blockingActions > 0) {
-          severity = operation === "DELETE" ? "high" : "critical"; // DELETE fail gracefully, DROP/TRUNCATE are blocked
-        } else if (cascadeActions > 5 || maxDepth > 3) {
-          severity = "high";
-        } else if (cascadeActions > 0) {
-          severity = "medium";
-        } else {
-          severity = "low";
-        }
-
-        const data = {
-          sourceTable: sourceQName,
-          operation,
-          ...(affected.length > 0 ? { affectedTables: affected } : {}),
-          severity,
-          stats: {
-            totalTablesAffected: affected.length,
-            cascadeActions,
-            blockingActions,
-            setNullActions,
-            maxDepth,
-          },
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(data), "utf8") / 4,
-        );
-        return withTokenEstimate({ success: true, data, metrics: { tokenEstimate } });
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeCascadeSimulator(adapter, params),
   };
 }

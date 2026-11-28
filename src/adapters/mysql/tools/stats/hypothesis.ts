@@ -282,6 +282,92 @@ function calculateOneSampleTestResults(
   };
 }
 
+async function handleStatsHypothesis(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const {
+      database,
+      table,
+      column,
+      testType,
+      hypothesizedMean,
+      populationStdDev,
+      where,
+      groupBy,
+      groupColumn,
+      group1,
+      group2,
+    } = StatsHypothesisSchema.parse(params);
+
+    const idErr = validateHypothesisIdentifiers(table, column, groupBy, groupColumn, where);
+    if (idErr) return idErr;
+
+    const fullTableName = database
+      ? `\`${database}\`.\`${table}\``
+      : table.includes(".")
+        ? table.split(".").map((p) => `\`${p}\``).join(".")
+        : `\`${table}\``;
+    const dbPart = database ?? (table.includes(".") ? (table.split(".")[0] ?? "").replace(/`/g, "") : null);
+    const tblPart = table.includes(".") ? (table.split(".")[1] ?? "").replace(/`/g, "") : table.replace(/`/g, "");
+
+    const targetErr = await verifyNumericTargetColumn(adapter, tblPart, dbPart, column);
+    if (targetErr) return targetErr;
+
+    const whereClause = where ? `WHERE (${where})` : "";
+    if (groupColumn !== undefined || group1 !== undefined || group2 !== undefined) {
+      return await executeTwoSampleHypothesisTest(
+        adapter,
+        fullTableName,
+        whereClause,
+        column,
+        groupColumn,
+        group1,
+        group2,
+        hypothesizedMean,
+        testType,
+      );
+    }
+
+    if (groupBy !== undefined) {
+      const sql = `SELECT \`${groupBy}\` as group_key, COUNT(\`${column}\`) as n, AVG(\`${column}\`) as mean, STDDEV_SAMP(\`${column}\`) as stddev FROM ${fullTableName} ${whereClause} GROUP BY \`${groupBy}\` ORDER BY \`${groupBy}\``;
+      const result = await adapter.executeQuery(sql);
+      const groups = (result.rows ?? []).map((row) => ({
+        groupKey: row["group_key"],
+        results: calculateOneSampleTestResults(
+          Number(row["n"]),
+          Number(row["mean"]),
+          Number(row["stddev"]),
+          hypothesizedMean,
+          testType,
+          populationStdDev,
+        ),
+      }));
+      return withTokenEstimate({ success: true, data: { table, column, testType, hypothesizedMean, groupBy, groups, count: groups.length } });
+    }
+
+    const sql = `SELECT COUNT(\`${column}\`) as n, AVG(\`${column}\`) as mean, STDDEV_SAMP(\`${column}\`) as stddev FROM ${fullTableName} ${whereClause}`;
+    const row = (await adapter.executeQuery(sql)).rows?.[0];
+    if (!row) return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "No data found" });
+    const resultObj = calculateOneSampleTestResults(
+      Number(row["n"] ?? 0),
+      Number(row["mean"] ?? 0),
+      Number(row["stddev"] ?? 0),
+      hypothesizedMean,
+      testType,
+      populationStdDev,
+    );
+    return withTokenEstimate(
+      resultObj["error"] != null
+        ? { success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: typeof resultObj["error"] === "string" ? resultObj["error"] : "Calculation error" }
+        : { success: true, data: { table, column, testType, hypothesizedMean, results: resultObj } },
+    );
+  } catch (error) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 /**
  * Hypothesis testing (t-test or z-test)
  */
@@ -298,87 +384,7 @@ export function createStatsHypothesisTool(
     outputSchema: TTestOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const {
-          database,
-          table,
-          column,
-          testType,
-          hypothesizedMean,
-          populationStdDev,
-          where,
-          groupBy,
-          groupColumn,
-          group1,
-          group2,
-        } = StatsHypothesisSchema.parse(params);
-
-        const idErr = validateHypothesisIdentifiers(table, column, groupBy, groupColumn, where);
-        if (idErr) return idErr;
-
-        const fullTableName = database
-          ? `\`${database}\`.\`${table}\``
-          : table.includes(".")
-            ? table.split(".").map((p) => `\`${p}\``).join(".")
-            : `\`${table}\``;
-        const dbPart = database ?? (table.includes(".") ? (table.split(".")[0] ?? "").replace(/`/g, "") : null);
-        const tblPart = table.includes(".") ? (table.split(".")[1] ?? "").replace(/`/g, "") : table.replace(/`/g, "");
-
-        const targetErr = await verifyNumericTargetColumn(adapter, tblPart, dbPart, column);
-        if (targetErr) return targetErr;
-
-        const whereClause = where ? `WHERE (${where})` : "";
-        if (groupColumn !== undefined || group1 !== undefined || group2 !== undefined) {
-          return await executeTwoSampleHypothesisTest(
-            adapter,
-            fullTableName,
-            whereClause,
-            column,
-            groupColumn,
-            group1,
-            group2,
-            hypothesizedMean,
-            testType,
-          );
-        }
-
-        if (groupBy !== undefined) {
-          const sql = `SELECT \`${groupBy}\` as group_key, COUNT(\`${column}\`) as n, AVG(\`${column}\`) as mean, STDDEV_SAMP(\`${column}\`) as stddev FROM ${fullTableName} ${whereClause} GROUP BY \`${groupBy}\` ORDER BY \`${groupBy}\``;
-          const result = await adapter.executeQuery(sql);
-          const groups = (result.rows ?? []).map((row) => ({
-            groupKey: row["group_key"],
-            results: calculateOneSampleTestResults(
-              Number(row["n"]),
-              Number(row["mean"]),
-              Number(row["stddev"]),
-              hypothesizedMean,
-              testType,
-              populationStdDev,
-            ),
-          }));
-          return withTokenEstimate({ success: true, data: { table, column, testType, hypothesizedMean, groupBy, groups, count: groups.length } });
-        }
-
-        const sql = `SELECT COUNT(\`${column}\`) as n, AVG(\`${column}\`) as mean, STDDEV_SAMP(\`${column}\`) as stddev FROM ${fullTableName} ${whereClause}`;
-        const row = (await adapter.executeQuery(sql)).rows?.[0];
-        if (!row) return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "No data found" });
-        const resultObj = calculateOneSampleTestResults(
-          Number(row["n"] ?? 0),
-          Number(row["mean"] ?? 0),
-          Number(row["stddev"] ?? 0),
-          hypothesizedMean,
-          testType,
-          populationStdDev,
-        );
-        return withTokenEstimate(
-          resultObj["error"] != null
-            ? { success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: typeof resultObj["error"] === "string" ? resultObj["error"] : "Calculation error" }
-            : { success: true, data: { table, column, testType, hypothesizedMean, results: resultObj } },
-        );
-      } catch (error) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleStatsHypothesis(adapter, params),
   };
 }

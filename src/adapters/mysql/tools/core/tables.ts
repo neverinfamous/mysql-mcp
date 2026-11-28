@@ -162,6 +162,136 @@ export function createDescribeTableTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
+const SQL_DEFAULT_FUNCTIONS = [
+  "CURRENT_TIMESTAMP",
+  "CURRENT_DATE",
+  "CURRENT_TIME",
+  "NOW()",
+  "UUID()",
+  "NULL",
+];
+
+function escapeSqlStr(s: string): string {
+  return s.replace(/\\/g, "\\\\").replace(/'/g, "''");
+}
+
+function buildColumnDefinition(col: {
+  name: string;
+  type: string;
+  nullable?: boolean | undefined;
+  autoIncrement?: boolean | undefined;
+  default?: unknown;
+  unique?: boolean | undefined;
+  comment?: string | undefined;
+}): string {
+  if (!isValidId(col.name)) {
+    throw new MySQLMcpError(
+      `Invalid column name: ${col.name}`,
+      "VALIDATION_ERROR",
+      ErrorCategory.VALIDATION,
+    );
+  }
+  let def = `\`${col.name.replace(/`/g, "``")}\` ${col.type}`;
+
+  if (!col.nullable) {
+    def += " NOT NULL";
+  }
+  if (col.autoIncrement) {
+    def += " AUTO_INCREMENT";
+  }
+  if (col.default !== undefined) {
+    let defaultVal = col.default as string | number | boolean | null;
+    if (typeof defaultVal === "boolean") {
+      defaultVal = defaultVal ? 1 : 0;
+    }
+    const defaultValue = String(defaultVal).toUpperCase().trim();
+    const isSqlFunction =
+      SQL_DEFAULT_FUNCTIONS.includes(defaultValue) ||
+      /^[A-Z_]+\([0-9]*\)$/.test(defaultValue);
+
+    if (isSqlFunction || typeof defaultVal === "number") {
+      def += ` DEFAULT ${String(defaultVal)}`;
+    } else {
+      def += ` DEFAULT '${escapeSqlStr(String(defaultVal))}'`;
+    }
+  }
+  if (col.unique) {
+    def += " UNIQUE";
+  }
+  if (col.comment) {
+    def += ` COMMENT '${escapeSqlStr(col.comment)}'`;
+  }
+
+  return def;
+}
+
+async function executeCreateTable(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { name, columns, engine, charset, collate, comment, ifNotExists } =
+      CreateTableSchema.parse(params);
+
+    if (!isValidId(name)) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError("Invalid table name", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
+      );
+    }
+
+    if (ifNotExists) {
+      try {
+        const tableInfo = await adapter.describeTable(name);
+        if (tableInfo.columns && tableInfo.columns.length > 0) {
+          return withTokenEstimate({
+            success: true,
+            data: { skipped: true, tableName: name, reason: "Table already exists" },
+          });
+        }
+      } catch (e: unknown) {
+        if (!(typeof e === "object" && e !== null && "code" in e && e.code === "TABLE_NOT_FOUND")) {
+          throw e;
+        }
+      }
+    }
+
+    const columnDefs = (columns ?? []).map(buildColumnDefinition);
+    const pkCols = (columns ?? [])
+      .filter((c) => c.primaryKey)
+      .map((c) => `\`${c.name.replace(/`/g, "``")}\``);
+    if (pkCols.length > 0) {
+      columnDefs.push(`PRIMARY KEY (${pkCols.join(", ")})`);
+    }
+
+    const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : "";
+    const tableName = escapeId(name);
+    let sql = `CREATE TABLE ${ifNotExistsClause}${tableName} (\n  ${columnDefs.join(",\n  ")}\n)`;
+    sql += ` ENGINE=${engine}`;
+    sql += ` DEFAULT CHARSET=${charset}`;
+    sql += ` COLLATE=${collate}`;
+    if (comment) {
+      sql += ` COMMENT='${escapeSqlStr(comment)}'`;
+    }
+
+    try {
+      await adapter.executeQuery(sql);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes("already exists")) {
+        return formatHandlerErrorResponse(
+          new MySQLMcpError(`Table '${name}' already exists`, "TABLE_EXISTS", ErrorCategory.RESOURCE),
+        );
+      }
+      return formatHandlerErrorResponse(err);
+    }
+
+    adapter.clearSchemaCache();
+    return withTokenEstimate({ success: true, data: { tableName: name } });
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
+
 export function createCreateTableTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_create_table",
@@ -173,131 +303,8 @@ export function createCreateTableTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: CreateTableOutputSchema,
     requiredScopes: ["write"],
     annotations: WRITE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const {
-          name,
-          columns,
-          engine,
-          charset,
-          collate,
-          comment,
-          ifNotExists,
-        } = CreateTableSchema.parse(params);
-
-        if (!isValidId(name)) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError("Invalid table name", "VALIDATION_ERROR", ErrorCategory.VALIDATION)
-          );
-        }
-
-        if (ifNotExists) {
-          try {
-            const tableInfo = await adapter.describeTable(name);
-            if (tableInfo.columns && tableInfo.columns.length > 0) {
-              return withTokenEstimate({
-                success: true,
-                data: {
-                  skipped: true,
-                  tableName: name,
-                  reason: "Table already exists",
-                },
-              });
-            }
-          } catch (e: unknown) {
-            if (typeof e === "object" && e !== null && "code" in e && e.code === "TABLE_NOT_FOUND") {
-              // Gracefully handle table not found when using IF NOT EXISTS
-            } else {
-              throw e;
-            }
-          }
-        }
-
-        const escapeSqlStr = (s: string): string =>
-          s.replace(/\\/g, "\\\\").replace(/'/g, "''");
-
-        const columnDefs = (columns ?? []).map((col) => {
-          if (!isValidId(col.name)) {
-            throw new MySQLMcpError(`Invalid column name: ${col.name}`, "VALIDATION_ERROR", ErrorCategory.VALIDATION);
-          }
-          let def = `\`${col.name.replace(/`/g, "``")}\` ${col.type}`;
-
-          if (!col.nullable) {
-            def += " NOT NULL";
-          }
-          if (col.autoIncrement) {
-            def += " AUTO_INCREMENT";
-          }
-          if (col.default !== undefined) {
-            let defaultVal = col.default as string | number | boolean | null;
-            if (typeof defaultVal === "boolean") {
-              defaultVal = defaultVal ? 1 : 0;
-            }
-            const defaultValue = String(defaultVal).toUpperCase().trim();
-            const sqlFunctions = [
-              "CURRENT_TIMESTAMP",
-              "CURRENT_DATE",
-              "CURRENT_TIME",
-              "NOW()",
-              "UUID()",
-              "NULL",
-            ];
-            const isSqlFunction =
-              sqlFunctions.includes(defaultValue) ||
-              /^[A-Z_]+\([0-9]*\)$/.test(defaultValue);
-
-            if (isSqlFunction || typeof defaultVal === "number") {
-              def += ` DEFAULT ${String(defaultVal)}`;
-            } else {
-              def += ` DEFAULT '${escapeSqlStr(String(defaultVal))}'`;
-            }
-          }
-          if (col.unique) {
-            def += " UNIQUE";
-          }
-          if (col.comment) {
-            def += ` COMMENT '${escapeSqlStr(col.comment)}'`;
-          }
-
-          return def;
-        });
-
-        const pkCols = (columns ?? [])
-          .filter((c) => c.primaryKey)
-          .map((c) => `\`${c.name.replace(/`/g, "``")}\``);
-        if (pkCols.length > 0) {
-          columnDefs.push(`PRIMARY KEY (${pkCols.join(", ")})`);
-        }
-
-        const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : "";
-        const tableName = escapeId(name);
-        let sql = `CREATE TABLE ${ifNotExistsClause}${tableName} (\n  ${columnDefs.join(",\n  ")}\n)`;
-        sql += ` ENGINE=${engine}`;
-        sql += ` DEFAULT CHARSET=${charset}`;
-        sql += ` COLLATE=${collate}`;
-
-        if (comment) {
-          sql += ` COMMENT='${escapeSqlStr(comment)}'`;
-        }
-
-        try {
-          await adapter.executeQuery(sql);
-        } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : String(err);
-          if (message.includes("already exists")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Table '${name}' already exists`, "TABLE_EXISTS", ErrorCategory.RESOURCE)
-            );
-          }
-          return formatHandlerErrorResponse(err);
-        }
-
-        adapter.clearSchemaCache();
-        return withTokenEstimate({ success: true, data: { tableName: name } });
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeCreateTable(adapter, params),
   };
 }
 

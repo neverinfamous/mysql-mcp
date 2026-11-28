@@ -298,6 +298,124 @@ export function createSpatialTransformTool(
   };
 }
 
+async function isValidSrid(
+  adapter: MySQLAdapter,
+  sridNum: number,
+): Promise<boolean> {
+  if (sridNum === 0 || sridNum === 4326) return true;
+  const check = await adapter.executeReadQuery(
+    "WITH cte AS (SELECT 1 FROM INFORMATION_SCHEMA.ST_SPATIAL_REFERENCE_SYSTEMS WHERE SRS_ID = ?) SELECT * FROM cte",
+    [sridNum],
+  );
+  return (check.rows?.length ?? 0) > 0;
+}
+
+function extractEmbeddedSrid(geoJson: string): number | undefined {
+  try {
+    const parsed: unknown = JSON.parse(geoJson);
+    const crs =
+      typeof parsed === "object" && parsed !== null && "crs" in parsed
+        ? parsed.crs
+        : undefined;
+    const properties =
+      typeof crs === "object" && crs !== null && "properties" in crs
+        ? crs.properties
+        : undefined;
+    const crsName =
+      typeof properties === "object" && properties !== null && "name" in properties
+        ? properties.name
+        : undefined;
+    const match = typeof crsName === "string" ? /EPSG:{1,2}(\d+)/i.exec(crsName) : null;
+    if (match?.[1]) {
+      return parseInt(match[1], 10);
+    }
+  } catch {
+    // Ignore JSON parse errors here, let MySQL handle invalid JSON
+  }
+  return undefined;
+}
+
+async function convertWktToGeoJson(
+  adapter: MySQLAdapter,
+  geometry: string,
+  srid: number,
+): Promise<unknown> {
+  if (!(await isValidSrid(adapter, srid))) {
+    throw new ValidationError(
+      `Validation error: Invalid srid: ${srid} is not a known spatial reference system in the database.`,
+    );
+  }
+  const axisClause = srid !== 0 ? ", 'axis-order=long-lat'" : "";
+  const result = await adapter.executeReadQuery(
+    `WITH cte AS (SELECT ST_AsGeoJSON(ST_GeomFromText(?, ${String(srid)}${axisClause}), 5) as geoJson) SELECT * FROM cte`,
+    [geometry],
+  );
+  const row = result.rows?.[0];
+  return withTokenEstimate({
+    success: true,
+    data: {
+      wkt: truncateWktPrecision(geometry),
+      geoJson: parseGeoJsonResult(row?.["geoJson"]),
+      conversion: "WKT to GeoJSON",
+    },
+  });
+}
+
+async function convertGeoJsonToWkt(
+  adapter: MySQLAdapter,
+  geoJson: string,
+  srid: number,
+): Promise<unknown> {
+  const embeddedSrid = extractEmbeddedSrid(geoJson);
+  if (embeddedSrid !== undefined && !(await isValidSrid(adapter, embeddedSrid))) {
+    throw new ValidationError(
+      `Validation error: Invalid embedded CRS SRID: ${embeddedSrid} is not a known spatial reference system in the database.`,
+    );
+  }
+  const targetSrid = embeddedSrid ?? srid;
+  if (!(await isValidSrid(adapter, targetSrid))) {
+    throw new ValidationError(
+      `Validation error: Invalid srid: ${targetSrid} is not a known spatial reference system in the database.`,
+    );
+  }
+  const axisClause = targetSrid !== 0 ? ", 'axis-order=long-lat'" : "";
+  const result = await adapter.executeReadQuery(
+    `WITH cte AS (SELECT ST_AsText(ST_GeomFromGeoJSON(?, 2, ${String(targetSrid)})${axisClause}) as wkt) SELECT * FROM cte`,
+    [geoJson],
+  );
+  const row = result.rows?.[0];
+  const parsedGeoJson: unknown = JSON.parse(geoJson);
+  return withTokenEstimate({
+    success: true,
+    data: {
+      wkt: truncateWktPrecision(row?.["wkt"]),
+      geoJson:
+        typeof parsedGeoJson === "object" && parsedGeoJson !== null
+          ? (parsedGeoJson as Record<string, unknown>)
+          : {},
+      conversion: "GeoJSON to WKT",
+    },
+  });
+}
+
+async function handleSpatialGeoJSON(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { geometry, geoJson, srid } = GeoJSONSchema.parse(params);
+    if (geometry) {
+      return await convertWktToGeoJson(adapter, geometry, srid);
+    }
+    if (geoJson) {
+      return await convertGeoJsonToWkt(adapter, geoJson, srid);
+    }
+    throw new Error("Unreachable");
+  } catch (error) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 /**
  * Convert between WKT and GeoJSON
  */
@@ -313,98 +431,7 @@ export function createSpatialGeoJSONTool(
     outputSchema: SpatialGeoJSONOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { geometry, geoJson, srid } = GeoJSONSchema.parse(params);
-
-        const validateSrid = async (sridNum: number): Promise<boolean> => {
-          if (sridNum === 0 || sridNum === 4326) return true;
-          const check = await adapter.executeReadQuery(
-            "WITH cte AS (SELECT 1 FROM INFORMATION_SCHEMA.ST_SPATIAL_REFERENCE_SYSTEMS WHERE SRS_ID = ?) SELECT * FROM cte",
-            [sridNum]
-          );
-          return (check.rows?.length ?? 0) > 0;
-        };
-
-        if (geometry) {
-          if (!(await validateSrid(srid))) {
-            throw new ValidationError(`Validation error: Invalid srid: ${srid} is not a known spatial reference system in the database.`);
-          }
-
-          const isGeographic = srid !== 0;
-          const axisClause = isGeographic ? ", 'axis-order=long-lat'" : "";
-
-          // Convert WKT to GeoJSON
-          const result = await adapter.executeReadQuery(
-            `WITH cte AS (SELECT ST_AsGeoJSON(ST_GeomFromText(?, ${String(srid)}${axisClause}), 5) as geoJson) SELECT * FROM cte`,
-            [geometry],
-          );
-
-          const row = result.rows?.[0];
-          return withTokenEstimate({
-            success: true,
-            data: {
-              wkt: truncateWktPrecision(geometry),
-              geoJson: parseGeoJsonResult(row?.["geoJson"]),
-              conversion: "WKT to GeoJSON",
-            },
-          });
-        } else if (geoJson) {
-          // Check for embedded CRS in geoJson to prevent connection drops
-          let embeddedSrid: number | undefined;
-          try {
-            const parsed: unknown = JSON.parse(geoJson);
-            const crs =
-              typeof parsed === "object" && parsed !== null && "crs" in parsed
-                ? parsed.crs
-                : undefined;
-            const properties =
-              typeof crs === "object" && crs !== null && "properties" in crs
-                ? crs.properties
-                : undefined;
-            const crsName =
-              typeof properties === "object" && properties !== null && "name" in properties
-                ? properties.name
-                : undefined;
-            const match = typeof crsName === "string" ? /EPSG:{1,2}(\d+)/i.exec(crsName) : null;
-            if (match?.[1]) {
-              embeddedSrid = parseInt(match[1], 10);
-            }
-          } catch {
-            // Ignore JSON parse errors here, let MySQL handle invalid JSON
-          }
-          if (embeddedSrid !== undefined) {
-             if (!(await validateSrid(embeddedSrid))) {
-                 throw new ValidationError(`Validation error: Invalid embedded CRS SRID: ${embeddedSrid} is not a known spatial reference system in the database.`);
-             }
-          }
-
-          // Convert GeoJSON to WKT
-          const targetSrid = embeddedSrid ?? srid;
-          if (!(await validateSrid(targetSrid))) {
-              throw new ValidationError(`Validation error: Invalid srid: ${targetSrid} is not a known spatial reference system in the database.`);
-          }
-          const axisClause = targetSrid !== 0 ? ", 'axis-order=long-lat'" : "";
-          const result = await adapter.executeReadQuery(
-            `WITH cte AS (SELECT ST_AsText(ST_GeomFromGeoJSON(?, 2, ${String(targetSrid)})${axisClause}) as wkt) SELECT * FROM cte`,
-            [geoJson],
-          );
-
-          const row = result.rows?.[0];
-          return withTokenEstimate({
-            success: true,
-            data: {
-              wkt: truncateWktPrecision(row?.["wkt"]),
-              geoJson: typeof JSON.parse(geoJson) === "object" && JSON.parse(geoJson) !== null ? (JSON.parse(geoJson) as Record<string, unknown>) : {},
-              conversion: "GeoJSON to WKT",
-            },
-          });
-        }
-        
-        throw new Error("Unreachable");
-      } catch (error) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleSpatialGeoJSON(adapter, params),
   };
 }

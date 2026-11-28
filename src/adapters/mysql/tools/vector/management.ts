@@ -222,6 +222,75 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
   };
 }
 
+function toNumericValue(val: unknown): number {
+  return Number(typeof val === "number" || typeof val === "string" ? val : 0);
+}
+
+async function handleVectorStats(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const validated = VectorStatsSchema.parse(params);
+    const table = sanitizeIdentifier(validated.table);
+    const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
+    const column = sanitizeIdentifier(targetColumn);
+
+    await ensureVectorSupport(adapter);
+
+    const query = `(
+      SELECT 
+        COUNT(*) as total_rows,
+        COUNT(\`${column}\`) as non_null_count,
+        COUNT(*) - COUNT(\`${column}\`) as null_count,
+        MIN(VECTOR_DIM(\`${column}\`)) as min_dimensions,
+        MAX(VECTOR_DIM(\`${column}\`)) as max_dimensions
+      FROM ${escapeQualifiedTable(table)}
+    )`;
+
+    const result = await adapter.executeQuery(query);
+    const firstRow = result.rows?.[0];
+    if (firstRow === undefined || firstRow === null) {
+      return withTokenEstimate({
+        success: true,
+        data: { table, column, totalRows: 0, stats: null },
+      });
+    }
+
+    const totalRows = toNumericValue(firstRow["total_rows"]);
+    const nonNullCount = toNumericValue(firstRow["non_null_count"]);
+    if (totalRows === 0 || nonNullCount === 0) {
+      return withTokenEstimate({
+        success: true,
+        data: { table, column: targetColumn, totalRows, stats: null },
+      });
+    }
+
+    const minDim = toNumericValue(firstRow["min_dimensions"]);
+    const maxDim = toNumericValue(firstRow["max_dimensions"]);
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        table,
+        column: targetColumn,
+        totalRows,
+        stats: {
+          nonNullCount,
+          nullCount: toNumericValue(firstRow["null_count"]),
+          dimensions: {
+            consistent: minDim === maxDim,
+            min: minDim,
+            max: maxDim,
+          },
+        },
+      },
+    });
+  } catch (e) {
+    return formatHandlerErrorResponse(e);
+  }
+}
+
 export function createVectorStatsTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_vector_stats",
@@ -232,94 +301,7 @@ export function createVectorStatsTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: VectorStatsOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const validated = VectorStatsSchema.parse(params);
-
-        const table = sanitizeIdentifier(validated.table);
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        const column = sanitizeIdentifier(targetColumn);
-
-        // Table existence pre-check is handled inside resolveVectorColumn
-
-        await ensureVectorSupport(adapter);
-
-
-        const query = `(
-          SELECT 
-            COUNT(*) as total_rows,
-            COUNT(\`${column}\`) as non_null_count,
-            COUNT(*) - COUNT(\`${column}\`) as null_count,
-            MIN(VECTOR_DIM(\`${column}\`)) as min_dimensions,
-            MAX(VECTOR_DIM(\`${column}\`)) as max_dimensions
-          FROM ${escapeQualifiedTable(table)}
-        )`;
-
-        const result = await adapter.executeQuery(query);
-        
-        if (!result.rows || result.rows.length === 0) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              table,
-              column,
-              totalRows: 0,
-              stats: null
-            }
-          });
-        }
-
-        const firstRow = result.rows[0];
-        if (firstRow === undefined || firstRow === null) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              table,
-              column,
-              totalRows: 0,
-              stats: null
-            }
-          });
-        }
-        const r = firstRow;
-        const totalRows = Number(typeof r['total_rows'] === "number" || typeof r['total_rows'] === "string" ? r['total_rows'] : 0);
-        const nonNullCount = Number(typeof r['non_null_count'] === "number" || typeof r['non_null_count'] === "string" ? r['non_null_count'] : 0);
-
-        if (totalRows === 0 || nonNullCount === 0) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              table,
-              column: targetColumn,
-              totalRows,
-              stats: null
-            }
-          });
-        }
-
-        const minDim = Number(typeof r['min_dimensions'] === "number" || typeof r['min_dimensions'] === "string" ? r['min_dimensions'] : 0);
-        const maxDim = Number(typeof r['max_dimensions'] === "number" || typeof r['max_dimensions'] === "string" ? r['max_dimensions'] : 0);
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            table,
-            column: targetColumn,
-            totalRows,
-            stats: {
-              nonNullCount: Number(typeof r['non_null_count'] === "number" || typeof r['non_null_count'] === "string" ? r['non_null_count'] : 0),
-              nullCount: Number(typeof r['null_count'] === "number" || typeof r['null_count'] === "string" ? r['null_count'] : 0),
-              dimensions: {
-                consistent: minDim === maxDim,
-                min: minDim,
-                max: maxDim
-              }
-            }
-          }
-        });
-      } catch (e) {
-        return formatHandlerErrorResponse(e);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleVectorStats(adapter, params),
   };
 }

@@ -187,6 +187,268 @@ export const UserRolesSchema = UserRolesSchemaBase.refine(
   return { ...val, user, host };
 });
 
+async function executeRoleAssign(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { role, roleHost, user, host, withAdminOption } =
+      RoleAssignSchema.parse(params);
+
+    validateMySQLUserHost(role, "role");
+    validateMySQLUserHost(roleHost, "host");
+    validateMySQLUserHost(user, "user");
+    validateMySQLUserHost(host, "host");
+
+    const checkResult = await adapter.executeQuery(
+      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
+      [role, roleHost],
+    );
+    if (!checkResult.rows || checkResult.rows.length === 0) {
+      const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Role '${roleStr}' does not exist`,
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+
+    const userCheck = await adapter.executeQuery(
+      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
+      [user, host],
+    );
+    if (!userCheck.rows || userCheck.rows.length === 0) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `User '${user}' at host '${host}' does not exist`,
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+
+    let sql = `GRANT '${role}'@'${roleHost}' TO '${user}'@'${host}'`;
+    if (withAdminOption) sql += " WITH ADMIN OPTION";
+    await adapter.rawQuery(sql);
+    await adapter.rawQuery(
+      `SET DEFAULT ROLE '${role}'@'${roleHost}' TO '${user}'@'${host}'`,
+    );
+    const response = { success: true, data: { role, user, host } };
+    const tokenEstimate = Math.ceil(
+      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+    );
+    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+  } catch (error: unknown) {
+    if (error instanceof ZodError) {
+      return formatHandlerErrorResponse(error);
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("GRANT would create a loop")) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          "Cannot assign a role to itself. The GRANT would create a loop.",
+          "VALIDATION_ERROR",
+          ErrorCategory.VALIDATION,
+        ),
+      );
+    }
+    if (message.includes("Unknown authorization ID")) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          "User does not exist",
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+    return formatHandlerErrorResponse(error);
+  }
+}
+
+async function revokeRoleFromUser(
+  adapter: MySQLAdapter,
+  role: string,
+  roleHost: string,
+  user: string,
+  host: string,
+): Promise<unknown> {
+  validateMySQLUserHost(user, "user");
+  validateMySQLUserHost(host, "host");
+
+  const userCheck = await adapter.executeQuery(
+    `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
+    [user, host],
+  );
+  if (!userCheck.rows || userCheck.rows.length === 0) {
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        `User '${user}' at host '${host}' does not exist`,
+        "OBJECT_NOT_FOUND",
+        ErrorCategory.RESOURCE,
+      ),
+    );
+  }
+
+  const assignCheck = await adapter.executeQuery(
+    `(SELECT 1 FROM mysql.role_edges WHERE FROM_USER = ? AND FROM_HOST = ? AND TO_USER = ? AND TO_HOST = ?)`,
+    [role, roleHost, user, host],
+  );
+  if (!assignCheck.rows || assignCheck.rows.length === 0) {
+    const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        `Role '${roleStr}' is not assigned to user '${user}'`,
+        "OBJECT_NOT_FOUND",
+        ErrorCategory.RESOURCE,
+      ),
+    );
+  }
+
+  await adapter.rawQuery(
+    `REVOKE '${role}'@'${roleHost}' FROM '${user}'@'${host}'`,
+  );
+  const response = { success: true, data: { role, user, host } };
+  const tokenEstimate = Math.ceil(
+    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+  );
+  return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+}
+
+async function revokePrivilegesFromRole(
+  adapter: MySQLAdapter,
+  role: string,
+  roleHost: string,
+  privileges: string[],
+  database: string,
+  table: string,
+): Promise<unknown> {
+  for (const priv of privileges) {
+    validateMySQLPrivilege(priv);
+  }
+
+  if (database !== "*") validateIdentifier(database, "database");
+  if (table !== "*") validateIdentifier(table, "table");
+
+  const db = database === "*" ? "*" : `\`${database}\``;
+  const tbl = table === "*" ? "*" : `\`${table}\``;
+  const onClause = database === "*" && table !== "*" ? tbl : `${db}.${tbl}`;
+
+  await adapter.rawQuery(
+    `REVOKE ${privileges.join(", ")} ON ${onClause} FROM '${role}'@'${roleHost}'`,
+  );
+  const response = {
+    success: true,
+    data: { role, privileges, database, table },
+  };
+  const tokenEstimate = Math.ceil(
+    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+  );
+  return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+}
+
+async function executeRoleRevoke(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { role, roleHost, user, host, privileges, database, table } =
+      RoleRevokeSchema.parse(params);
+
+    validateMySQLUserHost(role, "role");
+    validateMySQLUserHost(roleHost, "host");
+
+    const checkResult = await adapter.executeQuery(
+      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
+      [role, roleHost],
+    );
+    if (!checkResult.rows || checkResult.rows.length === 0) {
+      const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Role '${roleStr}' does not exist`,
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+
+    if (user) {
+      return await revokeRoleFromUser(adapter, role, roleHost, user, host);
+    }
+    if (privileges.length > 0) {
+      return await revokePrivilegesFromRole(
+        adapter,
+        role,
+        roleHost,
+        privileges,
+        database,
+        table,
+      );
+    }
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        "Must provide 'user' to revoke role from user, or 'privileges' to revoke privileges from role",
+        "VALIDATION_ERROR",
+        ErrorCategory.VALIDATION,
+      ),
+    );
+  } catch (error: unknown) {
+    if (error instanceof ZodError) {
+      return formatHandlerErrorResponse(error);
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("Unknown authorization ID")) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          "User does not exist",
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+    if (message.includes("There is no such grant")) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          "No such grant exists to revoke",
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+    return formatHandlerErrorResponse(error);
+  }
+}
+
+async function executeUserRoles(adapter: MySQLAdapter, params: unknown): Promise<unknown> {
+  try {
+    const { user, host } = UserRolesSchema.parse(params);
+    validateMySQLUserHost(user, "user");
+    validateMySQLUserHost(host, "host");
+
+    const userCheck = await adapter.executeQuery(
+      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
+      [user, host],
+    );
+    if (!userCheck.rows || userCheck.rows.length === 0) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(`User '${user}' at host '${host}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE),
+      );
+    }
+
+    const result = await adapter.executeQuery(
+      `(SELECT FROM_USER as roleName, FROM_HOST as roleHost, WITH_ADMIN_OPTION as admin FROM mysql.role_edges WHERE TO_USER=? AND TO_HOST=?)`,
+      [user, host],
+    );
+    const response = { success: true, data: { user, host, roles: result.rows ?? [] } };
+    const tokenEstimate = Math.ceil(Buffer.byteLength(JSON.stringify(response), "utf8") / 4);
+    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 export function getRoleAssignTools(adapter: MySQLAdapter): ToolDefinition[] {
   return [
     {
@@ -198,67 +460,8 @@ export function getRoleAssignTools(adapter: MySQLAdapter): ToolDefinition[] {
       outputSchema: RoleAssignOutputSchema,
       requiredScopes: ["admin"],
       annotations: WRITE,
-      handler: async (params: unknown, _context: RequestContext) => {
-        try {
-          const { role, roleHost, user, host, withAdminOption } =
-            RoleAssignSchema.parse(params);
-
-          validateMySQLUserHost(role, "role");
-          validateMySQLUserHost(roleHost, "host");
-          validateMySQLUserHost(user, "user");
-          validateMySQLUserHost(host, "host");
-
-          const checkResult = await adapter.executeQuery(
-            `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
-            [role, roleHost],
-          );
-          if (!checkResult.rows || checkResult.rows.length === 0) {
-            const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Role '${roleStr}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-
-          const userCheck = await adapter.executeQuery(
-            `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
-            [user, host],
-          );
-          if (!userCheck.rows || userCheck.rows.length === 0) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`User '${user}' at host '${host}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-
-          let sql = `GRANT '${role}'@'${roleHost}' TO '${user}'@'${host}'`;
-          if (withAdminOption) sql += " WITH ADMIN OPTION";
-          await adapter.rawQuery(sql);
-          await adapter.rawQuery(
-            `SET DEFAULT ROLE '${role}'@'${roleHost}' TO '${user}'@'${host}'`,
-          );
-          const data = { role, user, host };
-          const response = { success: true, data };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-          );
-          return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-        } catch (error: unknown) {
-          if (error instanceof ZodError) {
-            return formatHandlerErrorResponse(error);
-          }
-          const message = error instanceof Error ? error.message : String(error);
-          if (message.includes("GRANT would create a loop")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError("Cannot assign a role to itself. The GRANT would create a loop.", "VALIDATION_ERROR", ErrorCategory.VALIDATION)
-            );
-          }
-          if (message.includes("Unknown authorization ID")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError("User does not exist", "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-          return formatHandlerErrorResponse(error);
-        }
-      },
+      handler: async (params: unknown, _context: RequestContext) =>
+        executeRoleAssign(adapter, params),
     },
     {
       name: "mysql_role_revoke",
@@ -269,121 +472,8 @@ export function getRoleAssignTools(adapter: MySQLAdapter): ToolDefinition[] {
       outputSchema: RoleRevokeOutputSchema,
       requiredScopes: ["admin"],
       annotations: WRITE,
-      handler: async (params: unknown, _context: RequestContext) => {
-        try {
-          const { role, roleHost, user, host, privileges, database, table } =
-            RoleRevokeSchema.parse(params);
-
-          validateMySQLUserHost(role, "role");
-          validateMySQLUserHost(roleHost, "host");
-
-          const checkResult = await adapter.executeQuery(
-            `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
-            [role, roleHost],
-          );
-          if (!checkResult.rows || checkResult.rows.length === 0) {
-            const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Role '${roleStr}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-
-          if (user) {
-            validateMySQLUserHost(user, "user");
-            validateMySQLUserHost(host, "host");
-
-            const userCheck = await adapter.executeQuery(
-              `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
-              [user, host],
-            );
-            if (!userCheck.rows || userCheck.rows.length === 0) {
-              return formatHandlerErrorResponse(
-                new MySQLMcpError(`User '${user}' at host '${host}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-              );
-            }
-
-            const assignCheck = await adapter.executeQuery(
-              `(SELECT 1 FROM mysql.role_edges WHERE FROM_USER = ? AND FROM_HOST = ? AND TO_USER = ? AND TO_HOST = ?)`,
-              [role, roleHost, user, host],
-            );
-            if (!assignCheck.rows || assignCheck.rows.length === 0) {
-              const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
-              return formatHandlerErrorResponse(
-                new MySQLMcpError(
-                  `Role '${roleStr}' is not assigned to user '${user}'`,
-                  "OBJECT_NOT_FOUND",
-                  ErrorCategory.RESOURCE
-                )
-              );
-            }
-
-            await adapter.rawQuery(`REVOKE '${role}'@'${roleHost}' FROM '${user}'@'${host}'`);
-            const data = { role, user, host };
-            const response = { success: true, data };
-            const tokenEstimate = Math.ceil(
-              Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-            );
-            return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-          } else if (privileges.length > 0) {
-            for (const priv of privileges) {
-              validateMySQLPrivilege(priv);
-            }
-
-            const targetDb = database;
-            const targetTable = table;
-
-            if (targetDb !== "*") validateIdentifier(targetDb, "database");
-            if (targetTable !== "*") validateIdentifier(targetTable, "table");
-
-            const db = targetDb === "*" ? "*" : `\`${targetDb}\``;
-            const tbl = targetTable === "*" ? "*" : `\`${targetTable}\``;
-
-            let onClause = `${db}.${tbl}`;
-            if (targetDb === "*" && targetTable !== "*") {
-              onClause = tbl;
-            }
-
-            await adapter.rawQuery(
-              `REVOKE ${privileges.join(", ")} ON ${onClause} FROM '${role}'@'${roleHost}'`,
-            );
-            const data = {
-              role,
-              privileges,
-              database: targetDb,
-              table: targetTable,
-            };
-            const response = { success: true, data };
-            const tokenEstimate = Math.ceil(
-              Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-            );
-            return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-          } else {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(
-                "Must provide 'user' to revoke role from user, or 'privileges' to revoke privileges from role",
-                "VALIDATION_ERROR",
-                ErrorCategory.VALIDATION
-              )
-            );
-          }
-        } catch (error: unknown) {
-          if (error instanceof ZodError) {
-            return formatHandlerErrorResponse(error);
-          }
-          const message = error instanceof Error ? error.message : String(error);
-          if (message.includes("Unknown authorization ID")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError("User does not exist", "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-          if (message.includes("There is no such grant")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError("No such grant exists to revoke", "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-          return formatHandlerErrorResponse(error);
-        }
-      },
+      handler: async (params: unknown, _context: RequestContext) =>
+        executeRoleRevoke(adapter, params),
     },
     {
       name: "mysql_user_roles",
@@ -394,38 +484,8 @@ export function getRoleAssignTools(adapter: MySQLAdapter): ToolDefinition[] {
       outputSchema: UserRolesOutputSchema,
       requiredScopes: ["read"],
       annotations: READ_ONLY,
-      handler: async (params: unknown, _context: RequestContext) => {
-        try {
-          const { user, host } = UserRolesSchema.parse(params);
-
-          validateMySQLUserHost(user, "user");
-          validateMySQLUserHost(host, "host");
-
-          const userCheck = await adapter.executeQuery(
-            `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
-            [user, host],
-          );
-          if (!userCheck.rows || userCheck.rows.length === 0) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`User '${user}' at host '${host}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-
-          const result = await adapter.executeQuery(
-            `(SELECT FROM_USER as roleName, FROM_HOST as roleHost, WITH_ADMIN_OPTION as admin
-                       FROM mysql.role_edges WHERE TO_USER=? AND TO_HOST=?)`,
-            [user, host],
-          );
-          const data = { user, host, roles: result.rows ?? [] };
-          const response = { success: true, data };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-          );
-          return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-        } catch (error: unknown) {
-          return formatHandlerErrorResponse(error);
-        }
-      },
+      handler: async (params: unknown, _context: RequestContext) =>
+        executeUserRoles(adapter, params),
     },
   ];
 }

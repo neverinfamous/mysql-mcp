@@ -42,6 +42,94 @@ export const RoleCreateSchema = RoleCreateSchemaBase.refine(
   return { ...val, rawName, name, roleHost };
 });
 
+function extractRoleNameFromParams(params: unknown): string {
+  if (params === null || typeof params !== "object") return "unknown";
+  const record = params as Record<string, unknown>;
+  for (const key of ["name", "role", "roleName"]) {
+    if (typeof record[key] === "string") return record[key];
+  }
+  return "unknown";
+}
+
+async function executeRoleCreate(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { rawName, name, roleHost, ifNotExists } =
+      RoleCreateSchema.parse(params);
+    validateMySQLUserHost(name, "role");
+    validateMySQLUserHost(roleHost, "host");
+
+    if (ifNotExists) {
+      const checkResult = await adapter.executeQuery(
+        `SELECT account_locked, password_expired, authentication_string FROM mysql.user WHERE User = ? AND Host = ? FOR UPDATE`,
+        [name, roleHost],
+      );
+
+      if (checkResult.rows && checkResult.rows.length > 0) {
+        const row = checkResult.rows[0];
+        if (!row) {
+          throw new Error("Unexpected empty row data");
+        }
+        const isRole =
+          row["account_locked"] === "Y" &&
+          row["password_expired"] === "Y" &&
+          (row["authentication_string"] === "" ||
+            row["authentication_string"] === null);
+
+        if (isRole) {
+          const response = {
+            success: true,
+            data: {
+              skipped: true,
+              roleName: rawName,
+              reason: "Role already exists",
+            },
+          };
+          const tokenEstimate = Math.ceil(
+            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+          );
+          return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+        }
+        return formatHandlerErrorResponse(
+          new MySQLMcpError(
+            `Cannot create role '${rawName}': A normal user with this name already exists`,
+            "OBJECT_ALREADY_EXISTS",
+            ErrorCategory.RESOURCE,
+          ),
+        );
+      }
+    }
+
+    const clause = ifNotExists ? "IF NOT EXISTS " : "";
+    await adapter.executeQuery(
+      `CREATE ROLE ${clause}'${name}'@'${roleHost}'`,
+    );
+    const response = { success: true, data: { roleName: rawName } };
+    const tokenEstimate = Math.ceil(
+      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+    );
+    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+  } catch (error: unknown) {
+    if (error instanceof ZodError) {
+      return formatHandlerErrorResponse(error);
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("Operation CREATE ROLE failed")) {
+      const roleName = extractRoleNameFromParams(params);
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Role '${roleName}' already exists`,
+          "OBJECT_ALREADY_EXISTS",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 export function getRoleCreateTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_role_create",
@@ -52,89 +140,7 @@ export function getRoleCreateTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: RoleCreateOutputSchema,
     requiredScopes: ["admin"],
     annotations: WRITE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { rawName, name, roleHost, ifNotExists } = RoleCreateSchema.parse(params);
-        validateMySQLUserHost(name, "role");
-        validateMySQLUserHost(roleHost, "host");
-
-        if (ifNotExists) {
-          const checkResult = await adapter.executeQuery(
-            `SELECT account_locked, password_expired, authentication_string FROM mysql.user WHERE User = ? AND Host = ? FOR UPDATE`,
-            [name, roleHost],
-          );
-          
-          if (checkResult.rows && checkResult.rows.length > 0) {
-            // Need to handle Record<string, unknown> safely
-            const row = checkResult.rows[0];
-            if (!row) {
-              throw new Error("Unexpected empty row data");
-            }
-            const isRole = row['account_locked'] === 'Y' && 
-                           row['password_expired'] === 'Y' && 
-                           (row['authentication_string'] === '' || row['authentication_string'] === null);
-
-            if (isRole) {
-              const data = {
-                skipped: true,
-                roleName: rawName,
-                reason: "Role already exists",
-              };
-              const response = { success: true, data };
-              const tokenEstimate = Math.ceil(
-                Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-              );
-              return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-            } else {
-              return formatHandlerErrorResponse(
-                new MySQLMcpError(`Cannot create role '${rawName}': A normal user with this name already exists`, "OBJECT_ALREADY_EXISTS", ErrorCategory.RESOURCE)
-              );
-            }
-          }
-        }
-
-        const clause = ifNotExists ? "IF NOT EXISTS " : "";
-        await adapter.executeQuery(`CREATE ROLE ${clause}'${name}'@'${roleHost}'`);
-        const data = { roleName: rawName };
-        const response = { success: true, data };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-      } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error);
-        }
-        const message = error instanceof Error ? error.message : String(error);
-        if (message.includes("Operation CREATE ROLE failed")) {
-          const pName =
-            params !== null &&
-            typeof params === "object" &&
-            "name" in params &&
-            typeof params.name === "string"
-              ? params.name
-              : undefined;
-          const pRole =
-            params !== null &&
-            typeof params === "object" &&
-            "role" in params &&
-            typeof params.role === "string"
-              ? params.role
-              : undefined;
-          const pRoleName =
-            params !== null &&
-            typeof params === "object" &&
-            "roleName" in params &&
-            typeof params.roleName === "string"
-              ? params.roleName
-              : undefined;
-          const roleName = pName ?? pRole ?? pRoleName ?? "unknown";
-          return formatHandlerErrorResponse(
-            new MySQLMcpError(`Role '${roleName}' already exists`, "OBJECT_ALREADY_EXISTS", ErrorCategory.RESOURCE)
-          );
-        }
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeRoleCreate(adapter, params),
   };
 }

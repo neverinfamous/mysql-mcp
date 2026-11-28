@@ -21,6 +21,113 @@ import {
   heuristicColumnRecommendations,
 } from "./helpers.js";
 
+function buildIndexRecommendationResponse(
+  table: string | undefined,
+  indexesByTable: Map<
+    string,
+    { name: string; columns: string[]; unique: boolean; type: string }[]
+  >,
+  findings: IndexFinding[],
+): unknown {
+  const existingIndexes = table
+    ? Array.from(indexesByTable.values())
+        .flat()
+        .map((i) => ({
+          name: i.name,
+          columns: i.columns,
+          unique: i.unique,
+          type: i.type,
+        }))
+    : [];
+
+  const legacyRecommendations: { column: string; reason: string }[] = [];
+  for (const f of findings) {
+    if (f.column != null && f.type === "heuristic") {
+      legacyRecommendations.push({ column: f.column, reason: f.rationale });
+    }
+  }
+
+  const response = {
+    success: true,
+    data: {
+      table,
+      existingIndexes,
+      findings,
+      summary: {
+        redundant: findings.filter((f) => f.type === "redundant").length,
+        missingFk: findings.filter((f) => f.type === "missing_fk_index").length,
+        unindexedLarge: findings.filter(
+          (f) => f.type === "unindexed_large_table",
+        ).length,
+        composite: findings.filter((f) => f.type === "composite").length,
+        heuristic: findings.filter((f) => f.type === "heuristic").length,
+        total: findings.length,
+      },
+      recommendations: legacyRecommendations,
+    },
+  };
+  const tokenEstimate = Math.ceil(
+    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+  );
+  return { ...response, metrics: { tokenEstimate } };
+}
+
+async function executeIndexRecommendation(
+  adapter: MySQLAdapter,
+  params: unknown,
+  context: RequestContext,
+): Promise<unknown> {
+  try {
+    const { table, queries, includeRedundant, includeUnindexed } =
+      IndexRecommendationSchema.parse(params);
+
+    if (table) {
+      try {
+        await validateTable(adapter, table);
+      } catch (err: unknown) {
+        return formatHandlerErrorResponse(err);
+      }
+    }
+
+    const indexesByTable = await getAllUserIndexes(adapter, table);
+    const findings: IndexFinding[] = [];
+
+    if (includeRedundant !== false) {
+      findings.push(...detectRedundantIndexes(indexesByTable));
+    }
+    findings.push(
+      ...(await detectMissingFkIndexes(adapter, indexesByTable, table)),
+    );
+    if (includeUnindexed !== false) {
+      findings.push(
+        ...(await detectUnindexedTables(adapter, indexesByTable, table)),
+      );
+    }
+
+    if (queries && queries.length > 0) {
+      findings.push(
+        ...(await analyzeQueriesWithExplain(
+          adapter,
+          queries,
+          context.progressToken,
+        )),
+      );
+    } else {
+      findings.push(
+        ...(await heuristicColumnRecommendations(
+          adapter,
+          indexesByTable,
+          table,
+        )),
+      );
+    }
+
+    return buildIndexRecommendationResponse(table, indexesByTable, findings);
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
+
 export function createIndexRecommendationTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -34,96 +141,7 @@ export function createIndexRecommendationTool(
     outputSchema: IndexRecommendationOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, queries, includeRedundant, includeUnindexed } =
-          IndexRecommendationSchema.parse(params);
-
-        if (table) {
-          // P154: Validate table exists before proceeding
-          try {
-            await validateTable(adapter, table);
-          } catch (err: unknown) {
-            return formatHandlerErrorResponse(err);
-          }
-        }
-
-        const indexesByTable = await getAllUserIndexes(adapter, table);
-        const findings: IndexFinding[] = [];
-
-        // Run Check 1: Redundant Indexes
-        if (includeRedundant !== false) {
-          findings.push(...detectRedundantIndexes(indexesByTable));
-        }
-
-        // Run Check 2: Missing FKs
-        findings.push(...(await detectMissingFkIndexes(adapter, indexesByTable, table)));
-
-        // Run Check 3: Unindexed large tables
-        if (includeUnindexed !== false) {
-          findings.push(...(await detectUnindexedTables(adapter, indexesByTable, table)));
-        }
-
-        // Run Check 4: Query Analysis via EXPLAIN
-        if (queries && queries.length > 0) {
-          findings.push(...(await analyzeQueriesWithExplain(adapter, queries, _context.progressToken)));
-        } else {
-          // Fallback Check 5: Heuristic column names (only if no queries provided)
-          findings.push(
-            ...(await heuristicColumnRecommendations(
-              adapter,
-              indexesByTable,
-              table,
-            )),
-          );
-        }
-
-        // Build flat existing indexes array
-        const existingIndexes = table ? Array.from(indexesByTable.values())
-          .flat()
-          .map((i) => ({
-            name: i.name,
-            columns: i.columns,
-            unique: i.unique,
-            type: i.type,
-          })) : [];
-
-        // Build legacy recommendations array for backwards compatibility
-        const legacyRecommendations: { column: string; reason: string }[] = [];
-        for (const f of findings) {
-          if (f.column != null && f.type === "heuristic") {
-            legacyRecommendations.push({
-              column: f.column,
-              reason: f.rationale,
-            });
-          }
-        }
-
-        const response = {
-          success: true,
-          data: {
-            table,
-            existingIndexes,
-            findings,
-            summary: {
-              redundant: findings.filter((f) => f.type === "redundant").length,
-              missingFk: findings.filter((f) => f.type === "missing_fk_index").length,
-              unindexedLarge: findings.filter((f) => f.type === "unindexed_large_table").length,
-              composite: findings.filter((f) => f.type === "composite").length,
-              heuristic: findings.filter((f) => f.type === "heuristic").length,
-              total: findings.length,
-            },
-            recommendations: legacyRecommendations,
-          },
-        };
-
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: async (params: unknown, context: RequestContext) =>
+      executeIndexRecommendation(adapter, params, context),
   };
 }

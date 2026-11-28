@@ -74,145 +74,165 @@ function analyzeQueryHeuristics(query: string): string[] {
   return suggestions;
 }
 
+const QueryRewriteSchemaBase = z
+  .object({
+    query: z
+      .string()
+      .optional()
+      .describe("SQL query to analyze for optimization"),
+    sql: z.string().optional().describe("Alias for query"),
+    queries: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Anti-Hallucination Hint: Do NOT pass an array of queries. This tool expects a single query string in the `query` field.",
+      ),
+    table: z
+      .string()
+      .optional()
+      .describe(
+        "Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query.",
+      ),
+    tableName: z
+      .string()
+      .optional()
+      .describe(
+        "Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query.",
+      ),
+    schema: z
+      .string()
+      .optional()
+      .describe(
+        "Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database.",
+      ),
+    database: z
+      .string()
+      .optional()
+      .describe(
+        "Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database.",
+      ),
+    db: z
+      .string()
+      .optional()
+      .describe(
+        "Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database.",
+      ),
+  })
+  .strict();
+
+const QueryRewriteSchema = z
+  .preprocess(
+    (data: unknown) => {
+      const processed = preprocessQueryOnlyParams(data);
+      if (typeof processed !== "object" || processed === null) return processed;
+      const record = processed as Record<string, unknown>;
+      return { ...record, table: record["table"] ?? record["tableName"] };
+    },
+    z
+      .object({
+        query: z.string().optional(),
+        sql: z.string().optional(),
+        queries: z.array(z.string()).optional(),
+        table: z.string().optional(),
+        tableName: z.string().optional(),
+        schema: z.string().optional(),
+        database: z.string().optional(),
+        db: z.string().optional(),
+      })
+      .refine((data) => !data.schema && !data.database && !data.db, {
+        message:
+          "Anti-Hallucination Hint: mysql_query_rewrite executes against the current database. It does NOT accept a schema, database, or db string.",
+      })
+      .refine((data) => !data.queries, {
+        message:
+          "Anti-Hallucination Hint: mysql_query_rewrite expects a single query string in the `query` field. It does NOT accept an array of queries.",
+      }),
+  )
+  .transform((data) => ({
+    query: data.query ?? data.sql ?? "",
+    table: data.table,
+  }))
+  .refine((data) => !data.table, {
+    message:
+      "Anti-Hallucination Hint: mysql_query_rewrite expects a query, not a table name.",
+  })
+  .refine((data) => data.query !== "", {
+    message: "query (or sql alias) is required",
+  })
+  .refine(
+    (data) =>
+      /^\s*(SELECT|WITH|UPDATE|DELETE|INSERT|REPLACE)\b/i.test(data.query),
+    {
+      message:
+        "Anti-Hallucination Hint: Query rewrite only supports DML queries (SELECT, WITH, UPDATE, DELETE, INSERT, REPLACE).",
+    },
+  );
+
+async function executeQueryRewrite(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { query } = QueryRewriteSchema.parse(params);
+    const suggestions = analyzeQueryHeuristics(query);
+
+    let explainResult: unknown = null;
+    const cleanQuery = query.replace(
+      /^\s*EXPLAIN\s+(?:FORMAT=JSON\s+)?/i,
+      "",
+    );
+    try {
+      const result = await adapter.executeReadQuery(
+        `EXPLAIN FORMAT=JSON ${cleanQuery}`,
+      );
+      const explainStr = result.rows?.[0]?.["EXPLAIN"];
+      if (typeof explainStr === "string") {
+        explainResult = JSON.parse(explainStr);
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (errMsg.includes("--super-read-only")) {
+        suggestions.push(
+          "EXPLAIN for DML queries (UPDATE/DELETE/INSERT) is blocked by super_read_only. Query analysis is limited to heuristic suggestions.",
+        );
+      } else {
+        throw err;
+      }
+    }
+
+    const response: Record<string, unknown> = {
+      success: true,
+      data: {
+        originalQuery: query,
+        rewrittenQuery: query,
+        suggestions,
+        explainPlan: explainResult,
+      },
+    };
+    const tokenEstimate = Math.ceil(
+      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+    );
+    return { ...response, metrics: { tokenEstimate } };
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
+
 /**
  * Analyze a SQL query and suggest optimizations alongside its JSON EXPLAIN plan.
  */
 export function createQueryRewriteTool(adapter: MySQLAdapter): ToolDefinition {
-  const schemaBase = z
-    .object({
-      query: z.string().optional().describe("SQL query to analyze for optimization"),
-      sql: z.string().optional().describe("Alias for query"),
-      queries: z
-        .array(z.string())
-        .optional()
-        .describe(
-          "Anti-Hallucination Hint: Do NOT pass an array of queries. This tool expects a single query string in the `query` field.",
-        ),
-      table: z
-        .string()
-        .optional()
-        .describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
-      tableName: z
-        .string()
-        .optional()
-        .describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
-      schema: z
-        .string()
-        .optional()
-        .describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
-      database: z
-        .string()
-        .optional()
-        .describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
-      db: z
-        .string()
-        .optional()
-        .describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
-    })
-    .strict();
-
-  const schema = z
-    .preprocess(
-      (data: unknown) => {
-        const processed = preprocessQueryOnlyParams(data);
-        if (typeof processed !== "object" || processed === null) return processed;
-        const record = processed as Record<string, unknown>;
-        return { ...record, table: record["table"] ?? record["tableName"] };
-      },
-      z
-        .object({
-          query: z.string().optional(),
-          sql: z.string().optional(),
-          queries: z.array(z.string()).optional(),
-          table: z.string().optional(),
-          tableName: z.string().optional(),
-          schema: z.string().optional(),
-          database: z.string().optional(),
-          db: z.string().optional(),
-        })
-        .refine((data) => !data.schema && !data.database && !data.db, {
-          message:
-            "Anti-Hallucination Hint: mysql_query_rewrite executes against the current database. It does NOT accept a schema, database, or db string.",
-        })
-        .refine((data) => !data.queries, {
-          message:
-            "Anti-Hallucination Hint: mysql_query_rewrite expects a single query string in the `query` field. It does NOT accept an array of queries.",
-        }),
-    )
-    .transform((data) => ({
-      query: data.query ?? data.sql ?? "",
-      table: data.table,
-    }))
-    .refine((data) => !data.table, {
-      message:
-        "Anti-Hallucination Hint: mysql_query_rewrite expects a query, not a table name.",
-    })
-    .refine((data) => data.query !== "", {
-      message: "query (or sql alias) is required",
-    })
-    .refine(
-      (data) => /^\s*(SELECT|WITH|UPDATE|DELETE|INSERT|REPLACE)\b/i.test(data.query),
-      {
-        message:
-          "Anti-Hallucination Hint: Query rewrite only supports DML queries (SELECT, WITH, UPDATE, DELETE, INSERT, REPLACE).",
-      },
-    );
-
   return {
     name: "mysql_query_rewrite",
     title: "MySQL Query Rewrite",
     description: "Analyze a query and suggest optimizations.",
     group: "optimization",
-    inputSchema: schemaBase,
+    inputSchema: QueryRewriteSchemaBase,
     outputSchema: QueryRewriteOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { query } = schema.parse(params);
-        const suggestions = analyzeQueryHeuristics(query);
-
-        let explainResult: unknown = null;
-        const cleanQuery = query.replace(
-          /^\s*EXPLAIN\s+(?:FORMAT=JSON\s+)?/i,
-          "",
-        );
-        try {
-          const result = await adapter.executeReadQuery(
-            `EXPLAIN FORMAT=JSON ${cleanQuery}`,
-          );
-          const explainStr = result.rows?.[0]?.["EXPLAIN"];
-          if (typeof explainStr === "string") {
-            explainResult = JSON.parse(explainStr);
-          }
-        } catch (err: unknown) {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          if (errMsg.includes("--super-read-only")) {
-            suggestions.push(
-              "EXPLAIN for DML queries (UPDATE/DELETE/INSERT) is blocked by super_read_only. Query analysis is limited to heuristic suggestions.",
-            );
-          } else {
-            throw err;
-          }
-        }
-
-        const response: Record<string, unknown> = {
-          success: true,
-          data: {
-            originalQuery: query,
-            rewrittenQuery: query,
-            suggestions,
-            explainPlan: explainResult,
-          },
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeQueryRewrite(adapter, params),
   };
 }
 

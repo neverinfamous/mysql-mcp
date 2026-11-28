@@ -36,6 +36,169 @@ interface ConnectionConcentration {
   percent: number;
 }
 
+const SYSTEM_USERS = new Set([
+  "system user",
+  "event_scheduler",
+  "unauthenticated user",
+]);
+
+function collectConcentrations(
+  counts: Record<string, number>,
+  totalConnections: number,
+  warningPercent: number,
+  dimension: "user" | "host",
+  label: "User" | "Host",
+  concentrations: ConnectionConcentration[],
+  warnings: string[],
+): void {
+  for (const [value, count] of Object.entries(counts)) {
+    const percent =
+      totalConnections > 0
+        ? Math.round((count / totalConnections) * 100 * 10) / 10
+        : 0;
+    if (percent >= warningPercent) {
+      concentrations.push({ dimension, value, count, percent });
+      warnings.push(
+        `${label} '${value}' holds ${String(percent)}% of connections (${String(count)}/${String(totalConnections)})`,
+      );
+    }
+  }
+}
+
+function evaluateIdleAndPressure(
+  userProcesses: Record<string, unknown>[],
+  totalConnections: number,
+  usagePercent: number,
+  concentrationCount: number,
+  idleSeconds: number,
+  windowMinutes: number,
+  warnings: string[],
+): ReturnType<typeof riskFromScore> {
+  const idleRows = userProcesses.filter(
+    (r) => toStr(r["COMMAND"]) === "Sleep",
+  );
+  if (idleRows.length > 0) {
+    const longIdle = idleRows.filter((r) => toNum(r["TIME"]) > idleSeconds);
+    if (longIdle.length > 0) {
+      warnings.push(
+        `${String(longIdle.length)} connection(s) sleeping for >${String(windowMinutes)} minutes — these hold resources unnecessarily`,
+      );
+    }
+    if (idleRows.length >= 50 && idleRows.length / totalConnections > 0.5) {
+      warnings.push(
+        `${String(idleRows.length)} total sleeping connections — consider lowering wait_timeout`,
+      );
+    }
+  }
+
+  if (usagePercent >= 90) {
+    warnings.push(
+      `Critical connection pressure: ${String(usagePercent)}% of max_connections in use`,
+    );
+  } else if (usagePercent >= 80) {
+    warnings.push(
+      `High connection pressure: ${String(usagePercent)}% of max_connections in use`,
+    );
+  }
+
+  let riskScore = 0;
+  if (usagePercent >= 90) riskScore += 40;
+  else if (usagePercent >= 80) riskScore += 25;
+  else if (usagePercent >= 70) riskScore += 10;
+
+  if (concentrationCount >= 2) riskScore += 30;
+  else if (concentrationCount >= 1) riskScore += 15;
+
+  if (idleRows.length >= 50) riskScore += 25;
+  else if (idleRows.length >= 20) riskScore += 10;
+
+  return riskFromScore(riskScore);
+}
+
+async function executeDetectConnectionSpike(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { warningPercent, windowMinutes } =
+      DetectConnectionSpikeSchema.parse(params);
+    const idleSeconds = windowMinutes * 60;
+
+    const [processlistResult, maxResult] = await Promise.all([
+      adapter.executeQuery(`
+        SELECT ID, USER, HOST, DB, COMMAND, TIME, STATE
+        FROM information_schema.PROCESSLIST
+      `),
+      adapter.executeQuery(`SHOW GLOBAL VARIABLES LIKE 'max_connections'`),
+    ]);
+
+    const userProcesses = (processlistResult.rows ?? []).filter(
+      (r) => !SYSTEM_USERS.has(toStr(r["USER"])),
+    );
+    const totalConnections = userProcesses.length;
+    const maxConnections = toNum(maxResult.rows?.[0]?.["Value"]);
+    const usagePercent =
+      maxConnections > 0
+        ? Math.round((totalConnections / maxConnections) * 100 * 10) / 10
+        : 0;
+
+    const commandCounts: Record<string, number> = {};
+    const userCounts: Record<string, number> = {};
+    const hostCounts: Record<string, number> = {};
+
+    for (const p of userProcesses) {
+      const cmd = toStr(p["COMMAND"], "Unknown");
+      const user = toStr(p["USER"], "Unknown");
+      const host = toStr(p["HOST"], "Unknown").split(":")[0] ?? "Unknown";
+      commandCounts[cmd] = (commandCounts[cmd] ?? 0) + 1;
+      userCounts[user] = (userCounts[user] ?? 0) + 1;
+      hostCounts[host] = (hostCounts[host] ?? 0) + 1;
+    }
+
+    const byState = Object.entries(commandCounts)
+      .map(([state, count]) => ({ state, count }))
+      .sort((a, b) => b.count - a.count);
+
+    const concentrations: ConnectionConcentration[] = [];
+    const warnings: string[] = [];
+    collectConcentrations(
+      userCounts, totalConnections, warningPercent, "user", "User", concentrations, warnings,
+    );
+    collectConcentrations(
+      hostCounts, totalConnections, warningPercent, "host", "Host", concentrations, warnings,
+    );
+
+    const riskLevel = evaluateIdleAndPressure(
+      userProcesses, totalConnections, usagePercent, concentrations.length, idleSeconds, windowMinutes, warnings,
+    );
+    const summary =
+      warnings.length === 0
+        ? `No connection anomalies detected (${String(totalConnections)}/${String(maxConnections)} connections, ${String(usagePercent)}% usage)`
+        : `${String(warnings.length)} warning(s) detected: ${String(totalConnections)}/${String(maxConnections)} connections (${String(usagePercent)}% usage)`;
+
+    const response = {
+      success: true,
+      data: {
+        totalConnections,
+        maxConnections,
+        usagePercent,
+        byState,
+        concentrations,
+        warnings,
+        riskLevel,
+        summary,
+      },
+    };
+    const tokenEstimate = Math.ceil(
+      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+    );
+    return { ...response, metrics: { tokenEstimate } };
+  } catch (error: unknown) {
+    if (error instanceof ZodError) return formatHandlerErrorResponse(error);
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 export function createDetectConnectionSpikeTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -49,176 +212,7 @@ export function createDetectConnectionSpikeTool(
     group: "performance",
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = DetectConnectionSpikeSchema.parse(params);
-
-        const warningPercent = parsed.warningPercent;
-        const windowMinutes = parsed.windowMinutes;
-
-        const idleSeconds = windowMinutes * 60;
-
-        // Gather connection data in parallel
-        const [processlistResult, maxResult] = await Promise.all([
-          adapter.executeQuery(`
-            SELECT ID, USER, HOST, DB, COMMAND, TIME, STATE
-            FROM information_schema.PROCESSLIST
-          `),
-          adapter.executeQuery(`SHOW GLOBAL VARIABLES LIKE 'max_connections'`),
-        ]);
-
-        const processes = processlistResult.rows ?? [];
-
-        // Filter out the system daemon threads (e.g., event_scheduler)
-        const systemUsers = new Set(["system user", "event_scheduler", "unauthenticated user"]);
-        const userProcesses = processes.filter(
-          (r) => !systemUsers.has(toStr(r["USER"])),
-        );
-
-        const totalConnections = userProcesses.length;
-        const maxConnections = toNum(maxResult.rows?.[0]?.["Value"]);
-        const usagePercent =
-          maxConnections > 0
-            ? Math.round((totalConnections / maxConnections) * 100 * 10) / 10
-            : 0;
-
-        const concentrations: ConnectionConcentration[] = [];
-        const warnings: string[] = [];
-
-        // Aggregate by state/command
-        const commandCounts: Record<string, number> = {};
-        const userCounts: Record<string, number> = {};
-        const hostCounts: Record<string, number> = {};
-
-        for (const p of userProcesses) {
-          const cmd = toStr(p["COMMAND"], "Unknown");
-          const user = toStr(p["USER"], "Unknown");
-          const hostRaw = toStr(p["HOST"], "Unknown");
-          const host = hostRaw.split(":")[0] ?? "Unknown"; // strip port
-
-          commandCounts[cmd] = (commandCounts[cmd] ?? 0) + 1;
-          userCounts[user] = (userCounts[user] ?? 0) + 1;
-          hostCounts[host] = (hostCounts[host] ?? 0) + 1;
-        }
-
-        const byState = Object.entries(commandCounts).map(([state, count]) => ({
-          state,
-          count,
-        }));
-        byState.sort((a, b) => b.count - a.count);
-
-        // Check user concentration
-        for (const [user, count] of Object.entries(userCounts)) {
-          const percent =
-            totalConnections > 0
-              ? Math.round((count / totalConnections) * 100 * 10) / 10
-              : 0;
-          if (percent >= warningPercent) {
-            concentrations.push({
-              dimension: "user",
-              value: user,
-              count,
-              percent,
-            });
-            warnings.push(
-              `User '${user}' holds ${String(percent)}% of connections (${String(count)}/${String(totalConnections)})`,
-            );
-          }
-        }
-
-        // Check host concentration
-        for (const [host, count] of Object.entries(hostCounts)) {
-          const percent =
-            totalConnections > 0
-              ? Math.round((count / totalConnections) * 100 * 10) / 10
-              : 0;
-          if (percent >= warningPercent) {
-            concentrations.push({
-              dimension: "host",
-              value: host,
-              count,
-              percent,
-            });
-            warnings.push(
-              `Host '${host}' holds ${String(percent)}% of connections (${String(count)}/${String(totalConnections)})`,
-            );
-          }
-        }
-
-        // Check idle (Sleep) connection buildup
-        const idleRows = userProcesses.filter(
-          (r) => toStr(r["COMMAND"]) === "Sleep",
-        );
-        if (idleRows.length > 0) {
-          const longIdle = idleRows.filter(
-            (r) => toNum(r["TIME"]) > idleSeconds,
-          );
-          if (longIdle.length > 0) {
-            warnings.push(
-              `${String(longIdle.length)} connection(s) sleeping for >${String(windowMinutes)} minutes — these hold resources unnecessarily`,
-            );
-          }
-          if (
-            idleRows.length >= 50 &&
-            idleRows.length / totalConnections > 0.5
-          ) {
-            warnings.push(
-              `${String(idleRows.length)} total sleeping connections — consider lowering wait_timeout`,
-            );
-          }
-        }
-
-        // Check overall pressure
-        if (usagePercent >= 90) {
-          warnings.push(
-            `Critical connection pressure: ${String(usagePercent)}% of max_connections in use`,
-          );
-        } else if (usagePercent >= 80) {
-          warnings.push(
-            `High connection pressure: ${String(usagePercent)}% of max_connections in use`,
-          );
-        }
-
-        // Calculate risk level
-        let riskScore = 0;
-        if (usagePercent >= 90) riskScore += 40;
-        else if (usagePercent >= 80) riskScore += 25;
-        else if (usagePercent >= 70) riskScore += 10;
-
-        if (concentrations.length >= 2) riskScore += 30;
-        else if (concentrations.length >= 1) riskScore += 15;
-
-        if (idleRows.length >= 50) riskScore += 25;
-        else if (idleRows.length >= 20) riskScore += 10;
-
-        const riskLevel = riskFromScore(riskScore);
-
-        const summary =
-          warnings.length === 0
-            ? `No connection anomalies detected (${String(totalConnections)}/${String(maxConnections)} connections, ${String(usagePercent)}% usage)`
-            : `${String(warnings.length)} warning(s) detected: ${String(totalConnections)}/${String(maxConnections)} connections (${String(usagePercent)}% usage)`;
-
-        const response = {
-          success: true,
-          data: {
-            totalConnections,
-            maxConnections,
-            usagePercent,
-            byState,
-            concentrations,
-            warnings,
-            riskLevel,
-            summary,
-          },
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
-      } catch (error: unknown) {
-        if (error instanceof ZodError) return formatHandlerErrorResponse(error);
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeDetectConnectionSpike(adapter, params),
   };
 }

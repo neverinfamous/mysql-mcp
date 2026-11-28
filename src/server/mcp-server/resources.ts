@@ -192,6 +192,68 @@ function formatGroupToolsForHelp(
   });
 }
 
+function buildHelpGroupResponse(
+  server: McpServer,
+  uri: URL,
+  variables: Variables,
+): {
+  contents: { uri: string; mimeType: string; text: string }[];
+  ttlMs: number;
+  cacheScope: "public";
+} {
+  const group = variables["group"] as string;
+  const content = HELP_CONTENT.get(group);
+
+  if (!content) {
+    throw new Error(`Help group '${group}' not found`);
+  }
+
+  metrics.recordResourceRead(`mysql://help/${group}`);
+
+  const allTools = Array.from(server.getAdapters().values()).flatMap(
+    (adapter) => adapter.getToolDefinitions(),
+  );
+  const toolFilter = server.getToolFilter();
+  const codemodeEnabled = getEnabledGroups(toolFilter.enabledTools).has(
+    "codemode",
+  );
+  const formattedTools = formatGroupToolsForHelp(
+    group,
+    allTools,
+    codemodeEnabled,
+  );
+
+  const payload = {
+    group,
+    description: GROUP_DESCRIPTIONS[group] ?? `Documentation for ${group}`,
+    toolCount: formattedTools.length,
+    tools: formattedTools,
+    helpContent: content,
+  };
+
+  const payloadString = JSON.stringify(payload);
+  const tokenEstimate = Math.ceil(payloadString.length / 4);
+
+  return {
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: "application/json",
+        text: JSON.stringify(
+          {
+            ...payload,
+            _meta: { tokenEstimate },
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+    ttlMs: 3600000,
+    cacheScope: "public" as const,
+  };
+}
+
 /**
  * Register mysql://help resources for on-demand reference documentation.
  */
@@ -228,59 +290,8 @@ export function registerHelpResources(
       description: "Specific documentation for a tool group",
       mimeType: "application/json",
     },
-    (uri: URL, variables: Variables) => {
-      const group = variables["group"] as string;
-      const content = HELP_CONTENT.get(group);
-
-      if (!content) {
-        throw new Error(`Help group '${group}' not found`);
-      }
-
-      metrics.recordResourceRead(`mysql://help/${group}`);
-
-      const allTools = Array.from(server.getAdapters().values()).flatMap(
-        (adapter) => adapter.getToolDefinitions(),
-      );
-      const toolFilter = server.getToolFilter();
-      const codemodeEnabled = getEnabledGroups(toolFilter.enabledTools).has(
-        "codemode",
-      );
-      const formattedTools = formatGroupToolsForHelp(
-        group,
-        allTools,
-        codemodeEnabled,
-      );
-
-      const payload = {
-        group,
-        description: GROUP_DESCRIPTIONS[group] ?? `Documentation for ${group}`,
-        toolCount: formattedTools.length,
-        tools: formattedTools,
-        helpContent: content,
-      };
-
-      const payloadString = JSON.stringify(payload);
-      const tokenEstimate = Math.ceil(payloadString.length / 4);
-
-      return {
-        contents: [
-          {
-            uri: uri.href,
-            mimeType: "application/json",
-            text: JSON.stringify(
-              {
-                ...payload,
-                _meta: { tokenEstimate },
-              },
-              null,
-              2,
-            ),
-          },
-        ],
-        ttlMs: 3600000,
-        cacheScope: "public" as const,
-      };
-    },
+    (uri: URL, variables: Variables) =>
+      buildHelpGroupResponse(server, uri, variables),
   );
 
   logger.info("Help resources: mysql://help, mysql://help/{group}");

@@ -51,6 +51,155 @@ export function createGetIndexesTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
+function mapCreateIndexError(
+  err: unknown,
+  name: string,
+  table: string,
+): unknown {
+  const message = err instanceof Error ? err.message : String(err);
+  if (message.includes("Duplicate key name")) {
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(`Index '${name}' already exists on table '${table}'`, "INDEX_EXISTS", ErrorCategory.RESOURCE),
+    );
+  }
+  if (message.includes("Key column")) {
+    const colMatch = /Key column '([^']+)'/.exec(message);
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        colMatch ? `Column '${colMatch[1]}' does not exist in table '${table}'` : `Column does not exist in table '${table}'`,
+        "COLUMN_NOT_FOUND",
+        ErrorCategory.RESOURCE,
+      ),
+    );
+  }
+  if (message.includes("does not exist") || message.includes("doesn't exist")) {
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(`Table '${table}' does not exist`, "TABLE_NOT_FOUND", ErrorCategory.RESOURCE),
+    );
+  }
+  if (message.includes("without a key length")) {
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        `BLOB/TEXT column used in key specification without a key length. The mysql_create_index tool does not support prefix lengths for BTREE indexes on text columns. Suggestion: Use type: "FULLTEXT", or use mysql_execute_code to run a raw CREATE INDEX statement.`,
+        "PREFIX_LENGTH_REQUIRED",
+        ErrorCategory.VALIDATION,
+      ),
+    );
+  }
+  if (message.includes("is not BASE TABLE")) {
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        `Cannot create index on view '${table}'. Indexes can only be created on base tables.`,
+        "NOT_BASE_TABLE",
+        ErrorCategory.VALIDATION,
+      ),
+    );
+  }
+  if (message.includes("A SPATIAL index may only contain a geometrical type column")) {
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        `A SPATIAL index may only contain a geometrical type column.`,
+        "INVALID_INDEX_TYPE",
+        ErrorCategory.VALIDATION,
+      ),
+    );
+  }
+  if (message.includes("cannot be part of FULLTEXT index")) {
+    const colMatch = /Column '([^']+)' cannot be part of FULLTEXT index/.exec(message);
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        colMatch ? `Column '${colMatch[1]}' cannot be part of FULLTEXT index` : `Column cannot be part of FULLTEXT index`,
+        "INVALID_INDEX_TYPE",
+        ErrorCategory.VALIDATION,
+      ),
+    );
+  }
+  if (message.includes("Duplicate column name")) {
+    const colMatch = /Duplicate column name '([^']+)'/.exec(message);
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        colMatch ? `Duplicate column name '${colMatch[1]}'` : `Duplicate column name`,
+        "DUPLICATE_COLUMN",
+        ErrorCategory.VALIDATION,
+      ),
+    );
+  }
+  return formatHandlerErrorResponse(err);
+}
+
+async function executeCreateIndex(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { name, table, columns, unique, type, ifNotExists } =
+      CreateIndexSchema.parse(params);
+
+    if (!name || !VALID_INDEX_NAME_PATTERN.test(name)) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError("Invalid index name", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
+      );
+    }
+    if (!isValidId(table)) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError("Invalid table name", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
+      );
+    }
+    if (columns?.some((c) => !isValidId(c))) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError("Invalid column name", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
+      );
+    }
+    if (columns && columns.length > 16) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError("MySQL limits indexes to a maximum of 16 columns", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
+      );
+    }
+
+    const columnList = (columns ?? []).map((c) => `\`${c}\``).join(", ");
+    const tableName = escapeId(table);
+    const isPrefixType = type === "FULLTEXT" || type === "SPATIAL";
+    const prefixClause = isPrefixType ? `${type} ` : "";
+    const uniqueClause = !isPrefixType && unique ? "UNIQUE " : "";
+    const usingClause = type && !isPrefixType ? ` USING ${type}` : "";
+
+    if (ifNotExists) {
+      const existing = await adapter.getTableIndexes(table);
+      if (existing.some((idx) => idx.name === name)) {
+        return withTokenEstimate({
+          success: true,
+          data: { skipped: true, indexName: name, reason: "Index already exists" },
+        });
+      }
+    }
+
+    try {
+      await adapter.executeQuery(
+        `CREATE ${uniqueClause}${prefixClause}INDEX \`${name}\` ON ${tableName} (${columnList})${usingClause}`,
+      );
+    } catch (err: unknown) {
+      return mapCreateIndexError(err, name, table);
+    }
+
+    adapter.clearSchemaCache();
+
+    if (type === "HASH") {
+      return withTokenEstimate({
+        success: true,
+        data: {
+          indexName: name,
+          warning:
+            "HASH indexes are only supported by the MEMORY engine. InnoDB silently converts HASH to BTREE.",
+        },
+      });
+    }
+
+    return withTokenEstimate({ success: true, data: { indexName: name } });
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
+
 export function createCreateIndexTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_create_index",
@@ -62,148 +211,7 @@ export function createCreateIndexTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: CreateIndexOutputSchema,
     requiredScopes: ["write"],
     annotations: WRITE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { name, table, columns, unique, type, ifNotExists } =
-          CreateIndexSchema.parse(params);
-
-        if (!name || !VALID_INDEX_NAME_PATTERN.test(name)) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError("Invalid index name", "VALIDATION_ERROR", ErrorCategory.VALIDATION)
-          );
-        }
-        if (!isValidId(table)) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError("Invalid table name", "VALIDATION_ERROR", ErrorCategory.VALIDATION)
-          );
-        }
-        
-        if (columns?.some(c => !isValidId(c))) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError("Invalid column name", "VALIDATION_ERROR", ErrorCategory.VALIDATION)
-          );
-        }
-
-        if (columns && columns.length > 16) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError("MySQL limits indexes to a maximum of 16 columns", "VALIDATION_ERROR", ErrorCategory.VALIDATION)
-          );
-        }
-
-        const columnList = (columns ?? []).map((c) => `\`${c}\``).join(", ");
-        const tableName = escapeId(table);
-
-        const isPrefixType = type === "FULLTEXT" || type === "SPATIAL";
-        const prefixClause = isPrefixType ? `${type} ` : "";
-        const uniqueClause = !isPrefixType && unique ? "UNIQUE " : "";
-        const usingClause = type && !isPrefixType ? ` USING ${type}` : "";
-
-        if (ifNotExists) {
-          const existing = await adapter.getTableIndexes(table);
-          if (existing.some((idx) => idx.name === name)) {
-            return withTokenEstimate({
-              success: true,
-              data: {
-                skipped: true,
-                indexName: name,
-                reason: "Index already exists",
-              },
-            });
-          }
-        }
-
-        try {
-          await adapter.executeQuery(
-            `CREATE ${uniqueClause}${prefixClause}INDEX \`${name}\` ON ${tableName} (${columnList})${usingClause}`,
-          );
-        } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : String(err);
-          if (message.includes("Duplicate key name")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Index '${name}' already exists on table '${table}'`, "INDEX_EXISTS", ErrorCategory.RESOURCE)
-            );
-          }
-          if (message.includes("Key column")) {
-            const colMatch = /Key column '([^']+)'/.exec(message);
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(
-                colMatch ? `Column '${colMatch[1]}' does not exist in table '${table}'` : `Column does not exist in table '${table}'`,
-                "COLUMN_NOT_FOUND", ErrorCategory.RESOURCE
-              )
-            );
-          }
-          if (message.includes("does not exist") || message.includes("doesn't exist")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Table '${table}' does not exist`, "TABLE_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-          if (message.includes("without a key length")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(
-                `BLOB/TEXT column used in key specification without a key length. The mysql_create_index tool does not support prefix lengths for BTREE indexes on text columns. Suggestion: Use type: "FULLTEXT", or use mysql_execute_code to run a raw CREATE INDEX statement.`,
-                "PREFIX_LENGTH_REQUIRED",
-                ErrorCategory.VALIDATION
-              )
-            );
-          }
-          if (message.includes("is not BASE TABLE")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(
-                `Cannot create index on view '${table}'. Indexes can only be created on base tables.`,
-                "NOT_BASE_TABLE",
-                ErrorCategory.VALIDATION
-              )
-            );
-          }
-          if (message.includes("A SPATIAL index may only contain a geometrical type column")) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(
-                `A SPATIAL index may only contain a geometrical type column.`,
-                "INVALID_INDEX_TYPE",
-                ErrorCategory.VALIDATION
-              )
-            );
-          }
-          if (message.includes("cannot be part of FULLTEXT index")) {
-            const colMatch = /Column '([^']+)' cannot be part of FULLTEXT index/.exec(message);
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(
-                colMatch ? `Column '${colMatch[1]}' cannot be part of FULLTEXT index` : `Column cannot be part of FULLTEXT index`,
-                "INVALID_INDEX_TYPE",
-                ErrorCategory.VALIDATION
-              )
-            );
-          }
-          if (message.includes("Duplicate column name")) {
-            const colMatch = /Duplicate column name '([^']+)'/.exec(message);
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(
-                colMatch ? `Duplicate column name '${colMatch[1]}'` : `Duplicate column name`,
-                "DUPLICATE_COLUMN",
-                ErrorCategory.VALIDATION
-              )
-            );
-          }
-          return formatHandlerErrorResponse(err);
-        }
-
-        adapter.clearSchemaCache();
-
-        if (type === "HASH") {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              indexName: name,
-              warning:
-                "HASH indexes are only supported by the MEMORY engine. InnoDB silently converts HASH to BTREE.",
-            },
-          });
-        }
-
-        return withTokenEstimate({ success: true, data: { indexName: name } });
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeCreateIndex(adapter, params),
   };
 }

@@ -199,6 +199,81 @@ export function createCheckVersionTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
+async function executeConditionalUpdate(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { table, data, conditions, expectedVersion } =
+      ConditionalUpdateSchema.parse(params);
+    const columns = Object.keys(data);
+    if (columns.length === 0) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError("Update data cannot be empty", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
+      );
+    }
+    if (conditions.length === 0) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError("Conditions are required to identify the row", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
+      );
+    }
+
+    const { hasVersionColumn } = await validateVersionableTable(adapter, table, "execute conditional update");
+    if (!hasVersionColumn) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(`Table '${table}' does not appear to have versioning enabled (missing _version column)`, "INVALID_STATE", ErrorCategory.RESOURCE),
+      );
+    }
+
+    const safeTable = escapeVersioningId(table);
+    const setClauses = columns.map((c) => `\`${c.replace(/`/g, "")}\` = ?`).join(", ");
+    const { sql: whereSql, params: whereParams } = buildVersioningWhereClause(conditions);
+    const updateSql = `UPDATE ${safeTable} SET ${setClauses} WHERE (${whereSql}) AND _version = ?`;
+    const result = await adapter.executeWriteQuery(updateSql, [
+      ...Object.values(data),
+      ...whereParams,
+      expectedVersion,
+    ]);
+
+    if (result.rowsAffected === 0) {
+      const checkResult = await adapter.executeReadQuery(
+        `SELECT _version FROM ${safeTable} WHERE ${whereSql}`,
+        whereParams,
+      );
+      if (!checkResult.rows || checkResult.rows.length === 0) {
+        return formatHandlerErrorResponse(
+          new MySQLMcpError("Row not found matching the provided conditions", "ROW_NOT_FOUND", ErrorCategory.RESOURCE),
+        );
+      }
+      const currentVersionRaw = checkResult.rows[0]?.["_version"];
+      if (currentVersionRaw === undefined || currentVersionRaw === null) {
+        return formatHandlerErrorResponse(
+          new MySQLMcpError(`Table '${table}' does not appear to have versioning enabled (missing _version column)`, "INVALID_STATE", ErrorCategory.RESOURCE),
+        );
+      }
+      const currentVersion = Number(currentVersionRaw);
+      return formatHandlerErrorResponse(
+        new ConflictError(`Version conflict: expected version ${String(expectedVersion)} but row has version ${currentVersion}. Re-read the row and retry.`, {
+          conflictType: "version_mismatch",
+          suggestion: "Re-read the row to get the current version, then retry the update.",
+          expectedVersion,
+          currentVersion,
+        }),
+      );
+    }
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        rowsAffected: result.rowsAffected,
+        currentVersion: (expectedVersion ?? 0) + 1,
+      },
+    });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 /**
  * Conditionally update a row if the version matches.
  */
@@ -215,76 +290,7 @@ export function createConditionalUpdateTool(
     outputSchema: ConditionalUpdateOutputSchema,
     requiredScopes: ["write"],
     annotations: WRITE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, data, conditions, expectedVersion } =
-          ConditionalUpdateSchema.parse(params);
-        const columns = Object.keys(data);
-        if (columns.length === 0) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError("Update data cannot be empty", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
-          );
-        }
-        if (conditions.length === 0) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError("Conditions are required to identify the row", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
-          );
-        }
-
-        const { hasVersionColumn } = await validateVersionableTable(adapter, table, "execute conditional update");
-        if (!hasVersionColumn) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError(`Table '${table}' does not appear to have versioning enabled (missing _version column)`, "INVALID_STATE", ErrorCategory.RESOURCE),
-          );
-        }
-
-        const safeTable = escapeVersioningId(table);
-        const setClauses = columns.map((c) => `\`${c.replace(/`/g, "")}\` = ?`).join(", ");
-        const { sql: whereSql, params: whereParams } = buildVersioningWhereClause(conditions);
-        const updateSql = `UPDATE ${safeTable} SET ${setClauses} WHERE (${whereSql}) AND _version = ?`;
-        const result = await adapter.executeWriteQuery(updateSql, [
-          ...Object.values(data),
-          ...whereParams,
-          expectedVersion,
-        ]);
-
-        if (result.rowsAffected === 0) {
-          const checkResult = await adapter.executeReadQuery(
-            `SELECT _version FROM ${safeTable} WHERE ${whereSql}`,
-            whereParams,
-          );
-          if (!checkResult.rows || checkResult.rows.length === 0) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError("Row not found matching the provided conditions", "ROW_NOT_FOUND", ErrorCategory.RESOURCE),
-            );
-          }
-          const currentVersionRaw = checkResult.rows[0]?.["_version"];
-          if (currentVersionRaw === undefined || currentVersionRaw === null) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Table '${table}' does not appear to have versioning enabled (missing _version column)`, "INVALID_STATE", ErrorCategory.RESOURCE),
-            );
-          }
-          const currentVersion = Number(currentVersionRaw);
-          return formatHandlerErrorResponse(
-            new ConflictError(`Version conflict: expected version ${String(expectedVersion)} but row has version ${currentVersion}. Re-read the row and retry.`, {
-              conflictType: "version_mismatch",
-              suggestion: "Re-read the row to get the current version, then retry the update.",
-              expectedVersion,
-              currentVersion,
-            }),
-          );
-        }
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            rowsAffected: result.rowsAffected,
-            currentVersion: (expectedVersion ?? 0) + 1,
-          },
-        });
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeConditionalUpdate(adapter, params),
   };
 }

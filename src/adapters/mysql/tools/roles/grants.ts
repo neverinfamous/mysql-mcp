@@ -108,6 +108,98 @@ export const RoleGrantPrivilegeSchema = RoleGrantPrivilegeSchemaBase.refine(
     message: "Cannot specify a table without a specific database. MySQL does not support granting on a specific table across all databases (*.table). Use database: '*' and table: '*' for global privileges, or provide a specific database.",
   });
 
+async function executeRoleGrants(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { role, roleHost } = RoleGrantsSchema.parse(params);
+
+    validateMySQLUserHost(role, "role");
+    validateMySQLUserHost(roleHost, "host");
+
+    const checkResult = await adapter.executeQuery(
+      `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
+      [role, roleHost],
+    );
+    if (!checkResult.rows || checkResult.rows.length === 0) {
+      const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Role '${roleStr}' does not exist`,
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+
+    const result = await adapter.rawQuery(
+      `SHOW GRANTS FOR '${role}'@'${roleHost}'`,
+    );
+    const grants = (result.rows ?? []).map((r) => Object.values(r)[0]);
+    const response = { success: true, data: { role, grants, exists: true } };
+    const tokenEstimate = Math.ceil(
+      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+    );
+    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
+async function executeRoleGrant(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { role, roleHost, privileges, database, table } =
+      RoleGrantPrivilegeSchema.parse(params);
+
+    validateMySQLUserHost(role, "role");
+    validateMySQLUserHost(roleHost, "host");
+
+    for (const priv of privileges) {
+      validateMySQLPrivilege(priv);
+    }
+
+    const checkResult = await adapter.executeQuery(
+      `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
+      [role, roleHost],
+    );
+    if (!checkResult.rows || checkResult.rows.length === 0) {
+      const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Role '${roleStr}' does not exist`,
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+
+    if (database !== "*") validateIdentifier(database, "database");
+    if (table !== "*") validateIdentifier(table, "table");
+
+    const db = database === "*" ? "*" : `\`${database}\``;
+    const tbl = table === "*" ? "*" : `\`${table}\``;
+    const onClause = database === "*" && table !== "*" ? tbl : `${db}.${tbl}`;
+
+    await adapter.rawQuery(
+      `GRANT ${privileges.join(", ")} ON ${onClause} TO '${role}'@'${roleHost}'`,
+    );
+    const response = {
+      success: true,
+      data: { role, privileges, database, table },
+    };
+    const tokenEstimate = Math.ceil(
+      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+    );
+    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 export function getRoleGrantsTools(adapter: MySQLAdapter): ToolDefinition[] {
   return [
     {
@@ -119,36 +211,8 @@ export function getRoleGrantsTools(adapter: MySQLAdapter): ToolDefinition[] {
       outputSchema: RoleGrantsOutputSchema,
       requiredScopes: ["read"],
       annotations: READ_ONLY,
-      handler: async (params: unknown, _context: RequestContext) => {
-        try {
-          const { role, roleHost } = RoleGrantsSchema.parse(params);
-
-          validateMySQLUserHost(role, "role");
-          validateMySQLUserHost(roleHost, "host");
-
-          const checkResult = await adapter.executeQuery(
-            `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
-            [role, roleHost],
-          );
-          if (!checkResult.rows || checkResult.rows.length === 0) {
-            const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Role '${roleStr}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-
-          const result = await adapter.rawQuery(`SHOW GRANTS FOR '${role}'@'${roleHost}'`);
-          const grants = (result.rows ?? []).map((r) => Object.values(r)[0]);
-          const data = { role, grants, exists: true };
-          const response = { success: true, data };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-          );
-          return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-        } catch (error: unknown) {
-          return formatHandlerErrorResponse(error);
-        }
-      },
+      handler: async (params: unknown, _context: RequestContext) =>
+        executeRoleGrants(adapter, params),
     },
     {
       name: "mysql_role_grant",
@@ -159,61 +223,8 @@ export function getRoleGrantsTools(adapter: MySQLAdapter): ToolDefinition[] {
       outputSchema: RoleGrantPrivilegeOutputSchema,
       requiredScopes: ["admin"],
       annotations: WRITE,
-      handler: async (params: unknown, _context: RequestContext) => {
-        try {
-          const { role, roleHost, privileges, database, table } =
-            RoleGrantPrivilegeSchema.parse(params);
-
-          validateMySQLUserHost(role, "role");
-          validateMySQLUserHost(roleHost, "host");
-
-          for (const priv of privileges) {
-            validateMySQLPrivilege(priv);
-          }
-
-          const checkResult = await adapter.executeQuery(
-            `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
-            [role, roleHost],
-          );
-          if (!checkResult.rows || checkResult.rows.length === 0) {
-            const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Role '${roleStr}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-
-          const targetDb = database;
-          const targetTable = table;
-
-          if (targetDb !== "*") validateIdentifier(targetDb, "database");
-          if (targetTable !== "*") validateIdentifier(targetTable, "table");
-
-          const db = targetDb === "*" ? "*" : `\`${targetDb}\``;
-          const tbl = targetTable === "*" ? "*" : `\`${targetTable}\``;
-
-          let onClause = `${db}.${tbl}`;
-          if (targetDb === "*" && targetTable !== "*") {
-            onClause = tbl;
-          }
-
-          await adapter.rawQuery(
-            `GRANT ${privileges.join(", ")} ON ${onClause} TO '${role}'@'${roleHost}'`,
-          );
-          const data = {
-            role,
-            privileges,
-            database: targetDb,
-            table: targetTable,
-          };
-          const response = { success: true, data };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-          );
-          return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-        } catch (error: unknown) {
-          return formatHandlerErrorResponse(error);
-        }
-      },
+      handler: async (params: unknown, _context: RequestContext) =>
+        executeRoleGrant(adapter, params),
     },
   ];
 }

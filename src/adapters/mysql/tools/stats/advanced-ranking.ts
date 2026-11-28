@@ -32,6 +32,136 @@ import {
 // TOP N
 // =============================================================================
 
+async function resolveTopNColumnList(
+  adapter: MySQLAdapter,
+  database: string | undefined,
+  table: string,
+  selectColumns: string[] | undefined,
+): Promise<{ columnList: string; hint: string | undefined }> {
+  if (selectColumns && selectColumns.length > 0) {
+    return {
+      columnList: selectColumns.map((c) => `\`${c}\``).join(", "),
+      hint: undefined,
+    };
+  }
+  const colQuery = `
+    SELECT COLUMN_NAME, DATA_TYPE
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = ${database ? "?" : table.includes(".") ? "?" : "DATABASE()"} AND TABLE_NAME = ?
+    ORDER BY ORDINAL_POSITION
+  `;
+  const dbParam = database ? database : table.includes(".") ? table.split(".")[0] : null;
+  const tblParam = database ? table : table.includes(".") ? table.split(".")[1] : table;
+  const colResult = await adapter.executeQuery(
+    colQuery,
+    dbParam ? [dbParam, tblParam] : [tblParam],
+  );
+  const allCols = (colResult.rows ?? []).map((row) => ({
+    COLUMN_NAME: String(row["COLUMN_NAME"]),
+    DATA_TYPE: String(row["DATA_TYPE"]),
+  }));
+
+  const excluded: string[] = [];
+  const included: string[] = [];
+  for (const col of allCols) {
+    if (LONG_CONTENT_TYPES.has(col.DATA_TYPE.toLowerCase())) {
+      excluded.push(col.COLUMN_NAME);
+    } else {
+      included.push(col.COLUMN_NAME);
+    }
+  }
+
+  let hint: string | undefined;
+  if (excluded.length > 0 && included.length > 0) {
+    hint = `Auto-excluded long-content columns: ${excluded.join(", ")}. Use selectColumns to override.`;
+  } else if (excluded.length > 0 && included.length === 0) {
+    hint = `All columns are long-content. Could not auto-exclude.`;
+  }
+
+  const columnList =
+    included.length > 0 ? included.map((c) => `\`${c}\``).join(", ") : "*";
+  return { columnList, hint };
+}
+
+async function handleStatsTopN(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = StatsTopNSchema.parse(params);
+    const { database, table, column, n, direction, selectColumns, where } = parsed;
+    validateWhereClause(where);
+    const whereClause = where ? `WHERE (${where})` : "";
+
+    if (database && !/^[a-zA-Z0-9_]+$/.test(database)) {
+      return withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
+      });
+    }
+    if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
+      return withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
+      });
+    }
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
+      return withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name",
+      });
+    }
+    if (selectColumns && selectColumns.length > 0) {
+      for (const c of selectColumns) {
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(c)) {
+          return withTokenEstimate({
+            success: false,
+            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: `Invalid column name in selectColumns: ${c}`,
+          });
+        }
+      }
+    }
+
+    const fullTableName = database
+      ? `\`${database}\`.\`${table}\``
+      : table.includes(".")
+        ? table.split(".").map((p) => `\`${p}\``).join(".")
+        : `\`${table}\``;
+
+    const { columnList, hint } = await resolveTopNColumnList(
+      adapter,
+      database,
+      table,
+      selectColumns,
+    );
+
+    const sql = `
+      SELECT ${columnList}
+      FROM ${fullTableName}
+      ${whereClause}
+      ORDER BY \`${column}\` ${direction.toUpperCase()}
+      LIMIT ${String(n)}
+    `;
+
+    const result = await adapter.executeQuery(sql);
+    const rows = result.rows ?? [];
+    const data: Record<string, unknown> = {
+      column,
+      direction,
+      count: rows.length,
+    };
+    if (rows.length > 0) {
+      data["rows"] = rows;
+    }
+    if (hint) {
+      data["hint"] = hint;
+    }
+    return withTokenEstimate({ success: true, data });
+  } catch (error) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 export function createStatsTopNTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_stats_top_n",
@@ -43,120 +173,8 @@ export function createStatsTopNTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: TopNOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = StatsTopNSchema.parse(params);
-
-        const { database, table, column, n, direction, selectColumns, where } = parsed;
-        validateWhereClause(where);
-        const whereClause = where ? `WHERE (${where})` : "";
-
-        if (database && !/^[a-zA-Z0-9_]+$/.test(database)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
-          });
-        }
-        if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
-          });
-        }
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name",
-          });
-        }
-        if (selectColumns && selectColumns.length > 0) {
-          for (const c of selectColumns) {
-            if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(c)) {
-              return withTokenEstimate({
-                success: false,
-                code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: `Invalid column name in selectColumns: ${c}`,
-              });
-            }
-          }
-        }
-        
-        const fullTableName = database ? `\`${database}\`.\`${table}\`` : (table.includes('.') ? table.split('.').map(p => `\`${p}\``).join('.') : `\`${table}\``);
-
-        let columnList: string;
-        let hint: string | undefined;
-
-        if (selectColumns && selectColumns.length > 0) {
-          // User-specified columns
-          columnList = selectColumns.map((c) => `\`${c}\``).join(", ");
-        } else {
-          // Auto-exclude long content columns
-          const colQuery = `
-            SELECT COLUMN_NAME, DATA_TYPE
-            FROM information_schema.COLUMNS
-            WHERE TABLE_SCHEMA = ${database ? '?' : (table.includes('.') ? '?' : 'DATABASE()')} AND TABLE_NAME = ?
-            ORDER BY ORDINAL_POSITION
-          `;
-          const dbParam = database ? database : (table.includes('.') ? table.split('.')[0] : null);
-          const tblParam = database ? table : (table.includes('.') ? table.split('.')[1] : table);
-          const colResult = await adapter.executeQuery(colQuery, dbParam ? [dbParam, tblParam] : [tblParam]);
-          const allCols = (colResult.rows ?? []).map((row) => ({
-            COLUMN_NAME: String(row["COLUMN_NAME"]),
-            DATA_TYPE: String(row["DATA_TYPE"]),
-          }));
-
-          const excluded: string[] = [];
-          const included: string[] = [];
-
-          for (const col of allCols) {
-            if (LONG_CONTENT_TYPES.has(col.DATA_TYPE.toLowerCase())) {
-              excluded.push(col.COLUMN_NAME);
-            } else {
-              included.push(col.COLUMN_NAME);
-            }
-          }
-
-          if (excluded.length > 0 && included.length > 0) {
-            hint = `Auto-excluded long-content columns: ${excluded.join(", ")}. Use selectColumns to override.`;
-          } else if (excluded.length > 0 && included.length === 0) {
-            hint = `All columns are long-content. Could not auto-exclude.`;
-          }
-
-          columnList =
-            included.length > 0
-              ? included.map((c) => `\`${c}\``).join(", ")
-              : "*";
-        }
-
-        const sql = `
-          SELECT ${columnList}
-          FROM ${fullTableName}
-          ${whereClause}
-          ORDER BY \`${column}\` ${direction.toUpperCase()}
-          LIMIT ${String(n)}
-        `;
-
-        const result = await adapter.executeQuery(sql);
-        const rows = result.rows ?? [];
-
-        const data: Record<string, unknown> = {
-          column,
-          direction,
-          count: rows.length,
-        };
-
-        if (rows.length > 0) {
-          data["rows"] = rows;
-        }
-
-        if (hint) {
-          data["hint"] = hint;
-        }
-
-        return withTokenEstimate({ success: true, data });
-      } catch (error) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleStatsTopN(adapter, params),
   };
 }
 

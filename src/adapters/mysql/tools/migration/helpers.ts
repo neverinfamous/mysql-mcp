@@ -171,6 +171,57 @@ export function hashMigrationSql(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
 }
 
+interface DuplicateHashError {
+  success: false;
+  error: string;
+  code: string;
+  category: string;
+  recoverable: boolean;
+  metrics?: { tokenEstimate: number };
+}
+
+function buildDuplicateHashError(
+  error: string,
+  code: string,
+  recoverable: boolean,
+): DuplicateHashError {
+  return makeMigrationResponse({
+    success: false as const,
+    error,
+    code,
+    category: "validation",
+    recoverable,
+  });
+}
+
+async function checkVersionConflict(
+  adapter: MySQLAdapter,
+  qualifiedTable: string,
+  version: string,
+  migrationHash: string,
+): Promise<DuplicateHashError | null> {
+  const versionCheck = await adapter.executeReadQuery(
+    `SELECT id, migration_hash, status FROM ${qualifiedTable} WHERE version = ? AND status IN ('applied', 'recorded')`,
+    [version],
+  );
+  const firstRow = versionCheck.rows?.[0];
+  if (!firstRow) return null;
+
+  if (firstRow["migration_hash"] !== migrationHash) {
+    return buildDuplicateHashError(
+      `Checksum mismatch for migration "${version}". The version already exists but with a different SQL hash.`,
+      "CHECKSUM_MISMATCH",
+      false,
+    );
+  }
+  const status = firstRow["status"] as string;
+  return buildDuplicateHashError(
+    `Migration "${version}" has already been ${status}.`,
+    status === "applied" ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
+    true,
+  );
+}
+
 /**
  * Check for an already-applied migration with the same SQL hash.
  * Returns an error result object if duplicate found, or null if clear.
@@ -182,14 +233,7 @@ export async function checkDuplicateHash(
   database?: string,
 ): Promise<{
   migrationHash: string;
-  duplicateError: null | {
-    success: false;
-    error: string;
-    code: string;
-    category: string;
-    recoverable: boolean;
-    metrics?: { tokenEstimate: number };
-  };
+  duplicateError: null | DuplicateHashError;
 }> {
   if (typeof database === "string") {
     validateIdentifier(database, "schema");
@@ -201,53 +245,18 @@ export async function checkDuplicateHash(
     targetSchema = (dbRow?.["db"] as string) || "mysql";
   }
   const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
-
   const migrationHash = hashMigrationSql(migrationSql);
 
-  // Check for checksum mismatch on the same version
-  const versionCheck = await adapter.executeReadQuery(
-    `SELECT id, migration_hash, status FROM ${qualifiedTable} WHERE version = ? AND status IN ('applied', 'recorded')`,
-    [version],
+  const versionError = await checkVersionConflict(
+    adapter,
+    qualifiedTable,
+    version,
+    migrationHash,
   );
-  if (versionCheck.rows && versionCheck.rows.length > 0) {
-    for (const row of versionCheck.rows) {
-      if (row["migration_hash"] !== migrationHash) {
-        const duplicateError = {
-          success: false as const,
-          error: `Checksum mismatch for migration "${version}". The version already exists but with a different SQL hash.`,
-          code: "CHECKSUM_MISMATCH",
-          category: "validation",
-          recoverable: false,
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(duplicateError), "utf8") / 4,
-        );
-        return {
-          migrationHash,
-          duplicateError: { ...duplicateError, metrics: { tokenEstimate } },
-        };
-      } else {
-        // Hash matches, but version is already applied or recorded
-        const status = row["status"] as string;
-        const duplicateError = {
-          success: false as const,
-          error: `Migration "${version}" has already been ${status}.`,
-          code: status === 'applied' ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
-          category: "validation",
-          recoverable: true,
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(duplicateError), "utf8") / 4,
-        );
-        return {
-          migrationHash,
-          duplicateError: { ...duplicateError, metrics: { tokenEstimate } },
-        };
-      }
-    }
+  if (versionError) {
+    return { migrationHash, duplicateError: versionError };
   }
 
-  // Check for duplicate hash (same SQL applied as a different version)
   const dupCheck = await adapter.executeReadQuery(
     `SELECT id, version, status FROM ${qualifiedTable}
      WHERE migration_hash = ? AND status IN ('applied', 'recorded')`,
@@ -261,37 +270,24 @@ export async function checkDuplicateHash(
     const dupStatus = dup["status"] as string;
 
     if (dupVersion === version) {
-      const duplicateError = {
-        success: false as const,
-        error: `Migration "${version}" has already been ${dupStatus}.`,
-        code: dupStatus === 'applied' ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
-        category: "validation",
-        recoverable: true,
-      };
-      const tokenEstimate = Math.ceil(
-        Buffer.byteLength(JSON.stringify(duplicateError), "utf8") / 4,
-      );
       return {
         migrationHash,
-        duplicateError: { ...duplicateError, metrics: { tokenEstimate } },
+        duplicateError: buildDuplicateHashError(
+          `Migration "${version}" has already been ${dupStatus}.`,
+          dupStatus === "applied" ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
+          true,
+        ),
       };
     }
 
-    const duplicateError = {
-      success: false as const,
-      error:
-        `Duplicate migration detected: version "${dupVersion}" (id: ${String(dupId)}) has the same SQL hash. ` +
-        `Use a different migration SQL or roll back the existing one first.`,
-      code: "DUPLICATE_MIGRATION",
-      category: "validation",
-      recoverable: true,
-    };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(duplicateError), "utf8") / 4,
-    );
     return {
       migrationHash,
-      duplicateError: { ...duplicateError, metrics: { tokenEstimate } },
+      duplicateError: buildDuplicateHashError(
+        `Duplicate migration detected: version "${dupVersion}" (id: ${String(dupId)}) has the same SQL hash. ` +
+          `Use a different migration SQL or roll back the existing one first.`,
+        "DUPLICATE_MIGRATION",
+        true,
+      ),
     };
   }
   return { migrationHash, duplicateError: null };

@@ -184,39 +184,40 @@ export function createListStoredProceduresTool(
   };
 }
 
-/**
- * List user-defined functions
- */
-export function createListFunctionsTool(adapter: MySQLAdapter): ToolDefinition {
-  return {
-    name: "mysql_list_functions",
-    title: "MySQL List Functions",
-    description:
-      "List all user-defined functions with return types and metadata.",
-    group: "schema",
-    inputSchema: ListObjectsSchemaBase,
-    outputSchema: ListFunctionsOutputSchema,
-    requiredScopes: ["read"],
-    annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsedParams = ListObjectsSchema.parse(params);
-        const targetSchema = parsedParams.schema;
+async function ensureSchemaExists(
+  adapter: MySQLAdapter,
+  targetSchema: string | undefined,
+): Promise<ReturnType<typeof formatHandlerErrorResponse> | null> {
+  if (targetSchema === undefined || targetSchema === "") {
+    return null;
+  }
+  const schemaCheck = await adapter.executeQuery(
+    "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+    [targetSchema],
+  );
+  if (schemaCheck.rows === undefined || schemaCheck.rows.length === 0) {
+    return formatHandlerErrorResponse(
+      new Error(`Schema '${targetSchema}' does not exist`),
+    );
+  }
+  return null;
+}
 
-        // P154: Schema existence check when explicitly provided
-        if (targetSchema !== undefined && targetSchema !== "") {
-          const schemaCheck = await adapter.executeQuery(
-            "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
-            [targetSchema],
-          );
-          if (schemaCheck.rows === undefined || schemaCheck.rows.length === 0) {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${targetSchema}' does not exist`),
-            );
-          }
-        }
+async function handleListFunctions(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsedParams = ListObjectsSchema.parse(params);
+    const targetSchema = parsedParams.schema;
 
-        let query = `
+    // P154: Schema existence check when explicitly provided
+    const schemaError = await ensureSchemaExists(adapter, targetSchema);
+    if (schemaError !== null) {
+      return schemaError;
+    }
+
+    let query = `
                 SELECT
                     r.ROUTINE_NAME as name,
                     r.DATA_TYPE as returnType,
@@ -246,14 +247,14 @@ export function createListFunctionsTool(adapter: MySQLAdapter): ToolDefinition {
                   AND r.ROUTINE_TYPE = 'FUNCTION'
             `;
 
-        const queryParams: unknown[] = [targetSchema ?? null];
+    const queryParams: unknown[] = [targetSchema ?? null];
 
-        if (parsedParams.pattern) {
-          query += " AND r.ROUTINE_NAME LIKE ?";
-          queryParams.push(parsedParams.pattern);
-        }
+    if (parsedParams.pattern) {
+      query += " AND r.ROUTINE_NAME LIKE ?";
+      queryParams.push(parsedParams.pattern);
+    }
 
-        query += `
+    query += `
                 GROUP BY r.ROUTINE_NAME, r.DATA_TYPE, r.DEFINER, r.CREATED,
                          r.LAST_ALTERED, r.SQL_DATA_ACCESS, r.SECURITY_TYPE, r.ROUTINE_COMMENT,
                          r.IS_DETERMINISTIC
@@ -261,17 +262,34 @@ export function createListFunctionsTool(adapter: MySQLAdapter): ToolDefinition {
                 LIMIT ${parsedParams.limit} OFFSET ${parsedParams.offset}
             `;
 
-        const result = await adapter.executeQuery(query, queryParams);
-        return withTokenEstimate({
-          success: true,
-          data: {
-            functions: result.rows,
-            count: result.rows?.length ?? 0,
-          },
-        });
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    const result = await adapter.executeQuery(query, queryParams);
+    return withTokenEstimate({
+      success: true,
+      data: {
+        functions: result.rows,
+        count: result.rows?.length ?? 0,
+      },
+    });
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
+
+/**
+ * List user-defined functions
+ */
+export function createListFunctionsTool(adapter: MySQLAdapter): ToolDefinition {
+  return {
+    name: "mysql_list_functions",
+    title: "MySQL List Functions",
+    description:
+      "List all user-defined functions with return types and metadata.",
+    group: "schema",
+    inputSchema: ListObjectsSchemaBase,
+    outputSchema: ListFunctionsOutputSchema,
+    requiredScopes: ["read"],
+    annotations: READ_ONLY,
+    handler: (params: unknown, _context: RequestContext) =>
+      handleListFunctions(adapter, params),
   };
 }
