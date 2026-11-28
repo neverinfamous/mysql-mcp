@@ -1,10 +1,13 @@
 ---
 name: mysql-mcp-infrastructure
-version: 1.0.0
+version: 1.1.0
+disable-model-invocation: true
 tags:
   - "agent-skill"
 description: |
-  Master guide for orchestrating, recreating, and verifying the local database test ecosystems and examples in the mysql-mcp repository. Use when the user asks to set up the local test infrastructure, spin up the examples, or troubleshoot database cluster setups.
+  Master guide for orchestrating, recreating, and verifying the local database test ecosystems, observability Compose templates, and examples in the mysql-mcp repository.
+  Use when setting up local test infrastructure, spinning up `examples/`, validating Compose healthchecks/Alloy/Datadog parity, or troubleshooting database clusters.
+  Do NOT use for Datadog pup telemetry queries or dashboard management (use `datadog`), OpenTelemetry span/metric instrumentation (use `opentelemetry`), general mysql-mcp tool/Code Mode workflows (use `mysql-mcp`), generic Dockerfile/Compose authoring (use `docker`), or plain MySQL SQL queries (use `mysql`).
 ---
 
 # MySQL MCP Infrastructure & Examples Guide
@@ -88,13 +91,20 @@ When generating, modifying, or troubleshooting Docker Compose files or orchestra
 - **WSL Context**: 
   - Scripts executed within WSL MUST use dynamic discovery (e.g., `docker compose config --services`) and MUST use `docker exec` (no host binary coupling).
   - Datadog Agent containers running in WSL MUST include `pid: host` for accurate process collection. Compose v5+ rejects `cgroupns_mode: host`; use `cgroup: host` in Compose YAML or set `"default-cgroupns-mode": "host"` in `/etc/docker/daemon.json` instead.
-  - All `reported_hostname` values for Datadog should use a consistent project hostname convention (e.g., `mysql-mcp-wsl2` or `project-wsl2`).
+  - All `reported_hostname` values for Datadog containers use a consistent project hostname convention (`mysql-mcp-wsl2` or `project-wsl2`), while public wiki examples use neutral placeholders (`mysql-mcp-host`) and link `examples/dashboards/*.json` (zero personal Datadog dashboard IDs or outdated PNG screenshots).
+  - Keep public wiki pages (`Observability`, `Audit-Trail`, `Test-Ecosystem`, `Configuration`, `HTTP-Transport`, `Resources`) synchronized with source metrics, 15-field `AuditEntry`, 8 DDL snapshot tools, and `examples/`.
 - **Strict Tags**: All images must use explicit version tags. Never use `latest`.
 - **Exit Codes**: Orchestration scripts must explicitly `process.exit(1)` on failure to break CI/CD pipelines immediately.
 
-## 4. Related Skills
+## 4. Closed-Loop Self-Improvement
 
+1. **Reflect on Friction**: Record any Compose startup race, healthcheck failure, Alloy/Loki `9p` log-tailing stall, or `examples/` drift discovered during infrastructure runs.
+2. **Heal Configs/Scripts First, Then Refine Skill**: Fix `docker-compose.yml`, `config/`, or `test-server/infrastructure/scripts/` first; obtain explicit user confirmation before editing this `SKILL.md` (`< 500` lines, keeping all content strictly path-neutral).
+3. **Maintain Connected Docs**: Keep `test-server/infrastructure/AGENT_README.md`, `examples/*/README.md`, and repository wiki pages (`Observability`, `Audit-Trail`, `Test-Ecosystem`, `Configuration`, `HTTP-Transport`, `Resources`) synchronized.
+
+## 5. Related Skills
+
+- **`mysql-mcp`** & **`mysql`**: Core `mysql-mcp` server workflows, Code Mode (`mysql_execute_code`), and production SQL/schema rules.
 - **`datadog`** & **`opentelemetry`**: OpenMetrics v2 scraping, `pup` CLI telemetry checks, OTLP `:4318` sidecar semantics, and Datadog container hardening.
 - **`mysql-router`**, **`mysqlsh`**, & **`proxysql`**: InnoDB Cluster AdminAPI (`cluster-healer`), Router REST `:8443` / `connection_sharing`, and ProxySQL `:6032`/`:6033` read-only config mounts.
 - **`docker`** & **`wsl`**: Compose v5 schema compliance (`cgroup: host`), BuildKit builds, and WSL2 `9p`/loopback networking.
-- **Workflow counterparts**: `observability-audit` and `docker-db-ecosystem`.

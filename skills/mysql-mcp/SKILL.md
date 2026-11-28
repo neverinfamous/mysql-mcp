@@ -1,6 +1,6 @@
 ---
 name: mysql-mcp
-version: 1.0.0
+version: 1.1.0
 tags:
   - "agent-skill"
 description: |
@@ -9,13 +9,8 @@ description: |
   Do NOT trigger for generic MySQL queries without MCP context (use `mysql` skill instead).
   Do NOT trigger for Docker infrastructure teardown/rebuild (use `mysql-mcp-infrastructure` skill instead).
 references:
-  - mysql
-  - mysql-mcp-infrastructure
-  - datadog
-  - opentelemetry
-  - mysql-router
-  - mysqlsh
-  - proxysql
+  - references/ecosystem-setup-guide.md
+  - references/observability-guide.md
 ---
 
 # MySQL MCP Server Guidelines
@@ -78,7 +73,7 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 
 ## 4. Operational Directives
 
-- **Runtime Configuration & Lifecycle**: The server exposes a `mysql_server_config` tool (configuration changes still require a process restart to take full effect for startup-bound components). **[CRITICAL]** Configuration changes do NOT apply immediately; you **MUST** restart the server. "Restarting the server" means restarting the local Node process, NEVER the underlying database or Docker infrastructure. To restart the Node process cleanly and quickly apply code changes, **[ALWAYS]** ask the USER to manually click the "Refresh" button on the MCP server in the Antigravity IDE UI. **[NEVER]** attempt to use `process.exit(0)` directly as it causes permanent IDE client connection drops.
+- **Runtime Configuration & Lifecycle**: The server exposes a `mysql_server_config` tool (configuration changes still require a process restart to take full effect for startup-bound components). **[CRITICAL]** Configuration changes do NOT apply immediately; you **MUST** restart the server. "Restarting the server" means restarting the local Node process, NEVER the underlying database or Docker infrastructure. To restart the Node process cleanly and quickly apply code changes, **[ALWAYS]** ask the USER to manually click the "Refresh" button on the MCP server in their MCP client / IDE UI. **[NEVER]** attempt to use `process.exit(0)` directly as it causes permanent IDE client connection drops.
 
 - **Code Mode Priority**: **\[ALWAYS\]** prefer using `mysql_execute_code` (Code Mode) for multi-step database operations to dramatically reduce token overhead. Access all tools via the `mysql.*` namespace inside the sandbox.
 - **Code Mode Safety**: Code Mode does **NOT** bypass destructive-operation safety gates. `DROP DATABASE`, `DROP`, `TRUNCATE`, `DELETE` without `WHERE`, `ALTER TABLE ... DROP COLUMN`, and `ALTER TABLE ... RENAME COLUMN` executed inside Code Mode scripts MUST still require explicit user confirmation before the script is submitted.
@@ -97,7 +92,7 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 
 1. **MCP Resource first**: Read `mysql://health` for immediate database status
 2. **Internal metrics**: Read `mysql://metrics` for tool invocation counts, error rates, and token estimates
-3. **Datadog (if configured)**: Query `mysql.net.connections`, `mysql.innodb.buffer_pool_utilization` via the Datadog MCP server
+3. **Datadog (if configured)**: Query `mysql.net.connections`, `mysql.innodb.buffer_pool_utilization` via the `pup` CLI (`pup --read-only metrics query`; load the `datadog` skill)
 4. **Local Prometheus**: Query `http://localhost:9090/api/v1/query` for time-series analysis
 
 ### Stack Components
@@ -109,7 +104,7 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 | mysql-mcp-exporter | `http://localhost:3000` | MCP audit log metrics |
 | Datadog Agent | `docker exec datadog-unified agent status` | Host metrics, APM, eBPF, DB integrations |
 | Loki | `http://localhost:3100` | Log aggregation |
-| Grafana Alloy | `http://localhost:12345` | Log collector (replaces Promtail) |
+| Grafana Alloy | `http://localhost:12345` | Log collector (audit JSONL to Loki) |
 | Dozzle | `http://localhost:8080` | Container log viewer |
 | Adminer | `http://localhost:8081` | Database web UI |
 
@@ -118,8 +113,11 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 Pre-configured Datadog dashboard JSONs are available in `examples/dashboards/`:
 - `datadog-tool-performance.json` — Token & Tool Metrics
 - `datadog-ai-efficiency.json` — AI Efficiency
+- `datadog-infrastructure.json` — Infrastructure Telemetry
+- `datadog-logs.json` — Audit & Container Logs
 - `datadog-mysql.json` — MySQL Cluster Telemetry
 - `datadog-redis.json` — Redis Telemetry
+- `datadog-dashboard.json` — General / Proxy Overview Metrics
 
 **\[WHEN\]** managing dashboards -> **\[ALWAYS\]** load the **`datadog`** skill for `pup` CLI import/export commands.
 
@@ -151,3 +149,9 @@ node test-server/infrastructure/scripts/heal-primary.mjs
 
 **\[CRITICAL\]** When working on the `mysql-mcp` codebase itself, manual editing of the generated markdown test files in `test-usability/`, `test-usability-direct/`, `test-advanced/`, and `test-tool-groups/` is **STRICTLY FORBIDDEN**.
 **\[ALWAYS\]** make modifications through `test-server/scripts/test-manifest.ts` or the `test-server/scripts/content/*.content.md` partials, which act as the single source of truth for the test generation engine.
+
+## 8. Closed-Loop Self-Improvement
+
+1. **Reflect on Friction**: Capture any schema hallucination, instruction mismatch, metric/label drift, or test-generator discrepancy encountered during sessions.
+2. **Heal Server & SSoT First, Then Refine Skill**: Update `src/constants/instructions/markdown/*.md` (`generate:instructions`), `test-server/scripts/test-manifest.ts`, or `src/observability/` first; obtain explicit user confirmation before editing this `SKILL.md` or `references/*.md` (`< 500` lines, strictly path-neutral).
+3. **Maintain Connected Docs**: Keep `AGENT_README.md`, `test-server/code-map.md`, `examples/`, and wiki pages (`Observability`, `Audit-Trail`, `Resources`, `Configuration`, `HTTP-Transport`, `Test-Ecosystem`) synchronized.

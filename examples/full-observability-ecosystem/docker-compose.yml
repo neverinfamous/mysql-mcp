@@ -468,7 +468,7 @@ services:
       retries: 3
 
   grafana:
-    image: grafana/grafana:13.3.1
+    image: grafana/grafana:13.3.2
     container_name: grafana
     restart: unless-stopped
     ports:
@@ -491,7 +491,7 @@ services:
       start_period: 120s
 
   loki:
-    image: grafana/loki:3.7.10
+    image: grafana/loki:3.7.11
     container_name: loki
     restart: unless-stopped
     ports:

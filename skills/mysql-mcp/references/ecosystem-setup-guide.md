@@ -93,7 +93,7 @@ Same structure — file location: `%USERPROFILE%\.gemini\antigravity\mcp_config.
 | Prometheus | 9090 | Metrics collection |
 | mysql-mcp-exporter | 3000 | MCP audit log metrics |
 | Loki | 3100 | Log aggregation |
-| Grafana Alloy | 12345 | Log collector (replaces Promtail) |
+| Grafana Alloy | 12345 | Log collector (audit JSONL to Loki) |
 | Dozzle | 8080 | Container log viewer |
 | Adminer | 8081 | Database web UI |
 | MySQL Shell | 33060 | X Protocol / AdminAPI |
