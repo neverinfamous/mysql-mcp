@@ -102,7 +102,7 @@ mysql-mcp/
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
 │   ├── __tests__/ (15 files)               # Co-located adapter, CLI, and core unit tests
-│   ├── adapters/ (436 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
+│   ├── adapters/ (444 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
 │   ├── audit/ (13 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
 │   ├── auth/ (20 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
 │   ├── cli/ (11 files)                     # CLI option parsing and server configuration helpers
@@ -116,7 +116,7 @@ mysql-mcp/
 │   ├── server/ (22 files)                  # MCP server initialization and request handlers
 │   ├── transports/ (18 files)              # stdio and Streamable HTTP transports
 │   ├── types/ (9 files)                    # Shared TypeScript interfaces and MCP type definitions
-│   ├── utils/ (19 files)                   # SQL identifier quoting, error formatting, and helpers
+│   ├── utils/ (20 files)                   # SQL identifier quoting, error formatting, and helpers
 │   ├── cli.ts                              # CLI binary entrypoint
 │   ├── index.ts                            # Programmatic library and server entrypoint
 │   └── version.ts                          # Runtime package.json version loader
