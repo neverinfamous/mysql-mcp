@@ -1,4 +1,5 @@
 import { getString } from "../../../../utils/type-guards.js";
+import { escapeLikeLiteral } from "../../../../utils/validators.js";
 import { z } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -48,7 +49,7 @@ async function handleListCollections(
     }
 
     if (schema) {
-      const schemaCheck = await adapter.executeQuery(`SHOW SCHEMAS LIKE '${schema}'`);
+      const schemaCheck = await adapter.executeQuery(`SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`);
       if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
         return formatHandlerErrorResponse(new Error(`Schema '${schema}' does not exist`));
       }
@@ -243,7 +244,7 @@ async function handleDropCollection(
     const tableRef = escapeTableRef(name, schema);
 
     if (schema) {
-      const schemaCheck = await adapter.executeQuery(`SHOW SCHEMAS LIKE '${schema}'`);
+      const schemaCheck = await adapter.executeQuery(`SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`);
       if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
         return formatHandlerErrorResponse(new Error(`Schema '${schema}' does not exist`));
       }

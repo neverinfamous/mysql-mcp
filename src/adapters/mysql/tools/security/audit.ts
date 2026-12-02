@@ -100,14 +100,15 @@ async function queryPerformanceSchemaFallback(
   `;
 
   const conditions: string[] = [];
+  const params: unknown[] = [];
   const filtersIgnored: string[] = [];
   if (user) {
-    const escaped = user.replace(/\\/g, "\\\\").replace(/'/g, "''");
-    conditions.push(`t.PROCESSLIST_USER LIKE '%${escaped}%'`);
+    conditions.push("t.PROCESSLIST_USER LIKE ?");
+    params.push(`%${user.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_")}%`);
   }
   if (eventType) {
-    const escaped = eventType.replace(/\\/g, "\\\\").replace(/'/g, "''");
-    conditions.push(`e.EVENT_NAME LIKE '%${escaped}%'`);
+    conditions.push("e.EVENT_NAME LIKE ?");
+    params.push(`%${eventType.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_")}%`);
   }
   if (startTime) {
     filtersIgnored.push("startTime");
@@ -117,7 +118,7 @@ async function queryPerformanceSchemaFallback(
   }
   query += ` ORDER BY e.TIMER_START DESC LIMIT ${limit}`;
 
-  const result = await adapter.executeQuery(query, []);
+  const result = await adapter.executeQuery(query, params);
   const data: Record<string, unknown> = {
     source: "performance_schema",
     message:

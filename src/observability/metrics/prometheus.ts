@@ -234,18 +234,18 @@ function appendHttpAndRuntimeMetrics(
   lines.push("# TYPE nodejs_rss_bytes gauge");
   lines.push(`nodejs_rss_bytes ${memUsage.rss}`);
 
-  const proc = process as NodeJS.Process & {
-    _getActiveRequests?: () => unknown[];
-    _getActiveHandles?: () => unknown[];
-  };
-  const activeRequests =
-    typeof proc._getActiveRequests === "function"
-      ? proc._getActiveRequests().length
-      : 0;
-  const activeHandles =
-    typeof proc._getActiveHandles === "function"
-      ? proc._getActiveHandles().length
-      : 0;
+  const getActiveRequests: unknown = Reflect.get(process, "_getActiveRequests");
+  const getActiveHandles: unknown = Reflect.get(process, "_getActiveHandles");
+  const rawRequests: unknown =
+    typeof getActiveRequests === "function"
+      ? Reflect.apply(getActiveRequests, process, [])
+      : undefined;
+  const rawHandles: unknown =
+    typeof getActiveHandles === "function"
+      ? Reflect.apply(getActiveHandles, process, [])
+      : undefined;
+  const activeRequests = Array.isArray(rawRequests) ? rawRequests.length : 0;
+  const activeHandles = Array.isArray(rawHandles) ? rawHandles.length : 0;
 
   lines.push("# HELP nodejs_active_requests_total Node.js active requests");
   lines.push("# TYPE nodejs_active_requests_total gauge");

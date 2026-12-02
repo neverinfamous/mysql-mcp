@@ -11,7 +11,7 @@ import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
 export function isDuplicateKeyError(err: unknown): boolean {
   if (err instanceof Error) {
     return (
-      (err as Error & { errno?: number }).errno === 1061 ||
+      (isRecord(err) && err["errno"] === 1061) ||
       err.message.includes("Duplicate key name")
     );
   }
@@ -24,7 +24,7 @@ export function isDuplicateKeyError(err: unknown): boolean {
 export function isCantDropKeyError(err: unknown): boolean {
   if (err instanceof Error) {
     return (
-      (err as Error & { errno?: number }).errno === 1091 ||
+      (isRecord(err) && err["errno"] === 1091) ||
       err.message.includes("check that column/key exists")
     );
   }
@@ -63,7 +63,18 @@ export function parseFulltextCursor(cursor: string | undefined): number {
     if (!isRecord(cursorData)) {
       throw new ValidationError("Invalid cursor format");
     }
-    return typeof cursorData["offset"] === "number" ? cursorData["offset"] : 0;
+    const rawOffset = cursorData["offset"];
+    if (rawOffset === undefined) {
+      return 0;
+    }
+    if (
+      typeof rawOffset !== "number" ||
+      !Number.isSafeInteger(rawOffset) ||
+      rawOffset < 0
+    ) {
+      throw new ValidationError("Invalid cursor offset");
+    }
+    return rawOffset;
   } catch {
     throw new ValidationError("Invalid cursor format", undefined, {
       suggestion: "Use the nextCursor value returned from a previous query.",

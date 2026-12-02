@@ -19,6 +19,7 @@ import {
 import { CodeModeSecurityManager } from "../../../../codemode/security.js";
 import { createMysqlApi } from "../../../../codemode/api/index.js";
 import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
+import { redactInlineSecrets } from "../../../../utils/log-sanitizer.js";
 import { logger } from "../../../../utils/logger.js";
 
 import { getAuthContext } from "../../../../auth/auth-context.js";
@@ -172,8 +173,15 @@ async function cleanupExecutionTransactions(
       .map(async (txId) => {
         try {
           await adapter.rollbackTransaction(txId);
-        } catch {
-          // Best-effort cleanup
+        } catch (err: unknown) {
+          logger.warning(
+            `Failed to rollback dangling Code Mode transaction '${txId}'`,
+            {
+              module: "CODEMODE" as const,
+              txId,
+              error: err instanceof Error ? err.message : String(err),
+            },
+          );
         }
       }),
   );
@@ -204,6 +212,14 @@ function finalizeCodemodeResult(
 ): Record<string, unknown> {
   if (result.success && result.result !== undefined) {
     result.result = security.sanitizeResult(result.result);
+  }
+  if (!result.success) {
+    if (result.error !== undefined) {
+      result.error = redactInlineSecrets(result.error);
+    }
+    if (result.stack !== undefined) {
+      result.stack = redactInlineSecrets(result.stack);
+    }
   }
   const record = security.createExecutionRecord(code, result, readonly ?? false, clientId);
   security.auditLog(record);

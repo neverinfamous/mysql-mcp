@@ -59,7 +59,7 @@ function copyTemplateBody(
   return { text: out, nextPos: i };
 }
 
-function isRegexStart(preceding: string): boolean {
+export function isRegexStart(preceding: string): boolean {
   const trimmed = preceding.trimEnd();
   if (trimmed === "") return true;
   const last = trimmed[trimmed.length - 1] ?? "";
@@ -71,7 +71,7 @@ function isRegexStart(preceding: string): boolean {
   );
 }
 
-function copyRegexLiteral(
+export function copyRegexLiteral(
   source: string,
   start: number,
 ): { text: string; nextPos: number } {

@@ -463,5 +463,67 @@ describe("CLI Args", () => {
       expect(fs.promises.readFile).toHaveBeenCalledWith("config.json", "utf-8");
       expect(result.config.host).toBe("file-host");
     });
+
+    it("should merge --audit-* modifier flags with config-file auditConfig without clobbering", async () => {
+      vi.mocked(fs.promises.readFile).mockResolvedValue(
+        JSON.stringify({
+          auditConfig: {
+            enabled: true,
+            logPath: "/var/log/audit.jsonl",
+            redact: true,
+            auditReads: true,
+            maxSizeBytes: 2048,
+          },
+        }),
+      );
+      const resWithModifierOnly = await parseArgs([
+        "--config",
+        "config.json",
+        "--audit-log-max-size",
+        "4096",
+      ]);
+      expect(resWithModifierOnly.config.auditConfig).toMatchObject({
+        enabled: true,
+        logPath: "/var/log/audit.jsonl",
+        redact: true,
+        auditReads: true,
+        maxSizeBytes: 4096,
+      });
+
+      const resWithAuditLog = await parseArgs([
+        "--config",
+        "config.json",
+        "--audit-log",
+        "/var/log/new-audit.jsonl",
+      ]);
+      expect(resWithAuditLog.config.auditConfig).toMatchObject({
+        enabled: true,
+        logPath: "/var/log/new-audit.jsonl",
+        redact: true,
+        auditReads: true,
+      });
+    });
+
+    it("should apply --mysql-port and --pool-size overrides over MYSQL_* env defaults", async () => {
+      vi.stubEnv("MYSQL_HOST", "env-host");
+      vi.stubEnv("MYSQL_USER", "env-user");
+      vi.stubEnv("MYSQL_DATABASE", "env-db");
+      vi.stubEnv("MYSQL_PORT", "3308");
+      vi.stubEnv("MYSQL_POOL_SIZE", "25");
+
+      const result = await parseArgs(["--mysql-port", "3309", "--pool-size", "15"]);
+      expect(result.databases).toHaveLength(1);
+      expect(result.databases[0]?.port).toBe(3309);
+      expect(result.databases[0]?.pool?.connectionLimit).toBe(15);
+
+      const envPoolOverride = await parseArgs(["--pool-size", "12"]);
+      expect(envPoolOverride.databases[0]?.port).toBe(3308);
+      expect(envPoolOverride.databases[0]?.pool?.connectionLimit).toBe(12);
+    });
+
+    it("should reject blank numeric CLI flags instead of coercing to 0", async () => {
+      await expect(parseArgs(["--audit-log-max-size", ""])).rejects.toThrow("process.exit(1)");
+      await expect(parseArgs(["--pool-timeout", "   "])).rejects.toThrow("process.exit(1)");
+    });
   });
 });

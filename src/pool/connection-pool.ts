@@ -163,6 +163,7 @@ export class ConnectionPool {
       }
       return conn;
     });
+    rawAcquire.catch(() => undefined);
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {

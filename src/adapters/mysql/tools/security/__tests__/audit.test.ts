@@ -127,9 +127,10 @@ describe("Security Audit Tools", () => {
         mockContext,
       );
 
-      const queryCall = mockAdapter.executeQuery.mock.calls[1][0];
+      const [queryCall, queryParams] = mockAdapter.executeQuery.mock.calls[1] ?? [];
 
-      expect(queryCall).toContain("t.PROCESSLIST_USER LIKE '%test_user%'");
+      expect(queryCall).toContain("t.PROCESSLIST_USER LIKE ?");
+      expect(queryParams).toEqual(["%test\\_user%"]);
     });
 
     it("should apply eventType filter in fallback mode", async () => {
@@ -146,9 +147,10 @@ describe("Security Audit Tools", () => {
         mockContext,
       );
 
-      const queryCall = mockAdapter.executeQuery.mock.calls[1][0];
+      const [queryCall, queryParams] = mockAdapter.executeQuery.mock.calls[1] ?? [];
 
-      expect(queryCall).toContain("e.EVENT_NAME LIKE '%CONNECT%'");
+      expect(queryCall).toContain("e.EVENT_NAME LIKE ?");
+      expect(queryParams).toEqual(["%CONNECT%"]);
     });
 
     it("should include filtersIgnored when startTime used in fallback mode", async () => {

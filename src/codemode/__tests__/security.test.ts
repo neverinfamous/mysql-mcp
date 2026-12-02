@@ -358,6 +358,32 @@ describe("CodeModeSecurityManager", () => {
       };
       expect(result._error).toContain("could not be serialized");
     });
+
+    it("should redact sensitive keys and inline secrets while preserving tokenEstimate", () => {
+      const sanitized = manager.sanitizeResult({
+        dsn: "mysql://root:s3cr3t@127.0.0.1:3306/app",
+        token: "Bearer eyJabc.def.ghi",
+        password: "db-password",
+        note: "failed: mysql://root:s3cr3t@host/db",
+        metrics: { tokenEstimate: 42 },
+      }) as Record<string, unknown>;
+
+      expect(sanitized["dsn"]).toBe("[REDACTED]");
+      expect(sanitized["token"]).toBe("[REDACTED]");
+      expect(sanitized["password"]).toBe("[REDACTED]");
+      expect(sanitized["note"]).toBe("failed: mysql://root:[REDACTED]@host/db");
+      expect(sanitized["metrics"]).toEqual({ tokenEstimate: 42 });
+    });
+
+    it("should redact inline secrets inside truncated previews", () => {
+      const small = new CodeModeSecurityManager({ maxResultSize: 20 });
+      const truncated = small.sanitizeResult({
+        note: "mysql://root:s3cr3t@host/db " + "x".repeat(100),
+      }) as { _truncated: boolean; preview: string };
+      expect(truncated._truncated).toBe(true);
+      expect(truncated.preview).toContain("mysql://root:[REDACTED]@host/db");
+      expect(truncated.preview).not.toContain("s3cr3t");
+    });
   });
 
   // ===========================================================================

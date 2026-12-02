@@ -23,7 +23,10 @@ function parseBoundedInt(
 /**
  * Load configuration from environment variables
  */
-export function loadEnvConfig(poolConfig: PoolConfig): { config: Partial<McpServerConfig>; databases: DatabaseConfig[]; oauth?: OAuthConfig } {
+export function loadEnvConfig(
+  poolConfig: PoolConfig,
+  cliPoolSizeExplicit = false,
+): { config: Partial<McpServerConfig>; databases: DatabaseConfig[]; oauth?: OAuthConfig } {
   const config: Partial<McpServerConfig> = {};
   const databases: DatabaseConfig[] = [];
   let oauth: OAuthConfig | undefined;
@@ -79,7 +82,7 @@ export function loadEnvConfig(poolConfig: PoolConfig): { config: Partial<McpServ
 
   if (envHost && envUser && envDatabase) {
     const envPoolConfig = { ...poolConfig };
-    if (envPoolSize !== undefined) {
+    if (envPoolSize !== undefined && !cliPoolSizeExplicit) {
       envPoolConfig.connectionLimit = envPoolSize;
     }
     databases.push({

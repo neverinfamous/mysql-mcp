@@ -122,7 +122,6 @@ const CreateDumpSchemaBase = z.object({
   noData: z
     .union([z.boolean(), z.string(), z.number()])
     .optional()
-    .default(false)
     .describe("Schema only, no data"),
   no_data: z.unknown().optional().describe("Alias for noData"),
   schemaOnly: z.unknown().optional().describe("Alias for noData"),
@@ -130,7 +129,6 @@ const CreateDumpSchemaBase = z.object({
   singleTransaction: z
     .union([z.boolean(), z.string(), z.number()])
     .optional()
-    .default(false)
     .describe("Use single transaction for dump (no locking)"),
   single_transaction: z
     .unknown()

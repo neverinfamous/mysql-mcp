@@ -105,6 +105,39 @@ describe("CodeModeSandbox", () => {
       expect(result.metrics.wallTimeMs).toBeGreaterThanOrEqual(0);
       expect(result.metrics.memoryUsedMb).toBeGreaterThanOrEqual(0);
     });
+
+    it("should truncate oversized console logs inside the isolate before host transfer", async () => {
+      const result = await sandbox.execute(
+        'console.log("A".repeat(10000)); return "ok"',
+        {},
+      );
+      expect(result.success).toBe(true);
+      expect(result.logs).toHaveLength(1);
+      expect(result.logs?.[0]).toContain("...[TRUNCATED]");
+      expect((result.logs?.[0] ?? "").length).toBeLessThan(4200);
+    });
+
+    it("should cap isolate return payloads exceeding DEFAULT_SECURITY_CONFIG.maxResultSize", async () => {
+      const result = await sandbox.execute(
+        'return { payload: "X".repeat(150000) }',
+        {},
+      );
+      expect(result.success).toBe(true);
+      expect(result.result).toMatchObject({
+        _truncated: true,
+        _maxSize: 102400,
+      });
+    });
+
+    it("should redact inline credentials in isolate error messages", async () => {
+      const result = await sandbox.execute(
+        'throw new Error("Failed: mysql://root:s3cr3t@127.0.0.1:3306/app")',
+        {},
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("mysql://root:[REDACTED]@127.0.0.1:3306/app");
+      expect(result.error).not.toContain("s3cr3t");
+    });
   });
 
   // ===========================================================================

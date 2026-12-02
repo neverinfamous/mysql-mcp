@@ -3,6 +3,8 @@ import type { ToolDefinition, RequestContext } from "../../../../types/index.js"
 import { MySQLMcpError, ConflictError } from "../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { DESTRUCTIVE, READ_ONLY, WRITE } from "../../../../utils/annotations.js";
+import { logger } from "../../../../utils/logger.js";
+import { validateIdentifier } from "../../../../utils/validators.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "./error-helpers.js";
 import {
   EnableVersioningSchema,
@@ -61,15 +63,30 @@ export function createEnableVersioningTool(
           columnAdded = true;
         }
 
-        await adapter.executeWriteQuery(`DROP TRIGGER IF EXISTS ${safeOldTrigger}`, []).catch(() => undefined);
-        await adapter.executeWriteQuery(`DROP TRIGGER IF EXISTS ${safeTrigger}`, []).catch(() => undefined);
+        await adapter.executeWriteQuery(`DROP TRIGGER IF EXISTS ${safeOldTrigger}`, []).catch((err: unknown) => {
+          logger.warn("Failed to drop legacy versioning trigger before re-creation", {
+            trigger: safeOldTrigger,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
+        await adapter.executeWriteQuery(`DROP TRIGGER IF EXISTS ${safeTrigger}`, []).catch((err: unknown) => {
+          logger.warn("Failed to drop existing versioning trigger before re-creation", {
+            trigger: safeTrigger,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        });
 
         const triggerSql = `CREATE TRIGGER ${safeTrigger}\nBEFORE UPDATE ON ${safeTable}\nFOR EACH ROW\nBEGIN\n  SET NEW._version = OLD._version + 1;\nEND;`;
         try {
           await adapter.executeWriteQuery(triggerSql, []);
         } catch (error) {
           if (columnAdded) {
-            await adapter.executeWriteQuery(`ALTER TABLE ${safeTable} DROP COLUMN _version`, []).catch(() => undefined);
+            await adapter.executeWriteQuery(`ALTER TABLE ${safeTable} DROP COLUMN _version`, []).catch((rollbackErr: unknown) => {
+              logger.warn("Failed to rollback _version column after trigger creation failure", {
+                table,
+                error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+              });
+            });
           }
           throw error;
         }
@@ -165,6 +182,7 @@ export function createCheckVersionTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { table, idColumn = "id", rowId } = CheckVersionSchema.parse(params);
+        validateIdentifier(idColumn, "column");
         const safeTable = escapeVersioningId(table);
         const safeIdCol = `\`${idColumn.replace(/`/g, "")}\``;
         await validateVersionableTable(adapter, table, "check version");
@@ -226,6 +244,9 @@ async function executeConditionalUpdate(
     }
 
     const safeTable = escapeVersioningId(table);
+    for (const c of columns) {
+      validateIdentifier(c, "column");
+    }
     const setClauses = columns.map((c) => `\`${c.replace(/`/g, "")}\` = ?`).join(", ");
     const { sql: whereSql, params: whereParams } = buildVersioningWhereClause(conditions);
     const updateSql = `UPDATE ${safeTable} SET ${setClauses} WHERE (${whereSql}) AND _version = ?`;

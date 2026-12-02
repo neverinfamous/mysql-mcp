@@ -141,8 +141,12 @@ export async function createConfiguredHttpTransport(
         : {}),
       ...(config.authToken ? { authToken: config.authToken } : {}),
       stateless: config.stateless ?? false,
-      enableHSTS: config.enableHSTS ?? false,
-      trustProxy: config.trustProxy ?? false,
+      ...(config.enableHSTS !== undefined
+        ? { enableHSTS: config.enableHSTS }
+        : {}),
+      ...(config.trustProxy !== undefined
+        ? { trustProxy: config.trustProxy }
+        : {}),
       ...(firstDefaultDb !== undefined
         ? { defaultDatabase: firstDefaultDb }
         : {}),

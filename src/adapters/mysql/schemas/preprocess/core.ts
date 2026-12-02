@@ -128,11 +128,11 @@ export function preprocessTableParams(input: unknown): unknown {
     result["table"] = nested["name"] ?? nested["tableName"] ?? nested["table"] ?? result["table"];
   }
 
-  if (typeof result["ifExists"] === "string") {
-    result["ifExists"] = result["ifExists"].toLowerCase() === "true";
+  if (result["ifExists"] !== undefined) {
+    result["ifExists"] = coerceBooleanFlag(result["ifExists"]);
   }
-  if (typeof result["ifNotExists"] === "string") {
-    result["ifNotExists"] = result["ifNotExists"].toLowerCase() === "true";
+  if (result["ifNotExists"] !== undefined) {
+    result["ifNotExists"] = coerceBooleanFlag(result["ifNotExists"]);
   }
 
   return result;
@@ -206,8 +206,8 @@ export function preprocessCreateTableParams(input: unknown): unknown {
       result["columns"] = [result["columns"]];
     }
   }
-  if (typeof result["ifNotExists"] === "string") {
-    result["ifNotExists"] = result["ifNotExists"].toLowerCase() === "true";
+  if (result["ifNotExists"] !== undefined) {
+    result["ifNotExists"] = coerceBooleanFlag(result["ifNotExists"]);
   }
   return result;
 }
@@ -250,7 +250,7 @@ export function preprocessIndexParams(input: unknown): unknown {
       });
     }
   }
-  if (typeof result["unique"] === "string") result["unique"] = result["unique"].toLowerCase() === "true";
-  if (typeof result["ifNotExists"] === "string") result["ifNotExists"] = result["ifNotExists"].toLowerCase() === "true";
+  if (result["unique"] !== undefined) result["unique"] = coerceBooleanFlag(result["unique"]);
+  if (result["ifNotExists"] !== undefined) result["ifNotExists"] = coerceBooleanFlag(result["ifNotExists"]);
   return result;
 }

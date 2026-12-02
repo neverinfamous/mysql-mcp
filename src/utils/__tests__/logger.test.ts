@@ -15,6 +15,7 @@ import {
   type Mock,
 } from "vitest";
 import { logger } from "../logger.js";
+import { redactInlineSecrets } from "../log-sanitizer.js";
 
 describe("Logger", () => {
   let originalConsoleError: typeof console.error;
@@ -429,6 +430,15 @@ describe("Logger", () => {
       logger.info("Test", { password: undefined });
       // undefined values should not appear in output
       expect(consoleErrorSpy).toHaveBeenCalled();
+    });
+
+    it("should redact '='-delimited secrets containing ':' without leaking secret prefix", () => {
+      expect(
+        redactInlineSecrets("auth failed: password=TopSecretValue:42"),
+      ).toBe("auth failed: password=[REDACTED]");
+      expect(
+        redactInlineSecrets("auth failed: password: TopSecretValue=42"),
+      ).toBe("auth failed: password:[REDACTED]");
     });
   });
 });

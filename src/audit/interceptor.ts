@@ -44,7 +44,7 @@ function classifyErrorDetails(errorMessage: string): {
 } {
   const match = findSuggestion(errorMessage);
   let errorType = match?.code;
-  let errorCategory = match?.category as string | undefined;
+  let errorCategory: string | undefined = match?.category;
   if (!errorType || !errorCategory) {
     const fallback = heuristicCategorize(errorMessage);
     errorType = errorType ?? fallback.type;
@@ -66,11 +66,10 @@ function extractResultFailure(result: unknown): {
   if ("isError" in result && result.isError === true) {
     if (
       "structuredContent" in result &&
-      typeof result.structuredContent === "object" &&
-      result.structuredContent !== null &&
+      isRecord(result.structuredContent) &&
       "error" in result.structuredContent
     ) {
-      const scError = (result.structuredContent as Record<string, unknown>)["error"];
+      const scError = result.structuredContent["error"];
       error = typeof scError === "string" ? scError : String(scError);
     } else if (
       "content" in result &&

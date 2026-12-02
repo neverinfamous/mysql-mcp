@@ -11,6 +11,29 @@ const transportSchema = z.enum(["stdio", "http", "sse"]);
 
 const logLevelSchema = z.enum(["debug", "info", "warning", "error"]);
 
+function preprocessStrictInteger(val: unknown): unknown {
+  if (val === undefined) return undefined;
+  if (typeof val === "number") return val;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "" || !/^-?\d+$/.test(trimmed)) return Number.NaN;
+    return Number(trimmed);
+  }
+  return val;
+}
+
+const strictOptionalBoundedInt = (
+  min: number,
+  max: number,
+): z.ZodType<number | undefined> =>
+  z.preprocess(preprocessStrictInteger, z.number().int().min(min).max(max).optional());
+
+const strictOptionalPositiveInt = (): z.ZodType<number | undefined> =>
+  z.preprocess(preprocessStrictInteger, z.number().int().positive().optional());
+
+const strictOptionalNonNegativeInt = (): z.ZodType<number | undefined> =>
+  z.preprocess(preprocessStrictInteger, z.number().int().nonnegative().optional());
+
 /**
  * Raw CLI args schema — all fields optional because every flag is opt-in.
  */
@@ -19,21 +42,21 @@ const cliArgsSchema = z
     // Connection
     mysql: z.array(z.string()).optional(),
     "mysql-host": z.string().optional(),
-    "mysql-port": z.coerce.number().int().min(1).max(65535).optional(),
+    "mysql-port": strictOptionalBoundedInt(1, 65535),
     "mysql-user": z.string().optional(),
     "mysql-password": z.string().optional(),
     "mysql-database": z.string().optional(),
 
     // Pool
-    "pool-size": z.coerce.number().int().positive().optional(),
-    "pool-timeout": z.coerce.number().int().nonnegative().optional(),
-    "pool-queue-limit": z.coerce.number().int().nonnegative().optional(),
+    "pool-size": strictOptionalPositiveInt(),
+    "pool-timeout": strictOptionalNonNegativeInt(),
+    "pool-queue-limit": strictOptionalNonNegativeInt(),
 
     // Server
     config: z.string().optional(),
     "dump-config": z.boolean().optional(),
     transport: transportSchema.optional(),
-    port: z.coerce.number().int().min(1).max(65535).optional(),
+    port: strictOptionalBoundedInt(1, 65535),
     "server-host": z.string().optional(),
     "tool-filter": z.string().optional(),
     name: z.string().optional(),
@@ -43,7 +66,7 @@ const cliArgsSchema = z
     "oauth-issuer": z.string().optional(),
     "oauth-audience": z.string().optional(),
     "oauth-jwks-uri": z.string().optional(),
-    "oauth-clock-tolerance": z.coerce.number().int().nonnegative().optional(),
+    "oauth-clock-tolerance": strictOptionalNonNegativeInt(),
 
     // Security
     "auth-token": z.string().optional(),
@@ -57,10 +80,10 @@ const cliArgsSchema = z
     "audit-log": z.string().optional(),
     "audit-redact": z.boolean().optional(),
     "audit-reads": z.boolean().optional(),
-    "audit-log-max-size": z.coerce.number().int().nonnegative().optional(),
+    "audit-log-max-size": strictOptionalNonNegativeInt(),
     "audit-backup": z.boolean().optional(),
     "audit-backup-data": z.boolean().optional(),
-    "audit-backup-max-size": z.coerce.number().int().nonnegative().optional(),
+    "audit-backup-max-size": strictOptionalNonNegativeInt(),
 
     // I/O
     "allowed-io-roots": z.string().optional(),

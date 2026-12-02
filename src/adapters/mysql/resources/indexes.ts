@@ -68,18 +68,22 @@ async function handleIndexesResource(
 
   const indexResult = await adapter.executeQuery(INDEX_STATS_SQL, [database]);
 
-  let unusedIndexes: unknown[] = [];
-  let duplicateIndexes: unknown[] = [];
-
+  let unusedIndexes: unknown[];
   try {
-    const [unusedResult, dupResult] = await Promise.all([
-      adapter.executeQuery(UNUSED_INDEXES_SQL, [database]),
-      adapter.executeQuery(DUPLICATE_INDEXES_SQL, [database]),
-    ]);
+    const unusedResult = await adapter.executeQuery(UNUSED_INDEXES_SQL, [database]);
     unusedIndexes = unusedResult.rows ?? [];
-    duplicateIndexes = dupResult.rows ?? [];
   } catch {
     // Performance schema may not be available on older MySQL versions
+    unusedIndexes = [];
+  }
+
+  let duplicateIndexes: unknown[];
+  try {
+    const dupResult = await adapter.executeQuery(DUPLICATE_INDEXES_SQL, [database]);
+    duplicateIndexes = dupResult.rows ?? [];
+  } catch {
+    // Best-effort duplicate index check
+    duplicateIndexes = [];
   }
 
   return {

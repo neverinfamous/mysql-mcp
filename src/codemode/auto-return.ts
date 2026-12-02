@@ -5,8 +5,29 @@
  * templates, and comments and prepends `return ` when it is an expression.
  */
 
+import { copyRegexLiteral, isRegexStart } from "./js-comment-stripper.js";
+
 const NON_RETURNABLE =
   /^(?:return\b|throw\b|const\s|let\s|var\s|if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class\s|function\s|function\*|async\s+function\b|[A-Za-z_$][A-Za-z0-9_$]*\s*:|\{|\})/;
+
+const TRAILING_CONT_KEYWORDS = new Set([
+  "await",
+  "return",
+  "throw",
+  "in",
+  "instanceof",
+  "typeof",
+  "void",
+  "delete",
+  "new",
+  "else",
+  "do",
+  "case",
+  "of",
+]);
+
+const LEADING_CONT_RE =
+  /^(?:\.(?!\.\.)|\?\.|\?\?|&&|\|\||=>|===?|!==?|<=|>=|[?:*/%&|^<>)\]}]|(?:in|instanceof)\b)/;
 
 function skipString(code: string, start: number, quote: string): number {
   let i = start + 1;
@@ -29,6 +50,7 @@ function skipTemplateLiteral(code: string, start: number): number {
   const braceDepth: number[] = [];
   while (i < code.length) {
     const c = code.charAt(i);
+    const next = code.charAt(i + 1);
     if (c === "\\") {
       i += 2;
       continue;
@@ -44,6 +66,20 @@ function skipTemplateLiteral(code: string, start: number): number {
       } else if (c === "'" || c === '"') {
         i = skipString(code, i, c);
         continue;
+      } else if (c === "`") {
+        i = skipTemplateLiteral(code, i);
+        continue;
+      } else if (c === "/" && next === "/") {
+        const nl = code.indexOf("\n", i + 2);
+        i = nl === -1 ? code.length : nl + 1;
+        continue;
+      } else if (c === "/" && next === "*") {
+        const end = code.indexOf("*/", i + 2);
+        i = end === -1 ? code.length : end + 2;
+        continue;
+      } else if (c === "/" && isRegexStart(code.slice(0, i))) {
+        i = copyRegexLiteral(code, i).nextPos;
+        continue;
       }
       i += 1;
       continue;
@@ -51,7 +87,7 @@ function skipTemplateLiteral(code: string, start: number): number {
     if (c === "`") {
       return i + 1;
     }
-    if (c === "$" && code.charAt(i + 1) === "{") {
+    if (c === "$" && next === "{") {
       braceDepth.push(1);
       i += 2;
       continue;
@@ -59,6 +95,46 @@ function skipTemplateLiteral(code: string, start: number): number {
     i += 1;
   }
   return code.length;
+}
+
+function peekNextCodeStart(code: string, start: number): string {
+  let i = start;
+  while (i < code.length) {
+    const ch = code.charAt(i);
+    const next = code.charAt(i + 1);
+    if (/\s/.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      const nl = code.indexOf("\n", i + 2);
+      if (nl === -1) return "";
+      i = nl + 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const end = code.indexOf("*/", i + 2);
+      if (end === -1) return "";
+      i = end + 2;
+      continue;
+    }
+    return code.slice(i);
+  }
+  return "";
+}
+
+function endsWithContinuationToken(lastToken: string): boolean {
+  if (!lastToken) return false;
+  if (lastToken === "++" || lastToken === "--") return false;
+  if (TRAILING_CONT_KEYWORDS.has(lastToken)) return true;
+  const last = lastToken.charAt(lastToken.length - 1);
+  return "?:,=+-*/%&|^~!<>.".includes(last);
+}
+
+function isNewlineContinuation(code: string, nlPos: number, lastToken: string): boolean {
+  if (endsWithContinuationToken(lastToken)) return true;
+  const nextCode = peekNextCodeStart(code, nlPos + 1);
+  return nextCode !== "" && LEADING_CONT_RE.test(nextCode);
 }
 
 function findLastStatementStart(code: string): {
@@ -69,51 +145,68 @@ function findLastStatementStart(code: string): {
   let splitIndex = -1;
   let pendingBoundary = -1;
   let hasTrailingSemicolon = false;
+  let lastToken = "";
   let i = 0;
   const len = code.length;
+
+  const commitBoundary = (): void => {
+    if (pendingBoundary !== -1) {
+      splitIndex = pendingBoundary;
+      pendingBoundary = -1;
+    }
+    hasTrailingSemicolon = false;
+  };
 
   while (i < len) {
     const ch = code.charAt(i);
     const next = code.charAt(i + 1);
 
     if (ch === "'" || ch === '"') {
-      if (pendingBoundary !== -1) {
-        splitIndex = pendingBoundary;
-        pendingBoundary = -1;
-      }
+      commitBoundary();
       i = skipString(code, i, ch);
-      hasTrailingSemicolon = false;
+      lastToken = ch;
     } else if (ch === "`") {
-      if (pendingBoundary !== -1) {
-        splitIndex = pendingBoundary;
-        pendingBoundary = -1;
-      }
+      commitBoundary();
       i = skipTemplateLiteral(code, i);
-      hasTrailingSemicolon = false;
+      lastToken = "`";
     } else if (ch === "/" && next === "/") {
       const nl = code.indexOf("\n", i + 2);
       if (nl === -1) break;
-      i = nl + 1;
+      i = nl;
     } else if (ch === "/" && next === "*") {
       const end = code.indexOf("*/", i + 2);
       i = end === -1 ? len : end + 2;
-    } else {
-      if (ch === "{" || ch === "[" || ch === "(") depth += 1;
-      else if ((ch === "}" || ch === "]" || ch === ")") && depth > 0) depth -= 1;
-
-      if (depth === 0 && (ch === ";" || ch === "\n")) {
+    } else if (ch === "/" && isRegexStart(code.slice(0, i))) {
+      commitBoundary();
+      i = copyRegexLiteral(code, i).nextPos;
+      lastToken = "/";
+    } else if (ch === ";" || ch === "\n") {
+      if (depth === 0 && (ch === ";" || !isNewlineContinuation(code, i, lastToken))) {
         pendingBoundary = i;
         if (ch === ";") {
           hasTrailingSemicolon = true;
         }
-      } else if (!/\s/.test(ch)) {
-        if (pendingBoundary !== -1) {
-          splitIndex = pendingBoundary;
-          pendingBoundary = -1;
-        }
-        hasTrailingSemicolon = false;
       }
+      if (ch === ";") lastToken = ";";
       i += 1;
+    } else if (/\s/.test(ch)) {
+      i += 1;
+    } else {
+      commitBoundary();
+      if (ch === "{" || ch === "[" || ch === "(") depth += 1;
+      else if ((ch === "}" || ch === "]" || ch === ")") && depth > 0) depth -= 1;
+
+      if (/[A-Za-z_$]/.test(ch)) {
+        const match = /^[A-Za-z0-9_$]+/.exec(code.slice(i));
+        lastToken = match ? match[0] : ch;
+        i += lastToken.length;
+      } else if ((ch === "+" && next === "+") || (ch === "-" && next === "-") || (ch === "=" && next === ">")) {
+        lastToken = ch + next;
+        i += 2;
+      } else {
+        lastToken = ch;
+        i += 1;
+      }
     }
   }
 

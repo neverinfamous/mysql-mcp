@@ -240,6 +240,34 @@ describe("Shell Data Transfer Tools", () => {
       expect(jsArg).toContain("SET GLOBAL local_infile = ON");
     });
 
+    it("should reject updateServerSettings when OAuth token lacks admin scope", async () => {
+      const { runWithAuthContext } = await import("../../../../../auth/auth-context.js");
+      const tool = createShellImportTableTool(mockAdapter);
+
+      const result = await runWithAuthContext(
+        {
+          authenticated: true,
+          scopes: ["write"],
+          claims: { sub: "writer", scopes: ["write"], raw: {} },
+        },
+        () =>
+          tool.handler(
+            {
+              schema: "test",
+              table: "users",
+              inputPath: "/tmp/data.csv",
+              updateServerSettings: true,
+            },
+            mockContext,
+          ),
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("AUTHORIZATION_ERROR");
+      expect(result.error).toContain("admin");
+      expect(mockSpawn).not.toHaveBeenCalled();
+    });
+
     it("should return structured error when local_infile is disabled", async () => {
       setupMockSpawn("", "ERROR: local_infile is disabled", 1);
 

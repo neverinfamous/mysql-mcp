@@ -1,4 +1,5 @@
 import { isRecord, getString } from "../../../../utils/type-guards.js";
+import { escapeLikeLiteral } from "../../../../utils/validators.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { ValidationError } from "../../../../types/modules/errors.js";
 
@@ -139,7 +140,7 @@ export async function checkCollectionExists(
 > {
   if (schema) {
     const schemaCheck = await adapter.executeQuery(
-      `SHOW SCHEMAS LIKE '${schema}'`
+      `SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`
     );
     if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
       return { exists: false, reason: "schema", name: schema };

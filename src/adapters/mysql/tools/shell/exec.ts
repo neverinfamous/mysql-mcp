@@ -132,7 +132,7 @@ function scheduleShellTimeout(
   child: PipedChild,
   timeout: number,
   fail: (err: Error) => void,
-): () => void {
+): { clearPrimary: () => void; clearAll: () => void } {
   let forceKillTimer: NodeJS.Timeout | undefined;
   const timer = setTimeout(() => {
     child.kill("SIGTERM");
@@ -147,9 +147,14 @@ function scheduleShellTimeout(
     fail(new TimeoutError(`MySQL Shell command timed out after ${timeout}ms`));
   }, timeout);
 
-  return () => {
-    clearTimeout(timer);
-    if (forceKillTimer) clearTimeout(forceKillTimer);
+  return {
+    clearPrimary: () => {
+      clearTimeout(timer);
+    },
+    clearAll: () => {
+      clearTimeout(timer);
+      if (forceKillTimer) clearTimeout(forceKillTimer);
+    },
   };
 }
 
@@ -228,15 +233,18 @@ export async function execMySQLShell(
     });
 
     let settled = false;
-    let cleanupTimers: () => void = () => undefined;
+    let timers: { clearPrimary: () => void; clearAll: () => void } = {
+      clearPrimary: () => undefined,
+      clearAll: () => undefined,
+    };
     const fail = (err: Error): void => {
       if (settled) return;
       settled = true;
-      cleanupTimers();
+      timers.clearPrimary();
       reject(err);
     };
 
-    cleanupTimers = scheduleShellTimeout(child, timeout, fail);
+    timers = scheduleShellTimeout(child, timeout, fail);
     const { getStdout, getStderr } = attachShellOutputReaders(child, fail);
 
     if (options?.input) {
@@ -245,7 +253,7 @@ export async function execMySQLShell(
     child.stdin.end();
 
     child.on("close", (code) => {
-      cleanupTimers();
+      timers.clearAll();
       if (settled) return;
       settled = true;
       const stderr = getStderr();
@@ -262,6 +270,7 @@ export async function execMySQLShell(
     });
 
     child.on("error", (err) => {
+      timers.clearAll();
       if (err.message.includes("ENOENT")) {
         fail(
           new ExtensionNotAvailableError(

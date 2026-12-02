@@ -8,6 +8,10 @@
  * https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging
  */
 import type { McpServer } from "@modelcontextprotocol/server";
+import {
+  sanitizeLogText,
+  safeSanitizedJsonStringify,
+} from "../utils/log-sanitizer.js";
 
 /**
  * MCP log levels as defined in the specification
@@ -109,12 +113,15 @@ class McpLogger {
 
     try {
       // Migrated to stderr logging (STDIO) per MCP 2026-07-28 guidelines (SEP-2577).
-      console.error(JSON.stringify({
-        timestamp: new Date().toISOString(),
-        level,
-        logger: this.loggerName,
-        data: data ? { message, ...data } : message,
-      }));
+      const safeMessage = sanitizeLogText(message);
+      console.error(
+        safeSanitizedJsonStringify({
+          timestamp: new Date().toISOString(),
+          level,
+          logger: this.loggerName,
+          data: data ? { ...data, message: safeMessage } : safeMessage,
+        }),
+      );
     } catch {
       // Silently fail if logging fails - don't crash the server
       // The MCP transport might not be connected yet

@@ -14,14 +14,14 @@ const QUALIFIED_IDENT =
   "(?:`(?:[^`]|``)+`|[a-zA-Z0-9_$]+)(?:\\s*\\.\\s*(?:`(?:[^`]|``)+`|[a-zA-Z0-9_$]+))?";
 
 const SQL_CLAUSE_TARGET_RE = new RegExp(
-  `\\b(?:FROM|JOIN|INTO|UPDATE|TABLE|TABLES|HANDLER|DESCRIBE|DESC|TRUNCATE(?:\\s+TABLE)?|DROP\\s+(?:TABLE|VIEW|TRIGGER|EVENT|INDEX)|ALTER\\s+(?:TABLE|VIEW|EVENT)|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:TEMPORARY\\s+)?(?:TABLE|VIEW|TRIGGER|EVENT|INDEX))\\s+(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?(${QUALIFIED_IDENT})`,
+  `\\b(?:(?:FROM|JOIN)(?:\\s+LATERAL)?|INTO|(?:BEFORE|AFTER)\\s+(?:INSERT|UPDATE|DELETE)\\s+ON|(?<!\\b(?:BEFORE|AFTER)\\s+)(?:INSERT|REPLACE)(?:\\s+(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE))*(?:\\s+INTO)?|(?<!\\bON\\s+DUPLICATE\\s+KEY\\s+)(?<!\\b(?:ON|BEFORE|AFTER|FOR)\\s+)UPDATE(?:\\s+(?:LOW_PRIORITY|IGNORE))*|TABLE|TABLES|HANDLER|DESCRIBE|DESC|TRUNCATE(?:\\s+TABLE)?|DROP\\s+(?:TABLE|VIEW|TRIGGER|EVENT|INDEX)|ALTER\\s+(?:TABLE|VIEW|EVENT)|CREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:TEMPORARY\\s+)?(?:TABLE|VIEW|TRIGGER|EVENT|INDEX))\\s+(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?(?!LATERAL\\b)(${QUALIFIED_IDENT})`,
   "gi",
 );
 
 const SINGLE_IDENT = "(?:`(?:[^`]|``)+`|[a-zA-Z0-9_$]+)";
 
 const SQL_DB_ONLY_RE = new RegExp(
-  `\\b(?:USE|CREATE\\s+DATABASE|CREATE\\s+SCHEMA|DROP\\s+DATABASE|DROP\\s+SCHEMA|ALTER\\s+DATABASE|ALTER\\s+SCHEMA|SHOW\\s+(?:FULL\\s+)?TABLES\\s+(?:FROM|IN))\\s+(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?(${SINGLE_IDENT})`,
+  `\\b(?:USE(?!(?:\\s+(?:INDEX|KEY)\\b))|CREATE\\s+DATABASE|CREATE\\s+SCHEMA|DROP\\s+DATABASE|DROP\\s+SCHEMA|ALTER\\s+DATABASE|ALTER\\s+SCHEMA|SHOW\\s+(?:FULL\\s+)?TABLES\\s+(?:FROM|IN))\\s+(?:IF\\s+(?:NOT\\s+)?EXISTS\\s+)?(${SINGLE_IDENT})`,
   "gi",
 );
 
@@ -29,7 +29,13 @@ const SQL_DYNAMIC_OR_GLOBAL_RE =
   /\b(CALL|PREPARE|EXECUTE|DEALLOCATE|LOAD\s+DATA|INTO\s+OUTFILE|INTO\s+DUMPFILE|RENAME\s+TABLE|SHOW\s+(?:DATABASES|SCHEMAS|PROCESSLIST|GRANTS|VARIABLES|GLOBAL\s+STATUS|ENGINE))\b/i;
 
 const COMMA_JOIN_STOP_RE =
-  /^(?:WHERE|GROUP|HAVING|ORDER|LIMIT|OFFSET|UNION|EXCEPT|INTERSECT|WINDOW|INNER|LEFT|RIGHT|CROSS|NATURAL|STRAIGHT_JOIN|JOIN|ON|USING|SET|INTO|FOR|LOCK|AS)$/i;
+  /^(?:WHERE|GROUP|HAVING|ORDER|LIMIT|OFFSET|UNION|EXCEPT|INTERSECT|WINDOW|INNER|LEFT|RIGHT|CROSS|NATURAL|STRAIGHT_JOIN|JOIN|ON|USING|SET|INTO|FOR|LOCK|AS|RETURNING)$/i;
+
+const TABLE_MODIFIER_RE =
+  /^(?:PARTITION\s*\(|(?:USE|IGNORE|FORCE)\s+(?:INDEX|KEY)(?:\s+FOR\s+(?:JOIN|ORDER\s+BY|GROUP\s+BY))?\s*\()/i;
+
+const COMMA_JOIN_CLAUSE_RE =
+  /\b(?:FROM|(?<!\bON\s+DUPLICATE\s+KEY\s+)(?<!\b(?:ON|BEFORE|AFTER|FOR)\s+)UPDATE(?:\s+(?:LOW_PRIORITY|IGNORE))*)\s+/gi;
 
 const IDENT_AT_RE = new RegExp(`^\\s*(?:AS\\s+)?(${QUALIFIED_IDENT})`, "i");
 
@@ -194,20 +200,71 @@ function readIdentAt(
   return { raw: match[1], nextPos: pos + match[0].length };
 }
 
-function extractCommaJoinTargets(sanitized: string): ResourceTarget[] {
-  const targets: ResourceTarget[] = [];
-  const fromRe = /\bFROM\s+/gi;
-  let fromMatch = fromRe.exec(sanitized);
-  while (fromMatch !== null) {
-    let cursor = fromMatch.index + fromMatch[0].length;
-    while (cursor < sanitized.length) {
-      while (cursor < sanitized.length && /\s/.test(sanitized.charAt(cursor))) {
-        cursor += 1;
+function skipBalancedParens(sql: string, start: number): number {
+  let depth = 0;
+  let i = start;
+  while (i < sql.length) {
+    const ch = sql.charAt(i);
+    if (ch === "`") {
+      i = skipBacktickIdent(sql, i);
+      continue;
+    }
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        return i + 1;
       }
-      if (sanitized.charAt(cursor) === "(") {
-        break;
+    }
+    i += 1;
+  }
+  return sql.length;
+}
+
+function skipWhitespace(sql: string, start: number): number {
+  let cursor = start;
+  while (cursor < sql.length && /\s/.test(sql.charAt(cursor))) {
+    cursor += 1;
+  }
+  return cursor;
+}
+
+function skipTableModifiers(sql: string, start: number): number {
+  let cursor = skipWhitespace(sql, start);
+  while (cursor < sql.length) {
+    const match = TABLE_MODIFIER_RE.exec(sql.slice(cursor));
+    if (match === null) {
+      break;
+    }
+    const parenIdx = cursor + match[0].length - 1;
+    cursor = skipWhitespace(sql, skipBalancedParens(sql, parenIdx));
+  }
+  return cursor;
+}
+
+function scanCommaListAt(
+  sql: string,
+  startCursor: number,
+  targets: ResourceTarget[],
+  depth = 0,
+): void {
+  if (depth > 16) return;
+  let cursor = startCursor;
+  while (cursor < sql.length) {
+    cursor = skipWhitespace(sql, cursor);
+    if (/^LATERAL\s*\(/i.test(sql.slice(cursor))) {
+      cursor = sql.indexOf("(", cursor);
+    }
+    if (sql.charAt(cursor) === "(") {
+      const afterParens = skipBalancedParens(sql, cursor);
+      const inner = sql.slice(cursor + 1, afterParens - 1);
+      if (!/^\s*(?:\(\s*)*(?:SELECT|WITH|VALUES|TABLE)\b/i.test(inner)) {
+        scanCommaListAt(inner, 0, targets, depth + 1);
       }
-      const first = readIdentAt(sanitized, cursor);
+      cursor = afterParens;
+    } else {
+      const first = readIdentAt(sql, cursor);
       if (first === null || COMMA_JOIN_STOP_RE.test(first.raw)) {
         break;
       }
@@ -220,19 +277,31 @@ function extractCommaJoinTargets(sanitized: string): ResourceTarget[] {
         );
       }
       cursor = first.nextPos;
-      const alias = readIdentAt(sanitized, cursor);
-      if (alias !== null && !COMMA_JOIN_STOP_RE.test(alias.raw)) {
-        cursor = alias.nextPos;
-      }
-      while (cursor < sanitized.length && /\s/.test(sanitized.charAt(cursor))) {
-        cursor += 1;
-      }
-      if (sanitized.charAt(cursor) !== ",") {
-        break;
-      }
-      cursor += 1;
     }
-    fromMatch = fromRe.exec(sanitized);
+    cursor = skipTableModifiers(sql, cursor);
+    const alias = readIdentAt(sql, cursor);
+    if (alias !== null && !COMMA_JOIN_STOP_RE.test(alias.raw)) {
+      cursor = skipWhitespace(sql, alias.nextPos);
+      if (sql.charAt(cursor) === "(") {
+        cursor = skipBalancedParens(sql, cursor);
+      }
+      cursor = skipTableModifiers(sql, cursor);
+    }
+    cursor = skipWhitespace(sql, cursor);
+    if (sql.charAt(cursor) !== ",") {
+      break;
+    }
+    cursor += 1;
+  }
+}
+
+function extractCommaJoinTargets(sanitized: string): ResourceTarget[] {
+  const targets: ResourceTarget[] = [];
+  COMMA_JOIN_CLAUSE_RE.lastIndex = 0;
+  let clauseMatch = COMMA_JOIN_CLAUSE_RE.exec(sanitized);
+  while (clauseMatch !== null) {
+    scanCommaListAt(sanitized, clauseMatch.index + clauseMatch[0].length, targets);
+    clauseMatch = COMMA_JOIN_CLAUSE_RE.exec(sanitized);
   }
   return targets;
 }
@@ -274,5 +343,14 @@ export function extractSqlTargets(
     }
     dbMatch = SQL_DB_ONLY_RE.exec(sanitized);
   }
-  return { targets, hasDynamicOrGlobal: false };
+  const deduped: ResourceTarget[] = [];
+  const seen = new Set<string>();
+  for (const target of targets) {
+    const key = `${target.database ?? ""}\0${target.table ?? ""}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      deduped.push(target);
+    }
+  }
+  return { targets: deduped, hasDynamicOrGlobal: false };
 }

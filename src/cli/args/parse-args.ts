@@ -18,6 +18,7 @@ import type {
   PoolConfig,
   OAuthConfig,
 } from "../../types/index.js";
+import type { AuditConfig, BackupConfig } from "../../audit/types.js";
 import { logger } from "../../utils/logger.js";
 import { getErrorCode, isStringArray } from "../../utils/type-guards.js";
 import { parseAllowedIoRoots } from "../../utils/security-utils.js";
@@ -77,6 +78,16 @@ function parseRawCliArgs(
   }
 }
 
+function parseBoundedPort(raw: string | undefined): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535
+    ? parsed
+    : undefined;
+}
+
 function buildCliDatabases(
   validated: ReturnType<typeof validateCliArgs>,
   poolConfig: PoolConfig,
@@ -91,13 +102,20 @@ function buildCliDatabases(
   }
 
   const mysqlHost = validated["mysql-host"];
-  const mysqlPort = validated["mysql-port"] ?? 3306;
+  const explicitPort = validated["mysql-port"];
   const mysqlUser = validated["mysql-user"];
   const mysqlPassword = validated["mysql-password"];
   const mysqlDatabase = validated["mysql-database"];
 
-  if (mysqlHost || mysqlUser || mysqlDatabase) {
+  if (
+    mysqlHost ||
+    explicitPort !== undefined ||
+    mysqlUser ||
+    mysqlPassword !== undefined ||
+    mysqlDatabase
+  ) {
     const host = mysqlHost ?? process.env["MYSQL_HOST"] ?? "localhost";
+    const port = explicitPort ?? parseBoundedPort(process.env["MYSQL_PORT"]) ?? 3306;
     const user = mysqlUser ?? process.env["MYSQL_USER"];
     const password = mysqlPassword ?? process.env["MYSQL_PASSWORD"];
     const database = mysqlDatabase ?? process.env["MYSQL_DATABASE"];
@@ -105,7 +123,7 @@ function buildCliDatabases(
       cliDatabases.push({
         type: "mysql",
         host,
-        port: mysqlPort,
+        port,
         username: user,
         ...(password !== undefined ? { password } : {}),
         database,
@@ -125,31 +143,57 @@ function parseMetricsExportValue(raw: string): "prometheus" | boolean | undefine
   return true;
 }
 
+type PartialAuditConfig = Partial<Omit<AuditConfig, "backup">> & {
+  backup?: Partial<BackupConfig> | undefined;
+};
+
+function buildCliAuditLayer(
+  validated: ReturnType<typeof validateCliArgs>,
+): PartialAuditConfig | undefined {
+  const hasBackupFlags =
+    validated["audit-backup"] !== undefined ||
+    validated["audit-backup-data"] !== undefined ||
+    validated["audit-backup-max-size"] !== undefined;
+  const hasAuditFlags =
+    Boolean(validated["audit-log"]) ||
+    validated["audit-redact"] !== undefined ||
+    validated["audit-reads"] !== undefined ||
+    validated["audit-log-max-size"] !== undefined ||
+    hasBackupFlags;
+  if (!hasAuditFlags) return undefined;
+
+  const backupLayer: Partial<BackupConfig> | undefined = hasBackupFlags
+    ? {
+        ...(validated["audit-backup"] !== undefined ? { enabled: validated["audit-backup"] } : {}),
+        ...(validated["audit-backup-data"] !== undefined
+          ? { includeData: validated["audit-backup-data"] }
+          : {}),
+        ...(validated["audit-backup-max-size"] !== undefined
+          ? { maxDataSizeBytes: validated["audit-backup-max-size"] }
+          : {}),
+      }
+    : undefined;
+
+  return {
+    ...(validated["audit-log"] ? { enabled: true, logPath: validated["audit-log"] } : {}),
+    ...(validated["audit-redact"] !== undefined ? { redact: validated["audit-redact"] } : {}),
+    ...(validated["audit-reads"] !== undefined ? { auditReads: validated["audit-reads"] } : {}),
+    ...(validated["audit-log-max-size"] !== undefined
+      ? { maxSizeBytes: validated["audit-log-max-size"] }
+      : {}),
+    ...(backupLayer !== undefined ? { backup: backupLayer } : {}),
+  };
+}
+
 function buildCliConfigAndOauth(
   validated: ReturnType<typeof validateCliArgs>,
-): { cliConfig: Partial<McpServerConfig>; cliOauth: Partial<OAuthConfig> | undefined } {
+): {
+  cliConfig: Partial<McpServerConfig>;
+  cliOauth: Partial<OAuthConfig> | undefined;
+  cliAudit: PartialAuditConfig | undefined;
+} {
   const cliConfig: Partial<McpServerConfig> = {};
-
-  if (validated["audit-log"]) {
-    cliConfig.auditConfig = {
-      enabled: true,
-      logPath: validated["audit-log"],
-      redact: validated["audit-redact"] ?? false,
-      auditReads: validated["audit-reads"] ?? false,
-      maxSizeBytes: validated["audit-log-max-size"] ?? 10 * 1024 * 1024,
-      ...(validated["audit-backup"]
-        ? {
-            backup: {
-              enabled: true,
-              includeData: validated["audit-backup-data"] ?? false,
-              maxAgeDays: 30,
-              maxCount: 1000,
-              maxDataSizeBytes: validated["audit-backup-max-size"] ?? 50 * 1024 * 1024,
-            },
-          }
-        : {}),
-    };
-  }
+  const cliAudit = buildCliAuditLayer(validated);
 
   if (validated["metrics-export"] !== undefined) {
     const parsedMetrics = parseMetricsExportValue(validated["metrics-export"]);
@@ -193,7 +237,7 @@ function buildCliConfigAndOauth(
       }
     : undefined;
 
-  return { cliConfig, cliOauth };
+  return { cliConfig, cliOauth, cliAudit };
 }
 
 function mergeDefined<T extends object>(...layers: (Partial<T> | undefined)[]): Partial<T> {
@@ -214,11 +258,12 @@ function mergeDefined<T extends object>(...layers: (Partial<T> | undefined)[]): 
 }
 
 function buildMergedAuditConfig(
-  fileAudit: McpServerConfig["auditConfig"],
-  envAudit: McpServerConfig["auditConfig"],
-  cliAudit: McpServerConfig["auditConfig"],
+  fileAudit: PartialAuditConfig | undefined,
+  envAudit: PartialAuditConfig | undefined,
+  cliAudit: PartialAuditConfig | undefined,
 ): McpServerConfig["auditConfig"] {
   if (!fileAudit && !envAudit && !cliAudit) return undefined;
+  const merged = mergeDefined<Omit<AuditConfig, "backup">>(fileAudit, envAudit, cliAudit);
   const hasBackup = Boolean(fileAudit?.backup ?? envAudit?.backup ?? cliAudit?.backup);
   return {
     enabled: false,
@@ -226,7 +271,7 @@ function buildMergedAuditConfig(
     redact: false,
     auditReads: false,
     maxSizeBytes: 10 * 1024 * 1024,
-    ...mergeDefined(fileAudit, envAudit, cliAudit),
+    ...merged,
     ...(hasBackup
       ? {
           backup: {
@@ -273,13 +318,16 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
   };
 
   const cliDatabases = buildCliDatabases(validated, poolConfig);
-  const { cliConfig, cliOauth } = buildCliConfigAndOauth(validated);
+  const { cliConfig, cliOauth, cliAudit } = buildCliConfigAndOauth(validated);
   const fileConfigData: Partial<McpServerConfig> & { databases?: DatabaseConfig[]; oauth?: OAuthConfig } =
     validated.config ? await loadConfigFile(validated.config) : {};
   const { databases: fileDatabases = [], oauth: fileOauth, ...fileConfig } = fileConfigData;
-  const { config: envConfig, databases: envDatabases, oauth: envOauth } = loadEnvConfig(poolConfig);
+  const { config: envConfig, databases: envDatabases, oauth: envOauth } = loadEnvConfig(
+    poolConfig,
+    validated["pool-size"] !== undefined,
+  );
 
-  const mergedAudit = buildMergedAuditConfig(fileConfig.auditConfig, envConfig.auditConfig, cliConfig.auditConfig);
+  const mergedAudit = buildMergedAuditConfig(fileConfig.auditConfig, envConfig.auditConfig, cliAudit);
   const config = {
     ...DEFAULT_CONFIG,
     ...fileConfig,

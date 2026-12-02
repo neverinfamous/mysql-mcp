@@ -48,7 +48,12 @@ export function redactInlineSecrets(input: string): string {
     result = result.replace(pattern, (match) => {
       const colonIdx = match.indexOf(":");
       const equalIdx = match.indexOf("=");
-      const sepIdx = colonIdx >= 0 ? colonIdx : equalIdx;
+      const sepIdx =
+        colonIdx >= 0 && equalIdx >= 0
+          ? Math.min(colonIdx, equalIdx)
+          : colonIdx >= 0
+            ? colonIdx
+            : equalIdx;
       return sepIdx >= 0 ? match.slice(0, sepIdx + 1) + "[REDACTED]" : "[REDACTED]";
     });
   }

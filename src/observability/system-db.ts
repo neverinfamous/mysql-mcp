@@ -150,6 +150,7 @@ export class SystemDb {
       // decryption of a plain file → "file is not a database". If real
       // at-rest encryption is required in the future, migrate the database
       // and set consistent cipher parameters across all platforms first.
+      this.db.pragma("trusted_schema = OFF");
       this.db.pragma("journal_mode = TRUNCATE");
       this.db.pragma("synchronous = NORMAL");
       this.db.pragma("busy_timeout = 5000");

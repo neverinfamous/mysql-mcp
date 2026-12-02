@@ -276,6 +276,7 @@ export function createSchemaSnapshotTool(
     group: "introspection",
     inputSchema: SchemaSnapshotSchemaBase,
     outputSchema: SchemaSnapshotOutputSchema,
+    requiredScopes: ["read"],
     annotations: READ_ONLY,
     handler: async (params: unknown, _context: RequestContext) =>
       executeSchemaSnapshot(adapter, params),

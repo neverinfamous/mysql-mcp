@@ -9,6 +9,7 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { logger } from "../../../../utils/logger.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
   parseQualifiedTable,
@@ -82,7 +83,12 @@ export async function validateSpatialColumn(
       success: true,
       srid: srsId !== null && srsId !== undefined ? Number(srsId) : undefined,
     };
-  } catch {
+  } catch (err: unknown) {
+    logger.warn("Spatial column pre-validation failed; deferring to query execution", {
+      table,
+      spatialColumn,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return { success: true };
   }
 }
@@ -107,7 +113,11 @@ export async function validateSrid(
       };
     }
     return { success: true };
-  } catch {
+  } catch (err: unknown) {
+    logger.warn("SRID pre-validation failed; deferring to query execution", {
+      srid,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return { success: true };
   }
 }

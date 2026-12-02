@@ -33,4 +33,24 @@ describe("transformAutoReturn", () => {
   it("should correctly identify boundaries with braces", () => {
     expect(transformAutoReturn("function foo() { return 1; }; foo()")).toBe("function foo() { return 1; };\nreturn foo()");
   });
+
+  it("should not split multiline continuation expressions across newlines", () => {
+    const declChain = 'const r = await mysql.core.readQuery("SELECT 1")\n  .then(x => x.rows)';
+    expect(transformAutoReturn(declChain)).toBe(declChain);
+
+    const exprChain = 'await mysql.core.readQuery("SELECT 1")\n  .then(x => x.rows)';
+    expect(transformAutoReturn(exprChain)).toBe(`return ${exprChain}`);
+
+    const ternary = "const v = ok\n  ? 1\n  : 2";
+    expect(transformAutoReturn(ternary)).toBe(ternary);
+  });
+
+  it("should handle regex literals containing semicolons and nested template literals", () => {
+    expect(transformAutoReturn('const a = 1;\n/foo;bar/.test("foo;bar")')).toBe(
+      'const a = 1;\nreturn /foo;bar/.test("foo;bar")',
+    );
+    expect(transformAutoReturn("const s = `a ${`b;c`} /* ; */ d`; s")).toBe(
+      "const s = `a ${`b;c`} /* ; */ d`;\nreturn s",
+    );
+  });
 });

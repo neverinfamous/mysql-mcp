@@ -175,6 +175,27 @@ export const SANDBOX_SETUP_CLOSURE = `
     });
   };
 
+  globalThis.__utf8_byte_length = function(str) {
+    let bytes = 0;
+    for (let i = 0; i < str.length; i++) {
+      const code = str.charCodeAt(i);
+      if (code < 0x80) bytes += 1;
+      else if (code < 0x800) bytes += 2;
+      else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+        const next = str.charCodeAt(i + 1);
+        if (next >= 0xdc00 && next <= 0xdfff) {
+          bytes += 4;
+          i++;
+          continue;
+        }
+        bytes += 3;
+      } else {
+        bytes += 3;
+      }
+    }
+    return bytes;
+  };
+
   const reviveSandboxBuffers = function(obj) {
     if (obj === null || typeof obj !== "object") return obj;
     if (Array.isArray(obj)) return obj.map(item => reviveSandboxBuffers(item));
@@ -191,22 +212,55 @@ export const SANDBOX_SETUP_CLOSURE = `
   };
   globalThis.__revive_sandbox_buffers = reviveSandboxBuffers;
 
+  const MAX_LOG_ENTRIES = 1000;
+  const MAX_LOG_LINE_LENGTH = 4096;
+  let isolateLogCount = 0;
+
+  const truncateLogStr = (str, maxLen) =>
+    str.length > maxLen ? str.slice(0, maxLen) + "...[TRUNCATED]" : str;
+
   const stringifyArg = (a) => {
     try {
       if (typeof a === "object" && a !== null) {
-        return globalThis.__safe_stringify(a) ?? String(a);
+        return truncateLogStr(globalThis.__safe_stringify(a) ?? String(a), MAX_LOG_LINE_LENGTH);
       }
-      return String(a);
+      return truncateLogStr(String(a), MAX_LOG_LINE_LENGTH);
     } catch {
-      return String(a);
+      return truncateLogStr(String(a), MAX_LOG_LINE_LENGTH);
     }
   };
+
+  const emitLog = (level, args) => {
+    if (isolateLogCount >= MAX_LOG_ENTRIES) {
+      if (isolateLogCount === MAX_LOG_ENTRIES) {
+        isolateLogCount++;
+        logRef.applyIgnored(
+          undefined,
+          ["WARN", "Log output limit exceeded; remaining logs truncated"],
+          { arguments: { copy: true } },
+        );
+      }
+      return;
+    }
+    isolateLogCount++;
+    let msg = "";
+    for (let i = 0; i < args.length; i++) {
+      if (i > 0) msg += " ";
+      msg += stringifyArg(args[i]);
+      if (msg.length > MAX_LOG_LINE_LENGTH) {
+        msg = msg.slice(0, MAX_LOG_LINE_LENGTH) + "...[TRUNCATED]";
+        break;
+      }
+    }
+    logRef.applyIgnored(undefined, [level, msg], { arguments: { copy: true } });
+  };
+
   globalThis.console = {
-    log: (...args) => logRef.applyIgnored(undefined, ["LOG", ...args.map(stringifyArg)], { arguments: { copy: true } }),
-    error: (...args) => logRef.applyIgnored(undefined, ["ERROR", ...args.map(stringifyArg)], { arguments: { copy: true } }),
-    warn: (...args) => logRef.applyIgnored(undefined, ["WARN", ...args.map(stringifyArg)], { arguments: { copy: true } }),
-    info: (...args) => logRef.applyIgnored(undefined, ["INFO", ...args.map(stringifyArg)], { arguments: { copy: true } }),
-    debug: (...args) => logRef.applyIgnored(undefined, ["DEBUG", ...args.map(stringifyArg)], { arguments: { copy: true } })
+    log: (...args) => emitLog("LOG", args),
+    error: (...args) => emitLog("ERROR", args),
+    warn: (...args) => emitLog("WARN", args),
+    info: (...args) => emitLog("INFO", args),
+    debug: (...args) => emitLog("DEBUG", args),
   };
 
   const NativeProxy = globalThis.Proxy;

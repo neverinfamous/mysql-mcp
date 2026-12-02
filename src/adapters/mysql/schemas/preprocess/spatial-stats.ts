@@ -35,6 +35,20 @@ function normalizeVectorItem(item: unknown): unknown {
   return itemObj;
 }
 
+function parseStrictInt(raw: string): number {
+  const trimmed = raw.trim();
+  if (!/^-?\d+$/.test(trimmed)) return Number.NaN;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : Number.NaN;
+}
+
+function parseStrictFloat(raw: string): number {
+  const trimmed = raw.trim();
+  if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) return Number.NaN;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
 function coerceNumericField(
   result: Record<string, unknown>,
   key: string,
@@ -74,12 +88,12 @@ export function preprocessVectorParams(input: unknown): unknown {
   result["k"] ??= result["limit"];
   result["limit"] ??= result["k"];
 
-  coerceNumericField(result, "k", (s) => Number.parseInt(s, 10));
-  coerceNumericField(result, "limit", (s) => Number.parseInt(s, 10));
-  coerceNumericField(result, "rrfK", (s) => Number.parseInt(s, 10));
-  coerceNumericField(result, "maxDistance", Number.parseFloat);
-  coerceNumericField(result, "vectorWeight", Number.parseFloat);
-  coerceNumericField(result, "textWeight", Number.parseFloat);
+  coerceNumericField(result, "k", parseStrictInt);
+  coerceNumericField(result, "limit", parseStrictInt);
+  coerceNumericField(result, "rrfK", parseStrictInt);
+  coerceNumericField(result, "maxDistance", parseStrictFloat);
+  coerceNumericField(result, "vectorWeight", parseStrictFloat);
+  coerceNumericField(result, "textWeight", parseStrictFloat);
 
   if (Array.isArray(result["items"])) {
     result["items"] = result["items"].map(normalizeVectorItem);

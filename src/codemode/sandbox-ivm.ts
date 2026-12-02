@@ -8,9 +8,9 @@
 
 import * as crypto from "node:crypto";
 import type ivm from "isolated-vm";
-import type { SandboxResult } from "./types.js";
+import { DEFAULT_SECURITY_CONFIG, type SandboxResult } from "./types.js";
 import { transformAutoReturn } from "./auto-return.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
 import { isRecord, isAsyncFn } from "../utils/type-guards.js";
 import { SANDBOX_SETUP_CLOSURE } from "./sandbox-ivm-bootstrap.js";
 
@@ -230,7 +230,7 @@ function releaseIsolateResources(
   }
 }
 
-function buildIsolateWrappedCode(code: string): string {
+function buildIsolateWrappedCode(code: string, maxResultSize: number): string {
   return `(async () => {
       "use strict";
       const Buffer = globalThis.Buffer;
@@ -244,9 +244,31 @@ function buildIsolateWrappedCode(code: string): string {
           ${transformAutoReturn(code)}
         })();
         const __sandbox_str = globalThis.__safe_stringify(__sandbox_result);
-        return { __isIsolateSuccess: true, data: __sandbox_str === undefined ? undefined : JSON.parse(__sandbox_str) };
+        if (__sandbox_str === undefined) {
+          return { __isIsolateSuccess: true, data: undefined };
+        }
+        const __maxSize = ${String(maxResultSize)};
+        if (__sandbox_str.length > __maxSize || __sandbox_str.length * 3 > __maxSize) {
+          const __byteSize = globalThis.__utf8_byte_length(__sandbox_str);
+          if (__byteSize > __maxSize) {
+            return {
+              __isIsolateSuccess: true,
+              data: {
+                _truncated: true,
+                _originalSize: __byteSize,
+                _maxSize: __maxSize,
+                preview: __sandbox_str.substring(0, 1000) + "...",
+              },
+            };
+          }
+        }
+        return { __isIsolateSuccess: true, data: JSON.parse(__sandbox_str) };
       } catch (e) {
-        return { __isIsolateSuccess: false, message: e && e.message ? String(e.message) : String(e) };
+        const __errMsg = e && e.message ? String(e.message) : String(e);
+        return {
+          __isIsolateSuccess: false,
+          message: __errMsg.length > 16384 ? __errMsg.slice(0, 16384) + "...[TRUNCATED]" : __errMsg,
+        };
       }
     })()`;
 }
@@ -291,6 +313,7 @@ export async function executeMysqlIsolate(
   apiBindings: Record<string, unknown>,
   effectiveTimeout: number,
   memoryLimitMb: number,
+  maxResultSize: number = DEFAULT_SECURITY_CONFIG.maxResultSize,
 ): Promise<SandboxResult & { logs: string[] }> {
   const isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb });
   let context: ivm.Context | undefined;
@@ -314,7 +337,7 @@ export async function executeMysqlIsolate(
     context.evalClosureSync(SANDBOX_SETUP_CLOSURE, [logRef]);
     bindApiToIsolate(ivmLib, context, apiBindings, refCleanup);
 
-    script = isolate.compileScriptSync(buildIsolateWrappedCode(code), {
+    script = isolate.compileScriptSync(buildIsolateWrappedCode(code, maxResultSize), {
       filename: `code-mode-${crypto.randomUUID()}.js`,
     });
     const isolateRes = await runIsolateScriptWithTimeout(script, context, effectiveTimeout);
@@ -325,7 +348,8 @@ export async function executeMysqlIsolate(
     result = isolateRes?.__isIsolateSuccess ? isolateRes.data : isolateRes;
   } catch (error: unknown) {
     success = false;
-    errorMsg = error instanceof Error ? error.message : String(error);
+    const rawError = error instanceof Error ? error.message : String(error);
+    errorMsg = redactInlineSecrets(rawError);
   } finally {
     releaseIsolateResources(refCleanup, logRef, script, jail, context, isolate);
   }

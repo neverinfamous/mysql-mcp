@@ -222,6 +222,13 @@ export class MySQLAdapter extends DatabaseAdapter {
     this.pool = null;
     this.connected = false;
     this.config = null;
+    metrics.setPoolStatsProvider(() => ({
+      total: 0,
+      active: 0,
+      idle: 0,
+      waiting: 0,
+      totalQueries: 0,
+    }));
     logger.info("MySQL adapter disconnected");
   }
 

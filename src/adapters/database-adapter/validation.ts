@@ -226,6 +226,14 @@ export function stripLeadingSqlComments(sql: string): string {
   return lexSqlSinglePass(sql).strippedLeading;
 }
 
+/**
+ * Strip comments, quoted string literals, and backtick identifiers via single-pass
+ * lexing so downstream keyword scanners (e.g., LIMIT/OFFSET checks) cannot misread literals.
+ */
+export function sanitizeSqlForKeywordScan(sql: string): string {
+  return lexSqlSinglePass(sql).sanitized;
+}
+
 function extractTopLevelTokens(sanitizedSql: string): string[] {
   const tokens: string[] = [];
   let depth = 0;

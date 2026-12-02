@@ -20,6 +20,14 @@ import { createClient, type RedisClientType } from "redis";
 import { stripJsCommentsPreserveStrings } from "./js-comment-stripper.js";
 
 const SENSITIVE_KEY_PATTERN = /password|secret|token|key|auth|cred/i;
+const RESULT_SENSITIVE_KEY_PATTERN =
+  /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key/i;
+const SAFE_RESULT_TOKEN_KEYS = new Set([
+  "tokenEstimate",
+  "token_estimate",
+  "tokens",
+  "tokenizer",
+]);
 const MAX_RATE_LIMIT_ENTRIES = 10000;
 
 /**
@@ -184,17 +192,30 @@ return current
   }
 
   /**
-   * Sanitize and truncate result if too large (supports BigInt & Error values)
+   * Sanitize, redact credentials/secrets, and truncate result if too large
+   * (supports BigInt & Error values).
    */
   sanitizeResult(result: unknown): unknown {
     try {
-      const serialized = JSON.stringify(result, (_k, v: unknown) => {
+      const serialized = JSON.stringify(result, (key, v: unknown) => {
+        if (
+          key !== "" &&
+          !SAFE_RESULT_TOKEN_KEYS.has(key) &&
+          RESULT_SENSITIVE_KEY_PATTERN.test(key) &&
+          v !== undefined &&
+          v !== null
+        ) {
+          return "[REDACTED]";
+        }
         if (typeof v === "bigint") return v.toString();
         if (v instanceof Error) {
           return {
             name: sanitizeLogText(v.name),
-            message: sanitizeLogText(v.message),
+            message: redactInlineSecrets(sanitizeLogText(v.message)),
           };
+        }
+        if (typeof v === "string") {
+          return redactInlineSecrets(v);
         }
         return v;
       });
@@ -207,10 +228,10 @@ return current
           _truncated: true,
           _originalSize: byteSize,
           _maxSize: this.config.maxResultSize,
-          preview: serialized.substring(0, 1000) + "...",
+          preview: redactInlineSecrets(serialized.substring(0, 1000)) + "...",
         };
       }
-      return result;
+      return JSON.parse(serialized) as unknown;
     } catch {
       return {
         _error: "Result could not be serialized",

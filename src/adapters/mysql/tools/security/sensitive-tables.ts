@@ -55,12 +55,14 @@ const SensitiveTablesSchema = z
   .preprocess(
     (val: unknown) => {
       if (typeof val !== "object" || val === null) return val;
-      const obj = (isRecord(val) ? val : {});
-      let schema = obj["schema"];
-      if (!("schema" in obj)) {
-        schema =
-          obj["database"] ?? obj["db"] ?? obj["table"] ?? obj["tableName"];
-      }
+      const obj = isRecord(val) ? val : {};
+      const schemaRaw =
+        obj["schema"] ??
+        obj["database"] ??
+        obj["db"] ??
+        obj["table"] ??
+        obj["tableName"];
+      let schema: unknown = schemaRaw;
       if (Array.isArray(schema) && schema.length > 0) {
         schema = String(schema[0]);
       } else if (typeof schema === "object" && schema !== null) {

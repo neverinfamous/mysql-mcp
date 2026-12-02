@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { defaultToEmpty } from "../preprocess-utils.js";
+import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceBooleanFlag, defaultToEmpty } from "../preprocess-utils.js";
 
 // --- CollationConvert ---
 export const CollationConvertSchemaBase = z.object({
@@ -36,28 +37,14 @@ export const CollationConvertSchemaBase = z.object({
 export const CollationConvertSchema = z
   .preprocess(
     (val) => {
-      const v1 = defaultToEmpty(val);
-      // Alias targetCharset to charset
-      if (
-        v1 !== null &&
-        typeof v1 === "object" &&
-        "targetCharset" in v1 &&
-        !("charset" in v1)
-      ) {
-        (v1 as Record<string, unknown>)["charset"] = (
-          v1 as Record<string, unknown>
-        )["targetCharset"];
+      const v0 = defaultToEmpty(val);
+      if (v0 === null || typeof v0 !== "object") return v0;
+      const v1 = { ...toRecord(v0) };
+      if (v1["charset"] === undefined && v1["targetCharset"] !== undefined) {
+        v1["charset"] = v1["targetCharset"];
       }
-      // Alias targetCollation to collation
-      if (
-        v1 !== null &&
-        typeof v1 === "object" &&
-        "targetCollation" in v1 &&
-        !("collation" in v1)
-      ) {
-        (v1 as Record<string, unknown>)["collation"] = (
-          v1 as Record<string, unknown>
-        )["targetCollation"];
+      if (v1["collation"] === undefined && v1["targetCollation"] !== undefined) {
+        v1["collation"] = v1["targetCollation"];
       }
       return v1;
     },
@@ -79,8 +66,16 @@ export const CollationConvertSchema = z
       as: z.string().optional(),
       where: z.string().optional(),
       filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().int().positive().optional(),
+      includeSourceColumn: z.preprocess(coerceBooleanFlag, z.boolean()).optional().default(false),
+      limit: z.preprocess((v) => {
+        if (v === undefined) return undefined;
+        if (typeof v === "number") return v;
+        if (typeof v === "string") {
+          const trimmed = v.trim();
+          return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+        }
+        return v;
+      }, z.number().int().positive().optional()),
     }),
   )
   .transform((data) => ({

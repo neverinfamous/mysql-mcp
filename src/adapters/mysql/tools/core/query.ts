@@ -15,7 +15,10 @@ import type { ToolDefinition, RequestContext } from "../../../../types/index.js"
 import { ValidationError } from "../../../../types/index.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 import { streamResultRows } from "../../../../utils/stream-utils.js";
-import { stripLeadingSqlComments } from "../../../database-adapter/validation.js";
+import {
+  sanitizeSqlForKeywordScan,
+  stripLeadingSqlComments,
+} from "../../../database-adapter/validation.js";
 
 function parseReadCursor(cursor: string | undefined): number {
   if (!cursor) return 0;
@@ -27,9 +30,17 @@ function parseReadCursor(cursor: string | undefined): number {
       parsed !== null &&
       typeof parsed === "object" &&
       "offset" in parsed &&
-      typeof parsed.offset === "number"
+      parsed.offset !== undefined
     ) {
-      return parsed.offset;
+      const offset = parsed.offset;
+      if (
+        typeof offset !== "number" ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0
+      ) {
+        throw new Error("Invalid offset");
+      }
+      return offset;
     }
     return 0;
   } catch {
@@ -52,13 +63,7 @@ function applyPaginationToQuery(
     cleanQueryForPrefix.startsWith("WITH") ||
     cleanQueryForPrefix.startsWith("(");
 
-  const strippedForLimitCheck = finalQuery
-    .replace(/'[^']*'/g, "")
-    .replace(/"[^"]*"/g, "")
-    .replace(/`[^`]*`/g, "")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/--[^\n]*/g, "")
-    .replace(/#[^\n]*/g, "");
+  const strippedForLimitCheck = sanitizeSqlForKeywordScan(finalQuery);
   const hasLimit = /\bLIMIT\b/i.test(strippedForLimitCheck);
 
   if (isLimitable && !hasLimit && !stream) {

@@ -18,7 +18,7 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { validateWhereClause } from "../../../../utils/validators.js";
+import { validateIdentifier, validateWhereClause } from "../../../../utils/validators.js";
 
 // =============================================================================
 // Schemas
@@ -64,6 +64,28 @@ export const StatsOutliersSchemaBase = z.object({
   max_outliers: z.unknown().optional().describe("Alias for maxOutliers"),
 });
 
+function preprocessStrictInt(val: unknown): unknown {
+  if (val === undefined) return undefined;
+  if (typeof val === "number") return val;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "" || !/^-?\d+$/.test(trimmed)) return Number.NaN;
+    return Number(trimmed);
+  }
+  return Number.NaN;
+}
+
+function preprocessStrictFloat(val: unknown): unknown {
+  if (val === undefined) return undefined;
+  if (typeof val === "number") return val;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "" || !/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) return Number.NaN;
+    return Number(trimmed);
+  }
+  return Number.NaN;
+}
+
 export const StatsOutliersSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
@@ -74,9 +96,9 @@ export const StatsOutliersSchema = z.preprocess(
       column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
       where: obj["where"] ?? obj["filter"] ?? obj["condition"] ?? obj["sql"] ?? obj["query"],
       method: typeof (obj["method"] ?? obj["type"]) === "string" ? String(obj["method"] ?? obj["type"]).replace(/[-_]/g, "") : (obj["method"] ?? obj["type"]),
-      threshold: obj["threshold"] ?? obj["multiplier"],
-      limit: obj["limit"] ?? obj["maxRows"] ?? obj["max_rows"],
-      maxOutliers: obj["maxOutliers"] ?? obj["max_outliers"],
+      threshold: preprocessStrictFloat(obj["threshold"] ?? obj["multiplier"]),
+      limit: preprocessStrictInt(obj["limit"] ?? obj["maxRows"] ?? obj["max_rows"]),
+      maxOutliers: preprocessStrictInt(obj["maxOutliers"] ?? obj["max_outliers"]),
     };
   },
   z.object({
@@ -84,10 +106,10 @@ export const StatsOutliersSchema = z.preprocess(
     table: z.string().min(1, "table is required"),
     column: z.string().min(1, "column is required"),
     method: z.enum(["iqr", "zscore"]).default("iqr"),
-    threshold: z.coerce.number().min(0).optional(),
+    threshold: z.number().min(0).optional(),
     where: z.string().optional().refine(val => !val || !/^\s*SELECT\s/i.test(val), { message: "Do not pass a full SELECT query. Pass only the filter condition." }),
-    limit: z.coerce.number().min(0).max(100000).default(10000),
-    maxOutliers: z.coerce.number().min(0).max(1000).default(50),
+    limit: z.number().int().min(0).max(100000).default(10000),
+    maxOutliers: z.number().int().min(0).max(1000).default(50),
   })
 );
 
@@ -150,6 +172,9 @@ async function handleStatsOutliers(
   try {
     const parsed = StatsOutliersSchema.parse(params);
     const { database, table, column, method, limit, maxOutliers, where } = parsed;
+    if (database !== undefined) {
+      validateIdentifier(database, "database");
+    }
     validateWhereClause(where);
 
     if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {

@@ -66,7 +66,9 @@ export const IndexRecommendationSchema = z
   .refine(
     (data) => {
       if (data.queries) {
-        return data.queries.every((q) => /^\s*SELECT/i.test(q));
+        return data.queries.every((q) =>
+          /^\s*(?:EXPLAIN\s+(?:FORMAT=JSON\s+)?)?SELECT\b/i.test(q),
+        );
       }
       return true;
     },

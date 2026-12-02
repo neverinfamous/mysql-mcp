@@ -6,7 +6,7 @@ import {
   escapeIdentifier,
   validateIdentifier,
 } from "../../../../utils/validators.js";
-import { ensureJsonPath } from "./core.js";
+import { coerceBooleanFlag, ensureJsonPath } from "./core.js";
 import { toRecord, toOptionalString } from "../../../../utils/type-guards.js";
 
 function escapeSqlString(raw: string): string {
@@ -172,11 +172,11 @@ export function preprocessDocCollectionParams(input: unknown): unknown {
   if (typeof result["schema"] === "number" || typeof result["schema"] === "boolean") {
     result["schema"] = String(result["schema"]);
   }
-  if (typeof result["ifNotExists"] === "string") {
-    result["ifNotExists"] = result["ifNotExists"].toLowerCase() === "true";
+  if (result["ifNotExists"] !== undefined) {
+    result["ifNotExists"] = coerceBooleanFlag(result["ifNotExists"]);
   }
-  if (typeof result["ifExists"] === "string") {
-    result["ifExists"] = result["ifExists"].toLowerCase() === "true";
+  if (result["ifExists"] !== undefined) {
+    result["ifExists"] = coerceBooleanFlag(result["ifExists"]);
   }
   for (const k of ["collectionName", "table", "tableName", "tbl", "database", "document", "data", "items"]) {
     Reflect.deleteProperty(result, k);
@@ -257,8 +257,11 @@ export function preprocessDocFilterParams(val: unknown): unknown {
   for (const numKey of ["limit", "offset"] as const) {
     const raw = result[numKey];
     if (typeof raw === "string") {
-      const parsed = Number.parseInt(raw, 10);
-      if (!Number.isNaN(parsed)) result[numKey] = parsed;
+      const trimmed = raw.trim();
+      if (/^-?\d+$/.test(trimmed)) {
+        const parsed = Number(trimmed);
+        if (Number.isSafeInteger(parsed)) result[numKey] = parsed;
+      }
     }
   }
   if (typeof result["fields"] === "string") {

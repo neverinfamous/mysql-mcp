@@ -18,7 +18,7 @@ import {
 import { calculateTTestPValue, calculateZTestPValue } from "./math-utils.js";
 import { TTestOutputSchema } from "../../schemas/stats.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { validateWhereClause } from "../../../../utils/validators.js";
+import { validateIdentifier, validateWhereClause } from "../../../../utils/validators.js";
 
 // =============================================================================
 // Schemas
@@ -106,12 +106,16 @@ function formatPValueInterpretation(pValueRounded: number): string {
 }
 
 function validateHypothesisIdentifiers(
+  database: string | undefined,
   table: string,
   column: string,
   groupBy: string | undefined,
   groupColumn: string | undefined,
   where: string | undefined,
 ): ReturnType<typeof withTokenEstimate> | null {
+  if (database !== undefined) {
+    validateIdentifier(database, "database");
+  }
   if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
     return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name" });
   }
@@ -302,7 +306,7 @@ async function handleStatsHypothesis(
       group2,
     } = StatsHypothesisSchema.parse(params);
 
-    const idErr = validateHypothesisIdentifiers(table, column, groupBy, groupColumn, where);
+    const idErr = validateHypothesisIdentifiers(database, table, column, groupBy, groupColumn, where);
     if (idErr) return idErr;
 
     const fullTableName = database

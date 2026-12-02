@@ -55,16 +55,31 @@ function checkObjectPatternProps(n: Record<string, unknown>): void {
   for (const prop of properties) {
     if (!isRecord(prop)) continue;
     const p = prop;
-    if (p["type"] !== "Property" || p["computed"] === true) continue;
+    if (p["type"] !== "Property") continue;
     const key = p["key"];
     if (!isRecord(key)) continue;
     const k = key;
-    const name =
-      k["type"] === "Identifier" && typeof k["name"] === "string"
-        ? k["name"]
-        : k["type"] === "Literal" && typeof k["value"] === "string"
-          ? k["value"]
-          : null;
+    const computed = p["computed"] === true;
+    let name: string | null = null;
+    if (!computed && k["type"] === "Identifier" && typeof k["name"] === "string") {
+      name = k["name"];
+    } else if (k["type"] === "Literal" && typeof k["value"] === "string") {
+      name = k["value"];
+    } else if (computed && k["type"] === "TemplateLiteral") {
+      const quasis = k["quasis"];
+      const exprs = k["expressions"];
+      if (
+        Array.isArray(exprs) &&
+        exprs.length === 0 &&
+        Array.isArray(quasis) &&
+        quasis.length === 1
+      ) {
+        const q: unknown = quasis[0];
+        const qValue = isRecord(q) ? q["value"] : undefined;
+        const cooked = isRecord(qValue) ? qValue["cooked"] : undefined;
+        if (typeof cooked === "string") name = cooked;
+      }
+    }
     if (name !== null && FORBIDDEN_MEMBER_PROPS.has(name)) {
       throw new ValidationError(`Property access to '${name}' is forbidden.`);
     }

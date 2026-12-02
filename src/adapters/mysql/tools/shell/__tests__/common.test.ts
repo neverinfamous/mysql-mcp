@@ -132,6 +132,25 @@ describe("Subprocess Execution", () => {
 
     await expect(promise).rejects.toThrow("timed out");
     expect(mockChild.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(mockChild.kill).not.toHaveBeenCalledWith("SIGKILL");
+
+    vi.advanceTimersByTime(5000);
+    expect(mockChild.kill).toHaveBeenCalledWith("SIGKILL");
+
+    vi.useRealTimers();
+  });
+
+  it("should cancel SIGKILL grace timer when child exits after SIGTERM", async () => {
+    vi.useFakeTimers();
+    const promise = execMySQLShell(["--hang"], { timeout: 1000 });
+
+    vi.advanceTimersByTime(1001);
+    await expect(promise).rejects.toThrow("timed out");
+    expect(mockChild.kill).toHaveBeenCalledWith("SIGTERM");
+
+    mockChild.emit("close", 143);
+    vi.advanceTimersByTime(5000);
+    expect(mockChild.kill).not.toHaveBeenCalledWith("SIGKILL");
 
     vi.useRealTimers();
   });
