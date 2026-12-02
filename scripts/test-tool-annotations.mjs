@@ -1,7 +1,7 @@
 /**
  * Integration Test: Tool Annotations
  *
- * Comprehensive validation of MCP tool annotations across all db-mcp tools.
+ * Comprehensive validation of MCP tool annotations across all mysql-mcp tools.
  * Validates annotation presence, field coverage, logical consistency,
  * and correctness of behavioral hints.
  *
@@ -18,8 +18,8 @@
  *  10. Read-only tools ideally have idempotentHint=true (advisory)
  *
  * Usage:
- *   npm run build
- *   node test-server/scripts/test-tool-annotations.mjs
+ *   pnpm run build
+ *   node scripts/test-tool-annotations.mjs
  */
 
 import { spawn } from "child_process";
@@ -165,7 +165,6 @@ if (!cleanEnv.MYSQL_HOST) cleanEnv.MYSQL_HOST = "127.0.0.1";
 if (!cleanEnv.MYSQL_USER) cleanEnv.MYSQL_USER = "root";
 if (!cleanEnv.MYSQL_PASSWORD) cleanEnv.MYSQL_PASSWORD = "root";
 if (!cleanEnv.MYSQL_DATABASE) cleanEnv.MYSQL_DATABASE = "testdb";
-cleanEnv.AGENT_BYPASS = "1";
 
 const proc = spawn(
   process.execPath,
@@ -255,7 +254,7 @@ setTimeout(() => {
 
 setTimeout(() => {
   if (!finished) {
-    console.log("Timeout â€” killing process");
+    console.log("Timeout — killing process");
     proc.kill();
     process.exit(1);
   }

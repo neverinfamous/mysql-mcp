@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isRecord } from "../../../../../utils/type-guards.js";
+import { coerceStrictInt, coerceStrictNumber } from "../../../../../utils/validators.js";
 
 export const DescriptiveStatsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -83,7 +84,7 @@ export const PercentilesSchema = z.preprocess(
     table: z.string().min(1, "table is required"),
     column: z.string().min(1, "column is required"),
     percentiles: z
-      .array(z.coerce.number().min(0).max(100))
+      .array(z.preprocess(coerceStrictNumber, z.number().min(0).max(100)))
       .min(1, "At least one valid percentile must be specified")
       .default([25, 50, 75, 90, 95, 99]),
     where: z.string().optional(),
@@ -128,7 +129,7 @@ export const DistributionSchema = z.preprocess(
   z.object({
     table: z.string().min(1, "table is required"),
     column: z.string().min(1, "column is required"),
-    buckets: z.coerce.number().int().min(1).max(100).default(10),
+    buckets: z.preprocess(coerceStrictInt, z.number().int().min(1).max(100)).default(10),
     where: z.string().optional(),
   })
 );
@@ -180,7 +181,7 @@ export const TimeSeriesSchema = z.preprocess(
     interval: z.string().default("day"),
     aggregation: z.string().default("avg"),
     where: z.string().optional(),
-    limit: z.coerce.number().int().min(1).max(1000).default(50),
+    limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(50),
   })
 );
 
@@ -219,9 +220,9 @@ export const SamplingSchema = z.preprocess(
   },
   z.object({
     table: z.string().min(1, "table is required"),
-    sampleSize: z.coerce.number().int().min(0).max(1000).default(10),
+    sampleSize: z.preprocess(coerceStrictInt, z.number().int().min(0).max(1000)).default(10),
     columns: z.array(z.string()).optional(),
-    seed: z.coerce.number().optional(),
+    seed: z.preprocess(coerceStrictInt, z.number().int()).optional(),
     where: z.string().optional(),
   })
 );

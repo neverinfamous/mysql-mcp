@@ -87,28 +87,75 @@ const NON_TABLE_NAME_TOOLS = new Set([
   "mysql_security_user_privileges",
 ]);
 
-function extractStrings(val: unknown): string[] {
-  if (typeof val === "string" && val.trim() !== "") return [val.trim()];
-  if (Array.isArray(val)) return val.flatMap(extractStrings);
+const PURE_SQL_TOOLS = new Set([
+  "mysql_read_query",
+  "mysql_write_query",
+  "mysql_transaction_execute",
+  "mysql_transaction_begin",
+  "mysql_transaction_commit",
+  "mysql_transaction_rollback",
+]);
+
+function tryUnwrapJsonString(raw: string, depth: number): unknown {
+  if (depth >= 4) return raw;
+  const trimmed = raw.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.length > 1_000_000 ||
+    (!trimmed.startsWith("{") && !trimmed.startsWith("["))
+  ) {
+    return raw;
+  }
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return parsed !== null && typeof parsed === "object" ? parsed : raw;
+  } catch {
+    return raw;
+  }
+}
+
+function extractStrings(val: unknown, depth = 0): string[] {
+  if (depth > 4) return [];
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "") return [];
+    const unwrapped = tryUnwrapJsonString(trimmed, depth);
+    if (unwrapped !== trimmed) {
+      return extractStrings(unwrapped, depth + 1);
+    }
+    return [trimmed];
+  }
+  if (Array.isArray(val)) return val.flatMap((item) => extractStrings(item, depth + 1));
   if (isRecord(val)) {
     const out: string[] = [];
-    for (const nested of ["name", "table", "tableName", "collection", "view", "viewName"]) {
-      const v = val[nested];
-      if (typeof v === "string" && v.trim() !== "") out.push(v.trim());
+    for (const nested of ["name", "table", "tableName", "tbl", "table_name", "collection", "view", "viewName"]) {
+      if (nested in val) {
+        out.push(...extractStrings(val[nested], depth + 1));
+      }
     }
     return out;
   }
   return [];
 }
 
-function extractSqlStrings(val: unknown): string[] {
-  if (typeof val === "string" && val.trim() !== "") return [val.trim()];
-  if (Array.isArray(val)) return val.flatMap(extractSqlStrings);
+function extractSqlStrings(val: unknown, depth = 0): string[] {
+  if (depth > 4) return [];
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "") return [];
+    const unwrapped = tryUnwrapJsonString(trimmed, depth);
+    if (unwrapped !== trimmed) {
+      return extractSqlStrings(unwrapped, depth + 1);
+    }
+    return [trimmed];
+  }
+  if (Array.isArray(val)) return val.flatMap((item) => extractSqlStrings(item, depth + 1));
   if (isRecord(val)) {
     const out: string[] = [];
-    for (const nested of ["sql", "query", "statement"]) {
-      const v = val[nested];
-      if (typeof v === "string" && v.trim() !== "") out.push(v.trim());
+    for (const nested of ["sql", "query", "statement", "statements", "queries", "sqls", "ddlQuery"]) {
+      if (nested in val) {
+        out.push(...extractSqlStrings(val[nested], depth + 1));
+      }
     }
     return out;
   }
@@ -144,6 +191,9 @@ function collectExplicitDatabases(args: Record<string, unknown>, toolName?: stri
 
 function collectArgTableTargets(args: Record<string, unknown>, toolName?: string): ResourceTarget[] {
   const targets: ResourceTarget[] = [];
+  if (toolName !== undefined && PURE_SQL_TOOLS.has(toolName)) {
+    return targets;
+  }
   const pushTableTarget = (raw: string): void => {
     const parsed = parseQualifiedName(raw);
     if (parsed !== null) {
@@ -307,4 +357,97 @@ export function authorizeToolCallScope(
     }
   }
   return { allowed: true, requiredScope };
+}
+
+const NON_DB_RESOURCE_URIS = new Set([
+  "mysql://capabilities",
+  "mysql://pool",
+  "mysql://insights",
+]);
+
+const SCHEMA_SCOPED_RESOURCE_URIS = new Set([
+  "mysql://schema",
+  "mysql://tables",
+  "mysql://indexes",
+  "mysql://docstore",
+  "mysql://spatial",
+  "mysql://events",
+]);
+
+/**
+ * Return true when granted scopes include db:* or table:*:* restrictions
+ * without full/admin bypass privileges.
+ */
+export function hasResourceScopeRestrictions(grantedScopes: string[]): boolean {
+  if (grantedScopes.includes(SCOPES.FULL) || grantedScopes.includes(SCOPES.ADMIN)) {
+    return false;
+  }
+  return grantedScopes.some(
+    (s) => SCOPE_PATTERNS.DATABASE.test(s) || SCOPE_PATTERNS.TABLE.test(s),
+  );
+}
+
+/**
+ * Authorize an MCP resource read or subscription URI against granted OAuth scopes.
+ * Enforces `admin` on `mysql://audit`, `read` globally, table/DB checks on `mysql://table/*`,
+ * and database-level scope enforcement on all DB-querying `mysql://` resources.
+ */
+export function authorizeResourceScope(
+  grantedScopes: string[],
+  uri: string,
+  defaultDatabase?: string,
+): ScopeAuthorizationResult {
+  if (uri === "mysql://audit") {
+    return hasScope(grantedScopes, SCOPES.ADMIN)
+      ? { allowed: true, requiredScope: SCOPES.ADMIN }
+      : {
+          allowed: false,
+          requiredScope: SCOPES.ADMIN,
+          reason: "Audit resource requires admin scope",
+        };
+  }
+
+  if (!hasScope(grantedScopes, SCOPES.READ)) {
+    const reason = uri.toLowerCase().startsWith("skill://")
+      ? "Bundled skills require read scope"
+      : "Reading MCP resources requires read scope";
+    return { allowed: false, requiredScope: SCOPES.READ, reason };
+  }
+
+  if (uri.startsWith("mysql://table/")) {
+    let tableName = uri.slice("mysql://table/".length);
+    try {
+      tableName = decodeURIComponent(tableName);
+    } catch {
+      // Keep raw segment if malformed percent-encoding
+    }
+    return authorizeToolCallScope(
+      grantedScopes,
+      "mysql_describe_table",
+      { table: tableName },
+      defaultDatabase,
+    );
+  }
+
+  if (SCHEMA_SCOPED_RESOURCE_URIS.has(uri)) {
+    return authorizeToolCallScope(
+      grantedScopes,
+      "mysql_list_tables",
+      {},
+      defaultDatabase,
+    );
+  }
+
+  if (uri.startsWith("mysql://") && !NON_DB_RESOURCE_URIS.has(uri)) {
+    if (hasResourceScopeRestrictions(grantedScopes)) {
+      return {
+        allowed: false,
+        requiredScope: SCOPES.READ,
+        reason: `Database/table scope restrictions do not permit server-wide resource ${uri}`,
+      };
+    }
+    return { allowed: true, requiredScope: SCOPES.READ };
+  }
+
+  return { allowed: true, requiredScope: SCOPES.READ };
 }

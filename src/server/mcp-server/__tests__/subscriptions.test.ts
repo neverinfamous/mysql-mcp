@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { setupSubscriptions } from "../subscriptions.js";
+import { runWithAuthContext } from "../../../auth/auth-context.js";
 
 import { McpServer, ProtocolError } from "@modelcontextprotocol/server";
 import { SubscriptionManager } from "../../subscription-manager.js";
@@ -94,6 +95,43 @@ describe("setupSubscriptions", () => {
       
       subscribeHandler(request, extra);
       expect(subscriptionManager.subscribe).toHaveBeenCalledWith("mysql://schema", "default");
+    });
+
+    it("should enforce resource scope on resources/subscribe when auth context is active", () => {
+      const scopedServer = new McpServer({ name: "test-scoped", version: "1.0.0" });
+      const scopedManager = new SubscriptionManager(scopedServer.server);
+      vi.spyOn(scopedServer.server, "setRequestHandler");
+      vi.spyOn(scopedManager, "subscribe").mockImplementation(() => {});
+
+      setupSubscriptions(scopedServer, scopedManager, () => "appdb");
+      const subscribeCall = (scopedServer.server.setRequestHandler as Record<string, unknown>).mock.calls.find(
+        (call: unknown[]) => call[0] === "resources/subscribe"
+      );
+      const scopedHandler = subscribeCall[1] as (req: unknown, extra: unknown) => unknown;
+
+      runWithAuthContext(
+        { authenticated: true, scopes: ["read", "db:appdb"], claims: {} },
+        () => {
+          expect(scopedHandler({ params: { uri: "mysql://table/orders" } }, { sessionId: "s1" })).toEqual({});
+          expect(scopedHandler({ params: { uri: "mysql://table/appdb.orders" } }, { sessionId: "s1" })).toEqual({});
+          expect(scopedHandler({ params: { uri: "mysql://schema" } }, { sessionId: "s1" })).toEqual({});
+          expect(() =>
+            scopedHandler({ params: { uri: "mysql://table/otherdb.orders" } }, { sessionId: "s1" }),
+          ).toThrow(ProtocolError);
+          expect(() =>
+            scopedHandler({ params: { uri: "mysql://health" } }, { sessionId: "s1" }),
+          ).toThrow(ProtocolError);
+        },
+      );
+
+      runWithAuthContext(
+        { authenticated: true, scopes: ["db:appdb"], claims: {} },
+        () => {
+          expect(() =>
+            scopedHandler({ params: { uri: "mysql://table/orders" } }, { sessionId: "s1" }),
+          ).toThrow(ProtocolError);
+        },
+      );
     });
   });
 

@@ -80,8 +80,15 @@ function skipBlockCommentOrVersioned(
   startIdx: number,
 ): { nextIdx: number; conditionalDepthDelta: number } {
   const len = sql.length;
-  if (startIdx + 2 < len && sql.charAt(startIdx + 2) === "!") {
-    let i = startIdx + 3;
+  const c2 = sql.charAt(startIdx + 2);
+  let bangAfter = -1;
+  if (c2 === "!") {
+    bangAfter = startIdx + 3;
+  } else if ((c2 === "M" || c2 === "m") && sql.charAt(startIdx + 3) === "!") {
+    bangAfter = startIdx + 4;
+  }
+  if (bangAfter !== -1 && bangAfter <= len) {
+    let i = bangAfter;
     while (i < len && sql.charAt(i) >= "0" && sql.charAt(i) <= "9") {
       i++;
     }
@@ -105,6 +112,12 @@ function isLineBreakOrSpace(ch: string): boolean {
     ch === "\u2028" ||
     ch === "\u2029"
   );
+}
+
+function isDashCommentFollower(sql: string, idx: number): boolean {
+  if (idx >= sql.length) return true;
+  const ch = sql.charAt(idx);
+  return isLineBreakOrSpace(ch) || sql.charCodeAt(idx) < 0x20;
 }
 
 /**
@@ -132,7 +145,7 @@ export function tokenizeSql(sql: string): SqlToken[] {
       i++;
       continue;
     }
-    if (ch === "-" && next === "-") {
+    if (ch === "-" && next === "-" && isDashCommentFollower(sql, i + 2)) {
       i = skipLineComment(sql, i + 2);
       continue;
     }

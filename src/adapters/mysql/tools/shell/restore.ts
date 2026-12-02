@@ -65,7 +65,7 @@ function buildLoadDumpJsCode(
   if (parsed.resetProgress) options.push("resetProgress: true");
 
   const optionsStr = options.length > 0 ? `, { ${options.join(", ")} }` : "";
-  if (parsed.updateServerSettings) {
+  if (parsed.updateServerSettings && !parsed.dryRun) {
     return `session.runSql("SET GLOBAL local_infile = ON"); return util.loadDump("${escapedPath}"${optionsStr});`;
   }
   return `return util.loadDump("${escapedPath}"${optionsStr});`;
@@ -167,7 +167,7 @@ export function createShellRunScriptTool(
           ShellRunScriptInputSchema.parse(params);
         const resolvedLang = resolveScriptLanguage(language);
         if (!resolvedLang) {
-          return withTokenEstimate({ success: false, error: "Invalid language" });
+          return formatHandlerErrorResponse(new ValidationError("Invalid language"));
         }
 
         if (scriptPath) {

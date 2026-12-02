@@ -211,6 +211,9 @@ export class SandboxPool {
   async initialize(): Promise<void> {
     this.disposed = false;
     await SandboxPool.initialize();
+    if (this.disposed) {
+      return;
+    }
     const warmTarget = Math.min(this.options.minInstances, this.options.maxInstances);
     while (this.idlePool.length < warmTarget) {
       this.idlePool.push(CodeModeSandbox.create(this.sandboxOptions));

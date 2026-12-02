@@ -7,7 +7,11 @@
 
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
-import { TransactionError } from "../../../types/index.js";
+import {
+  TransactionError,
+  MySQLMcpError,
+  ErrorCategory,
+} from "../../../types/index.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -352,19 +356,29 @@ async function executeTransactionBatch(
     } catch {
       // Rollback failed; surface accurate rolledBack status below
     }
-    const cleanMsg = formatMysqlError(error);
-    const prefix = rolledBack
-      ? "Transaction failed and was rolled back"
-      : "Transaction failed (rollback also failed)";
-    return withTokenEstimate({
-      success: false,
-      error: `${prefix}: ${cleanMsg}`,
-      code: "EXECUTION_ERROR",
-      category: "query",
-      recoverable: false,
-      rolledBack,
-    });
+    return formatTransactionBatchFailure(error, rolledBack);
   }
+}
+
+function formatTransactionBatchFailure(
+  error: unknown,
+  rolledBack: boolean,
+): Record<string, unknown> {
+  const cleanMsg = formatMysqlError(error);
+  const prefix = rolledBack
+    ? "Transaction failed and was rolled back"
+    : "Transaction failed (rollback also failed)";
+  return {
+    ...formatHandlerErrorResponse(
+      new MySQLMcpError(
+        `${prefix}: ${cleanMsg}`,
+        "EXECUTION_ERROR",
+        ErrorCategory.QUERY,
+        { recoverable: false },
+      ),
+    ),
+    rolledBack,
+  };
 }
 
 /**

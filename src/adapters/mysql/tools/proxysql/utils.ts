@@ -1,4 +1,6 @@
 import { isRecord } from "../../../../utils/type-guards.js";
+import { ValidationError } from "../../../../types/index.js";
+import { logger } from "../../../../utils/logger.js";
 import mysql from "mysql2/promise";
 import type { ProxySQLConfig } from "../../schemas/proxysql.js";
 import { execFile } from "node:child_process";
@@ -18,19 +20,37 @@ const NETWORK_ERROR_CODES = new Set([
 ]);
 
 let cachedWslIp: string | null | undefined;
+let cachedWslIpAt = 0;
+const WSL_IP_CACHE_TTL_MS = 60_000;
+let warnedDefaultCreds = false;
 
 function parseProxySqlPort(raw: string | undefined): number {
-  if (!raw) return 6032;
-  const n = Number(raw);
-  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 6032;
+  if (!raw || raw.trim() === "") return 6032;
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    throw new ValidationError(`Invalid PROXYSQL_PORT '${raw}': must be an integer between 1 and 65535`);
+  }
+  const n = Number(trimmed);
+  if (!Number.isSafeInteger(n) || n < 1 || n > 65535) {
+    throw new ValidationError(`Invalid PROXYSQL_PORT '${raw}': must be an integer between 1 and 65535`);
+  }
+  return n;
 }
 
 export function getProxySQLConfig(): ProxySQLConfig {
+  const user = process.env["PROXYSQL_USER"] ?? "admin";
+  const password = process.env["PROXYSQL_PASSWORD"] ?? "admin";
+  if (!warnedDefaultCreds && user === "admin" && password === "admin") {
+    warnedDefaultCreds = true;
+    logger.warn(
+      "ProxySQL client using default admin/admin credentials; configure PROXYSQL_USER and PROXYSQL_PASSWORD in production",
+    );
+  }
   return {
     host: process.env["PROXYSQL_HOST"] ?? "localhost",
     port: parseProxySqlPort(process.env["PROXYSQL_PORT"]),
-    user: process.env["PROXYSQL_USER"] ?? "admin",
-    password: process.env["PROXYSQL_PASSWORD"] ?? "admin",
+    user,
+    password,
   };
 }
 
@@ -50,7 +70,12 @@ function isNetworkConnectionError(err: unknown): boolean {
 }
 
 async function resolveWslHostIp(): Promise<string | null> {
-  if (cachedWslIp !== undefined) return cachedWslIp;
+  if (
+    cachedWslIp !== undefined &&
+    Date.now() - cachedWslIpAt < WSL_IP_CACHE_TTL_MS
+  ) {
+    return cachedWslIp;
+  }
   try {
     const { stdout } = await execFileAsync("wsl", ["hostname", "-I"], {
       encoding: "utf8",
@@ -61,6 +86,7 @@ async function resolveWslHostIp(): Promise<string | null> {
   } catch {
     cachedWslIp = null;
   }
+  cachedWslIpAt = Date.now();
   return cachedWslIp;
 }
 
@@ -119,7 +145,15 @@ export async function proxySQLQuery(
     if (!wslIp) {
       throw error;
     }
-    return await runProxyQueryOnHost(wslIp, cfg, sql);
+    try {
+      return await runProxyQueryOnHost(wslIp, cfg, sql);
+    } catch (fallbackErr) {
+      if (isNetworkConnectionError(fallbackErr)) {
+        cachedWslIp = undefined;
+        cachedWslIpAt = 0;
+      }
+      throw fallbackErr;
+    }
   }
 }
 

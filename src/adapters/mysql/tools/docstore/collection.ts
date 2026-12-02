@@ -1,6 +1,5 @@
 import { getString } from "../../../../utils/type-guards.js";
 import { escapeLikeLiteral } from "../../../../utils/validators.js";
-import { z } from "zod";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -203,9 +202,6 @@ async function handleCreateCollection(
     adapter.clearSchemaCache();
     return withTokenEstimate({ success: true, data: { collection: name } });
   } catch (error: unknown) {
-    if (error instanceof z.ZodError) {
-      return formatHandlerErrorResponse(error);
-    }
     const message = error instanceof Error ? error.message : String(error);
     if (message.toLowerCase().includes("unknown database")) {
       return formatHandlerErrorResponse(
@@ -269,9 +265,6 @@ async function handleDropCollection(
     adapter.clearSchemaCache();
     return withTokenEstimate({ success: true, data: { collection: name } });
   } catch (error: unknown) {
-    if (error instanceof z.ZodError) {
-      return formatHandlerErrorResponse(error);
-    }
     const message = error instanceof Error ? error.message : String(error);
     if (message.toLowerCase().includes("unknown table")) {
       return formatHandlerErrorResponse(
@@ -308,7 +301,8 @@ async function handleCollectionInfo(
 
     const schemaPrefix = schema ? `FROM \`${schema}\` ` : "";
     const tableStatus = await adapter.executeQuery(
-      `SHOW TABLE STATUS ${schemaPrefix}WHERE Name = '${collection}'`,
+      `SHOW TABLE STATUS ${schemaPrefix}WHERE Name = ?`,
+      [collection],
     );
 
     if (!tableStatus.rows || tableStatus.rows.length === 0) {

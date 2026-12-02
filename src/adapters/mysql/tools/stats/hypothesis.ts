@@ -18,7 +18,12 @@ import {
 import { calculateTTestPValue, calculateZTestPValue } from "./math-utils.js";
 import { TTestOutputSchema } from "../../schemas/stats.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { validateIdentifier, validateWhereClause } from "../../../../utils/validators.js";
+import {
+  validateIdentifier,
+  validateWhereClause,
+  coerceStrictNumber,
+  parseQualifiedTable,
+} from "../../../../utils/validators.js";
 
 // =============================================================================
 // Schemas
@@ -83,8 +88,10 @@ export const StatsHypothesisSchema = z.preprocess(
     table: z.string().min(1, "table is required"),
     column: z.string().min(1, "column is required"),
     testType: z.enum(["t_test", "z_test"]).default("t_test"),
-    hypothesizedMean: z.coerce.number().default(0),
-    populationStdDev: z.coerce.number().gt(0, "populationStdDev must be greater than 0").optional(),
+    hypothesizedMean: z.preprocess(coerceStrictNumber, z.number()).default(0),
+    populationStdDev: z
+      .preprocess(coerceStrictNumber, z.number().gt(0, "populationStdDev must be greater than 0"))
+      .optional(),
     groupBy: z.string().optional(),
     groupColumn: z.string().optional(),
     group1: z.union([z.string(), z.number()]).optional(),
@@ -309,13 +316,17 @@ async function handleStatsHypothesis(
     const idErr = validateHypothesisIdentifiers(database, table, column, groupBy, groupColumn, where);
     if (idErr) return idErr;
 
-    const fullTableName = database
-      ? `\`${database}\`.\`${table}\``
-      : table.includes(".")
-        ? table.split(".").map((p) => `\`${p}\``).join(".")
-        : `\`${table}\``;
-    const dbPart = database ?? (table.includes(".") ? (table.split(".")[0] ?? "").replace(/`/g, "") : null);
-    const tblPart = table.includes(".") ? (table.split(".")[1] ?? "").replace(/`/g, "") : table.replace(/`/g, "");
+    const parsedTable = parseQualifiedTable(table);
+    if (database !== undefined && parsedTable.schema !== undefined && parsedTable.schema !== database) {
+      return withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
+      });
+    }
+    const dbPart = database ?? parsedTable.schema ?? null;
+    const tblPart = parsedTable.table;
+    const fullTableName = dbPart !== null ? `\`${dbPart}\`.\`${tblPart}\`` : `\`${tblPart}\``;
 
     const targetErr = await verifyNumericTargetColumn(adapter, tblPart, dbPart, column);
     if (targetErr) return targetErr;
@@ -336,20 +347,17 @@ async function handleStatsHypothesis(
     }
 
     if (groupBy !== undefined) {
-      const sql = `SELECT \`${groupBy}\` as group_key, COUNT(\`${column}\`) as n, AVG(\`${column}\`) as mean, STDDEV_SAMP(\`${column}\`) as stddev FROM ${fullTableName} ${whereClause} GROUP BY \`${groupBy}\` ORDER BY \`${groupBy}\``;
-      const result = await adapter.executeQuery(sql);
-      const groups = (result.rows ?? []).map((row) => ({
-        groupKey: row["group_key"],
-        results: calculateOneSampleTestResults(
-          Number(row["n"]),
-          Number(row["mean"]),
-          Number(row["stddev"]),
-          hypothesizedMean,
-          testType,
-          populationStdDev,
-        ),
-      }));
-      return withTokenEstimate({ success: true, data: { table, column, testType, hypothesizedMean, groupBy, groups, count: groups.length } });
+      return await executeGroupedHypothesisTest(
+        adapter,
+        table,
+        fullTableName,
+        whereClause,
+        column,
+        groupBy,
+        hypothesizedMean,
+        testType,
+        populationStdDev,
+      );
     }
 
     const sql = `SELECT COUNT(\`${column}\`) as n, AVG(\`${column}\`) as mean, STDDEV_SAMP(\`${column}\`) as stddev FROM ${fullTableName} ${whereClause}`;
@@ -371,6 +379,36 @@ async function handleStatsHypothesis(
   } catch (error) {
     return formatHandlerErrorResponse(error);
   }
+}
+
+async function executeGroupedHypothesisTest(
+  adapter: MySQLAdapter,
+  table: string,
+  fullTableName: string,
+  whereClause: string,
+  column: string,
+  groupBy: string,
+  hypothesizedMean: number,
+  testType: "t_test" | "z_test",
+  populationStdDev: number | undefined,
+): Promise<unknown> {
+  const sql = `SELECT \`${groupBy}\` as group_key, COUNT(\`${column}\`) as n, AVG(\`${column}\`) as mean, STDDEV_SAMP(\`${column}\`) as stddev FROM ${fullTableName} ${whereClause} GROUP BY \`${groupBy}\` ORDER BY \`${groupBy}\``;
+  const result = await adapter.executeQuery(sql);
+  const groups = (result.rows ?? []).map((row) => ({
+    groupKey: row["group_key"],
+    results: calculateOneSampleTestResults(
+      Number(row["n"]),
+      Number(row["mean"]),
+      Number(row["stddev"]),
+      hypothesizedMean,
+      testType,
+      populationStdDev,
+    ),
+  }));
+  return withTokenEstimate({
+    success: true,
+    data: { table, column, testType, hypothesizedMean, groupBy, groups, count: groups.length },
+  });
 }
 
 /**

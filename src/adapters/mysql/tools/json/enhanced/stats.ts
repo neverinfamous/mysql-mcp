@@ -1,4 +1,3 @@
-import { ZodError } from "zod";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -122,9 +121,6 @@ async function executeJsonStats(
       },
     });
   } catch (error: unknown) {
-    if (error instanceof ZodError) {
-      return formatHandlerErrorResponse(error);
-    }
     return formatHandlerErrorResponse(error);
   }
 }

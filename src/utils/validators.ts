@@ -392,3 +392,52 @@ export function parseQualifiedTable(
     table: unquotePart(table),
   };
 }
+
+/**
+ * Strictly coerce string representations of finite decimal numbers to numbers.
+ * Rejects booleans, null, objects, empty strings, hex/octal/binary literals, and NaN/Infinity.
+ */
+export function coerceStrictNumber(val: unknown): unknown {
+  if (val === undefined || typeof val === "number") return val;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return val;
+}
+
+/**
+ * Strictly coerce string representations of safe base-10 integers.
+ * Rejects decimals, booleans, null, objects, empty strings, hex, and exponents.
+ */
+export function coerceStrictInt(val: unknown): unknown {
+  if (val === undefined || typeof val === "number") return val;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (/^[+-]?\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (Number.isSafeInteger(parsed)) return parsed;
+    }
+  }
+  return val;
+}
+
+/**
+ * Strictly coerce string/numeric boolean flags (`"true"`/`"false"`, optionally `"1"`/`"0"` / `1`/`0`).
+ * Returns unrecognized values untouched so downstream Zod boolean validation rejects them.
+ */
+export function coerceStrictBoolean(val: unknown, allowNumeric = false): unknown {
+  if (val === undefined || typeof val === "boolean") return val;
+  if (typeof val === "string") {
+    const lower = val.trim().toLowerCase();
+    if (lower === "true" || (allowNumeric && lower === "1")) return true;
+    if (lower === "false" || (allowNumeric && lower === "0")) return false;
+  } else if (allowNumeric && typeof val === "number") {
+    if (val === 1) return true;
+    if (val === 0) return false;
+  }
+  return val;
+}

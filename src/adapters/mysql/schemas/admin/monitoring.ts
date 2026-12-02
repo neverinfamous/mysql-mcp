@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictBoolean } from "../../../../utils/validators.js";
 
 function parseStrictLimit(val: unknown): number {
   if (typeof val === "number") {
@@ -15,12 +16,7 @@ function parseStrictLimit(val: unknown): number {
 }
 
 function normalizeFlagValue(val: unknown): unknown {
-  if (typeof val === "string") {
-    if (val === "true" || val === "1") return true;
-    if (val === "false" || val === "0") return false;
-  }
-  if (typeof val === "number") return val === 1;
-  return val;
+  return coerceStrictBoolean(val, true);
 }
 
 function normalizeStatusSummaryPreprocess(
@@ -75,7 +71,9 @@ export const ShowProcesslistSchemaBase = z
     verbose: z.boolean().optional().describe("Alias for full"),
     complete: z.boolean().optional().describe("Alias for full"),
     limit: z
-      .unknown()
+      .number()
+      .int()
+      .positive({ message: "limit must be a positive integer" })
       .optional()
       .describe(
         "Maximum number of processes to return (default: 10). Set higher to see all.",
@@ -87,21 +85,19 @@ export const ShowProcesslistSchemaBase = z
 export const ShowProcesslistSchema = z.preprocess((obj: unknown) => {
   if (typeof obj !== "object" || obj === null) return obj;
   const { all, verbose, complete, full, ...rest } = toRecord(obj);
+  const rawLimit = rest["limit"];
   return {
     ...rest,
     full: normalizeFlagValue(full ?? all ?? verbose ?? complete),
     summary: normalizeFlagValue(rest["summary"]),
+    ...(rawLimit !== undefined ? { limit: parseStrictLimit(rawLimit) } : {}),
   };
 }, ShowProcesslistSchemaBase)
   .transform((data) => ({
     full: data.full ?? false,
-    limit: data.limit !== undefined ? parseStrictLimit(data.limit) : 10,
+    limit: data.limit ?? 10,
     summary: data.summary ?? false,
-  }))
-  .refine(
-    (data) => Number.isInteger(data.limit) && data.limit > 0,
-    { message: "limit must be a positive integer" },
-  );
+  }));
 
 export const ShowStatusSchemaBase = z
   .object({
@@ -128,7 +124,9 @@ export const ShowStatusSchemaBase = z
       .default(true)
       .describe("Show global status"),
     limit: z
-      .unknown()
+      .number()
+      .int()
+      .positive({ message: "limit must be a positive integer" })
       .optional()
       .describe(
         "Maximum number of variables to return (default: 10). Set higher to see all.",
@@ -145,23 +143,21 @@ export const ShowStatusSchema = z.preprocess((obj: unknown) => {
     if (likeVal === undefined && rec[key] !== undefined) likeVal = rec[key];
     Reflect.deleteProperty(rec, key);
   }
+  const rawLimit = rec["limit"];
   return {
     ...rec,
     like: likeVal,
     global: normalizeFlagValue(rec["global"]),
     summary: normalizeFlagValue(rec["summary"]),
+    ...(rawLimit !== undefined ? { limit: parseStrictLimit(rawLimit) } : {}),
   };
 }, ShowStatusSchemaBase)
   .transform((data) => ({
     like: data.like,
     global: data.global,
-    limit: data.limit !== undefined ? parseStrictLimit(data.limit) : 10,
+    limit: data.limit ?? 10,
     summary: data.summary ?? false,
-  }))
-  .refine(
-    (data) => Number.isInteger(data.limit) && data.limit > 0,
-    { message: "limit must be a positive integer" },
-  );
+  }));
 
 export const ShowVariablesSchemaBase = z
   .object({
@@ -337,6 +333,7 @@ export const ServerHealthSchemaBase = z
       .optional()
       .describe("Alias for format='raw' (returns full metrics)"),
     verbose: z.boolean().optional().describe("Anti-Hallucination Alias for raw=true"),
+    extended: z.boolean().optional().describe("Anti-Hallucination Alias for raw=true"),
     detailed: z
       .boolean()
       .optional()

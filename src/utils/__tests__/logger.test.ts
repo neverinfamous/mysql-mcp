@@ -33,6 +33,27 @@ describe("Logger", () => {
     console.error = originalConsoleError;
   });
 
+  describe("Round 3 Log Sanitizer Regressions", () => {
+    it("redacts empty-username URLs, @ in passwords, URL instances, and Unicode line separators", () => {
+      const redis = redactInlineSecrets("redis://:s3cr3tPass@cache.internal:6379/0");
+      expect(redis).not.toContain("s3cr3tPass");
+      expect(redis).toContain("cache.internal:6379/0");
+
+      const withAt = redactInlineSecrets("mysql://admin:p@ssword!@localhost:3306/appdb");
+      expect(withAt).not.toContain("p@ssword!");
+      expect(withAt).toContain("@localhost:3306/appdb");
+
+      const urlSanitized = sanitizeLogValue(
+        new URL("mysql://root:s3cr3t@localhost:3306/db"),
+      );
+      expect(String(urlSanitized)).not.toContain("s3cr3t");
+
+      const lineSep = sanitizeLogValue("line1\u2028line2\u2029line3");
+      expect(String(lineSep)).not.toContain("\u2028");
+      expect(String(lineSep)).not.toContain("\u2029");
+    });
+  });
+
   describe("log level control", () => {
     it("should get current log level", () => {
       expect(logger.getLevel()).toBe("info");

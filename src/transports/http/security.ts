@@ -282,28 +282,38 @@ export async function readBody(
     let totalBytes = 0;
     let settled = false;
 
+    const cleanup = (): void => {
+      req.removeListener("data", onData);
+      req.removeListener("end", onEnd);
+      req.removeListener("error", onError);
+      req.removeListener("close", onClose);
+    };
+
     const fail = (err: Error): void => {
       if (settled) return;
       settled = true;
+      cleanup();
       reject(err);
     };
 
-    req.on("data", (chunk: Buffer) => {
+    const onData = (chunk: Buffer): void => {
       if (settled) return;
       totalBytes += chunk.length;
       if (totalBytes > maxBodySize) {
         settled = true;
         req.pause();
         req.unpipe();
+        cleanup();
         reject(new PayloadTooLargeError(maxBodySize));
         return;
       }
       chunks.push(chunk);
-    });
+    };
 
-    req.on("end", () => {
+    const onEnd = (): void => {
       if (settled) return;
       settled = true;
+      cleanup();
       const raw = Buffer.concat(chunks).toString("utf-8");
       if (!raw) {
         resolve(undefined);
@@ -314,10 +324,21 @@ export async function readBody(
       } catch {
         reject(new Error("Invalid JSON in request body"));
       }
-    });
+    };
 
-    req.on("error", (err: Error) => {
+    const onError = (err: Error): void => {
       fail(err);
-    });
+    };
+
+    const onClose = (): void => {
+      if (!settled && !req.complete) {
+        fail(new Error("Request connection closed before body completed"));
+      }
+    };
+
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+    req.on("close", onClose);
   });
 }

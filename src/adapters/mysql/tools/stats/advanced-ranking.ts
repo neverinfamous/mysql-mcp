@@ -17,7 +17,7 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { validateWhereClause } from "../../../../utils/validators.js";
+import { validateWhereClause, parseQualifiedTable } from "../../../../utils/validators.js";
 import {
   LONG_CONTENT_TYPES,
   StatsTopNSchemaBase,
@@ -122,16 +122,24 @@ async function handleStatsTopN(
       }
     }
 
-    const fullTableName = database
-      ? `\`${database}\`.\`${table}\``
-      : table.includes(".")
-        ? table.split(".").map((p) => `\`${p}\``).join(".")
-        : `\`${table}\``;
+    const parsedTable = parseQualifiedTable(table);
+    if (database !== undefined && parsedTable.schema !== undefined && parsedTable.schema !== database) {
+      return withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
+      });
+    }
+    const dbPart = database ?? parsedTable.schema;
+    const tblPart = parsedTable.table;
+    const fullTableName = dbPart !== undefined && dbPart !== ""
+      ? `\`${dbPart}\`.\`${tblPart}\``
+      : `\`${tblPart}\``;
 
     const { columnList, hint } = await resolveTopNColumnList(
       adapter,
-      database,
-      table,
+      dbPart,
+      tblPart,
       selectColumns,
     );
 
@@ -145,18 +153,16 @@ async function handleStatsTopN(
 
     const result = await adapter.executeQuery(sql);
     const rows = result.rows ?? [];
-    const data: Record<string, unknown> = {
-      column,
-      direction,
-      count: rows.length,
-    };
-    if (rows.length > 0) {
-      data["rows"] = rows;
-    }
-    if (hint) {
-      data["hint"] = hint;
-    }
-    return withTokenEstimate({ success: true, data });
+    return withTokenEstimate({
+      success: true,
+      data: {
+        column,
+        direction,
+        count: rows.length,
+        ...(rows.length > 0 ? { rows } : {}),
+        ...(hint ? { hint } : {}),
+      },
+    });
   } catch (error) {
     return formatHandlerErrorResponse(error);
   }

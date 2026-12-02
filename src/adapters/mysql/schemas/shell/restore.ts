@@ -64,54 +64,63 @@ export const ShellLoadDumpInputSchemaBase = z
   })
   .describe("Load dump to instance using util.loadDump()");
 
-export const ShellLoadDumpInputSchema = z.preprocess(
-  (val: unknown) => {
-    if (val === undefined || val === null || typeof val !== "object") return val;
-    const obj = toRecord(val);
-    
-    const rawIncludeTables = obj["includeTables"] ?? obj["includeTable"];
-    const includeTablesArray = Array.isArray(rawIncludeTables) 
-      ? rawIncludeTables.map(String) 
-      : typeof rawIncludeTables === "string" 
-        ? [rawIncludeTables] 
-        : undefined;
+function nonEmptyStr(val: unknown): string | undefined {
+  return typeof val === "string" && val.trim() !== "" ? val : undefined;
+}
 
-    const rawExcludeTables = obj["excludeTables"] ?? obj["excludeTable"];
-    const excludeTablesArray = Array.isArray(rawExcludeTables) 
-      ? rawExcludeTables.map(String) 
-      : typeof rawExcludeTables === "string" 
-        ? [rawExcludeTables] 
-        : undefined;
-        
-    const rawIncludeSchemas = obj["includeSchemas"] ?? obj["includeSchema"];
-    const includeSchemasArray = Array.isArray(rawIncludeSchemas) 
-      ? rawIncludeSchemas.map(String) 
-      : typeof rawIncludeSchemas === "string" 
-        ? [rawIncludeSchemas] 
-        : undefined;
+export const ShellLoadDumpInputSchema = z
+  .preprocess(
+    (val: unknown) => {
+      if (val === undefined || val === null || typeof val !== "object") return val;
+      const obj = toRecord(val);
 
-    const rawExcludeSchemas = obj["excludeSchemas"] ?? obj["excludeSchema"];
-    const excludeSchemasArray = Array.isArray(rawExcludeSchemas) 
-      ? rawExcludeSchemas.map(String) 
-      : typeof rawExcludeSchemas === "string" 
-        ? [rawExcludeSchemas] 
-        : undefined;
+      const rawIncludeTables = obj["includeTables"] ?? obj["includeTable"];
+      const includeTablesArray = Array.isArray(rawIncludeTables)
+        ? rawIncludeTables.map(String)
+        : typeof rawIncludeTables === "string"
+          ? [rawIncludeTables]
+          : undefined;
 
-    return {
-      ...obj,
-      inputDir:
-        obj["inputDir"] ??
-        obj["inputUrl"] ??
-        obj["dumpDir"] ??
-        obj["url"] ??
-        obj["path"] ??
-        obj["file"] ??
-        obj["filepath"],
-      includeTables: includeTablesArray,
-      excludeTables: excludeTablesArray,
-      includeSchemas: includeSchemasArray,
-      excludeSchemas: excludeSchemasArray,
-    };
-  },
-  ShellLoadDumpInputSchemaBase
-);
+      const rawExcludeTables = obj["excludeTables"] ?? obj["excludeTable"];
+      const excludeTablesArray = Array.isArray(rawExcludeTables)
+        ? rawExcludeTables.map(String)
+        : typeof rawExcludeTables === "string"
+          ? [rawExcludeTables]
+          : undefined;
+
+      const rawIncludeSchemas = obj["includeSchemas"] ?? obj["includeSchema"];
+      const includeSchemasArray = Array.isArray(rawIncludeSchemas)
+        ? rawIncludeSchemas.map(String)
+        : typeof rawIncludeSchemas === "string"
+          ? [rawIncludeSchemas]
+          : undefined;
+
+      const rawExcludeSchemas = obj["excludeSchemas"] ?? obj["excludeSchema"];
+      const excludeSchemasArray = Array.isArray(rawExcludeSchemas)
+        ? rawExcludeSchemas.map(String)
+        : typeof rawExcludeSchemas === "string"
+          ? [rawExcludeSchemas]
+          : undefined;
+
+      return {
+        ...obj,
+        inputDir:
+          nonEmptyStr(obj["inputDir"]) ??
+          nonEmptyStr(obj["inputUrl"]) ??
+          nonEmptyStr(obj["dumpDir"]) ??
+          nonEmptyStr(obj["url"]) ??
+          nonEmptyStr(obj["path"]) ??
+          nonEmptyStr(obj["file"]) ??
+          nonEmptyStr(obj["filepath"]),
+        includeTables: includeTablesArray,
+        excludeTables: excludeTablesArray,
+        includeSchemas: includeSchemasArray,
+        excludeSchemas: excludeSchemasArray,
+      };
+    },
+    ShellLoadDumpInputSchemaBase,
+  )
+  .refine(
+    (data) => typeof data.inputDir === "string" && data.inputDir.trim().length > 0,
+    { message: "inputDir (or inputUrl/dumpDir alias) is required and must be non-empty", path: ["inputDir"] },
+  );

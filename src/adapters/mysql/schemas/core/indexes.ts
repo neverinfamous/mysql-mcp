@@ -4,6 +4,7 @@ import {
   toOptionalString,
   isStringArray,
 } from "../../../../utils/type-guards.js";
+import { coerceStrictBoolean } from "../../../../utils/validators.js";
 import {
   preprocessIndexParams,
   preprocessTableParams,
@@ -78,32 +79,41 @@ export const CreateIndexSchemaBase = z.object({
 
 export const CreateIndexSchema = z
   .preprocess(preprocessIndexParams, CreateIndexSchemaBase)
-  .transform((data) => ({
-    name:
-      toOptionalString(data.name) ??
-      toOptionalString(data.indexName) ??
-      toOptionalString(data.index_name),
-    table:
-      toOptionalString(data.table) ??
-      toOptionalString(data.tableName) ??
-      toOptionalString(data.tbl) ??
-      toOptionalString(data.table_name) ??
-      "",
-    columns: isStringArray(data.columns)
-      ? data.columns
-      : typeof data.columns === "string"
-        ? [data.columns]
-        : undefined,
-    unique:
-      typeof data.unique === "string"
-        ? data.unique.toLowerCase() === "true"
-        : (data.unique ?? undefined),
-    type: data.type ?? data.indexType,
-    ifNotExists:
-      typeof data.ifNotExists === "string"
-        ? data.ifNotExists.toLowerCase() === "true"
-        : (data.ifNotExists ?? undefined),
-  }))
+  .superRefine((data, ctx) => {
+    for (const [key, val] of [["unique", data.unique], ["ifNotExists", data.ifNotExists]] as const) {
+      if (val !== undefined && typeof coerceStrictBoolean(val, true) !== "boolean") {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: "Invalid boolean value; expected true/false",
+        });
+      }
+    }
+  })
+  .transform((data) => {
+    const unique = coerceStrictBoolean(data.unique, true);
+    const ifNotExists = coerceStrictBoolean(data.ifNotExists, true);
+    return {
+      name:
+        toOptionalString(data.name) ??
+        toOptionalString(data.indexName) ??
+        toOptionalString(data.index_name),
+      table:
+        toOptionalString(data.table) ??
+        toOptionalString(data.tableName) ??
+        toOptionalString(data.tbl) ??
+        toOptionalString(data.table_name) ??
+        "",
+      columns: isStringArray(data.columns)
+        ? data.columns
+        : typeof data.columns === "string"
+          ? [data.columns]
+          : undefined,
+      unique: typeof unique === "boolean" ? unique : undefined,
+      type: data.type ?? data.indexType,
+      ifNotExists: typeof ifNotExists === "boolean" ? ifNotExists : undefined,
+    };
+  })
   .refine((data) => data.name !== undefined && data.name !== "", {
     message: "name (or indexName alias) is required",
   })

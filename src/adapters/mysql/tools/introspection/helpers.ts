@@ -7,6 +7,18 @@
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { ValidationError } from "../../../../types/index.js";
+import { getAuthContext } from "../../../../auth/auth-context.js";
+import { hasTableScope } from "../../../../auth/scopes.js";
+import { hasResourceScopeRestrictions } from "../../../../auth/scope-enforcement.js";
+
+/** Return true when `schema.table` is permitted by active resource-scoped OAuth claims. */
+export function isTableAllowedByAuthScope(schema: string, table: string): boolean {
+  const authCtx = getAuthContext();
+  if (authCtx === undefined || !hasResourceScopeRestrictions(authCtx.scopes)) {
+    return true;
+  }
+  return hasTableScope(authCtx.scopes, schema, table);
+}
 
 // =============================================================================
 // Internal types
@@ -114,7 +126,11 @@ export async function fetchForeignKeys(
     }
   }
 
-  return Array.from(edgeMap.values());
+  return Array.from(edgeMap.values()).filter(
+    (fk) =>
+      isTableAllowedByAuthScope(fk.fromSchema, fk.fromTable) &&
+      isTableAllowedByAuthScope(fk.toSchema, fk.toTable),
+  );
 }
 
 /**
@@ -145,18 +161,20 @@ export async function fetchTableNodes(
     params.length > 0 ? params : undefined,
   );
 
-  return (result.rows ?? []).map((row) => ({
-    schema: typeof row["schema_name"] === "string" ? row["schema_name"] : "",
-    table: typeof row["table_name"] === "string" ? row["table_name"] : "",
-    rowCount:
-      typeof row["row_count"] === "number"
-        ? row["row_count"]
-        : parseInt(typeof row["row_count"] === "string" ? row["row_count"] : "0", 10) || 0,
-    sizeBytes:
-      typeof row["size_bytes"] === "number"
-        ? row["size_bytes"]
-        : parseInt(typeof row["size_bytes"] === "string" ? row["size_bytes"] : "0", 10) || 0,
-  }));
+  return (result.rows ?? [])
+    .map((row) => ({
+      schema: typeof row["schema_name"] === "string" ? row["schema_name"] : "",
+      table: typeof row["table_name"] === "string" ? row["table_name"] : "",
+      rowCount:
+        typeof row["row_count"] === "number"
+          ? row["row_count"]
+          : parseInt(typeof row["row_count"] === "string" ? row["row_count"] : "0", 10) || 0,
+      sizeBytes:
+        typeof row["size_bytes"] === "number"
+          ? row["size_bytes"]
+          : parseInt(typeof row["size_bytes"] === "string" ? row["size_bytes"] : "0", 10) || 0,
+    }))
+    .filter((node) => isTableAllowedByAuthScope(node.schema, node.table));
 }
 
 // =============================================================================

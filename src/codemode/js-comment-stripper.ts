@@ -175,6 +175,7 @@ function skipJsBlockComment(source: string, start: number): { text: string; next
  */
 export function stripJsCommentsPreserveStrings(source: string): string {
   let out = "";
+  let structural = "";
   const len = source.length;
   let i = 0;
   const braceDepthStack: number[] = [];
@@ -185,24 +186,28 @@ export function stripJsCommentsPreserveStrings(source: string): string {
     const templateStep = advanceTemplateBrace(source, i, ch, braceDepthStack);
     if (templateStep !== null) {
       out += templateStep.text;
+      structural += " ` ";
       i = templateStep.nextPos;
       continue;
     }
     if (ch === "'" || ch === '"') {
       const res = copyQuotedLiteral(source, i, ch);
       out += res.text;
+      structural += " _LIT_ ";
       i = res.nextPos;
       continue;
     }
     if (ch === "`") {
       const res = copyTemplateBody(source, i + 1, braceDepthStack);
       out += "`" + res.text;
+      structural += " ` ";
       i = res.nextPos;
       continue;
     }
     if (ch === "/" && next === "*") {
       const res = skipJsBlockComment(source, i);
       out += res.text;
+      structural += res.text;
       i = res.nextPos;
       continue;
     }
@@ -219,13 +224,15 @@ export function stripJsCommentsPreserveStrings(source: string): string {
       }
       continue;
     }
-    if (ch === "/" && isRegexStart(out)) {
+    if (ch === "/" && isRegexStart(structural)) {
       const res = copyRegexLiteral(source, i);
       out += res.text;
+      structural += " _REGEX_ ";
       i = res.nextPos;
       continue;
     }
     out += ch;
+    structural += ch;
     i++;
   }
 

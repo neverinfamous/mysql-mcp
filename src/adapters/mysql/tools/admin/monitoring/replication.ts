@@ -6,16 +6,19 @@ import type {
 import { ReplicationStatusSchema, ReplicationStatusSchemaBase, ReplicationStatusOutputSchema } from "../../../schemas/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { isRecord } from "../../../../../utils/type-guards.js";
 
 function isMysqlSyntaxError(err: unknown): boolean {
-  if (err === null || typeof err !== "object") {
+  if (!isRecord(err)) {
     return false;
   }
-  const e = err as { errno?: unknown; code?: unknown; message?: unknown };
+  const code = err["code"];
+  const errno = err["errno"];
+  const message = err["message"];
   return (
-    e.code === "ER_PARSE_ERROR" ||
-    e.errno === 1064 ||
-    (typeof e.message === "string" && e.message.toLowerCase().includes("syntax"))
+    code === "ER_PARSE_ERROR" ||
+    errno === 1064 ||
+    (typeof message === "string" && message.toLowerCase().includes("syntax"))
   );
 }
 

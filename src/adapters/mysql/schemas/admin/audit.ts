@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 function serializePrimitiveOrJson(val: unknown): string {
   if (
@@ -60,37 +61,21 @@ export const ServerConfigSchema = z
         return { action: "get" };
       }
       const result = toRecord(obj);
-      let actionVal = result["action"];
-      let settingVal = result["setting"];
-      const keyVal = result["key"];
-      let valueVal = result["value"];
-      const valVal = result["val"];
       const configVal = result["config"];
+      let actionVal = result["action"];
+      let settingVal =
+        result["setting"] ??
+        result["key"] ??
+        (typeof configVal === "object" && configVal !== null
+          ? toRecord(configVal)["setting"]
+          : undefined);
 
-      if (actionVal === undefined) {
-        actionVal =
-          settingVal !== undefined ||
-          valueVal !== undefined ||
-          configVal !== undefined
-            ? "set"
-            : "get";
-      }
-
-      if (settingVal === undefined) {
-        settingVal =
-          keyVal ??
-          (typeof configVal === "object" && configVal !== null
-            ? toRecord(configVal)["setting"]
-            : undefined);
-      }
-
-      if (valueVal === undefined) {
-        valueVal =
-          valVal ??
-          (typeof configVal === "object" && configVal !== null
-            ? toRecord(configVal)["value"]
-            : undefined);
-      }
+      let valueVal =
+        result["value"] ??
+        result["val"] ??
+        (typeof configVal === "object" && configVal !== null
+          ? toRecord(configVal)["value"]
+          : undefined);
 
       if (typeof actionVal === "string") actionVal = actionVal.trim().toLowerCase();
       if (typeof settingVal === "string") settingVal = settingVal.trim();
@@ -113,6 +98,11 @@ export const ServerConfigSchema = z
         }
       }
 
+      if (actionVal === undefined) {
+        actionVal =
+          valueVal !== undefined || configVal !== undefined ? "set" : "get";
+      }
+
       return {
         ...result,
         action: actionVal,
@@ -125,6 +115,11 @@ export const ServerConfigSchema = z
       setting: z.enum(["logLevel"]).optional(),
       value: z.string().optional(),
     }),
+  )
+  .refine(
+    (data) =>
+      data.action !== "get" || data.value === undefined,
+    { message: "Cannot supply 'value' when action is 'get'" },
   )
   .refine(
     (data) =>
@@ -298,13 +293,7 @@ export const AuditListBackupsSchema = z
       if (typeof obj !== "object" || obj === null) return obj;
       const data = toRecord(obj);
       const rawLimit = data["limit"];
-      let parsedLimit: unknown = rawLimit;
-      if (typeof rawLimit === "string") {
-        const trimmed = rawLimit.trim();
-        parsedLimit = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
-      } else if (typeof rawLimit !== "number" && rawLimit !== undefined) {
-        parsedLimit = undefined;
-      }
+      const parsedLimit: unknown = coerceStrictInt(rawLimit);
       let target =
         data["target"] ?? data["name"] ?? data["tableName"] ?? data["table"];
       if (target !== undefined && target !== null && typeof target !== "string") {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
-import { parseQualifiedTable } from "../../../../utils/validators.js";
+import { parseQualifiedTable, coerceStrictBoolean } from "../../../../utils/validators.js";
 
 function parseStrictInt(val: unknown): unknown {
   if (typeof val === "number") {
@@ -66,10 +66,7 @@ export const SchemaSnapshotSchema = z
     db: z.string().optional(),
     table: z.string().optional(),
     tableName: z.string().optional(),
-    includeSystem: z.preprocess((val) => {
-      if (typeof val === "string") return val.toLowerCase() === "true";
-      return val;
-    }, z.boolean().optional()),
+    includeSystem: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional()),
     sections: z.preprocess(
       (val) => {
         if (typeof val === "string") return val.split(",").map((s) => s.trim());
@@ -88,10 +85,7 @@ export const SchemaSnapshotSchema = z
         )
         .optional(),
     ),
-    compact: z.preprocess((val) => {
-      if (typeof val === "string") return val.toLowerCase() === "true";
-      return val;
-    }, z.boolean().optional().default(true)),
+    compact: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional().default(true)),
     limit: z.preprocess(
       parseStrictInt,
       z.number().int().min(1).max(500).optional().default(100),
@@ -192,32 +186,32 @@ export const ConstraintAnalysisSchema = z
     path: ["tables"],
   });
 
+const DDL_STMT_CAP = z.string().max(10_000, "DDL statement exceeds max length of 10000 characters");
+const DDL_INPUT_CAP = z.union([
+  DDL_STMT_CAP,
+  z.array(DDL_STMT_CAP).max(200, "Too many DDL statements (max 200)"),
+]);
+
 /**
  * mysql_migration_risks input
  */
 export const MigrationRisksSchemaBase = z.object({
-  statements: z
-    .union([z.string(), z.array(z.string())])
+  statements: DDL_INPUT_CAP
     .optional()
     .describe("Array of DDL statements to analyze for risks"),
-  statement: z
-    .union([z.string(), z.array(z.string())])
+  statement: DDL_INPUT_CAP
     .optional()
     .describe("Single DDL statement (alias for statements)"),
-  sql: z
-    .union([z.string(), z.array(z.string())])
+  sql: DDL_INPUT_CAP
     .optional()
     .describe("Alias for statements/statement"),
-  query: z
-    .union([z.string(), z.array(z.string())])
+  query: DDL_INPUT_CAP
     .optional()
     .describe("Alias for statements/statement"),
-  queries: z
-    .union([z.string(), z.array(z.string())])
+  queries: DDL_INPUT_CAP
     .optional()
     .describe("Alias for statements/statement"),
-  ddlQuery: z
-    .union([z.string(), z.array(z.string())])
+  ddlQuery: DDL_INPUT_CAP
     .optional()
     .describe("Alias for statements/statement"),
   schema: z
@@ -230,12 +224,12 @@ export const MigrationRisksSchemaBase = z.object({
 
 export const MigrationRisksSchema = z
   .object({
-    statements: z.union([z.string(), z.array(z.string())]).optional(),
-    statement: z.union([z.string(), z.array(z.string())]).optional(),
-    sql: z.union([z.string(), z.array(z.string())]).optional(),
-    query: z.union([z.string(), z.array(z.string())]).optional(),
-    queries: z.union([z.string(), z.array(z.string())]).optional(),
-    ddlQuery: z.union([z.string(), z.array(z.string())]).optional(),
+    statements: DDL_INPUT_CAP.optional(),
+    statement: DDL_INPUT_CAP.optional(),
+    sql: DDL_INPUT_CAP.optional(),
+    query: DDL_INPUT_CAP.optional(),
+    queries: DDL_INPUT_CAP.optional(),
+    ddlQuery: DDL_INPUT_CAP.optional(),
     schema: z.string().optional(),
     database: z.string().optional(),
     db: z.string().optional(),

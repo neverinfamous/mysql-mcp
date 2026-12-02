@@ -46,10 +46,52 @@ const DESTRUCTURE_PROTOTYPE_PROPS = new Set([
   "defineProperties",
 ]);
 
-function resolveStaticStringExpr(node: unknown): string | null {
+function resolveArrayJoinCall(
+  node: Record<string, unknown>,
+  env?: ReadonlyMap<string, string>,
+): string | null {
+  const callee = node["callee"];
+  const args = node["arguments"];
+  if (!isRecord(callee) || callee["type"] !== "MemberExpression" || callee["computed"] === true) {
+    return null;
+  }
+  const prop = callee["property"];
+  if (!isRecord(prop) || prop["type"] !== "Identifier" || prop["name"] !== "join") {
+    return null;
+  }
+  const obj = callee["object"];
+  if (!isRecord(obj) || obj["type"] !== "ArrayExpression" || !Array.isArray(obj["elements"])) {
+    return null;
+  }
+  let sep = ",";
+  if (Array.isArray(args) && args.length > 0) {
+    if (args.length > 1) return null;
+    const resolvedSep = resolveStaticStringExpr(args[0], env);
+    if (resolvedSep === null) return null;
+    sep = resolvedSep;
+  }
+  const parts: string[] = [];
+  for (const el of obj["elements"]) {
+    const part = resolveStaticStringExpr(el, env);
+    if (part === null) return null;
+    parts.push(part);
+  }
+  return parts.join(sep);
+}
+
+function resolveStaticStringExpr(
+  node: unknown,
+  env?: ReadonlyMap<string, string>,
+): string | null {
   if (!isRecord(node)) return null;
   if (node["type"] === "Literal" && typeof node["value"] === "string") {
     return node["value"];
+  }
+  if (node["type"] === "Identifier" && typeof node["name"] === "string" && env !== undefined) {
+    return env.get(node["name"]) ?? null;
+  }
+  if (node["type"] === "CallExpression") {
+    return resolveArrayJoinCall(node, env);
   }
   if (node["type"] === "TemplateLiteral") {
     const quasis = node["quasis"];
@@ -67,14 +109,17 @@ function resolveStaticStringExpr(node: unknown): string | null {
     }
   }
   if (node["type"] === "BinaryExpression" && node["operator"] === "+") {
-    const left = resolveStaticStringExpr(node["left"]);
-    const right = resolveStaticStringExpr(node["right"]);
+    const left = resolveStaticStringExpr(node["left"], env);
+    const right = resolveStaticStringExpr(node["right"], env);
     if (left !== null && right !== null) return left + right;
   }
   return null;
 }
 
-function checkObjectPatternProps(n: Record<string, unknown>): void {
+function checkObjectPatternProps(
+  n: Record<string, unknown>,
+  env: ReadonlyMap<string, string>,
+): void {
   const properties = n["properties"];
   if (!Array.isArray(properties)) return;
   for (const prop of properties) {
@@ -82,7 +127,7 @@ function checkObjectPatternProps(n: Record<string, unknown>): void {
     const key = prop["key"];
     if (!isRecord(key)) continue;
     const computed = prop["computed"] === true;
-    const staticKey = resolveStaticStringExpr(key);
+    const staticKey = resolveStaticStringExpr(key, env);
     let name: string | null = null;
     if (!computed && key["type"] === "Identifier" && typeof key["name"] === "string") {
       name = key["name"];
@@ -98,7 +143,10 @@ function checkObjectPatternProps(n: Record<string, unknown>): void {
   }
 }
 
-function checkMemberProperty(n: Record<string, unknown>): void {
+function checkMemberProperty(
+  n: Record<string, unknown>,
+  env: ReadonlyMap<string, string>,
+): void {
   const prop = n["property"];
   if (!isRecord(prop)) return;
   const computed = n["computed"] === true;
@@ -111,7 +159,7 @@ function checkMemberProperty(n: Record<string, unknown>): void {
     throw new ValidationError(`Property access to '${prop["name"]}' is forbidden.`);
   }
   if (!computed) return;
-  const staticProp = resolveStaticStringExpr(prop);
+  const staticProp = resolveStaticStringExpr(prop, env);
   if (
     staticProp !== null &&
     (FORBIDDEN_MEMBER_PROPS.has(staticProp) || DESTRUCTURE_PROTOTYPE_PROPS.has(staticProp))
@@ -120,8 +168,24 @@ function checkMemberProperty(n: Record<string, unknown>): void {
   }
 }
 
+function recordConstBinding(
+  node: Record<string, unknown>,
+  env: Map<string, string>,
+): void {
+  const declarations = node["declarations"];
+  if (node["kind"] !== "const" || !Array.isArray(declarations)) return;
+  for (const decl of declarations) {
+    if (!isRecord(decl) || decl["type"] !== "VariableDeclarator") continue;
+    const id = decl["id"];
+    if (!isRecord(id) || id["type"] !== "Identifier" || typeof id["name"] !== "string") continue;
+    const val = resolveStaticStringExpr(decl["init"], env);
+    if (val !== null) env.set(id["name"], val);
+  }
+}
+
 function validateAstNode(
   node: unknown,
+  env: Map<string, string>,
   parentType?: string,
   parentKey?: string,
   parentComputed?: boolean,
@@ -145,10 +209,12 @@ function validateAstNode(
     throw new ValidationError(`'${label}' is forbidden in sandbox code.`);
   }
 
-  if (nodeType === "MemberExpression") {
-    checkMemberProperty(node);
+  if (nodeType === "VariableDeclaration") {
+    recordConstBinding(node, env);
+  } else if (nodeType === "MemberExpression") {
+    checkMemberProperty(node, env);
   } else if (nodeType === "ObjectPattern") {
-    checkObjectPatternProps(node);
+    checkObjectPatternProps(node, env);
   }
 
   const isNonComputedPropertyKey =
@@ -171,10 +237,10 @@ function validateAstNode(
     if (key === "loc" || key === "start" || key === "end") continue;
     if (Array.isArray(value)) {
       for (const item of value) {
-        validateAstNode(item, nodeType, key, ownComputed);
+        validateAstNode(item, env, nodeType, key, ownComputed);
       }
     } else {
-      validateAstNode(value, nodeType, key, ownComputed);
+      validateAstNode(value, env, nodeType, key, ownComputed);
     }
   }
 }
@@ -189,7 +255,7 @@ export function validateAstOrError(code: string): SandboxResult | null {
     const codeHash = createHash("sha256").update(wrappedCode, "utf8").digest("hex");
     if (!astHashCache.has(codeHash)) {
       const ast = acorn.parse(wrappedCode, { ecmaVersion: "latest", sourceType: "script" });
-      validateAstNode(ast);
+      validateAstNode(ast, new Map<string, string>());
       if (astHashCache.size >= MAX_AST_CACHE_SIZE) {
         const firstKey = astHashCache.values().next().value;
         if (firstKey !== undefined) astHashCache.delete(firstKey);

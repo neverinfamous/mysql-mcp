@@ -13,11 +13,11 @@ import {
   parseQualifiedName,
 } from "./sql-lexer.js";
 import {
-  handleStatementKeyword,
   isKw,
   parseQualifiedIdent,
   scanTableCommaList,
 } from "./sql-target-ddl.js";
+import { handleStatementKeyword } from "./sql-target-statements.js";
 
 export { type ResourceTarget, unquoteIdent, parseQualifiedName };
 
@@ -151,7 +151,13 @@ function handleQueryDmlKeyword(
   }
   if (
     isKw(tokens[i], "TABLE") &&
-    (i === 0 || prev?.kind === "semi" || prev?.kind === "lparen" || isKw(prev, "UNION") || isKw(prev, "ALL"))
+    prev?.kind !== "dot" &&
+    !isKw(prev, "FROM") &&
+    !isKw(prev, "JOIN") &&
+    !isKw(prev, "AS") &&
+    !isKw(prev, "FOR") &&
+    !isKw(prev, "SHOW") &&
+    !isKw(prev, "COLUMN")
   ) {
     const parsed = parseQualifiedIdent(tokens, i + 1);
     if (parsed !== undefined) {

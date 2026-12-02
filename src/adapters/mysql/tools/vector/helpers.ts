@@ -1,5 +1,6 @@
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { ExtensionNotAvailableError, ValidationError } from "../../../../types/modules/errors.js";
+import { logger } from "../../../../utils/logger.js";
 
 /**
  * Get MySQL server version
@@ -18,8 +19,10 @@ export async function getServerVersion(adapter: MySQLAdapter): Promise<{ major: 
          const val = result.rows[0]?.['version'];
          rawVersion = typeof val === 'string' ? val : "0.0.0";
        }
-    } catch {
-       // Ignore fallback failure
+    } catch (err: unknown) {
+       logger.warn("Fallback SELECT VERSION() failed while resolving server version", {
+         error: err instanceof Error ? err.message : String(err),
+       });
     }
   }
 

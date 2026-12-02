@@ -186,6 +186,7 @@ function lexSqlSinglePass(sql: string): LexedSqlResult {
       i = res.nextPos;
     } else if (ch === "#") {
       const res = consumeLineToEnd(sql, i + 1);
+      if (res.trailingEmpty) hasTrailingDashComment = true;
       sanitized += " ";
       unwrapped += " ";
       i = res.nextPos;

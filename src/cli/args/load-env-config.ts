@@ -6,7 +6,7 @@ import type {
   OAuthConfig,
 } from "../../types/index.js";
 
-function parseBoundedInt(
+export function parseBoundedInt(
   raw: string | undefined,
   min: number,
   max: number,
@@ -18,6 +18,21 @@ function parseBoundedInt(
   return Number.isSafeInteger(parsed) && parsed >= min && parsed <= max
     ? parsed
     : undefined;
+}
+
+export function parseMetricsExportValue(
+  raw: string,
+  sourceLabel = "--metrics-export",
+): "prometheus" | false {
+  const norm = raw.trim().toLowerCase();
+  if (norm === "prometheus" || norm === "true" || norm === "1") return "prometheus";
+  if (norm === "false" || norm === "0" || norm === "no" || norm === "off" || norm === "") {
+    return false;
+  }
+  const prefix = sourceLabel === "--metrics-export" ? "CRITICAL ERROR: " : "";
+  throw new Error(
+    `${prefix}Invalid ${sourceLabel} value '${raw}'. Expected 'prometheus', 'true', or 'false'.`,
+  );
 }
 
 /**
@@ -52,15 +67,9 @@ export function loadEnvConfig(
   const authToken = process.env["MCP_AUTH_TOKEN"];
   if (authToken) config.authToken = authToken;
 
-  const metricsExport = process.env["MCP_METRICS_EXPORT"]?.trim().toLowerCase();
-  if (metricsExport) {
-    if (metricsExport === "prometheus") config.metricsExport = "prometheus";
-    else if (metricsExport === "false" || metricsExport === "0") config.metricsExport = false;
-    if (metricsExport === "prometheus" || metricsExport === "true" || metricsExport === "1") {
-      config.metricsExport = "prometheus";
-    } else if (metricsExport !== undefined && metricsExport !== "false" && metricsExport !== "0" && metricsExport !== "") {
-      throw new Error(`Invalid MCP_METRICS_EXPORT value: ${metricsExport}`);
-    }
+  const metricsExportRaw = process.env["MCP_METRICS_EXPORT"];
+  if (metricsExportRaw !== undefined) {
+    config.metricsExport = parseMetricsExportValue(metricsExportRaw, "MCP_METRICS_EXPORT");
   }
 
   if (process.env["OAUTH_ENABLED"] === "true") {

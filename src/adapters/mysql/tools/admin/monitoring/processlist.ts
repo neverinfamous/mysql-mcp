@@ -34,25 +34,25 @@ export function createShowProcesslistTool(
         let data: Record<string, unknown> = {};
         
         if (summary) {
-          const stateCounts: Record<string, number> = {};
-          const commandCounts: Record<string, number> = {};
+          const stateMap = new Map<string, number>();
+          const commandMap = new Map<string, number>();
           for (const row of allRows) {
             const rawState = row["State"] ?? row["STATE"] ?? row["state"] ?? "";
             const rawCommand = row["Command"] ?? row["COMMAND"] ?? row["command"] ?? "Unknown";
             const state = typeof rawState === "string" || typeof rawState === "number" || typeof rawState === "boolean" ? String(rawState) : "";
             const command = typeof rawCommand === "string" || typeof rawCommand === "number" || typeof rawCommand === "boolean" ? String(rawCommand) : "Unknown";
             const stateKey = state.trim() || "None";
-            stateCounts[stateKey] = (stateCounts[stateKey] ?? 0) + 1;
-            commandCounts[command] = (commandCounts[command] ?? 0) + 1;
+            stateMap.set(stateKey, (stateMap.get(stateKey) ?? 0) + 1);
+            commandMap.set(command, (commandMap.get(command) ?? 0) + 1);
           }
           data = {
             processes: [],
             count: allRows.length,
             totalAvailable,
             summary: {
-              byState: stateCounts,
-              byCommand: commandCounts
-            }
+              byState: Object.fromEntries(stateMap),
+              byCommand: Object.fromEntries(commandMap),
+            },
           };
         } else {
           const limited = totalAvailable > limit;

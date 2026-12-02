@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 // =============================================================================
 // Constants
@@ -81,7 +82,7 @@ export const StatsTopNSchema = z.preprocess(
     database: z.string().optional(),
     table: z.string().min(1, "table is required"),
     column: z.string().min(1, "column is required"),
-    n: z.number().int().min(1).max(100).default(10),
+    n: z.preprocess(coerceStrictInt, z.number().int().min(1).max(100)).default(10),
     direction: z.enum(["asc", "desc"]).default("desc"),
     selectColumns: z.array(z.string()).optional(),
     where: z.string().optional(),
@@ -119,7 +120,7 @@ export const StatsDistinctSchema = z.preprocess(
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
       column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      limit: rawLimit !== undefined ? Number(rawLimit) : undefined,
+      limit: rawLimit !== undefined ? coerceStrictInt(rawLimit) : undefined,
       where: obj["where"] ?? obj["sql"] ?? obj["query"],
     };
   },
@@ -127,7 +128,7 @@ export const StatsDistinctSchema = z.preprocess(
     database: z.string().optional(),
     table: z.string().min(1, "table is required"),
     column: z.string().min(1, "column is required"),
-    limit: z.coerce.number().int().min(1).max(1000).default(100),
+    limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(100),
     where: z.string().optional(),
   })
 );
@@ -166,7 +167,7 @@ export const StatsFrequencySchema = z.preprocess(
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
       column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      limit: rawLimit !== undefined ? Number(rawLimit) : undefined,
+      limit: rawLimit !== undefined ? coerceStrictInt(rawLimit) : undefined,
       where: obj["where"] ?? obj["sql"] ?? obj["query"],
     };
   },
@@ -174,7 +175,7 @@ export const StatsFrequencySchema = z.preprocess(
     database: z.string().optional(),
     table: z.string().min(1, "table is required"),
     column: z.string().min(1, "column is required"),
-    limit: z.coerce.number().int().min(1).max(1000).default(20),
+    limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(20),
     where: z.string().optional(),
   })
 );

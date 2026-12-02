@@ -21,7 +21,7 @@ import { stripJsCommentsPreserveStrings } from "./js-comment-stripper.js";
 
 const SENSITIVE_KEY_PATTERN = /password|secret|token|key|auth|cred/i;
 const RESULT_SENSITIVE_KEY_PATTERN =
-  /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key/i;
+  /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i;
 const SAFE_RESULT_TOKEN_KEYS = new Set([
   "tokenEstimate",
   "token_estimate",
@@ -151,7 +151,7 @@ return current
     if (!existing || now >= existing.resetTime) {
       if (this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
         const firstKey = this.rateLimitMap.keys().next().value;
-        if (firstKey) this.rateLimitMap.delete(firstKey);
+        if (firstKey !== undefined) this.rateLimitMap.delete(firstKey);
       }
       this.rateLimitMap.set(clientId, {
         count: 1,

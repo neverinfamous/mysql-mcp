@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { coerceStrictBoolean, coerceStrictNumber } from "../../../../utils/validators.js";
 import { preprocessSpatialParams } from "../preprocess-utils.js";
 
 export const VALID_GEOMETRY_TYPES = new Set([
@@ -13,19 +14,13 @@ export const VALID_GEOMETRY_TYPES = new Set([
 ]);
 
 function parseStrictBoolean(val: unknown): boolean | null {
-  if (typeof val === "boolean") return val;
-  if (typeof val === "string") {
-    const lower = val.trim().toLowerCase();
-    if (lower === "true" || lower === "1") return true;
-    if (lower === "false" || lower === "0") return false;
-  }
-  return null;
+  const coerced = coerceStrictBoolean(val, true);
+  return typeof coerced === "boolean" ? coerced : null;
 }
 
 export function parseSpatialNumber(val: unknown): number {
-  if (typeof val === "boolean") return NaN;
-  if (typeof val === "string" && val.trim() === "") return NaN;
-  return Number(val);
+  const coerced = coerceStrictNumber(val);
+  return typeof coerced === "number" ? coerced : NaN;
 }
 
 export function isValidSrid(srid: number): boolean {

@@ -141,10 +141,17 @@ export const SANDBOX_SETUP_CLOSURE = `
   };
 
   const nativeFnCall = Function.prototype.call;
+  const nativeApply = Reflect.apply;
   const nativeStrSlice = String.prototype.slice;
   const nativeStrCharCodeAt = String.prototype.charCodeAt;
+  const nativeStrReplace = String.prototype.replace;
+  const nativeRegexTest = RegExp.prototype.test;
   const nativeArrayIsArray = Array.isArray;
   const nativeArrayFrom = Array.from;
+  const nativeArrayIncludes = Array.prototype.includes;
+  const nativeArrayPop = Array.prototype.pop;
+  const nativeArrayPush = Array.prototype.push;
+  const nativeHasOwn = Object.prototype.hasOwnProperty;
   const nativeJsonStringify = JSON.stringify;
   const nativeJsonParse = JSON.parse;
   const nativeObjectKeys = Object.keys;
@@ -154,19 +161,27 @@ export const SANDBOX_SETUP_CLOSURE = `
   const SENSITIVE_KEY_RE =
     /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i;
 
-  const strSlice = (s, start, end) => nativeFnCall.call(nativeStrSlice, s, start, end);
+  const strSlice = (s, start, end) => nativeApply(nativeStrSlice, s, [start, end]);
+  const strReplace = (s, pat, rep) => nativeApply(nativeStrReplace, s, [pat, rep]);
+  const regexTest = (re, s) => nativeApply(nativeRegexTest, re, [s]);
   const redactPreviewStr = (s) => {
-    const out = s
-      .replace(/(\\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{1,64}:)([^/\\s"'@]{1,256})(@|\\.\\.\\.$|$)/gi, (full, p, cred, suf) => (suf === "@" ? p + "[REDACTED]@" : (/^\\d{1,5}$/.test(cred) ? full : p + "[REDACTED]" + suf)))
-      .replace(/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [REDACTED]")
-      .replace(/"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g, (full, key) => (SAFE_TOKEN_KEYS_RE.test(key) || !SENSITIVE_KEY_RE.test(key) ? full : '"' + key + '":"[REDACTED]"'));
-    return out;
+    const r1 = strReplace(
+      s,
+      /(\\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{0,64}:)([^\\s/"']{1,256})(@[^\\s/"'@]{1,256}|\\.\\.\\.$|$)/gi,
+      (full, p, cred, suf) => (suf && suf[0] === "@" ? p + "[REDACTED]" + suf : (regexTest(/^\\d{1,5}$/, cred) ? full : p + "[REDACTED]" + suf)),
+    );
+    const r2 = strReplace(r1, /\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [REDACTED]");
+    return strReplace(
+      r2,
+      /"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g,
+      (full, key) => (regexTest(SAFE_TOKEN_KEYS_RE, key) || !regexTest(SENSITIVE_KEY_RE, key) ? full : '"' + key + '":"[REDACTED]"'),
+    );
   };
 
   const safeStringify = function(value, redactSensitive) {
     const ancestors = [];
     return nativeJsonStringify(value, function(k, v) {
-      if (redactSensitive && k && SENSITIVE_KEY_RE.test(k) && !SAFE_TOKEN_KEYS_RE.test(k) && v !== undefined && v !== null) {
+      if (redactSensitive && k && regexTest(SENSITIVE_KEY_RE, k) && !regexTest(SAFE_TOKEN_KEYS_RE, k) && v !== undefined && v !== null) {
         return "[REDACTED]";
       }
       if (typeof v === "bigint") return nativeString(v);
@@ -179,12 +194,12 @@ export const SANDBOX_SETUP_CLOSURE = `
       }
       if (typeof v === "object" && v !== null) {
         while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
-          ancestors.pop();
+          nativeApply(nativeArrayPop, ancestors, []);
         }
-        if (ancestors.includes(v)) {
+        if (nativeApply(nativeArrayIncludes, ancestors, [v])) {
           return "[Circular]";
         }
-        ancestors.push(v);
+        nativeApply(nativeArrayPush, ancestors, [v]);
       }
       return v;
     });
@@ -194,7 +209,7 @@ export const SANDBOX_SETUP_CLOSURE = `
   const utf8ByteLength = function(str) {
     let bytes = 0;
     for (let i = 0; i < str.length; i++) {
-      const code = nativeFnCall.call(nativeStrCharCodeAt, str, i);
+      const code = nativeApply(nativeStrCharCodeAt, str, [i]);
       if (code < 0x80) bytes += 1;
       else if (code < 0x800) bytes += 2;
       else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
@@ -264,8 +279,14 @@ export const SANDBOX_SETUP_CLOSURE = `
     }
     const revived = {};
     for (const k in obj) {
-      if (Object.prototype.hasOwnProperty.call(obj, k)) {
-        revived[k] = reviveSandboxBuffers(obj[k]);
+      if (k === "__proto__") continue;
+      if (nativeApply(nativeHasOwn, obj, [k])) {
+        nativeDefineProperty(revived, k, {
+          value: reviveSandboxBuffers(obj[k]),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
       }
     }
     return revived;

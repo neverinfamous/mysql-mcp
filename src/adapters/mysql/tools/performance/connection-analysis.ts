@@ -43,7 +43,7 @@ const SYSTEM_USERS = new Set([
 ]);
 
 function collectConcentrations(
-  counts: Record<string, number>,
+  counts: Map<string, number>,
   totalConnections: number,
   warningPercent: number,
   dimension: "user" | "host",
@@ -51,7 +51,7 @@ function collectConcentrations(
   concentrations: ConnectionConcentration[],
   warnings: string[],
 ): void {
-  for (const [value, count] of Object.entries(counts)) {
+  for (const [value, count] of counts.entries()) {
     const percent =
       totalConnections > 0
         ? Math.round((count / totalConnections) * 100 * 10) / 10
@@ -142,20 +142,20 @@ async function executeDetectConnectionSpike(
         ? Math.round((totalConnections / maxConnections) * 100 * 10) / 10
         : 0;
 
-    const commandCounts: Record<string, number> = {};
-    const userCounts: Record<string, number> = {};
-    const hostCounts: Record<string, number> = {};
+    const commandCounts = new Map<string, number>();
+    const userCounts = new Map<string, number>();
+    const hostCounts = new Map<string, number>();
 
     for (const p of userProcesses) {
       const cmd = toStr(p["COMMAND"], "Unknown");
       const user = toStr(p["USER"], "Unknown");
       const host = toStr(p["HOST"], "Unknown").split(":")[0] ?? "Unknown";
-      commandCounts[cmd] = (commandCounts[cmd] ?? 0) + 1;
-      userCounts[user] = (userCounts[user] ?? 0) + 1;
-      hostCounts[host] = (hostCounts[host] ?? 0) + 1;
+      commandCounts.set(cmd, (commandCounts.get(cmd) ?? 0) + 1);
+      userCounts.set(user, (userCounts.get(user) ?? 0) + 1);
+      hostCounts.set(host, (hostCounts.get(host) ?? 0) + 1);
     }
 
-    const byState = Object.entries(commandCounts)
+    const byState = Array.from(commandCounts.entries())
       .map(([state, count]) => ({ state, count }))
       .sort((a, b) => b.count - a.count);
 

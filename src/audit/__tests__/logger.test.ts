@@ -43,6 +43,18 @@ describe("AuditLogger", () => {
     expect(logger.config).toEqual(mockConfig);
   });
 
+  it("should rethrow SQLite errors in search() when systemDb is active", async () => {
+    const mockDb = {
+      prepare: vi.fn().mockImplementation(() => {
+        throw new Error("SQLITE_CORRUPT");
+      }),
+    };
+    const logger = new AuditLogger(mockConfig);
+    logger.setSystemDb({ getDb: vi.fn().mockReturnValue(mockDb) } as Record<string, unknown>);
+
+    await expect(logger.search({ limit: 5 })).rejects.toThrow("SQLITE_CORRUPT");
+  });
+
   it("should not set up timer if disabled", () => {
     const logger = new AuditLogger({ ...mockConfig, enabled: false });
     expect((logger as Record<string, unknown>).flushTimer).toBeNull();

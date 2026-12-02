@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { preprocessDocFilterParams, preprocessDocIndexParams, preprocessDocCollectionParams } from "./preprocess-utils.js";
+import {
+  preprocessDocFilterParams,
+  preprocessDocIndexParams,
+  preprocessDocCollectionParams,
+  isValidJsonPathSyntax,
+} from "./preprocess-utils.js";
 
 export const ListCollectionsSchemaBase = z.object({
   schema: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Schema name (defaults to current)"),
@@ -298,7 +303,7 @@ export const CreateDocIndexSchemaStrict = z.object({
   name: z.string().describe("Index name. Hint: Use 'name' instead of 'indexName' or 'index'."),
   fields: z.array(
     z.object({
-      path: z.string().min(1),
+      path: z.string().min(1).refine(isValidJsonPathSyntax, "Invalid JSON path syntax"),
       type: z.string().default("TEXT"),
       required: z.boolean().default(false),
     }),

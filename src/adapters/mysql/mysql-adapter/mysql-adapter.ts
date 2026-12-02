@@ -111,6 +111,7 @@ export class MySQLAdapter extends DatabaseAdapter {
       try {
         const output = execFileSync("wsl", ["hostname", "-I"], {
           encoding: "utf8",
+          timeout: 3000,
           windowsHide: true,
           stdio: ["ignore", "pipe", "ignore"],
         });

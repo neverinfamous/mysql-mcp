@@ -256,7 +256,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   vectorRangeSearch: ["table", "column", "queryVector", "maxDistance"],
   vectorHybridSearch: ["table", "vectorColumn", "textColumn", "queryText"],
   vectorInfo: ["table", "column"],
-  vectorCreateIndex: ["table", "column", "metric"],
+  vectorCreateIndex: ["table", "column"],
   vectorOptimize: "table",
   vectorStats: ["table", "column"],
 
@@ -293,8 +293,6 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
 
   // ============ SHELL GROUP ============
   "shell.exportTable": ["table", "outputPath", "schema"],
-  version: "includeComponents",
-  mysqlsh_version: "includeComponents",
   checkUpgrade: "targetVersion",
   mysqlsh_check_upgrade: "targetVersion",
   runScript: ["script", "language"],

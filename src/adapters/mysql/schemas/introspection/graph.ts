@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
-import { parseQualifiedTable } from "../../../../utils/validators.js";
+import { parseQualifiedTable, coerceStrictBoolean } from "../../../../utils/validators.js";
 
 function parseStrictInt(val: unknown): unknown {
   if (typeof val === "number") {
@@ -58,14 +58,8 @@ export const DependencyGraphSchema = z
     tables: z.union([z.string(), z.array(z.string())]).optional(),
     tableName: z.string().optional(),
     name: z.string().optional(),
-    includeRowCounts: z.preprocess((val) => {
-      if (typeof val === "string") return val.toLowerCase() === "true";
-      return val;
-    }, z.boolean().optional()),
-    compact: z.preprocess((val) => {
-      if (typeof val === "string") return val.toLowerCase() === "true";
-      return val;
-    }, z.boolean().optional()),
+    includeRowCounts: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional()),
+    compact: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional()),
     limit: z.preprocess(
       parseStrictInt,
       z.number().int().min(1).max(500).optional().default(100),

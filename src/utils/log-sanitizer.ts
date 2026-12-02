@@ -20,13 +20,13 @@ const AUTH_HEADER_SECRET_RE =
   /\b(authorization)\s*:\s*(bearer|basic)\s+\S{1,500}/gi;
 
 const URL_CREDENTIALS_RE =
-  /(\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\/\/[^:\s/@"']{1,64}:)([^/\s"'@]{1,256})(@|\.\.\.$|$)/gi;
+  /(\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\/\/[^:\s/@"']{0,64}:)([^\s/"']{1,256})(@[^\s/"'@]{1,256}|\.\.\.$|$)/gi;
 
 const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 
 const ESC_CHAR = String.fromCharCode(0x1b);
 const ANSI_ESCAPE_RE = new RegExp(`${ESC_CHAR}\\[[0-9;?]*[ -/]*[@-~]`, "g");
-const NEWLINE_RE = /[\r\n]/g;
+const NEWLINE_RE = /[\r\n\u2028\u2029]/g;
 const STRIP_CONTROL_RE = new RegExp(
   `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x08)}${String.fromCharCode(0x0b)}${String.fromCharCode(0x0c)}${String.fromCharCode(0x0e)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}]`,
   "g",
@@ -46,7 +46,7 @@ export function redactInlineSecrets(input: string): string {
 
   let result = input
     .replace(URL_CREDENTIALS_RE, (full, prefix: string, cred: string, suffix: string) => {
-      if (suffix === "@") return `${prefix}[REDACTED]@`;
+      if (suffix.startsWith("@")) return `${prefix}[REDACTED]${suffix}`;
       if (/^\d{1,5}$/.test(cred)) return full;
       return `${prefix}[REDACTED]${suffix}`;
     })
@@ -88,6 +88,23 @@ export function sanitizeLogText(input: string): string {
  * Recursively sanitize an arbitrary value for safe structured logging/auditing.
  * Handles circular references, BigInt values, Error instances, and sensitive keys.
  */
+function sanitizeErrorValue(value: Error): Record<string, unknown> {
+  const cleanStack =
+    value.stack !== undefined
+      ? redactInlineSecrets(
+          value.stack
+            .replace(ANSI_ESCAPE_RE, "")
+            .replace(/[\u2028\u2029]/g, " ")
+            .replace(STRIP_CONTROL_RE, ""),
+        )
+      : undefined;
+  return {
+    name: sanitizeLogText(value.name),
+    message: sanitizeLogText(value.message),
+    ...(cleanStack !== undefined ? { stack: cleanStack } : {}),
+  };
+}
+
 export function sanitizeLogValue(
   value: unknown,
   seen = new WeakSet(),
@@ -109,13 +126,10 @@ export function sanitizeLogValue(
     return `[${typeof value}]`;
   }
   if (value instanceof Error) {
-    return {
-      name: sanitizeLogText(value.name),
-      message: sanitizeLogText(value.message),
-      ...(value.stack !== undefined
-        ? { stack: redactInlineSecrets(value.stack) }
-        : {}),
-    };
+    return sanitizeErrorValue(value);
+  }
+  if (value instanceof URL) {
+    return sanitizeLogText(value.href);
   }
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? "[Invalid Date]" : value.toISOString();
@@ -136,6 +150,12 @@ export function sanitizeLogValue(
   try {
     if (Array.isArray(value)) {
       return value.map((item) => sanitizeLogValue(item, seen, depth + 1));
+    }
+    if ("toJSON" in value && typeof value.toJSON === "function") {
+      const serialized: unknown = Reflect.apply(value.toJSON, value, []);
+      if (serialized !== value) {
+        return sanitizeLogValue(serialized, seen, depth + 1);
+      }
     }
 
     const sanitized: Record<string, unknown> = {};

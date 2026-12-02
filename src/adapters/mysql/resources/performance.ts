@@ -4,6 +4,7 @@
  * Query performance metrics and slow query information.
  */
 import { getString } from "../../../utils/type-guards.js";
+import { logger } from "../../../utils/logger.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -86,10 +87,18 @@ function buildPerformanceResponse(
 async function handlePerformanceResource(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
+  const warnings: string[] = [];
   const statusPromise = adapter.executeQuery(PERF_STATUS_SQL);
   const perfPromise = adapter
     .executeQuery(PERF_TOP_QUERIES_SQL)
-    .catch(() => ({ rows: [], insertId: 0, affectedRows: 0 }));
+    .catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn("Failed to retrieve performance_schema top queries", {
+        error: msg,
+      });
+      warnings.push(`performance_schema top queries unavailable: ${msg}`);
+      return { rows: [], insertId: 0, affectedRows: 0 };
+    });
 
   const [statusResult, perfResult] = await Promise.all([
     statusPromise,
@@ -104,7 +113,8 @@ async function handlePerformanceResource(
     );
   }
 
-  return buildPerformanceResponse(status, perfResult.rows ?? []);
+  const response = buildPerformanceResponse(status, perfResult.rows ?? []);
+  return warnings.length > 0 ? { ...response, warnings } : response;
 }
 
 export function createPerformanceResource(

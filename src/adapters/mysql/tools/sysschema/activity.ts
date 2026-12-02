@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -16,9 +17,11 @@ import {
   SysHostSummaryOutputSchema,
 } from "../../schemas/sysschema.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  MySQLMcpError,
+  ErrorCategory,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 
@@ -56,7 +59,7 @@ const UserSummarySchema = z.preprocess(
   },
   z.object({
     user: z.string().optional(),
-    limit: z.coerce.number().int().positive().default(5),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
     username: z.unknown().optional(),
     userName: z.unknown().optional(),
     user_name: z.unknown().optional(),
@@ -93,7 +96,7 @@ const HostSummarySchema = z.preprocess(
   },
   z.object({
     host: z.string().optional(),
-    limit: z.coerce.number().int().positive().default(5),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
     hostname: z.unknown().optional(),
     hostName: z.unknown().optional(),
     host_name: z.unknown().optional(),
@@ -163,13 +166,14 @@ export function createSysUserSummaryTool(
         const result = await adapter.executeQuery(query, queryParams);
 
         if (user !== undefined && (!result.rows || result.rows.length === 0)) {
-          return withTokenEstimate({
-            success: false,
-            error: `User '${user}' not found`,
-            code: "NOT_FOUND_ERROR",
-            category: "resource",
-            recoverable: false,
-          });
+          return formatHandlerErrorResponse(
+            new MySQLMcpError(
+              `User '${user}' not found`,
+              "NOT_FOUND_ERROR",
+              ErrorCategory.RESOURCE,
+              { recoverable: false },
+            ),
+          );
         }
 
         return withTokenEstimate({
@@ -180,9 +184,6 @@ export function createSysUserSummaryTool(
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },
@@ -247,13 +248,14 @@ export function createSysHostSummaryTool(
         const result = await adapter.executeQuery(query, queryParams);
 
         if (host !== undefined && (!result.rows || result.rows.length === 0)) {
-          return withTokenEstimate({
-            success: false,
-            error: `Host '${host}' not found`,
-            code: "NOT_FOUND_ERROR",
-            category: "resource",
-            recoverable: false,
-          });
+          return formatHandlerErrorResponse(
+            new MySQLMcpError(
+              `Host '${host}' not found`,
+              "NOT_FOUND_ERROR",
+              ErrorCategory.RESOURCE,
+              { recoverable: false },
+            ),
+          );
         }
 
         return withTokenEstimate({

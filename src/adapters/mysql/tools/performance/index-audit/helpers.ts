@@ -1,6 +1,11 @@
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import { ValidationError } from "../../../../../types/modules/errors.js";
 import { logger } from "../../../../../utils/logger.js";
+import {
+  escapeIdentifier,
+  escapeQualifiedTable,
+  parseQualifiedTable,
+} from "../../../../../utils/validators.js";
 import type { ExistingIndex, IndexFinding } from "./types.js";
 export { analyzeQueriesWithExplain } from "./explain-helpers.js";
 
@@ -115,6 +120,16 @@ export function detectRedundantIndexes(
 }
 
 /**
+ * Format a safe SQLite/MySQL-valid CREATE INDEX DDL statement for qualified or bare table names.
+ */
+function buildIndexCreateStatement(table: string, column: string): string {
+  const bareTable = parseQualifiedTable(table).table;
+  const rawName = `idx_${bareTable}_${column}`.replace(/[^a-zA-Z0-9_]/g, "_");
+  const idxName = rawName.slice(0, 64);
+  return `CREATE INDEX \`${escapeIdentifier(idxName)}\` ON ${escapeQualifiedTable(table)}(\`${escapeIdentifier(column)}\`);`;
+}
+
+/**
  * Check 2: Missing FK indexes
  */
 export async function detectMissingFkIndexes(
@@ -150,7 +165,6 @@ export async function detectMissingFkIndexes(
       const isIndexed = tableIndexes.some((idx) => idx.columns[0] === column);
 
       if (!isIndexed) {
-        const idxName = `idx_${table}_${column}`;
         findings.push({
           type: "missing_fk_index",
           severity: "warning",
@@ -158,7 +172,7 @@ export async function detectMissingFkIndexes(
           column,
           rationale: `Column \`${column}\` is a foreign key but lacks an index. This slows down JOINs and cascading deletes/updates.`,
           suggestion: `Create an index on \`${column}\` to improve referential integrity checks and JOIN performance.`,
-          createStatement: `CREATE INDEX \`${idxName}\` ON \`${table}\`(\`${column}\`);`,
+          createStatement: buildIndexCreateStatement(table, column),
         });
       }
     }
@@ -270,7 +284,6 @@ export async function heuristicColumnRecommendations(
         for (const col of tableInfo.columns) {
           if (indexedColumns.has(col.name)) continue;
 
-          const idxName = `idx_${table}_${col.name}`;
           let rationale = "";
 
           if (col.name.endsWith("_id") || col.name === "id") {
@@ -298,7 +311,7 @@ export async function heuristicColumnRecommendations(
               columns: [col.name],
               rationale,
               suggestion: `Consider adding an index on \`${col.name}\`.`,
-              createStatement: `CREATE INDEX \`${idxName}\` ON \`${table}\`(\`${col.name}\`);`,
+              createStatement: buildIndexCreateStatement(table, col.name),
             });
           }
         }

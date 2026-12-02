@@ -5,13 +5,13 @@
  * 4 tools total.
  */
 
+import { ZodError } from "zod";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
   ValidationError,
   type ToolDefinition,
   type RequestContext,
 } from "../../../../types/index.js";
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-helpers.js";
 import {
   JsonSearchSchema,
@@ -96,10 +96,6 @@ export function createJsonGetTool(adapter: MySQLAdapter): ToolDefinition {
         }
         return withTokenEstimate(response);
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_get" });
-        }
-
         return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_get" });
       }
     },
@@ -176,10 +172,6 @@ export function createJsonUpdateTool(adapter: MySQLAdapter): ToolDefinition {
         };
         return withTokenEstimate(response);
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_update" });
-        }
-
         return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_update" });
       }
     },
@@ -262,10 +254,6 @@ export function createJsonSearchTool(adapter: MySQLAdapter): ToolDefinition {
           },
         });
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_search" });
-        }
-
         return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_search" });
       }
     },

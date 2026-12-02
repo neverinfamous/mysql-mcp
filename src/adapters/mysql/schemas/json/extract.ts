@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { preprocessJsonColumnParams, ensureJsonPath } from "../preprocess-utils.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
+import { preprocessJsonColumnParams, ensureJsonPath, isValidJsonPathSyntax } from "../preprocess-utils.js";
 
 // --- JsonExtract ---
 export const JsonExtractSchemaBase = z.object({
@@ -32,12 +33,19 @@ export const JsonExtractSchema = z
       column: z.string().optional(),
       col: z.string().optional(),
       columnName: z.string().optional(),
-      path: z.string().regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/, "Invalid JSON path expression (must start with $ and use valid path legs)").optional(),
+      path: z
+        .string()
+        .regex(
+          /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
+          "Invalid JSON path expression (must start with $ and use valid path legs)",
+        )
+        .refine(isValidJsonPathSyntax, "Invalid JSON path syntax")
+        .optional(),
       where: z.string().optional(),
       filter: z.string().optional(),
       query: z.string().optional(),
       sql: z.string().optional(),
-      limit: z.coerce.number().int().positive().max(100).optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional(),
       id: z.unknown().optional(),
     }),
   )
@@ -88,7 +96,14 @@ export const JsonGetSchema = z
       column: z.string().optional(),
       col: z.string().optional(),
       columnName: z.string().optional(),
-      path: z.string().regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/, "Invalid JSON path expression (must start with $ and use valid path legs)").optional(),
+      path: z
+        .string()
+        .regex(
+          /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
+          "Invalid JSON path expression (must start with $ and use valid path legs)",
+        )
+        .refine(isValidJsonPathSyntax, "Invalid JSON path syntax")
+        .optional(),
       where: z.string().optional(),
       filter: z.string().optional(),
       query: z.string().optional(),

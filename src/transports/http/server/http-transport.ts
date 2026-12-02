@@ -60,7 +60,7 @@ export class HttpTransport {
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
   private rateLimitCleanupInterval: NodeJS.Timeout | null = null;
   private redisClient: RedisClientType | undefined;
-  private isStopping = false;
+  private stopPromise: Promise<void> | null = null;
 
   constructor(
     config: HttpTransportConfig,
@@ -190,11 +190,12 @@ export class HttpTransport {
   /**
    * Stop the HTTP server
    */
-  async stop(): Promise<void> {
-    if (this.isStopping) return;
-    this.isStopping = true;
+  stop(): Promise<void> {
+    if (this.stopPromise !== null) {
+      return this.stopPromise;
+    }
 
-    try {
+    this.stopPromise = (async () => {
       if (this.rateLimitCleanupInterval) {
         clearInterval(this.rateLimitCleanupInterval);
         this.rateLimitCleanupInterval = null;
@@ -214,9 +215,11 @@ export class HttpTransport {
           resolve();
         }
       });
-    } finally {
-      this.isStopping = false;
-    }
+    })().finally(() => {
+      this.stopPromise = null;
+    });
+
+    return this.stopPromise;
   }
 
   private async dispatchEndpoint(

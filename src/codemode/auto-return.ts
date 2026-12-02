@@ -8,7 +8,7 @@
 import { copyRegexLiteral, isRegexStart } from "./js-comment-stripper.js";
 
 const NON_RETURNABLE =
-  /^(?:return\b|throw\b|const\b|let\b|var\b|if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class\b|function\b|async\s+function\b|[A-Za-z_$][A-Za-z0-9_$]*\s*:|\{|\})/;
+  /^(?:return\b|throw\b|debugger\b|const\b|let\b|var\b|if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class\b|function\b|async\s+function\b|[A-Za-z_$][A-Za-z0-9_$]*\s*:|\{|\})/;
 
 const TRAILING_CONT_KEYWORDS = new Set([
   "await",
@@ -53,6 +53,7 @@ function findNextLineBreak(code: string, fromIdx: number): number {
 function skipTemplateLiteral(code: string, start: number): number {
   let i = start + 1;
   const braceDepth: number[] = [];
+  let tplPrefix = "";
   while (i < code.length) {
     const c = code.charAt(i);
     const next = code.charAt(i + 1);
@@ -65,26 +66,39 @@ function skipTemplateLiteral(code: string, start: number): number {
       const cur = braceDepth[top] ?? 1;
       if (c === "{") {
         braceDepth[top] = cur + 1;
+        tplPrefix += c;
       } else if (c === "}") {
-        if (cur <= 1) braceDepth.pop();
-        else braceDepth[top] = cur - 1;
+        if (cur <= 1) {
+          braceDepth.pop();
+          tplPrefix = "";
+        } else {
+          braceDepth[top] = cur - 1;
+          tplPrefix += c;
+        }
       } else if (c === "'" || c === '"') {
         i = skipString(code, i, c);
+        tplPrefix += " _LIT_ ";
         continue;
       } else if (c === "`") {
         i = skipTemplateLiteral(code, i);
+        tplPrefix += " _LIT_ ";
         continue;
       } else if (c === "/" && next === "/") {
         const nl = findNextLineBreak(code, i + 2);
+        tplPrefix += " ";
         i = nl === -1 ? code.length : nl + 1;
         continue;
       } else if (c === "/" && next === "*") {
         const end = code.indexOf("*/", i + 2);
+        tplPrefix += " ";
         i = end === -1 ? code.length : end + 2;
         continue;
-      } else if (c === "/" && isRegexStart(code.slice(0, i))) {
+      } else if (c === "/" && isRegexStart(tplPrefix)) {
         i = copyRegexLiteral(code, i).nextPos;
+        tplPrefix += " _RE_ ";
         continue;
+      } else {
+        tplPrefix += c;
       }
       i += 1;
       continue;
@@ -94,6 +108,7 @@ function skipTemplateLiteral(code: string, start: number): number {
     }
     if (c === "$" && next === "{") {
       braceDepth.push(1);
+      tplPrefix = "";
       i += 2;
       continue;
     }
@@ -151,14 +166,12 @@ function findLastStatementStart(code: string): {
   let pendingBoundary = -1;
   let hasTrailingSemicolon = false;
   let lastToken = "";
+  let codePrefix = "";
   let i = 0;
   const len = code.length;
 
   const commitBoundary = (): void => {
-    if (pendingBoundary !== -1) {
-      splitIndex = pendingBoundary;
-      pendingBoundary = -1;
-    }
+    if (pendingBoundary !== -1) { splitIndex = pendingBoundary; pendingBoundary = -1; }
     hasTrailingSemicolon = false;
   };
 
@@ -170,21 +183,26 @@ function findLastStatementStart(code: string): {
       commitBoundary();
       i = skipString(code, i, ch);
       lastToken = ch;
+      codePrefix += " _LIT_ ";
     } else if (ch === "`") {
       commitBoundary();
       i = skipTemplateLiteral(code, i);
       lastToken = "`";
+      codePrefix += " _LIT_ ";
     } else if (ch === "/" && next === "/") {
       const nl = findNextLineBreak(code, i + 2);
       if (nl === -1) break;
+      codePrefix += " ";
       i = nl;
     } else if (ch === "/" && next === "*") {
       const end = code.indexOf("*/", i + 2);
+      codePrefix += " ";
       i = end === -1 ? len : end + 2;
-    } else if (ch === "/" && isRegexStart(code.slice(0, i))) {
+    } else if (ch === "/" && isRegexStart(codePrefix)) {
       commitBoundary();
       i = copyRegexLiteral(code, i).nextPos;
       lastToken = "/";
+      codePrefix += " _RE_ ";
     } else if (ch === ";" || ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
       const isLineBreak = ch !== ";";
       if (depth === 0 && (!isLineBreak || !isNewlineContinuation(code, i, lastToken))) {
@@ -194,8 +212,10 @@ function findLastStatementStart(code: string): {
         }
       }
       if (ch === ";") lastToken = ";";
+      codePrefix += ch;
       i += 1;
     } else if (/\s/.test(ch)) {
+      codePrefix += ch;
       i += 1;
     } else {
       commitBoundary();
@@ -205,12 +225,15 @@ function findLastStatementStart(code: string): {
       if (/[A-Za-z_$]/.test(ch)) {
         const match = /^[A-Za-z0-9_$]+/.exec(code.slice(i));
         lastToken = match ? match[0] : ch;
+        codePrefix += lastToken;
         i += lastToken.length;
       } else if ((ch === "+" && next === "+") || (ch === "-" && next === "-") || (ch === "=" && next === ">")) {
         lastToken = ch + next;
+        codePrefix += lastToken;
         i += 2;
       } else {
         lastToken = ch;
+        codePrefix += ch;
         i += 1;
       }
     }

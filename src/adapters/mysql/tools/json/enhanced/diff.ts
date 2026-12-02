@@ -1,4 +1,3 @@
-import { ZodError } from "zod";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -184,9 +183,6 @@ async function executeJsonDiff(
       },
     });
   } catch (err: unknown) {
-    if (err instanceof ZodError) {
-      return formatHandlerErrorResponse(err, { module: "json", tool: "mysql_json_diff" });
-    }
     return formatHandlerErrorResponse(err, { module: "json", tool: "mysql_json_diff" });
   }
 }

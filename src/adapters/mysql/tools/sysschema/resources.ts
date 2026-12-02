@@ -16,11 +16,16 @@ import {
   SysMemorySummaryOutputSchema,
 } from "../../schemas/sysschema.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  type ToolDefinition,
+  type RequestContext,
+  MySQLMcpError,
+  ValidationError,
+  ErrorCategory,
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 // =============================================================================
 // Helpers
@@ -38,17 +43,16 @@ const LimitSchemaBase = z.object({
 
 const LimitSchema = z.preprocess(
   (val: unknown) => {
-    if (val === undefined || val === null || typeof val !== "object") {
+    if (!isRecord(val)) {
       return val;
     }
-    const v = val as { limit?: unknown; max?: unknown; count?: unknown };
     return {
       ...val,
-      limit: v.limit ?? v.max ?? v.count,
+      limit: val["limit"] ?? val["max"] ?? val["count"],
     };
   },
   z.object({
-    limit: z.coerce.number().int().positive().default(5),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
     max: z.unknown().optional(),
     count: z.unknown().optional(),
   }).strict()
@@ -69,20 +73,19 @@ const SchemaStatsSchemaBase = z.object({
 
 const SchemaStatsSchema = z.preprocess(
   (val: unknown) => {
-    if (val === undefined || val === null || typeof val !== "object") {
+    if (!isRecord(val)) {
       return val;
     }
-    const v = val as { schema?: unknown; database?: unknown; db?: unknown; schemaName?: unknown; limit?: unknown; max?: unknown; count?: unknown };
-    const resolvedSchema = v.schema ?? v.database ?? v.db ?? v.schemaName;
+    const resolvedSchema = val["schema"] ?? val["database"] ?? val["db"] ?? val["schemaName"];
     return {
       ...val,
       schema: resolvedSchema === "" ? undefined : resolvedSchema,
-      limit: v.limit ?? v.max ?? v.count,
+      limit: val["limit"] ?? val["max"] ?? val["count"],
     };
   },
   z.object({
     schema: z.string().optional(),
-    limit: z.coerce.number().int().positive().default(5),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
     database: z.unknown().optional(),
     db: z.unknown().optional(),
     schemaName: z.unknown().optional(),
@@ -113,7 +116,7 @@ function cleanSysRow(row: Record<string, unknown>): Record<string, unknown> {
 async function resolveSysSchemaName(
   adapter: MySQLAdapter,
   schema: string | undefined,
-): Promise<{ schemaName?: string; error?: ReturnType<typeof withTokenEstimate> }> {
+): Promise<{ schemaName?: string; error?: ReturnType<typeof formatHandlerErrorResponse> }> {
   if (schema) {
     const schemaCheck = await adapter.executeQuery(
       "WITH sys_query AS (SELECT schema_name FROM information_schema.schemata WHERE schema_name = ?) SELECT * FROM sys_query",
@@ -121,13 +124,14 @@ async function resolveSysSchemaName(
     );
     if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
       return {
-        error: withTokenEstimate({
-          success: false,
-          error: `Schema '${schema}' does not exist`,
-          code: "NOT_FOUND_ERROR",
-          category: "resource",
-          recoverable: false,
-        }),
+        error: formatHandlerErrorResponse(
+          new MySQLMcpError(
+            `Schema '${schema}' does not exist`,
+            "NOT_FOUND_ERROR",
+            ErrorCategory.RESOURCE,
+            { recoverable: false },
+          ),
+        ),
       };
     }
     return { schemaName: schema };
@@ -139,13 +143,11 @@ async function resolveSysSchemaName(
   const dbRow = (dbResult.rows ?? [])[0];
   if (typeof dbRow?.["db"] !== "string" || dbRow["db"] === "") {
     return {
-      error: withTokenEstimate({
-        success: false,
-        error: "No database selected and no schema provided. Please specify a schema.",
-        code: "VALIDATION_ERROR",
-        category: "validation",
-        recoverable: true,
-      }),
+      error: formatHandlerErrorResponse(
+        new ValidationError(
+          "No database selected and no schema provided. Please specify a schema.",
+        ),
+      ),
     };
   }
   return { schemaName: dbRow["db"] };

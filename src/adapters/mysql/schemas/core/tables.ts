@@ -6,6 +6,7 @@ import {
   preprocessCreateTableParams,
 } from "../preprocess-utils.js";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictBoolean } from "../../../../utils/validators.js";
 
 function extractTableNameField(val: unknown): unknown {
   if (typeof val === "object" && val !== null) {
@@ -242,39 +243,50 @@ export const CreateTableSchemaBase = z.object({
 
 export const CreateTableSchema = z
   .preprocess(preprocessCreateTableParams, CreateTableSchemaBase)
+  .superRefine((data, ctx) => {
+    const checkBool = (val: unknown, path: (string | number)[]): void => {
+      if (val !== undefined && typeof coerceStrictBoolean(val, true) !== "boolean") {
+        ctx.addIssue({
+          code: "custom",
+          path,
+          message: "Invalid boolean string; expected true/false",
+        });
+      }
+    };
+    checkBool(data.ifNotExists, ["ifNotExists"]);
+    data.columns?.forEach((c, idx) => {
+      checkBool(c.nullable, ["columns", idx, "nullable"]);
+      checkBool(c.primaryKey, ["columns", idx, "primaryKey"]);
+      checkBool(c.autoIncrement, ["columns", idx, "autoIncrement"]);
+      checkBool(c.unique, ["columns", idx, "unique"]);
+    });
+  })
   .transform((data) => ({
     name: data.name ?? data.table ?? data.tableName ?? "",
-    columns: data.columns?.map((c) => ({
+    columns: data.columns?.map((c) => {
+      const nullable = coerceStrictBoolean(c.nullable, true);
+      const primaryKey = coerceStrictBoolean(c.primaryKey, true);
+      const autoIncrement = coerceStrictBoolean(c.autoIncrement, true);
+      const unique = coerceStrictBoolean(c.unique, true);
+      return {
         name: c.name,
         type: c.type,
         default: c.default,
         comment: c.comment,
-        nullable:
-          typeof c.nullable === "string"
-            ? c.nullable.toLowerCase() === "true"
-            : (c.nullable ?? true),
-        primaryKey:
-          typeof c.primaryKey === "string"
-            ? c.primaryKey.toLowerCase() === "true"
-            : (c.primaryKey ?? false),
-        autoIncrement:
-          typeof c.autoIncrement === "string"
-            ? c.autoIncrement.toLowerCase() === "true"
-            : (c.autoIncrement ?? false),
-        unique:
-          typeof c.unique === "string"
-            ? c.unique.toLowerCase() === "true"
-            : (c.unique ?? false),
-      }),
-    ),
+        nullable: typeof nullable === "boolean" ? nullable : true,
+        primaryKey: typeof primaryKey === "boolean" ? primaryKey : false,
+        autoIncrement: typeof autoIncrement === "boolean" ? autoIncrement : false,
+        unique: typeof unique === "boolean" ? unique : false,
+      };
+    }),
     engine: data.engine,
     charset: data.charset,
     collate: data.collate,
     comment: data.comment,
     ifNotExists:
-      typeof data.ifNotExists === "string"
-        ? data.ifNotExists.toLowerCase() === "true"
-        : data.ifNotExists,
+      typeof coerceStrictBoolean(data.ifNotExists, true) === "boolean"
+        ? coerceStrictBoolean(data.ifNotExists, true) === true
+        : undefined,
   }))
   .refine((data) => data.name !== "", {
     message: "name (or table/tableName alias) is required",

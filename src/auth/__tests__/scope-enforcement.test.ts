@@ -4,7 +4,96 @@
 
 import { describe, it, expect } from "vitest";
 import { extractSqlTargets } from "../sql-target-extractor.js";
-import { authorizeToolCallScope } from "../scope-enforcement.js";
+import {
+  authorizeToolCallScope,
+  authorizeResourceScope,
+} from "../scope-enforcement.js";
+
+describe("Round 3 Scope & Lexer Regressions", () => {
+  it("distinguishes SQL arithmetic 1--1 from -- comments and parses MariaDB /*M! comments", () => {
+    const arithTargets = extractSqlTargets("SELECT 1--1 FROM secret_tbl");
+    expect(arithTargets.targets.some((t) => t.table === "secret_tbl")).toBe(true);
+
+    const commentTargets = extractSqlTargets("SELECT 1 -- FROM secret_tbl");
+    expect(commentTargets.targets.some((t) => t.table === "secret_tbl")).toBe(false);
+
+    const mariaTargets = extractSqlTargets(
+      "SELECT 1 /*M!50000 UNION SELECT * FROM secret_tbl */",
+    );
+    expect(mariaTargets.targets.some((t) => t.table === "secret_tbl")).toBe(true);
+  });
+
+  it("extracts targets from TABLE, EXPLAIN TABLE, DEFINER views/events, PROCEDURE, LOCK, and FLUSH", () => {
+    expect(
+      extractSqlTargets("SELECT 1 UNION DISTINCT TABLE secret_tbl").targets.some(
+        (t) => t.table === "secret_tbl",
+      ),
+    ).toBe(true);
+    expect(
+      extractSqlTargets("EXPLAIN TABLE orders").targets.some(
+        (t) => t.table === "orders",
+      ),
+    ).toBe(true);
+    const viewTargets = extractSqlTargets(
+      "CREATE DEFINER=`admin`@`%` SQL SECURITY DEFINER VIEW app_view AS SELECT * FROM users",
+    );
+    expect(viewTargets.targets.some((t) => t.table === "app_view")).toBe(true);
+    expect(viewTargets.targets.some((t) => t.table === "users")).toBe(true);
+    expect(
+      extractSqlTargets(
+        "CREATE DEFINER='admin'@'%' EVENT ev ON SCHEDULE EVERY 1 DAY DO DELETE FROM logs",
+      ).targets.some((t) => t.table === "logs"),
+    ).toBe(true);
+    expect(
+      extractSqlTargets("CREATE PROCEDURE p() SELECT * FROM audit_data").targets.some(
+        (t) => t.table === "audit_data",
+      ),
+    ).toBe(true);
+    expect(
+      extractSqlTargets("LOCK TABLE orders WRITE").targets.some(
+        (t) => t.table === "orders",
+      ),
+    ).toBe(true);
+    expect(
+      extractSqlTargets("FLUSH TABLES orders, items").targets.some(
+        (t) => t.table === "orders",
+      ),
+    ).toBe(true);
+  });
+
+  it("unwraps JSON-stringified statements in tool scope checks", () => {
+    const denied = authorizeToolCallScope(
+      ["read", "write", "db:appdb"],
+      "mysql_transaction_execute",
+      { statements: JSON.stringify(["SELECT * FROM secretdb.users"]) },
+      "appdb",
+    );
+    expect(denied.allowed).toBe(false);
+  });
+
+  it("enforces fail-closed resource scopes across operational and table resources", () => {
+    expect(authorizeResourceScope(["read"], "mysql://processlist", "appdb").allowed).toBe(true);
+    expect(authorizeResourceScope(["read"], "mysql://locks", "appdb").allowed).toBe(true);
+    expect(authorizeResourceScope(["read"], "mysql://sysschema", "appdb").allowed).toBe(true);
+    expect(authorizeResourceScope(["read"], "mysql://performance", "appdb").allowed).toBe(true);
+    expect(authorizeResourceScope(["read"], "mysql://audit", "appdb").allowed).toBe(false);
+    expect(authorizeResourceScope(["admin"], "mysql://audit", "appdb").allowed).toBe(true);
+
+    expect(authorizeResourceScope(["db:appdb"], "mysql://capabilities").allowed).toBe(false);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://capabilities").allowed).toBe(true);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://pool").allowed).toBe(true);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://insights").allowed).toBe(true);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://tables", "appdb").allowed).toBe(true);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://tables").allowed).toBe(false);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://table/orders", "appdb").allowed).toBe(true);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://table/orders").allowed).toBe(false);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://table/otherdb.orders", "appdb").allowed).toBe(false);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://processlist", "appdb").allowed).toBe(false);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://locks", "appdb").allowed).toBe(false);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://sysschema", "appdb").allowed).toBe(false);
+    expect(authorizeResourceScope(["read", "db:appdb"], "mysql://performance", "appdb").allowed).toBe(false);
+  });
+});
 
 describe("extractSqlTargets", () => {
   it("extracts targets past parenthesized derived tables in comma joins", () => {

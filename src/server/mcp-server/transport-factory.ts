@@ -58,7 +58,11 @@ export function createSessionSdkServer(mcpServer: McpServer): SdkMcpServer {
     },
   );
 
-  setupSubscriptions(sessionServer, mcpServer.subscriptionManager);
+  setupSubscriptions(
+    sessionServer,
+    mcpServer.subscriptionManager,
+    () => mcpServer.getAdapters().values().next().value?.getDefaultDatabase(),
+  );
   registerHelpResources(mcpServer, sessionServer);
   registerObservabilityResource(sessionServer);
   registerDynamicTableResource(mcpServer, sessionServer);

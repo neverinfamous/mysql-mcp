@@ -8,7 +8,7 @@ async function runTest() {
   const server = spawn('node', ['dist/cli.js', '--transport', 'http', '--port', '35791'], {
     stdio: 'pipe',
     shell: false,
-    env: { ...process.env, MYSQL_USER: 'root', MYSQL_PASSWORD: 'root', MYSQL_HOST: '127.0.0.1', MYSQL_DATABASE: 'mysql', ALLOWED_IO_ROOTS: 'C:\\' }
+    env: { ...process.env, MYSQL_USER: 'root', MYSQL_PASSWORD: 'root', MYSQL_HOST: '127.0.0.1', MYSQL_DATABASE: 'mysql', ALLOWED_IO_ROOTS: process.cwd() }
   });
 
   server.stdout.on('data', (d) => console.log(`SERVER: ${d.toString().trim()}`));

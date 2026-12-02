@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { preprocessAdminTableParams } from "../preprocess-utils.js";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictBoolean } from "../../../../utils/validators.js";
 
 function coerceBoolFields(
   obj: unknown,
@@ -10,13 +11,7 @@ function coerceBoolFields(
   if (typeof data !== "object" || data === null) return data;
   const record = toRecord(data);
   for (const field of fields) {
-    const val = record[field];
-    if (typeof val === "string") {
-      if (val === "true" || val === "1") record[field] = true;
-      else if (val === "false" || val === "0") record[field] = false;
-    } else if (typeof val === "number") {
-      record[field] = val === 1;
-    }
+    record[field] = coerceStrictBoolean(record[field], true);
   }
   return record;
 }
@@ -236,13 +231,7 @@ export const KillQuerySchema = z
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
       const data = { ...toRecord(obj) };
-      const conn = data["connection"];
-      if (typeof conn === "string") {
-        if (conn === "true" || conn === "1") data["connection"] = true;
-        else if (conn === "false" || conn === "0") data["connection"] = false;
-      } else if (typeof conn === "number") {
-        data["connection"] = conn === 1;
-      }
+      data["connection"] = coerceStrictBoolean(data["connection"], true);
       return data;
     },
     z.object({

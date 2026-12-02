@@ -18,7 +18,7 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { validateIdentifier, validateWhereClause } from "../../../../utils/validators.js";
+import { validateIdentifier, validateWhereClause, parseQualifiedTable } from "../../../../utils/validators.js";
 
 // =============================================================================
 // Schemas
@@ -190,13 +190,17 @@ async function handleStatsOutliers(
       });
     }
 
-    const fullTableName = database
-      ? `\`${database}\`.\`${table}\``
-      : table.includes(".")
-        ? table.split(".").map((p) => `\`${p}\``).join(".")
-        : `\`${table}\``;
-    const dbPart = database ? database : table.includes(".") ? (table.split(".")[0] || "").replace(/`/g, "") : null;
-    const tblPart = table.includes(".") ? (table.split(".")[1] || "").replace(/`/g, "") : table.replace(/`/g, "");
+    const parsedTable = parseQualifiedTable(table);
+    if (database !== undefined && parsedTable.schema !== undefined && parsedTable.schema !== database) {
+      return withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
+      });
+    }
+    const dbPart = database ?? parsedTable.schema ?? null;
+    const tblPart = parsedTable.table;
+    const fullTableName = dbPart !== null ? `\`${dbPart}\`.\`${tblPart}\`` : `\`${tblPart}\``;
 
     const colErr = await verifyOutlierColumn(adapter, tblPart, dbPart, column);
     if (colErr) return colErr;

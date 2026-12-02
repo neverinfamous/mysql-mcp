@@ -12,10 +12,10 @@ function objectToPointWkt(raw: unknown): string {
   if (typeof raw === "string") return raw;
   if (typeof raw !== "object" || raw === null) return "";
   const p = toRecord(raw);
-  const lon = p["longitude"] ?? p["lon"] ?? p["lng"];
-  const lat = p["latitude"] ?? p["lat"];
-  if (lon === undefined || lat === undefined) return "";
-  return `POINT(${Number(lon)} ${Number(lat)})`;
+  const lon = parseSpatialNumber(p["longitude"] ?? p["lon"] ?? p["lng"]);
+  const lat = parseSpatialNumber(p["latitude"] ?? p["lat"]);
+  if (!Number.isFinite(lon) || !Number.isFinite(lat)) return "";
+  return `POINT(${lon} ${lat})`;
 }
 
 export const DistanceSchemaBase = z.object({

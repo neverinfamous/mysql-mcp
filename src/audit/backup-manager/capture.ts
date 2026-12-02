@@ -178,8 +178,13 @@ export async function captureTableData(
         return { data, dataSkipped: false };
       }
     }
-  } catch {
-    // Data capture is best-effort
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`[AUDIT] Snapshot data capture failed: ${msg}\n`);
+    return {
+      dataSkipped: true,
+      dataSkippedReason: `Data capture failed: ${msg}`,
+    };
   }
 
   return { dataSkipped: false };

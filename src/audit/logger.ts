@@ -248,6 +248,7 @@ const MAX_BUFFER_RETRY = 10_000;
               "utf-8",
             );
           }
+          this.flushToSystemDb(lines);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           process.stderr.write(`[AUDIT] Write failed: ${message}\n`);
@@ -258,8 +259,6 @@ const MAX_BUFFER_RETRY = 10_000;
               : combined;
         }
       }
-
-      this.flushToSystemDb(lines);
     };
 
     this.activeFlush = doFlush();
@@ -446,7 +445,7 @@ const MAX_BUFFER_RETRY = 10_000;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       process.stderr.write(`[AUDIT] SystemDb search failed: ${msg}\n`);
-      return { entries: [], totalCount: 0 };
+      throw new Error(`Audit log search failed: ${msg}`, { cause: err });
     }
   }
 }

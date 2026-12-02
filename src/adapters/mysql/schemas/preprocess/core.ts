@@ -2,7 +2,6 @@
  * Core table, database, index, and query parameter preprocessors.
  */
 
-import { ValidationError } from "../../../../types/modules/errors.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
 export function defaultToEmpty(input: unknown): unknown {
@@ -18,6 +17,15 @@ export function coerceBooleanFlag(val: unknown): unknown {
   return val;
 }
 
+/** Return false if a formatted JSON path contains malformed brackets, numeric dot legs, or trailing `**`. */
+export function isValidJsonPathSyntax(formatted: string): boolean {
+  return !(
+    /\[[^\d*"']+\]/.test(formatted) ||
+    /\.\d/.test(formatted) ||
+    formatted.trim().endsWith("**")
+  );
+}
+
 export function ensureJsonPath(p: string | undefined): string | undefined;
 export function ensureJsonPath(p: string): string;
 export function ensureJsonPath(p: string | undefined): string | undefined {
@@ -26,14 +34,6 @@ export function ensureJsonPath(p: string | undefined): string | undefined {
   let formatted = p;
   if (!formatted.startsWith("$")) {
     formatted = formatted.startsWith("[") ? "$" + formatted : "$." + formatted;
-  }
-
-  if (
-    /\[[^\d*"']+\]/.test(formatted) ||
-    /\.\d/.test(formatted) ||
-    formatted.trim().endsWith("**")
-  ) {
-    throw new ValidationError(`Invalid JSON path syntax: ${p}`);
   }
 
   return formatted;

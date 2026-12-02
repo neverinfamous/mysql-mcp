@@ -141,8 +141,13 @@ function setupProcessSignalHandlers(server: ReturnType<typeof createServer>): vo
     if (shuttingDown) return;
     shuttingDown = true;
     cliInfo("Shutting down...");
-    await server.stop();
-    process.exit(0);
+    try {
+      await server.stop();
+    } catch (error) {
+      logger.error("Error stopping server during shutdown", { error: String(error) });
+    } finally {
+      process.exit(0);
+    }
   };
 
   process.on("SIGINT", () => void shutdown());
@@ -201,6 +206,11 @@ export async function main(args?: {
     registerAdapters(server, databases, config.toolFilter, skipMySQLConnection);
     await server.start();
   } catch (error) {
+    try {
+      await server.stop();
+    } catch {
+      // Best-effort cleanup before fatal exit
+    }
     cliFatal("Server startup failed", error);
   }
 }

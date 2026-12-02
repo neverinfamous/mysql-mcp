@@ -15,6 +15,7 @@ import {
   type RequestContext,
 } from "../../../../types/index.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { progressFactory } from "../../../../progress/index.js";
 import {
   AuditListBackupsOutputSchema,
@@ -298,9 +299,7 @@ async function fetchLiveObjectDdl(
     return "";
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
-    const errCode = typeof err === "object" && err !== null && "code" in err
-      ? (err as { code?: unknown }).code
-      : undefined;
+    const errCode = isRecord(err) ? err["code"] : undefined;
     if (errMsg.includes("doesn't exist") || errMsg.includes("does not exist") || errCode === "ER_NO_SUCH_TABLE") {
       return `-- Object "${target}" does not exist in current schema`;
     }

@@ -183,7 +183,9 @@ export function isReadOnlyMysqlStatement(sql: string): boolean {
 
   if (/^EXPLAIN\b/i.test(core)) {
     if (/^EXPLAIN\s+ANALYZE\b/i.test(core)) {
-      const tail = core.replace(/^EXPLAIN\s+ANALYZE\s+/i, "").trim();
+      const tail = core
+        .replace(/^EXPLAIN\s+ANALYZE(?:\s+FORMAT\s*=\s*(?:TREE|JSON|TRADITIONAL))?\s+/i, "")
+        .trim();
       return (
         !MUTATING_DML_OR_DDL.test(tail) &&
         !MUTATING_SELECT_TAIL.test(tail) &&

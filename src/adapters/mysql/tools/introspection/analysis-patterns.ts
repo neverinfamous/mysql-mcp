@@ -48,7 +48,7 @@ export const DDL_RISK_PATTERNS: readonly DdlRiskPattern[] = [
     lockImpact: "Requires table rebuild in most cases (ALGORITHM=COPY)",
   },
   {
-    pattern: /\bMODIFY\s+COLUMN\b.*\bNOT\s+NULL\b/i,
+    pattern: /\bMODIFY\s+COLUMN\b[^;]{0,2000}\bNOT\s+NULL\b/i,
     category: "constraint",
     riskLevel: "high",
     description:
@@ -59,7 +59,7 @@ export const DDL_RISK_PATTERNS: readonly DdlRiskPattern[] = [
     lockImpact: "Table scan during verification",
   },
   {
-    pattern: /\bALTER\s+TABLE\b.*\bADD\s+(?:CONSTRAINT\b.*\b)?FOREIGN\s+KEY\b/i,
+    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bADD\s+(?:CONSTRAINT\b[^;]{0,500}\b)?FOREIGN\s+KEY\b/i,
     category: "constraint",
     riskLevel: "medium",
     description: "Adding a foreign key requires validating all existing rows",
@@ -79,7 +79,7 @@ export const DDL_RISK_PATTERNS: readonly DdlRiskPattern[] = [
     lockImpact: "Brief metadata lock",
   },
   {
-    pattern: /\bALTER\s+TABLE\b.*\bADD\s+COLUMN\b/i,
+    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bADD\s+COLUMN\b/i,
     category: "schema_change",
     riskLevel: "low",
     description:
@@ -88,7 +88,7 @@ export const DDL_RISK_PATTERNS: readonly DdlRiskPattern[] = [
     lockImpact: "Metadata-only lock in MySQL 8+",
   },
   {
-    pattern: /\bALTER\s+TABLE\b.*\bADD\s+COLUMN\b.*\bDEFAULT\b/i,
+    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bADD\s+COLUMN\b[^;]{0,2000}\bDEFAULT\b/i,
     category: "schema_change",
     riskLevel: "medium",
     description:
@@ -98,7 +98,7 @@ export const DDL_RISK_PATTERNS: readonly DdlRiskPattern[] = [
     lockImpact: "INSTANT in 8.0, requires rebuild in 5.7",
   },
   {
-    pattern: /\bALTER\s+TABLE\b.*\bMODIFY\s+COLUMN\b/i,
+    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bMODIFY\s+COLUMN\b/i,
     category: "schema_change",
     riskLevel: "high",
     description: "Changing column type requires rewriting the entire table",

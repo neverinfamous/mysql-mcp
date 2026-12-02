@@ -10,8 +10,7 @@ import type {
 import type { DatabaseAdapter } from "./database-adapter.js";
 import { metrics } from "../../observability/metrics/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
-import { hasScope, SCOPES } from "../../auth/scopes.js";
-import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
+import { authorizeResourceScope } from "../../auth/scope-enforcement.js";
 import {
   buildToolOptions,
   checkRuntimeScope,
@@ -141,39 +140,16 @@ export function registerResource(
     async (uri: string | URL, _extra?: unknown) => {
       const authCtx = getAuthContext();
       if (authCtx !== undefined) {
-        const uriStr = uri.toString();
-        if (uriStr === "mysql://audit" && !hasScope(authCtx.scopes, SCOPES.ADMIN)) {
+        const authResult = authorizeResourceScope(
+          authCtx.scopes,
+          uri.toString(),
+          adapter.getDefaultDatabase(),
+        );
+        if (!authResult.allowed) {
           throw new ProtocolError(
             ProtocolErrorCode.InvalidRequest,
-            "Forbidden: mysql://audit requires admin scope",
+            `Forbidden: ${authResult.reason ?? "Insufficient scope for resource"}`,
           );
-        }
-        if (!hasScope(authCtx.scopes, SCOPES.READ)) {
-          throw new ProtocolError(
-            ProtocolErrorCode.InvalidRequest,
-            "Forbidden: Reading MCP resources requires read scope",
-          );
-        }
-        if (
-          uriStr === "mysql://schema" ||
-          uriStr === "mysql://tables" ||
-          uriStr === "mysql://indexes" ||
-          uriStr === "mysql://events" ||
-          uriStr === "mysql://spatial" ||
-          uriStr === "mysql://docstore"
-        ) {
-          const authResult = authorizeToolCallScope(
-            authCtx.scopes,
-            "mysql_list_tables",
-            {},
-            adapter.getDefaultDatabase(),
-          );
-          if (!authResult.allowed) {
-            throw new ProtocolError(
-              ProtocolErrorCode.InvalidRequest,
-              authResult.reason ?? "Forbidden: Insufficient database scope for resource",
-            );
-          }
         }
       }
       metrics.recordResourceRead(uri.toString());

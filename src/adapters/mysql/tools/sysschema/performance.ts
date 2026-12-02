@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -17,9 +18,10 @@ import {
   SysIoSummaryOutputSchema,
 } from "../../schemas/sysschema.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import {
@@ -67,7 +69,7 @@ const StatementSummarySchema = z.preprocess(
   },
   z.object({
     orderBy: z.string().toLowerCase().default("total_latency"),
-    limit: z.coerce.number().int().positive().default(5),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
     order: z.unknown().optional(),
     sort: z.unknown().optional(),
     sortBy: z.unknown().optional(),
@@ -108,7 +110,7 @@ const WaitSummarySchema = z.preprocess(
   },
   z.object({
     type: z.string().toLowerCase().default("global"),
-    limit: z.coerce.number().int().positive().default(5),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
     waitType: z.unknown().optional(),
     wait_type: z.unknown().optional(),
     max: z.unknown().optional(),
@@ -141,7 +143,7 @@ const IOSummarySchema = z.preprocess(
   },
   z.object({
     type: z.string().toLowerCase().default("table"),
-    limit: z.coerce.number().int().positive().default(5),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
     ioType: z.unknown().optional(),
     io_type: z.unknown().optional(),
     max: z.unknown().optional(),
@@ -169,12 +171,11 @@ export function createSysStatementSummaryTool(
       try {
         const { orderBy, limit } = StatementSummarySchema.parse(params);
         if (!VALID_ORDER_BY.includes(orderBy)) {
-          return withTokenEstimate({
-            success: false,
-            error: `Invalid orderBy: '${orderBy}' — expected one of: ${VALID_ORDER_BY.join(", ")}`,
-            code: "VALIDATION_ERROR",
-            category: "validation",
-          });
+          return formatHandlerErrorResponse(
+            new ValidationError(
+              `Invalid orderBy: '${orderBy}' — expected one of: ${VALID_ORDER_BY.join(", ")}`,
+            ),
+          );
         }
 
         const actualLimit = Math.min(limit, 100);
@@ -222,12 +223,11 @@ export function createSysWaitSummaryTool(
       try {
         const { type, limit } = WaitSummarySchema.parse(params);
         if (!VALID_WAIT_TYPES.includes(type)) {
-          return withTokenEstimate({
-            success: false,
-            error: `Invalid type: '${type}' — expected one of: ${VALID_WAIT_TYPES.join(", ")}`,
-            code: "VALIDATION_ERROR",
-            category: "validation",
-          });
+          return formatHandlerErrorResponse(
+            new ValidationError(
+              `Invalid type: '${type}' — expected one of: ${VALID_WAIT_TYPES.join(", ")}`,
+            ),
+          );
         }
 
         const query = buildWaitSummaryQuery(type, Math.min(limit, 100));
@@ -265,12 +265,11 @@ export function createSysIOSummaryTool(adapter: MySQLAdapter): ToolDefinition {
       try {
         const { type, limit } = IOSummarySchema.parse(params);
         if (!VALID_IO_TYPES.includes(type)) {
-          return withTokenEstimate({
-            success: false,
-            error: `Invalid type: '${type}' — expected one of: ${VALID_IO_TYPES.join(", ")}`,
-            code: "VALIDATION_ERROR",
-            category: "validation",
-          });
+          return formatHandlerErrorResponse(
+            new ValidationError(
+              `Invalid type: '${type}' — expected one of: ${VALID_IO_TYPES.join(", ")}`,
+            ),
+          );
         }
 
         const query = buildIOSummaryQuery(type, Math.min(limit, 100));

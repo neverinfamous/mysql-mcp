@@ -100,7 +100,11 @@ export class McpServer {
     );
 
     this.subscriptionManager = new SubscriptionManager(this.server);
-    setupSubscriptions(this.server, this.subscriptionManager);
+    setupSubscriptions(
+      this.server,
+      this.subscriptionManager,
+      () => this.adapters.values().next().value?.getDefaultDatabase(),
+    );
 
     // Periodically push health updates if there are subscribers
     this.healthInterval = setInterval(() => {
@@ -377,13 +381,13 @@ export class McpServer {
       await this.backupManager.flush();
       this.backupManager = null;
     }
-    if (this.auditLogger) {
-      await this.auditLogger.close();
-      this.auditLogger = null;
-    }
     if (this.systemDbInitPromise) {
       await this.systemDbInitPromise;
       this.systemDbInitPromise = null;
+    }
+    if (this.auditLogger) {
+      await this.auditLogger.close();
+      this.auditLogger = null;
     }
     metrics.close();
     if (this.systemDb) {

@@ -8,8 +8,26 @@ function isStatementItem(val: unknown): val is StatementItem {
   return typeof val === "string" || (isRecord(val) && typeof val["sql"] === "string");
 }
 
-function toStatementList(val: unknown): StatementItem[] {
-  return Array.isArray(val) ? val.filter(isStatementItem) : [];
+function toStatementList(val: unknown): unknown[] {
+  return Array.isArray(val) ? val : [];
+}
+
+function validateAndNormalizeStatements(val: unknown): StatementItem[] {
+  if (!Array.isArray(val)) return [];
+  const out: StatementItem[] = [];
+  for (const item of val) {
+    if (typeof item === "string") {
+      out.push(item);
+    } else if (isRecord(item) && typeof item["sql"] === "string") {
+      const params = item["params"];
+      out.push(
+        Array.isArray(params)
+          ? { sql: item["sql"], params }
+          : { sql: item["sql"] },
+      );
+    }
+  }
+  return out;
 }
 import {
   preprocessTransactionIdParams,
@@ -144,56 +162,54 @@ export const TransactionExecuteSchemaBase = z.object({
 
 export const TransactionExecuteSchema = z
   .preprocess(preprocessTransactionExecuteParams, TransactionExecuteSchemaBase)
-  .transform((data) => ({
-    statements: toStatementList(data.statements ?? data.queries),
-    isolationLevel: data.isolationLevel,
-  }))
-  .refine((data) => data.statements.length > 0, {
-    message:
-      "No statements provided. Pass at least one SQL statement in statements (or queries alias).",
-  })
-  .refine(
-    (data) => {
-      return data.statements.every((stmt) => {
-        if (typeof stmt === "string") return true;
-        return isRecord(stmt) && typeof stmt.sql === "string";
+  .superRefine((data, ctx) => {
+    const rawStatements = toStatementList(data.statements ?? data.queries);
+    if (rawStatements.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "No statements provided. Pass at least one SQL statement in statements (or queries alias).",
       });
-    },
-    {
-      message: "Each statement must be a SQL string or an object with a 'sql' string property.",
+      return;
     }
-  )
-  .refine(
-    (data) => {
-      return data.statements.every((stmt) => {
-        if (typeof stmt === "string") return true;
-        if (isRecord(stmt)) {
-          const p = stmt.params;
-          if (p !== undefined && !Array.isArray(p)) return false;
-        }
-        return true;
-      });
-    },
-    {
-      message: "If a statement provides 'params', it must be an array.",
+    for (let i = 0; i < rawStatements.length; i++) {
+      const stmt = rawStatements[i];
+      if (!isStatementItem(stmt) || (typeof stmt === "string" ? stmt.trim() === "" : stmt.sql.trim() === "")) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["statements", i],
+          message:
+            "Each statement must be a non-empty SQL string or an object with a non-empty 'sql' string property.",
+        });
+      } else if (isRecord(stmt) && stmt.params !== undefined && !Array.isArray(stmt.params)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["statements", i, "params"],
+          message: "If a statement provides 'params', it must be an array.",
+        });
+      }
     }
-  )
-  .refine(
-    (data) => {
-      if (!data.isolationLevel) return true;
+    if (data.isolationLevel) {
       const validLevels = [
         "READ UNCOMMITTED",
         "READ COMMITTED",
         "REPEATABLE READ",
         "SERIALIZABLE",
       ];
-      return validLevels.includes(data.isolationLevel);
-    },
-    {
-      message:
-        "Invalid isolationLevel. Expected one of: READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ, SERIALIZABLE",
-    },
-  );
+      if (!validLevels.includes(data.isolationLevel)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["isolationLevel"],
+          message:
+            "Invalid isolationLevel. Expected one of: READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ, SERIALIZABLE",
+        });
+      }
+    }
+  })
+  .transform((data) => ({
+    statements: validateAndNormalizeStatements(data.statements ?? data.queries),
+    isolationLevel: data.isolationLevel,
+  }));
 
 export const TransactionExecuteOutputSchema = BaseOutputSchema.extend({
   data: z.object({

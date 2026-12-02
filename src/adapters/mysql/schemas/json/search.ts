@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { preprocessJsonColumnParams, ensureJsonPath } from "../preprocess-utils.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
+import { preprocessJsonColumnParams, ensureJsonPath, isValidJsonPathSyntax } from "../preprocess-utils.js";
 
 // --- JsonContains ---
 export const JsonContainsSchemaBase = z.object({
@@ -40,7 +41,7 @@ export const JsonContainsSchema = z
       path: z.string().regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\]))*$/, "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported for JSON_CONTAINS)").optional(),
       where: z.string().optional(),
       filter: z.coerce.string().optional(),
-      limit: z.coerce.number().int().positive().max(100).optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional(),
       sql: z.coerce.string().optional(),
       query: z.coerce.string().optional(),
       condition: z.coerce.string().optional(),
@@ -120,11 +121,39 @@ export const JsonSearchSchema = z
       keyword: z.coerce.string().optional(),
       mode: z.coerce.string().optional(),
       searchMode: z.coerce.string().optional(),
-      limit: z.coerce.number().int().positive().max(100).optional(),
-      path: z.string().regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/, "Invalid JSON path expression (must start with $ and use valid path legs)").optional(),
-      jsonPath: z.string().regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/, "Invalid JSON path expression (must start with $ and use valid path legs)").optional(),
-      json_path: z.string().regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/, "Invalid JSON path expression (must start with $ and use valid path legs)").optional(),
-      key: z.string().regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/, "Invalid JSON path expression (must start with $ and use valid path legs)").optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional(),
+      path: z
+        .string()
+        .regex(
+          /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
+          "Invalid JSON path expression (must start with $ and use valid path legs)",
+        )
+        .refine(isValidJsonPathSyntax, "Invalid JSON path syntax")
+        .optional(),
+      jsonPath: z
+        .string()
+        .regex(
+          /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
+          "Invalid JSON path expression (must start with $ and use valid path legs)",
+        )
+        .refine(isValidJsonPathSyntax, "Invalid JSON path syntax")
+        .optional(),
+      json_path: z
+        .string()
+        .regex(
+          /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
+          "Invalid JSON path expression (must start with $ and use valid path legs)",
+        )
+        .refine(isValidJsonPathSyntax, "Invalid JSON path syntax")
+        .optional(),
+      key: z
+        .string()
+        .regex(
+          /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
+          "Invalid JSON path expression (must start with $ and use valid path legs)",
+        )
+        .refine(isValidJsonPathSyntax, "Invalid JSON path syntax")
+        .optional(),
       escapeChar: z.coerce.string().optional(),
       select: z.coerce.string().optional(),
       where: z.string().optional(),

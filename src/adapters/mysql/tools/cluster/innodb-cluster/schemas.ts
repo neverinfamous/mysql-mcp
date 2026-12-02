@@ -23,16 +23,13 @@ export const LimitSchema = z.preprocess((val) => {
   }
   if (val !== null && typeof val === "object") {
     const v = toRecord(val);
-    let newLimit = v["limit"];
+    let newLimit = v["limit"] ?? v["count"];
     if (typeof newLimit === "string") {
       const trimmed = newLimit.trim();
       if (/^[1-9]\d*$/.test(trimmed)) {
         const num = Number(trimmed);
         if (Number.isSafeInteger(num)) newLimit = num;
       }
-    }
-    if (newLimit === undefined && "count" in v) {
-      newLimit = v["count"];
     }
 
     const cleaned: Record<string, unknown> = { ...v };

@@ -160,17 +160,19 @@ async function handleInitializePost(
     }
   };
 
-  if (onConnect) {
-    await onConnect(newTransport);
-  }
-
-  res.setHeader("Mcp-Session-Id", generatedSessionId);
   sessionManager.incrementInFlight(generatedSessionId);
-
   try {
+    if (onConnect) {
+      await onConnect(newTransport);
+    }
+
+    res.setHeader("Mcp-Session-Id", generatedSessionId);
     await runWithOptionalAuth(authContext, () =>
       newTransport.handleRequest(req, res, body),
     );
+  } catch (error) {
+    await sessionManager.close(generatedSessionId);
+    throw error;
   } finally {
     sessionManager.decrementInFlight(generatedSessionId);
     sessionManager.touch(generatedSessionId);

@@ -12,7 +12,6 @@ const projectDir = resolve(__dirname, "..");
 
 const cleanEnv = { ...process.env };
 cleanEnv.ALLOWED_IO_ROOTS = projectDir;
-cleanEnv.AGENT_BYPASS = "1";
 cleanEnv.MCP_LOG_LEVEL = "debug";
 
 // Spawn the server with memory metrics disabled or standard args

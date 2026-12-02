@@ -13,7 +13,7 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { validateWhereClause } from "../../../../utils/validators.js";
+import { validateWhereClause, parseQualifiedTable } from "../../../../utils/validators.js";
 import {
   NUMERIC_TYPES,
   StatsSummarySchemaBase,
@@ -91,17 +91,25 @@ async function handleStatsSummary(
       }
     }
 
-    const fullTableName = database
-      ? `\`${database}\`.\`${table}\``
-      : table.includes(".")
-        ? table.split(".").map((p) => `\`${p}\``).join(".")
-        : `\`${table}\``;
+    const parsedTable = parseQualifiedTable(table);
+    if (database !== undefined && parsedTable.schema !== undefined && parsedTable.schema !== database) {
+      return withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
+      });
+    }
+    const dbPart = database ?? parsedTable.schema;
+    const tblPart = parsedTable.table;
+    const fullTableName = dbPart !== undefined && dbPart !== ""
+      ? `\`${dbPart}\`.\`${tblPart}\``
+      : `\`${tblPart}\``;
 
     await adapter.executeQuery(`SELECT 1 FROM ${fullTableName} LIMIT 1`);
     const targetColumns = await resolveNumericColumns(
       adapter,
-      database,
-      table,
+      dbPart,
+      tblPart,
       parsed.columns,
     );
     if (targetColumns.length === 0) {
@@ -120,24 +128,29 @@ async function handleStatsSummary(
       `SELECT ${selectParts.join(",\n            ")} FROM ${fullTableName} ${whereClause}`,
     );
     const row = result.rows?.[0];
-    const summaries = targetColumns.map((col) => {
-      if (!row) {
-        return { column: col, error: "No data returned" };
-      }
-      return {
-        column: col,
-        count: Number(row[`${col}_count`] ?? 0),
-        avg: row[`${col}_avg`] !== null ? Number(row[`${col}_avg`]) : null,
-        min: row[`${col}_min`] !== null ? Number(row[`${col}_min`]) : null,
-        max: row[`${col}_max`] !== null ? Number(row[`${col}_max`]) : null,
-        stddev: row[`${col}_stddev`] !== null ? Number(row[`${col}_stddev`]) : null,
-      };
-    });
+    const summaries = targetColumns.map((col) => buildColumnSummary(col, row));
 
     return withTokenEstimate({ success: true, data: { table, summaries } });
   } catch (error) {
     return formatHandlerErrorResponse(error);
   }
+}
+
+function buildColumnSummary(
+  col: string,
+  row: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  if (!row) {
+    return { column: col, error: "No data returned" };
+  }
+  return {
+    column: col,
+    count: Number(row[`${col}_count`] ?? 0),
+    avg: row[`${col}_avg`] !== null ? Number(row[`${col}_avg`]) : null,
+    min: row[`${col}_min`] !== null ? Number(row[`${col}_min`]) : null,
+    max: row[`${col}_max`] !== null ? Number(row[`${col}_max`]) : null,
+    stddev: row[`${col}_stddev`] !== null ? Number(row[`${col}_stddev`]) : null,
+  };
 }
 
 export function createStatsSummaryTool(adapter: MySQLAdapter): ToolDefinition {

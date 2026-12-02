@@ -23,7 +23,11 @@ import { logger } from "../../utils/logger.js";
 import { getErrorCode, isStringArray } from "../../utils/type-guards.js";
 import { parseAllowedIoRoots } from "../../utils/security-utils.js";
 import { loadConfigFile } from "./load-config-file.js";
-import { loadEnvConfig } from "./load-env-config.js";
+import {
+  loadEnvConfig,
+  parseBoundedInt,
+  parseMetricsExportValue,
+} from "./load-env-config.js";
 import { printHelp } from "./print-help.js";
 import { cliVersion } from "../output.js";
 
@@ -162,17 +166,6 @@ function buildCliDatabases(
   return cliDatabases;
 }
 
-function parseMetricsExportValue(raw: string): "prometheus" | false {
-  const norm = raw.trim().toLowerCase();
-  if (norm === "prometheus" || norm === "true" || norm === "1") return "prometheus";
-  if (norm === "false" || norm === "0" || norm === "no" || norm === "off" || norm === "") {
-    return false;
-  }
-  throw new Error(
-    `CRITICAL ERROR: Invalid --metrics-export value '${raw}'. Expected 'prometheus', 'true', or 'false'.`,
-  );
-}
-
 type PartialAuditConfig = Partial<Omit<AuditConfig, "backup">> & {
   backup?: Partial<BackupConfig> | undefined;
 };
@@ -236,20 +229,29 @@ function buildCliConfigAndOauth(
   if (validated["allowed-io-roots"]?.trim() === "") {
     throw new Error("CRITICAL ERROR: --allowed-io-roots cannot be blank.");
   }
+  if (validated["server-host"]?.trim() === "") {
+    throw new Error("CRITICAL ERROR: --server-host cannot be blank.");
+  }
+  if (validated.name?.trim() === "") {
+    throw new Error("CRITICAL ERROR: --name cannot be blank.");
+  }
+  if (validated["auth-token"]?.trim() === "") {
+    throw new Error("CRITICAL ERROR: --auth-token cannot be blank.");
+  }
 
   const cliConfig: Partial<McpServerConfig> = {};
   const cliAudit = buildCliAuditLayer(validated);
 
   if (validated["metrics-export"] !== undefined) {
-    cliConfig.metricsExport = parseMetricsExportValue(validated["metrics-export"]);
+    cliConfig.metricsExport = parseMetricsExportValue(validated["metrics-export"], "--metrics-export");
   }
 
   if (validated.transport) cliConfig.transport = validated.transport;
   if (validated.port !== undefined) cliConfig.port = validated.port;
-  if (validated["server-host"]) cliConfig.host = validated["server-host"];
-  if (validated["tool-filter"]) cliConfig.toolFilter = validated["tool-filter"];
-  if (validated.name) cliConfig.name = validated.name;
-  if (validated["auth-token"]) cliConfig.authToken = validated["auth-token"];
+  if (validated["server-host"] !== undefined) cliConfig.host = validated["server-host"].trim();
+  if (validated["tool-filter"] !== undefined) cliConfig.toolFilter = validated["tool-filter"];
+  if (validated.name !== undefined) cliConfig.name = validated.name.trim();
+  if (validated["auth-token"] !== undefined) cliConfig.authToken = validated["auth-token"].trim();
   if (validated.stateless) cliConfig.stateless = true;
   if (validated["enable-hsts"]) cliConfig.enableHSTS = true;
   if (validated["trust-proxy"]) cliConfig.trustProxy = true;
@@ -354,8 +356,9 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
     throw err instanceof Error ? err : new Error(String(err));
   }
 
+  const envPoolSize = parseBoundedInt(process.env["MYSQL_POOL_SIZE"], 1, 10000);
   const poolConfig: PoolConfig = {
-    connectionLimit: validated["pool-size"] ?? 10,
+    connectionLimit: validated["pool-size"] ?? envPoolSize ?? 10,
     waitForConnections: true,
     queueLimit: validated["pool-queue-limit"] ?? 0,
     ...(validated["pool-timeout"] !== undefined ? { acquireTimeout: validated["pool-timeout"] } : {}),

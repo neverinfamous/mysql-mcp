@@ -19,6 +19,8 @@ const NETWORK_ERROR_CODES = new Set([
 ]);
 
 let cachedWslIp: string | null | undefined;
+let cachedWslIpAt = 0;
+const WSL_IP_CACHE_TTL_MS = 60_000;
 
 export type SafeRouterResult<T> =
   | { success: true; data: T }
@@ -57,7 +59,12 @@ export function validateRouterSegment(value: string, label: string): void {
 }
 
 async function resolveWslHostIp(): Promise<string | null> {
-  if (cachedWslIp !== undefined) return cachedWslIp;
+  if (
+    cachedWslIp !== undefined &&
+    Date.now() - cachedWslIpAt < WSL_IP_CACHE_TTL_MS
+  ) {
+    return cachedWslIp;
+  }
   try {
     const { stdout } = await execFileAsync("wsl", ["hostname", "-I"], {
       encoding: "utf8",
@@ -68,6 +75,7 @@ async function resolveWslHostIp(): Promise<string | null> {
   } catch {
     cachedWslIp = null;
   }
+  cachedWslIpAt = Date.now();
   return cachedWslIp;
 }
 
@@ -244,7 +252,20 @@ export async function routerFetch(
     }
     parsedUrl.hostname = wslIp;
     const fallbackUrl = parsedUrl.toString().replace(/\/$/, "");
-    return await executeRouterRequest(fallbackUrl, path, cfg);
+    try {
+      return await executeRouterRequest(fallbackUrl, path, cfg);
+    } catch (fallbackErr) {
+      if (
+        fallbackErr !== null &&
+        typeof fallbackErr === "object" &&
+        "isNetworkError" in fallbackErr &&
+        fallbackErr.isNetworkError === true
+      ) {
+        cachedWslIp = undefined;
+        cachedWslIpAt = 0;
+      }
+      throw fallbackErr;
+    }
   }
 }
 

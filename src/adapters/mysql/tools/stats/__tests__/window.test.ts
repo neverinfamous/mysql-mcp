@@ -227,4 +227,39 @@ describe("Window Function Tools", () => {
       expect(sql).toContain("NTILE(4) OVER( ORDER BY score DESC)");
     });
   });
+
+  describe("Round 3 Alias & Coercion Regressions", () => {
+    it("supports filter and condition aliases in normalizeWindowBase", async () => {
+      const tool = createStatsRowNumberTool(mockAdapter);
+      const res1 = await tool.handler(
+        { table: "users", orderBy: "score DESC", filter: "active = 1" },
+        mockContext,
+      );
+      expect(res1).toMatchObject({ success: true });
+      expect(mockAdapter.executeReadQuery.mock.calls[0]?.[0]).toContain("WHERE active = 1");
+
+      const res2 = await tool.handler(
+        { table: "users", orderBy: "score DESC", condition: "role = 'admin'" },
+        mockContext,
+      );
+      expect(res2).toMatchObject({ success: true });
+      expect(mockAdapter.executeReadQuery.mock.calls[1]?.[0]).toContain("WHERE role = 'admin'");
+    });
+
+    it("supports col alias and rejects loose booleans on windowSize", async () => {
+      const tool = createStatsMovingAvgTool(mockAdapter);
+      const resOk = await tool.handler(
+        { table: "sales", col: "amount", orderBy: "date", windowSize: 3 },
+        mockContext,
+      );
+      expect(resOk).toMatchObject({ success: true });
+      expect(mockAdapter.executeReadQuery.mock.calls[0]?.[0]).toContain("AVG(`amount`)");
+
+      const resInvalid = await tool.handler(
+        { table: "sales", column: "amount", orderBy: "date", windowSize: true },
+        mockContext,
+      );
+      expect(resInvalid).toMatchObject({ success: false });
+    });
+  });
 });

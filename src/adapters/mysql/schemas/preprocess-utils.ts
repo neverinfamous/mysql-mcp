@@ -6,6 +6,7 @@ export {
   defaultToEmpty,
   coerceBooleanFlag,
   ensureJsonPath,
+  isValidJsonPathSyntax,
   preprocessDatabaseParams,
   preprocessExecuteCodeParams,
   preprocessTableParams,

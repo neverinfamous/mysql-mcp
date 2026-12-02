@@ -6,6 +6,7 @@ import type {
   ResourceDefinition,
   RequestContext,
 } from "../../../types/index.js";
+import { logger } from "../../../utils/logger.js";
 
 export function createLocksResource(adapter: MySQLAdapter): ResourceDefinition {
   return {
@@ -56,11 +57,17 @@ export function createLocksResource(adapter: MySQLAdapter): ResourceDefinition {
           lockWaits: lockWaitsResult.rows ?? [],
           lockStatistics: lockStats,
         };
-      } catch {
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.warn("Unable to retrieve InnoDB lock information", {
+          module: "RESOURCES",
+          error: msg,
+        });
         return {
           currentLockWaits: 0,
           lockWaits: [],
           lockStatistics: {},
+          warnings: [`Unable to retrieve lock information: ${msg}`],
           error: "Unable to retrieve lock information",
         };
       }

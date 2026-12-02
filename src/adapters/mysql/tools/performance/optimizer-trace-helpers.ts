@@ -57,15 +57,6 @@ interface OptExecPlanItem {
   };
 }
 
-interface OptimizerStep {
-  rows_estimation?: OptRowsEstimationItem[];
-  considered_execution_plans?: OptExecPlanItem[];
-}
-
-interface OptimizerTracePayload {
-  steps?: { join_optimization?: { steps?: OptimizerStep[] } }[];
-}
-
 function collectEstimationDecisions(
   estimations: OptRowsEstimationItem[],
   decisions: TraceSummaryDecision[],
@@ -128,6 +119,82 @@ function collectPlanDecisions(
   }
 }
 
+function parseRowsEstimationItem(raw: unknown): OptRowsEstimationItem | null {
+  if (!isRecord(raw)) return null;
+  const item: OptRowsEstimationItem = {};
+  if (typeof raw["table"] === "string") item.table = raw["table"];
+  if (typeof raw["rows"] === "number") item.rows = raw["rows"];
+  if (typeof raw["cost"] === "number") item.cost = raw["cost"];
+  if (typeof raw["table_type"] === "string") item.table_type = raw["table_type"];
+  if (isRecord(raw["table_scan"]) && typeof raw["table_scan"]["rows"] === "number" && typeof raw["table_scan"]["cost"] === "number") {
+    item.table_scan = { rows: raw["table_scan"]["rows"], cost: raw["table_scan"]["cost"] };
+  }
+  if (isRecord(raw["range_analysis"])) {
+    const ra = raw["range_analysis"];
+    const rangeAnalysis: NonNullable<OptRowsEstimationItem["range_analysis"]> = {};
+    if (isRecord(ra["table_scan"]) && typeof ra["table_scan"]["rows"] === "number" && typeof ra["table_scan"]["cost"] === "number") {
+      rangeAnalysis.table_scan = { rows: ra["table_scan"]["rows"], cost: ra["table_scan"]["cost"] };
+    }
+    if (isRecord(ra["chosen_range_access_summary"])) {
+      const s = ra["chosen_range_access_summary"];
+      const summary: NonNullable<typeof rangeAnalysis.chosen_range_access_summary> = {};
+      if (typeof s["chosen"] === "boolean") summary.chosen = s["chosen"];
+      if (typeof s["cost_for_plan"] === "number") summary.cost_for_plan = s["cost_for_plan"];
+      if (isRecord(s["range_access_plan"]) && typeof s["range_access_plan"]["type"] === "string" && typeof s["range_access_plan"]["index"] === "string" && typeof s["range_access_plan"]["rows"] === "number") {
+        summary.range_access_plan = { type: s["range_access_plan"]["type"], index: s["range_access_plan"]["index"], rows: s["range_access_plan"]["rows"] };
+      }
+      rangeAnalysis.chosen_range_access_summary = summary;
+    }
+    item.range_analysis = rangeAnalysis;
+  }
+  return item;
+}
+
+function parseExecPlanItem(raw: unknown): OptExecPlanItem | null {
+  if (!isRecord(raw)) return null;
+  const item: OptExecPlanItem = {};
+  if (typeof raw["table"] === "string") item.table = raw["table"];
+  if (isRecord(raw["best_access_path"]) && Array.isArray(raw["best_access_path"]["considered_access_paths"])) {
+    const paths = raw["best_access_path"]["considered_access_paths"]
+      .filter(isRecord)
+      .map((p) => ({
+        ...(typeof p["access_type"] === "string" ? { access_type: p["access_type"] } : {}),
+        ...(typeof p["index"] === "string" ? { index: p["index"] } : {}),
+        ...(typeof p["rows"] === "number" ? { rows: p["rows"] } : {}),
+        ...(typeof p["cost"] === "number" ? { cost: p["cost"] } : {}),
+        ...(typeof p["chosen"] === "boolean" ? { chosen: p["chosen"] } : {}),
+      }));
+    item.best_access_path = { considered_access_paths: paths };
+  }
+  return item;
+}
+
+function collectTraceDecisions(parsed: unknown, decisions: TraceSummaryDecision[]): void {
+  if (!isRecord(parsed) || !Array.isArray(parsed["steps"])) {
+    throw new Error("Invalid trace data");
+  }
+  for (const step of parsed["steps"]) {
+    if (!isRecord(step) || !isRecord(step["join_optimization"])) continue;
+    const optSteps = step["join_optimization"]["steps"];
+    if (!Array.isArray(optSteps)) continue;
+    for (const optStep of optSteps) {
+      if (!isRecord(optStep)) continue;
+      if (Array.isArray(optStep["rows_estimation"])) {
+        const items = optStep["rows_estimation"]
+          .map(parseRowsEstimationItem)
+          .filter((v): v is OptRowsEstimationItem => v !== null);
+        collectEstimationDecisions(items, decisions);
+      }
+      if (Array.isArray(optStep["considered_execution_plans"])) {
+        const plans = optStep["considered_execution_plans"]
+          .map(parseExecPlanItem)
+          .filter((v): v is OptExecPlanItem => v !== null);
+        collectPlanDecisions(plans, decisions);
+      }
+    }
+  }
+}
+
 /**
  * Extract key optimization decisions from full optimizer trace for summary mode.
  */
@@ -154,20 +221,7 @@ export function extractTraceSummary(
 
   try {
     const parsed: unknown = JSON.parse(traceStr);
-    if (typeof parsed !== "object" || parsed === null) {
-      throw new Error("Invalid trace data");
-    }
-    const trace = parsed as OptimizerTracePayload;
-    for (const step of trace.steps ?? []) {
-      for (const optStep of step.join_optimization?.steps ?? []) {
-        if (optStep.rows_estimation) {
-          collectEstimationDecisions(optStep.rows_estimation, decisions);
-        }
-        if (optStep.considered_execution_plans) {
-          collectPlanDecisions(optStep.considered_execution_plans, decisions);
-        }
-      }
-    }
+    collectTraceDecisions(parsed, decisions);
   } catch {
     return {
       success: false,

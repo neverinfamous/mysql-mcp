@@ -45,10 +45,30 @@ function reviveBuffers(obj: unknown): unknown {
   }
   const revived: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(record)) {
-    revived[k] = reviveBuffers(v);
+    if (k === "__proto__") continue;
+    Object.defineProperty(revived, k, {
+      value: reviveBuffers(v),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return revived;
 }
+
+const READ_WRITE_QUERY_LABELS = new Set([
+  "readQuery",
+  "writeQuery",
+  "execute",
+  "query",
+  "exec",
+  "run",
+  "executeQuery",
+  "executeReadQuery",
+  "executeWriteQuery",
+  "core.readQuery",
+  "core.writeQuery",
+]);
 
 function shouldDelayAfterDdl(
   methodLabel: string,
@@ -61,7 +81,7 @@ function shouldDelayAfterDdl(
   if (DDL_TOOL_NAMES.has(methodLabel)) {
     return true;
   }
-  if (!["readQuery", "writeQuery", "execute"].includes(methodLabel)) {
+  if (!READ_WRITE_QUERY_LABELS.has(methodLabel)) {
     return false;
   }
   const firstArg = args[0];
@@ -70,6 +90,7 @@ function shouldDelayAfterDdl(
     const record = firstArg;
     if (typeof record["query"] === "string") sql = record["query"];
     else if (typeof record["sql"] === "string") sql = record["sql"];
+    else if (typeof record["statement"] === "string") sql = record["statement"];
   }
   return sql !== "" && /^\s*(?:CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i.test(sql);
 }
@@ -93,10 +114,27 @@ function buildRpcBindingSnippet(
   }\n`;
 }
 
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer.unref();
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 function createRpcReferenceFactory(
   ivmLib: typeof ivm,
   refCleanup: ivm.Reference<unknown>[],
   closureRefs: ivm.Reference<unknown>[],
+  abortSignal: AbortSignal,
 ): (fn: (...args: unknown[]) => Promise<unknown>, methodLabel: string) => number {
   let rpcCount = 0;
   return (fn: (...args: unknown[]) => Promise<unknown>, methodLabel: string): number => {
@@ -119,13 +157,13 @@ function createRpcReferenceFactory(
         const parsed: unknown = jsonStr === undefined ? undefined : JSON.parse(jsonStr);
 
         if (shouldDelayAfterDdl(methodLabel, args, parsed)) {
-          await new Promise((resolve) => setTimeout(resolve, 1200));
+          await sleepWithAbort(1200, abortSignal);
         }
         return parsed;
       } catch (e: unknown) {
         return {
           __isHostError: true,
-          message: e instanceof Error ? e.message : String(e),
+          message: redactInlineSecrets(e instanceof Error ? e.message : String(e)),
         };
       }
     });
@@ -141,9 +179,10 @@ function bindApiToIsolate(
   context: ivm.Context,
   apiBindings: Record<string, unknown>,
   refCleanup: ivm.Reference<unknown>[],
+  abortSignal: AbortSignal,
 ): void {
   const closureRefs: ivm.Reference<unknown>[] = [];
-  const makeRpcRef = createRpcReferenceFactory(ivmLib, refCleanup, closureRefs);
+  const makeRpcRef = createRpcReferenceFactory(ivmLib, refCleanup, closureRefs, abortSignal);
   let batchedClosureBody = "";
 
   for (const [groupName, groupValue] of Object.entries(apiBindings)) {
@@ -255,17 +294,18 @@ function buildIsolateWrappedCode(code: string, maxResultSize: number): string {
 async function runIsolateScriptWithTimeout(
   script: ivm.Script,
   context: ivm.Context,
-  effectiveTimeout: number,
+  wallTimeoutMs: number,
+  cpuTimeoutMs: number,
 ): Promise<{ __isIsolateSuccess?: boolean; data?: unknown; message?: string } | undefined> {
   let timeoutTimer: NodeJS.Timeout | undefined;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timeoutTimer = setTimeout(() => {
       reject(new Error("Script execution timed out."));
-    }, effectiveTimeout);
+    }, wallTimeoutMs);
   });
 
   const scriptPromise = script.run(context, {
-    timeout: effectiveTimeout,
+    timeout: cpuTimeoutMs,
     promise: true,
     copy: true,
   });
@@ -313,6 +353,7 @@ export async function executeMysqlIsolate(
   let script: ivm.Script | undefined;
   const refCleanup: ivm.Reference<unknown>[] = [];
   const logs: string[] = [];
+  const abortController = new AbortController();
 
   const startTime = performance.now();
   let result: unknown;
@@ -328,14 +369,14 @@ export async function executeMysqlIsolate(
 
     logRef = createSanitizedLogReference(ivmLib, logs);
     context.evalClosureSync(SANDBOX_SETUP_CLOSURE, [logRef]);
-    bindApiToIsolate(ivmLib, context, apiBindings, refCleanup);
+    bindApiToIsolate(ivmLib, context, apiBindings, refCleanup, abortController.signal);
 
     const hasCpuLimit = cpuLimitMs !== undefined && Number.isFinite(cpuLimitMs) && cpuLimitMs > 0;
-    const runTimeoutMs = hasCpuLimit ? Math.min(effectiveTimeout, cpuLimitMs) : effectiveTimeout;
+    const cpuTimeoutMs = hasCpuLimit ? Math.min(effectiveTimeout, cpuLimitMs) : effectiveTimeout;
     script = isolate.compileScriptSync(buildIsolateWrappedCode(code, maxResultSize), {
       filename: `code-mode-${crypto.randomUUID()}.js`,
     });
-    const isolateRes = await runIsolateScriptWithTimeout(script, context, runTimeoutMs);
+    const isolateRes = await runIsolateScriptWithTimeout(script, context, effectiveTimeout, cpuTimeoutMs);
     metricsSnapshot = readIsolateMetricsSafely(isolate);
 
     if (hasCpuLimit && metricsSnapshot.cpuTimeMs > cpuLimitMs) {
@@ -352,6 +393,7 @@ export async function executeMysqlIsolate(
       metricsSnapshot = readIsolateMetricsSafely(isolate);
     }
   } finally {
+    abortController.abort();
     if (isolate !== undefined) {
       releaseIsolateResources(refCleanup, logRef, script, jail, context, isolate);
     }

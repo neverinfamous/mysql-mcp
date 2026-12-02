@@ -85,9 +85,11 @@ function extractTxIdArg(args: unknown[]): string | undefined {
     return first;
   }
   if (isRecord(first)) {
-    const id = first["transactionId"];
-    if (typeof id === "string" && id !== "") {
-      return id;
+    for (const key of ["transactionId", "txId", "tx", "transaction_id"]) {
+      const id = first[key];
+      if (typeof id === "string" && id !== "") {
+        return id;
+      }
     }
   }
   return undefined;
@@ -247,7 +249,7 @@ function finalizeCodemodeResult(
 
   return {
     ...result,
-    metrics: result.metrics != null ? { ...result.metrics, tokenEstimate } : undefined,
+    metrics: result.metrics !== undefined ? { ...result.metrics, tokenEstimate } : undefined,
     hint: "Tip: Use mysql.help() to list all groups, or mysql.core.help() for group-specific methods.",
   };
 }

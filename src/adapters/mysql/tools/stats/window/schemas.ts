@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isRecord } from "../../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../../utils/validators.js";
 import { preprocessTableParams } from "../../../schemas/preprocess-utils.js";
 
 export {
@@ -28,10 +29,18 @@ function normalizeWindowBase(val: unknown): Record<string, unknown> {
 
   return {
     ...v,
+    column:
+      v["column"] ??
+      v["col"] ??
+      v["valueColumn"] ??
+      v["columnName"] ??
+      v["fieldName"] ??
+      v["c"],
     orderBy: ob,
     partitionBy: pb,
     selectColumns: sc,
     asColumn: v["asColumn"] ?? v["as_column"] ?? v["alias"],
+    where: v["where"] ?? v["filter"] ?? v["condition"] ?? v["sql"] ?? v["query"],
   };
 }
 
@@ -75,8 +84,8 @@ const whereField = z
     message: "Invalid characters in where clause",
   });
 
-const limitField = z.coerce.number().int().min(1).max(1000).default(10);
-const offsetField = z.coerce.number().int().min(0).default(0);
+const limitField = z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(10);
+const offsetField = z.preprocess(coerceStrictInt, z.number().int().min(0)).default(0);
 
 function makeAsColumnField(defaultAlias: string): z.ZodDefault<z.ZodString> {
   return z
@@ -138,7 +147,7 @@ export const StatsLagLeadSchema = z.preprocess(
         z.enum(["lag", "lead"]),
       )
       .default("lag"),
-    offset: z.coerce.number().int("offset must be an integer").min(1).default(1),
+    offset: z.preprocess(coerceStrictInt, z.number().int("offset must be an integer").min(1)).default(1),
     defaultValue: z
       .union([z.string(), z.number(), z.boolean()])
       .transform((v) => String(v))
@@ -187,7 +196,7 @@ export const StatsMovingAvgSchema = z.preprocess(
     table: z.string().min(1, "Table is required"),
     column: z.string().min(1, "Column is required"),
     orderBy: orderByField,
-    windowSize: z.coerce.number().int("windowSize must be an integer").min(1).default(3),
+    windowSize: z.preprocess(coerceStrictInt, z.number().int("windowSize must be an integer").min(1)).default(3),
     partitionBy: partitionByField,
     selectColumns: selectColumnsField,
     asColumn: makeAsColumnField("moving_avg"),
@@ -209,7 +218,7 @@ export const StatsNtileSchema = z.preprocess(
     database: z.string().optional(),
     table: z.string().min(1, "Table is required"),
     orderBy: orderByField,
-    buckets: z.coerce.number().int("buckets must be an integer").min(1).default(4),
+    buckets: z.preprocess(coerceStrictInt, z.number().int("buckets must be an integer").min(1)).default(4),
     partitionBy: partitionByField,
     selectColumns: selectColumnsField,
     where: whereField,

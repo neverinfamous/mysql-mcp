@@ -15,7 +15,6 @@ async function main() {
   if (!env.MYSQL_PASSWORD) env.MYSQL_PASSWORD = "root";
   if (!env.MYSQL_DATABASE) env.MYSQL_DATABASE = "testdb";
   if (!env.MYSQL_PORT) env.MYSQL_PORT = "3307";
-  env.AGENT_BYPASS = "1";
   env.ALLOWED_IO_ROOTS = projectDir;
 
   const transport = new StdioClientTransport({
@@ -83,7 +82,7 @@ async function main() {
   // Test A: Valid Subscriptions
   await testSub("mysql://schema");
   await testSub("mysql://tables");
-  await testSub("mysql://table/test_live_sub/schema");
+  await testSub("mysql://table/test_live_sub");
   await testSub("mysql://health");
   // Immediately unsubscribe from health so it doesn't pollute subsequent strict-equality checks
   await client.request({ method: "resources/unsubscribe", params: { uri: "mysql://health" } }, z.any());
@@ -112,7 +111,7 @@ async function main() {
     [
       "mysql://schema",
       "mysql://tables",
-      "mysql://table/test_live_sub/schema",
+      "mysql://table/test_live_sub",
     ],
     "CREATE",
   );
@@ -136,7 +135,7 @@ async function main() {
     [
       "mysql://schema",
       "mysql://tables",
-      "mysql://table/test_live_sub/schema",
+      "mysql://table/test_live_sub",
     ],
     "ALTER",
   );
@@ -160,7 +159,7 @@ async function main() {
     [
       "mysql://schema",
       "mysql://tables",
-      "mysql://table/test_live_sub/schema",
+      "mysql://table/test_live_sub",
     ],
     "DROP",
   );
@@ -188,7 +187,7 @@ async function main() {
   );
   await new Promise((r) => setTimeout(r, 1000));
   assertNotifications(
-    ["mysql://tables", "mysql://table/test_live_sub/schema"],
+    ["mysql://tables", "mysql://table/test_live_sub"],
     "UNSUBSCRIBE CREATE",
   );
   notifications = [];

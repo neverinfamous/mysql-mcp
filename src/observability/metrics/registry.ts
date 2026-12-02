@@ -273,6 +273,8 @@ export class MetricsRegistry {
       this.flushTimer = null;
     }
     this.flushToDb();
+    this.systemDb = null;
+    this.auditLogger = null;
   }
 
   recordToolCall(

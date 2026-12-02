@@ -219,4 +219,25 @@ describe("Admin Schemas", () => {
       expect(() => AuditDiffBackupSchema.parse({})).toThrow();
     });
   });
+
+  describe("Round 3 ServerConfig & Strict Int Regressions", () => {
+    it("infers set action from val alias with key alias", () => {
+      expect(ServerConfigSchema.parse({ key: "logLevel", val: "debug" })).toMatchObject({
+        action: "set",
+        setting: "logLevel",
+        value: "debug",
+      });
+    });
+
+    it("rejects get action combined with a value", () => {
+      expect(() =>
+        ServerConfigSchema.parse({ action: "get", setting: "logLevel", value: "debug" }),
+      ).toThrow();
+    });
+
+    it("rejects loose booleans and empty strings in AuditListBackupsSchema.limit", () => {
+      expect(() => AuditListBackupsSchema.parse({ limit: true })).toThrow();
+      expect(() => AuditListBackupsSchema.parse({ limit: "" })).toThrow();
+    });
+  });
 });

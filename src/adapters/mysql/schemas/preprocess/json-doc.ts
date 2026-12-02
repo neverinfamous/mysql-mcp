@@ -2,19 +2,20 @@
  * JSON column and Docstore parameter preprocessors.
  */
 
-import {
-  escapeIdentifier,
-  validateIdentifier,
-} from "../../../../utils/validators.js";
+import { escapeIdentifier } from "../../../../utils/validators.js";
 import { coerceBooleanFlag, ensureJsonPath } from "./core.js";
 import { toRecord, toOptionalString } from "../../../../utils/type-guards.js";
+
+const COLUMN_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 
 function escapeSqlString(raw: string): string {
   return `'${raw.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 }
 
-function formatFilterPredicate(column: string, rawVal: unknown): string {
-  validateIdentifier(column, "column");
+function formatFilterPredicate(column: string, rawVal: unknown): string | null {
+  if (!COLUMN_IDENTIFIER_RE.test(column)) {
+    return null;
+  }
   const safeCol = `\`${escapeIdentifier(column)}\``;
   if (rawVal === null) {
     return `${safeCol} IS NULL`;
@@ -37,7 +38,11 @@ function resolveWhereParam(v: Record<string, unknown>): unknown {
     const obj = toRecord(where);
     const conditions: string[] = [];
     for (const k of Object.keys(obj)) {
-      conditions.push(formatFilterPredicate(k, obj[k]));
+      const pred = formatFilterPredicate(k, obj[k]);
+      if (pred === null) {
+        return { invalidWhereColumn: k };
+      }
+      conditions.push(pred);
     }
     if (conditions.length > 0) {
       where = conditions.join(" AND ");
@@ -48,7 +53,8 @@ function resolveWhereParam(v: Record<string, unknown>): unknown {
     const rawIdCol = v["idColumn"];
     const idCol = typeof rawIdCol === "string" && rawIdCol !== "" ? rawIdCol : "id";
     const rowId = v["rowId"] ?? v["id"];
-    where = formatFilterPredicate(idCol, rowId);
+    const pred = formatFilterPredicate(idCol, rowId);
+    where = pred ?? { invalidIdColumn: idCol };
   }
   return where;
 }

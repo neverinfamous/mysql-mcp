@@ -19,6 +19,7 @@ import {
   checkSchemaExists,
   checkTableExists,
   fetchForeignKeys,
+  isTableAllowedByAuthScope,
   qualifiedName,
 } from "./helpers.js";
 import { detectCycles } from "./algorithms.js";
@@ -60,17 +61,24 @@ async function collectMissingPkFindings(
      ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME`,
     schemaParams.length > 0 ? schemaParams : undefined,
   );
-  return (result.rows ?? []).map((row) => ({
-    type: "missing_pk",
-    severity: "error",
-    table: qualifiedName(
-      typeof row["schema_name"] === "string" ? row["schema_name"] : "",
-      typeof row["table_name"] === "string" ? row["table_name"] : "",
-    ),
-    description: "Table has no primary key",
-    suggestion:
-      "Add a primary key column (e.g., id INT AUTO_INCREMENT PRIMARY KEY) for data integrity and efficient lookups",
-  }));
+  return (result.rows ?? [])
+    .filter((row) =>
+      isTableAllowedByAuthScope(
+        typeof row["schema_name"] === "string" ? row["schema_name"] : "",
+        typeof row["table_name"] === "string" ? row["table_name"] : "",
+      ),
+    )
+    .map((row) => ({
+      type: "missing_pk",
+      severity: "error",
+      table: qualifiedName(
+        typeof row["schema_name"] === "string" ? row["schema_name"] : "",
+        typeof row["table_name"] === "string" ? row["table_name"] : "",
+      ),
+      description: "Table has no primary key",
+      suggestion:
+        "Add a primary key column (e.g., id INT AUTO_INCREMENT PRIMARY KEY) for data integrity and efficient lookups",
+    }));
 }
 
 async function collectCircularDependencyFindings(
@@ -139,21 +147,28 @@ async function collectMissingNotNullFindings(
      ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME`,
     schemaParams.length > 0 ? schemaParams : undefined,
   );
-  return (result.rows ?? []).map((row) => {
-    const tbl = qualifiedName(
-      typeof row["schema_name"] === "string" ? row["schema_name"] : "",
-      typeof row["table_name"] === "string" ? row["table_name"] : "",
-    );
-    const col = typeof row["column_name"] === "string" ? row["column_name"] : "";
-    const colType = typeof row["type"] === "string" ? row["type"] : "";
-    return {
-      type: "missing_not_null",
-      severity: "info",
-      table: tbl,
-      description: `Column '${col}' (${colType}) is nullable but commonly expected to be NOT NULL`,
-      suggestion: `ALTER TABLE ${tbl} MODIFY COLUMN \`${col}\` ${colType} NOT NULL`,
-    };
-  });
+  return (result.rows ?? [])
+    .filter((row) =>
+      isTableAllowedByAuthScope(
+        typeof row["schema_name"] === "string" ? row["schema_name"] : "",
+        typeof row["table_name"] === "string" ? row["table_name"] : "",
+      ),
+    )
+    .map((row) => {
+      const tbl = qualifiedName(
+        typeof row["schema_name"] === "string" ? row["schema_name"] : "",
+        typeof row["table_name"] === "string" ? row["table_name"] : "",
+      );
+      const col = typeof row["column_name"] === "string" ? row["column_name"] : "";
+      const colType = typeof row["type"] === "string" ? row["type"] : "";
+      return {
+        type: "missing_not_null",
+        severity: "info",
+        table: tbl,
+        description: `Column '${col}' (${colType}) is nullable but commonly expected to be NOT NULL`,
+        suggestion: `ALTER TABLE ${tbl} MODIFY COLUMN \`${col}\` ${colType} NOT NULL`,
+      };
+    });
 }
 
 // =============================================================================

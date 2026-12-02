@@ -508,5 +508,46 @@ describe("Handler Execution", () => {
         "READ COMMITTED",
       );
     });
+
+    it("should reject mixed invalid elements in statements without partial execution", async () => {
+      const tool = tools.find((t) => t.name === "mysql_transaction_execute");
+      if (!tool) throw new Error("Tool not found");
+
+      const badNum = await tool.handler(
+        { statements: ["SELECT 1", 123] },
+        mockContext,
+      );
+      expect(badNum).toMatchObject({ success: false });
+      expect(mockAdapter.beginTransaction).not.toHaveBeenCalled();
+
+      const badBlank = await tool.handler(
+        { statements: ["SELECT 1", "   "] },
+        mockContext,
+      );
+      expect(badBlank).toMatchObject({ success: false });
+      expect(mockAdapter.beginTransaction).not.toHaveBeenCalled();
+    });
+
+    it("should include canonical EXECUTION_ERROR category while preserving rolledBack", async () => {
+      (
+        mockAdapter as { executeOnConnection?: ReturnType<typeof vi.fn> }
+      ).executeOnConnection = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Deadlock"));
+
+      const tool = tools.find((t) => t.name === "mysql_transaction_execute");
+      if (!tool) throw new Error("Tool not found");
+
+      const result = await tool.handler(
+        { statements: ["SELECT 1"] },
+        mockContext,
+      );
+      expect(result).toMatchObject({
+        success: false,
+        code: "EXECUTION_ERROR",
+        category: "query",
+        rolledBack: true,
+      });
+    });
   });
 });

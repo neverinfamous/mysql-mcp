@@ -6,6 +6,7 @@ import {
   preprocessConditionalUpdateParams,
 } from "../preprocess-utils.js";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictBoolean } from "../../../../utils/validators.js";
 
 function extractTableNameField(val: unknown): unknown {
   if (typeof val === "object" && val !== null) {
@@ -62,12 +63,21 @@ export const DisableVersioningSchemaBase = z.object({
 
 export const DisableVersioningSchema = z
   .preprocess(preprocessTableParams, DisableVersioningSchemaBase)
+  .superRefine((data, ctx) => {
+    if (
+      data.ifExists !== undefined &&
+      typeof coerceStrictBoolean(data.ifExists, true) !== "boolean"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ifExists"],
+        message: "Invalid boolean value; expected true/false",
+      });
+    }
+  })
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
-    ifExists:
-      typeof data.ifExists === "string"
-        ? data.ifExists.toLowerCase() === "true"
-        : data.ifExists,
+    ifExists: coerceStrictBoolean(data.ifExists, true) === true,
   }))
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",
@@ -105,26 +115,11 @@ export const CheckVersionSchemaBase = z.object({
 
 export const CheckVersionSchema = z
   .preprocess(preprocessCheckVersionParams, CheckVersionSchemaBase)
-  .transform((data) => {
-    const rawTable = data.table ?? data.tableName ?? data.name ?? "";
-    let tableStr = "";
-    if (typeof rawTable === "string") {
-      tableStr = rawTable;
-    } else if (typeof rawTable === "object" && rawTable !== null) {
-      const obj = rawTable as {
-        name?: unknown;
-        tableName?: unknown;
-        table?: unknown;
-      };
-      const nameVal = obj.name ?? obj.tableName ?? obj.table;
-      tableStr = typeof nameVal === "string" ? nameVal : "";
-    }
-    return {
-      table: tableStr,
-      idColumn: data.idColumn,
-      rowId: data.rowId ?? data.id,
-    };
-  })
+  .transform((data) => ({
+    table: data.table ?? data.tableName ?? data.name ?? "",
+    idColumn: data.idColumn,
+    rowId: data.rowId ?? data.id,
+  }))
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",
   })

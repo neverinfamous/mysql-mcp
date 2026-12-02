@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 import { defaultToEmpty } from "../preprocess-utils.js";
 
 function parseStrictBoolParam(v: unknown): unknown {
@@ -294,11 +295,11 @@ export const SubstringSchema = z
       table_name: z.string().optional(),
       column: z.string().optional(),
       col: z.string().optional(),
-      start: z.union([z.string(), z.number()]).optional(),
-      pos: z.union([z.string(), z.number()]).optional(),
-      position: z.union([z.string(), z.number()]).optional(),
-      length: z.coerce.number().optional(),
-      len: z.coerce.number().optional(),
+      start: z.preprocess(coerceStrictInt, z.number().int()).optional(),
+      pos: z.preprocess(coerceStrictInt, z.number().int()).optional(),
+      position: z.preprocess(coerceStrictInt, z.number().int()).optional(),
+      length: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
+      len: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumn: strictBoolDefaultFalse,
@@ -321,18 +322,9 @@ export const SubstringSchema = z
     message: "column (or col alias) is required",
   })
   .refine(
-    (data) => data.start !== undefined && !Number.isNaN(Number(data.start)),
-    { message: "start is required and must be a number" },
-  )
-  .transform((data) => ({
-    ...data,
-    start: Number(data.start),
-  }))
-  .refine(
-    (data) =>
-      data.limit === undefined ||
-      (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    (data): data is typeof data & { start: number } =>
+      typeof data.start === "number" && Number.isSafeInteger(data.start),
+    { message: "start is required and must be an integer" },
   );
 
 // --- Concat ---

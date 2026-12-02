@@ -2,6 +2,8 @@ import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import type { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
 import type { SubscriptionManager } from "../subscription-manager.js";
 import { isRecord } from "../../utils/type-guards.js";
+import { getAuthContext } from "../../auth/auth-context.js";
+import { authorizeResourceScope } from "../../auth/scope-enforcement.js";
 
 const VALID_TABLE_URI_RE =
   /^mysql:\/\/table\/(?:[a-zA-Z0-9_$]+\.)?[a-zA-Z0-9_$]+$/;
@@ -45,6 +47,7 @@ function isSubscribableUri(uri: string): boolean {
 export function setupSubscriptions(
   server: SdkMcpServer,
   subscriptionManager: SubscriptionManager,
+  getDefaultDatabase?: () => string | undefined,
 ): void {
   server.server.setRequestHandler("resources/subscribe", (request, ctx) => {
     const uri = request.params.uri;
@@ -55,6 +58,21 @@ export function setupSubscriptions(
         ProtocolErrorCode.InvalidParams,
         `Resource ${uri} is not subscribable`,
       );
+    }
+
+    const authCtx = getAuthContext();
+    if (authCtx !== undefined) {
+      const authResult = authorizeResourceScope(
+        authCtx.scopes,
+        uri,
+        getDefaultDatabase?.(),
+      );
+      if (!authResult.allowed) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
+          `Forbidden: ${authResult.reason ?? "Insufficient scope for resource subscription"}`,
+        );
+      }
     }
 
     subscriptionManager.registerSessionServer(sessionId, server);

@@ -109,6 +109,72 @@ function hasTopLevelKeyword(sql: string, keyword: string): boolean {
   return false;
 }
 
+function skipQuotedToken(sql: string, start: number, quote: string): number {
+  let i = start + 1;
+  while (i < sql.length) {
+    const c = sql[i];
+    if (c === "\\" && quote !== "`") {
+      i += 2;
+      continue;
+    }
+    if (c === quote) {
+      if (sql[i + 1] === quote) {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i++;
+  }
+  return sql.length;
+}
+
+function endsInsideLineComment(sql: string): boolean {
+  let i = 0;
+  let inLineComment = false;
+  const len = sql.length;
+  while (i < len) {
+    const ch = sql[i] ?? "";
+    if (inLineComment) {
+      if (ch === "\n" || ch === "\r") {
+        inLineComment = false;
+      }
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      i = skipQuotedToken(sql, i, ch);
+      continue;
+    }
+    if (ch === "/" && sql[i + 1] === "*") {
+      if (sql[i + 2] === "!" || ((sql[i + 2] === "M" || sql[i + 2] === "m") && sql[i + 3] === "!")) {
+        i += sql[i + 2] === "!" ? 3 : 4;
+        continue;
+      }
+      const close = sql.indexOf("*/", i + 2);
+      if (close === -1) return false;
+      i = close + 2;
+      continue;
+    }
+    if (ch === "#") {
+      inLineComment = true;
+      i++;
+      continue;
+    }
+    if (ch === "-" && sql[i + 1] === "-") {
+      const next = sql[i + 2];
+      const code = sql.charCodeAt(i + 2);
+      if (next === undefined || next === " " || next === "\t" || next === "\n" || next === "\r" || next === "\f" || next === "\v" || code < 32) {
+        inLineComment = true;
+        i += 2;
+        continue;
+      }
+    }
+    i++;
+  }
+  return inLineComment;
+}
+
 function applyPaginationToQuery(
   query: string,
   offset: number,
@@ -128,14 +194,16 @@ function applyPaginationToQuery(
   const hasLimit = hasTopLevelKeyword(strippedForLimitCheck, "LIMIT");
 
   if (isLimitable && !hasLimit && !stream) {
-    finalQuery = `${finalQuery} LIMIT ${limit}`;
+    const limitSep = endsInsideLineComment(finalQuery) ? "\n" : " ";
+    finalQuery = `${finalQuery}${limitSep}LIMIT ${limit}`;
     if (offset > 0) {
       finalQuery = `${finalQuery} OFFSET ${offset}`;
     }
   } else if (isLimitable && hasLimit && offset > 0) {
     const hasCommaOffset = /\bLIMIT\s+\d+\s*,/i.test(strippedForLimitCheck);
     if (!hasTopLevelKeyword(strippedForLimitCheck, "OFFSET") && !hasCommaOffset) {
-      finalQuery = `${finalQuery} OFFSET ${offset}`;
+      const offsetSep = endsInsideLineComment(finalQuery) ? "\n" : " ";
+      finalQuery = `${finalQuery}${offsetSep}OFFSET ${offset}`;
     }
   }
 

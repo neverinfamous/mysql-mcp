@@ -221,7 +221,10 @@ export function createFlushTablesTool(adapter: MySQLAdapter): ToolDefinition {
         if (tables && tables.length > 0) {
           const check = await checkTablesExist(adapter, tables);
           if (check.notFound.length > 0) {
-            const validTables = tables.filter((t) => check.foundTables.has(t));
+            const validTables =
+              withReadLock || forExport
+                ? []
+                : tables.filter((t) => check.foundTables.has(t));
             if (validTables.length > 0) {
               const validList = validTables.map(escapeQualifiedTable).join(", ");
               await adapter.executeQuery(`FLUSH TABLES ${validList}${lockSuffix}`);

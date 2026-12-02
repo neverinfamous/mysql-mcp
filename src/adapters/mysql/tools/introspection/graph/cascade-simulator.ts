@@ -15,8 +15,6 @@ import {
 import { MySQLMcpError } from "../../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../../types/modules/error-types.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
-import { getAuthContext } from "../../../../../auth/auth-context.js";
-import { hasScope, hasTableScope, SCOPES } from "../../../../../auth/scopes.js";
 import type { FkEdge } from "../helpers.js";
 import {
   fetchForeignKeys,
@@ -128,22 +126,10 @@ async function loadScopedTopology(adapter: MySQLAdapter): Promise<{
   fks: FkEdge[];
   tableMap: Map<string, ReturnType<typeof fetchTableNodes> extends Promise<(infer U)[]> ? U : never>;
 }> {
-  const [rawFks, rawTables] = await Promise.all([
+  const [fks, tables] = await Promise.all([
     fetchForeignKeys(adapter, undefined),
     fetchTableNodes(adapter, undefined),
   ]);
-  const authCtx = getAuthContext();
-  const isRestricted = authCtx !== undefined && !hasScope(authCtx.scopes, SCOPES.ADMIN);
-  const fks = isRestricted
-    ? rawFks.filter(
-        (fk) =>
-          hasTableScope(authCtx.scopes, fk.fromSchema, fk.fromTable) &&
-          hasTableScope(authCtx.scopes, fk.toSchema, fk.toTable),
-      )
-    : rawFks;
-  const tables = isRestricted
-    ? rawTables.filter((t) => hasTableScope(authCtx.scopes, t.schema, t.table))
-    : rawTables;
   return {
     fks,
     tableMap: new Map(tables.map((t) => [qualifiedName(t.schema, t.table), t])),
