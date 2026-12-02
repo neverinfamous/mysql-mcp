@@ -16,6 +16,13 @@ const DIRECTORY_CONFIGS: Record<TestDirectory, DirectoryConfig> = {
     commitScope: "tool-groups",
     useCodeModeNamespace: false,
   },
+  "test-codemode": {
+    titleType: "Code Mode Testing",
+    executionMode: "Execute all tool group checks via `mysql_execute_code` (`mysql.<group>.*`) against the test server.",
+    coverageMatrixHeaders: ["Tool", "Code Mode (Happy Path)", "Code Mode (Error Handling)"],
+    commitScope: "codemode",
+    useCodeModeNamespace: true,
+  },
   "test-advanced": {
     titleType: "Advanced Stress Testing",
     executionMode: "Execute ALL tests below using ONLY code mode (`mysql_execute_code`). These are second-pass stress tests — basic checklists must pass first. Do not skip tests. Return an aggregated `failures` array.",

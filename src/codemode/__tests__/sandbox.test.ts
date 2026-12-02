@@ -336,5 +336,41 @@ describe("SandboxPool", () => {
       await pool.execute("return 1", {});
       pool.dispose();
     });
+
+    it("should pre-warm minInstances and evict excess idle sandboxes after idleTimeoutMs", async () => {
+      vi.useFakeTimers();
+      const timedPool = new SandboxPool(
+        { minInstances: 1, maxInstances: 3, idleTimeoutMs: 500 },
+        { memoryLimitMb: 64, timeoutMs: 5000, cpuLimitMs: 5000 },
+      );
+      try {
+        await timedPool.initialize();
+        expect(timedPool.getStats().idle).toBe(1);
+
+        const r1 = await timedPool.execute("return 7", {});
+        expect(r1.success).toBe(true);
+        const s2 = CodeModeSandbox.create({ memoryLimitMb: 64, timeoutMs: 5000, cpuLimitMs: 5000 });
+        ((timedPool as unknown) as { idlePool: CodeModeSandbox[]; scheduleIdleEviction: (s: CodeModeSandbox) => void }).idlePool.push(s2);
+        ((timedPool as unknown) as { scheduleIdleEviction: (s: CodeModeSandbox) => void }).scheduleIdleEviction(s2);
+        expect(timedPool.getStats().idle).toBe(2);
+
+        vi.advanceTimersByTime(600);
+        expect(timedPool.getStats().idle).toBe(1);
+      } finally {
+        timedPool.dispose();
+        vi.useRealTimers();
+      }
+    });
+
+    it("should reject ObjectPattern prototype destructuring and computed bracket prototype access", async () => {
+      await pool.initialize();
+      const destructure = await pool.execute("const { getPrototypeOf } = Object; return getPrototypeOf({})", {});
+      expect(destructure.success).toBe(false);
+      expect(destructure.code).toBe("VALIDATION_ERROR");
+
+      const concatBracket = await pool.execute('const x = {}; return x["const" + "ructor"]', {});
+      expect(concatBracket.success).toBe(false);
+      expect(concatBracket.code).toBe("VALIDATION_ERROR");
+    });
   });
 });

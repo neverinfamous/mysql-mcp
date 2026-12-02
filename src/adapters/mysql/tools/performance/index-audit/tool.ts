@@ -28,6 +28,7 @@ function buildIndexRecommendationResponse(
     { name: string; columns: string[]; unique: boolean; type: string }[]
   >,
   findings: IndexFinding[],
+  warnings: string[] = [],
 ): unknown {
   const existingIndexes = table
     ? Array.from(indexesByTable.values())
@@ -64,6 +65,7 @@ function buildIndexRecommendationResponse(
         total: findings.length,
       },
       recommendations: legacyRecommendations,
+      ...(warnings.length > 0 ? { warnings } : {}),
     },
   };
   const tokenEstimate = Math.ceil(
@@ -90,17 +92,18 @@ async function executeIndexRecommendation(
     }
 
     const indexesByTable = await getAllUserIndexes(adapter, table);
+    const warnings: string[] = [];
     const findings: IndexFinding[] = [];
 
     if (includeRedundant !== false) {
       findings.push(...detectRedundantIndexes(indexesByTable));
     }
     findings.push(
-      ...(await detectMissingFkIndexes(adapter, indexesByTable, table)),
+      ...(await detectMissingFkIndexes(adapter, indexesByTable, table, warnings)),
     );
     if (includeUnindexed !== false) {
       findings.push(
-        ...(await detectUnindexedTables(adapter, indexesByTable, table)),
+        ...(await detectUnindexedTables(adapter, indexesByTable, table, warnings)),
       );
     }
 
@@ -118,11 +121,12 @@ async function executeIndexRecommendation(
           adapter,
           indexesByTable,
           table,
+          warnings,
         )),
       );
     }
 
-    return buildIndexRecommendationResponse(table, indexesByTable, findings);
+    return buildIndexRecommendationResponse(table, indexesByTable, findings, warnings);
   } catch (err) {
     return formatHandlerErrorResponse(err);
   }

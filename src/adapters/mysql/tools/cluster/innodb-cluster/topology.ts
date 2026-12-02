@@ -155,7 +155,13 @@ export function createClusterTopologyTool(
     outputSchema: ClusterTopologyOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (_params: unknown, _context: RequestContext) =>
-      executeClusterTopology(adapter),
+    handler: async (params: unknown, _context: RequestContext) => {
+      try {
+        TopologyInputSchema.parse(params ?? {});
+        return await executeClusterTopology(adapter);
+      } catch (err) {
+        return formatHandlerErrorResponse(err);
+      }
+    },
   };
 }

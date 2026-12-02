@@ -50,6 +50,65 @@ function parseReadCursor(cursor: string | undefined): number {
   }
 }
 
+function advancePastQuotedLiteral(sql: string, start: number, quoteChar: string): number {
+  const len = sql.length;
+  let i = start + 1;
+  while (i < len) {
+    const q = sql.charAt(i);
+    if (q === "\\" && quoteChar !== "`") {
+      i += 2;
+      continue;
+    }
+    if (q !== quoteChar) {
+      i++;
+      continue;
+    }
+    if (i + 1 < len && sql.charAt(i + 1) === quoteChar) {
+      i += 2;
+      continue;
+    }
+    return i + 1;
+  }
+  return i;
+}
+
+function hasTopLevelKeyword(sql: string, keyword: string): boolean {
+  let depth = 0;
+  let i = 0;
+  const len = sql.length;
+  const kwLen = keyword.length;
+  while (i < len) {
+    const ch = sql.charAt(i);
+    if (ch === "'" || ch === '"' || ch === "`") {
+      i = advancePastQuotedLiteral(sql, i, ch);
+      continue;
+    }
+    if (ch === "(") {
+      depth++;
+      i++;
+      continue;
+    }
+    if (ch === ")") {
+      if (depth > 0) depth--;
+      i++;
+      continue;
+    }
+    if (depth === 0 && /[a-zA-Z0-9_$]/.test(ch)) {
+      const prev = i > 0 ? sql.charAt(i - 1) : "";
+      const next = i + kwLen < len ? sql.charAt(i + kwLen) : "";
+      if (
+        !/[a-zA-Z0-9_$]/.test(prev) &&
+        !/[a-zA-Z0-9_$]/.test(next) &&
+        sql.slice(i, i + kwLen).toUpperCase() === keyword
+      ) {
+        return true;
+      }
+    }
+    i++;
+  }
+  return false;
+}
+
 function applyPaginationToQuery(
   query: string,
   offset: number,
@@ -61,10 +120,12 @@ function applyPaginationToQuery(
   const isLimitable =
     cleanQueryForPrefix.startsWith("SELECT") ||
     cleanQueryForPrefix.startsWith("WITH") ||
+    cleanQueryForPrefix.startsWith("TABLE") ||
+    cleanQueryForPrefix.startsWith("VALUES") ||
     cleanQueryForPrefix.startsWith("(");
 
   const strippedForLimitCheck = sanitizeSqlForKeywordScan(finalQuery);
-  const hasLimit = /\bLIMIT\b/i.test(strippedForLimitCheck);
+  const hasLimit = hasTopLevelKeyword(strippedForLimitCheck, "LIMIT");
 
   if (isLimitable && !hasLimit && !stream) {
     finalQuery = `${finalQuery} LIMIT ${limit}`;
@@ -73,7 +134,7 @@ function applyPaginationToQuery(
     }
   } else if (isLimitable && hasLimit && offset > 0) {
     const hasCommaOffset = /\bLIMIT\s+\d+\s*,/i.test(strippedForLimitCheck);
-    if (!/\bOFFSET\b/i.test(strippedForLimitCheck) && !hasCommaOffset) {
+    if (!hasTopLevelKeyword(strippedForLimitCheck, "OFFSET") && !hasCommaOffset) {
       finalQuery = `${finalQuery} OFFSET ${offset}`;
     }
   }
@@ -232,11 +293,15 @@ export function createWriteQueryTool(adapter: MySQLAdapter): ToolDefinition {
           cleanQueryValidation.startsWith("DESCRIBE") ||
           cleanQueryValidation.startsWith("DESC ") ||
           cleanQueryValidation.startsWith("EXPLAIN") ||
+          cleanQueryValidation.startsWith("TABLE ") ||
+          cleanQueryValidation === "TABLE" ||
+          cleanQueryValidation.startsWith("VALUES ") ||
+          cleanQueryValidation.startsWith("VALUES(") ||
           cleanQueryValidation.startsWith("(")
         ) {
           throw new ValidationError(
             "Read-only queries must be executed using mysql_read_query.",
-            { suggestion: "Use mysql_read_query for SELECT, SHOW, DESCRIBE, EXPLAIN, or WITH." }
+            { suggestion: "Use mysql_read_query for SELECT, SHOW, DESCRIBE, EXPLAIN, TABLE, VALUES, or WITH." }
           );
         }
 

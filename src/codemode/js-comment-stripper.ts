@@ -59,11 +59,40 @@ function copyTemplateBody(
   return { text: out, nextPos: i };
 }
 
+const REGEX_KEYWORD_BEFORE_PAREN_RE =
+  /(?:^|[^a-zA-Z0-9_$])(?:if|while|for|with)$/;
+
+function isStatementParenEnd(trimmed: string): boolean {
+  let depth = 0;
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    const ch = trimmed.charAt(i);
+    if (ch === ")") {
+      depth++;
+    } else if (ch === "(") {
+      depth--;
+      if (depth === 0) {
+        return REGEX_KEYWORD_BEFORE_PAREN_RE.test(
+          trimmed.slice(0, i).trimEnd(),
+        );
+      }
+    }
+  }
+  return false;
+}
+
 export function isRegexStart(preceding: string): boolean {
   const trimmed = preceding.trimEnd();
   if (trimmed === "") return true;
   const last = trimmed[trimmed.length - 1] ?? "";
-  if ("([,{;:?!=&|^~+-*/%<>".includes(last)) {
+  if (last === ")") {
+    return isStatementParenEnd(trimmed);
+  }
+  if (last === "+" || last === "-") {
+    const prev = trimmed.length >= 2 ? (trimmed[trimmed.length - 2] ?? "") : "";
+    if (prev === last) return false;
+    return true;
+  }
+  if ("([,{;:?!=&|^~*/%<>".includes(last)) {
     return true;
   }
   return /(?:^|[^a-zA-Z0-9_$])(?:return|throw|case|in|of|typeof|void|delete|await|yield|else|do)$/.test(
@@ -179,7 +208,15 @@ export function stripJsCommentsPreserveStrings(source: string): string {
     }
     if (ch === "/" && next === "/") {
       i += 2;
-      while (i < len && source[i] !== "\n") i++;
+      while (
+        i < len &&
+        source[i] !== "\n" &&
+        source[i] !== "\r" &&
+        source[i] !== "\u2028" &&
+        source[i] !== "\u2029"
+      ) {
+        i++;
+      }
       continue;
     }
     if (ch === "/" && isRegexStart(out)) {

@@ -3,6 +3,7 @@ import { logger } from "../utils/logger.js";
 import { dirname } from "path";
 import { mkdirSync } from "fs";
 import { MySQLMcpError, ErrorCategory } from "../types/index.js";
+import { isRecord } from "../utils/type-guards.js";
 
 export interface SystemDbConfig {
   dbPath: string;
@@ -20,6 +21,29 @@ export class SystemDb {
 
   public get isMemoryDb(): boolean {
     return this.config.dbPath === ":memory:";
+  }
+
+  private ensureTableColumns(
+    db: Database,
+    table: string,
+    alterMap: Record<string, string>,
+  ): void {
+    const rawRows: unknown = db.pragma(`table_info(${table})`);
+    const existing = new Set<string>();
+    if (Array.isArray(rawRows)) {
+      for (const r of rawRows) {
+        if (isRecord(r) && typeof r["name"] === "string") {
+          existing.add(r["name"]);
+        }
+      }
+    }
+    db.transaction(() => {
+      for (const [col, stmt] of Object.entries(alterMap)) {
+        if (!existing.has(col)) {
+          db.exec(stmt);
+        }
+      }
+    }).immediate();
   }
 
   private initializeSchemaAndMigrations(db: Database): void {
@@ -41,12 +65,10 @@ export class SystemDb {
           scopesJson TEXT,
           backupPath TEXT
         );
-
         CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs(timestamp);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_tool ON audit_logs(tool);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_category ON audit_logs(category);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_success ON audit_logs(success);
-
         CREATE TABLE IF NOT EXISTS metrics_snapshots (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           timestamp TEXT NOT NULL,
@@ -61,33 +83,14 @@ export class SystemDb {
           categories_json TEXT,
           errors_json TEXT
         );
-
         CREATE INDEX IF NOT EXISTS idx_metrics_snapshots_timestamp ON metrics_snapshots(timestamp);
         CREATE INDEX IF NOT EXISTS idx_metrics_snapshots_tool ON metrics_snapshots(tool);
-      `);
-
-    const migrations = [
-      "ALTER TABLE metrics_snapshots ADD COLUMN categories_json TEXT",
-      "ALTER TABLE metrics_snapshots ADD COLUMN errors_json TEXT",
-      "ALTER TABLE metrics_snapshots ADD COLUMN completion_tokens INTEGER DEFAULT 0",
-      "ALTER TABLE audit_logs ADD COLUMN completionTokens INTEGER DEFAULT 0",
-    ];
-    for (const stmt of migrations) {
-      try {
-        db.exec(stmt);
-      } catch {
-        // Column already exists
-      }
-    }
-
-    db.exec(`
         CREATE TABLE IF NOT EXISTS cache_metrics_snapshots (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           timestamp TEXT NOT NULL,
           hits INTEGER NOT NULL,
           misses INTEGER NOT NULL
         );
-
         CREATE TABLE IF NOT EXISTS resource_metrics_snapshots (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           timestamp TEXT NOT NULL,
@@ -95,21 +98,20 @@ export class SystemDb {
           reads INTEGER NOT NULL,
           read_bytes INTEGER DEFAULT 0
         );
-
         CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_timestamp ON resource_metrics_snapshots(timestamp);
         CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_uri ON resource_metrics_snapshots(uri);
       `);
-
-    const resourceMigrations = [
-      "ALTER TABLE resource_metrics_snapshots ADD COLUMN read_bytes INTEGER DEFAULT 0",
-    ];
-    for (const stmt of resourceMigrations) {
-      try {
-        db.exec(stmt);
-      } catch {
-        // Column already exists
-      }
-    }
+    this.ensureTableColumns(db, "metrics_snapshots", {
+      categories_json: "ALTER TABLE metrics_snapshots ADD COLUMN categories_json TEXT",
+      errors_json: "ALTER TABLE metrics_snapshots ADD COLUMN errors_json TEXT",
+      completion_tokens: "ALTER TABLE metrics_snapshots ADD COLUMN completion_tokens INTEGER DEFAULT 0",
+    });
+    this.ensureTableColumns(db, "audit_logs", {
+      completionTokens: "ALTER TABLE audit_logs ADD COLUMN completionTokens INTEGER DEFAULT 0",
+    });
+    this.ensureTableColumns(db, "resource_metrics_snapshots", {
+      read_bytes: "ALTER TABLE resource_metrics_snapshots ADD COLUMN read_bytes INTEGER DEFAULT 0",
+    });
   }
 
   private schedulePruning(): void {
@@ -200,12 +202,15 @@ export class SystemDb {
   prune(): void {
     if (!this.db) return;
     try {
-      this.db.exec(`
-        DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT 100000);
-        DELETE FROM metrics_snapshots WHERE id NOT IN (SELECT id FROM metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
-        DELETE FROM cache_metrics_snapshots WHERE id NOT IN (SELECT id FROM cache_metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
-        DELETE FROM resource_metrics_snapshots WHERE id NOT IN (SELECT id FROM resource_metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
-      `);
+      const db = this.db;
+      db.transaction(() => {
+        db.exec(`
+          DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT 100000);
+          DELETE FROM metrics_snapshots WHERE id NOT IN (SELECT id FROM metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
+          DELETE FROM cache_metrics_snapshots WHERE id NOT IN (SELECT id FROM cache_metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
+          DELETE FROM resource_metrics_snapshots WHERE id NOT IN (SELECT id FROM resource_metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
+        `);
+      }).immediate();
     } catch (err) {
       logger.error("Failed to prune SystemDb", {
         error: err instanceof Error ? err.message : String(err),

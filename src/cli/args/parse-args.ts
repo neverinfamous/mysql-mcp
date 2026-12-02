@@ -27,6 +27,35 @@ import { loadEnvConfig } from "./load-env-config.js";
 import { printHelp } from "./print-help.js";
 import { cliVersion } from "../output.js";
 
+const LONG_OPTION_TYPES = new Map(
+  Object.values(CLI_OPTIONS).map((opt) => [opt.long, opt.type] as const),
+);
+const SHORT_OPTION_TYPES = new Map(
+  Object.values(CLI_OPTIONS)
+    .filter((opt): opt is typeof opt & { short: string } => opt.short !== undefined)
+    .map((opt) => [opt.short, opt.type] as const),
+);
+
+function hasTopLevelFlag(argv: string[], flag: string, shortFlag?: string): boolean {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === undefined || arg === "--") break;
+    if (arg === flag || (shortFlag !== undefined && arg === shortFlag)) {
+      return true;
+    }
+    if (arg.startsWith("--")) {
+      if (!arg.includes("=") && LONG_OPTION_TYPES.get(arg.slice(2)) === "string") {
+        i++;
+      }
+    } else if (arg.startsWith("-") && arg.length === 2) {
+      if (SHORT_OPTION_TYPES.get(arg.slice(1)) === "string") {
+        i++;
+      }
+    }
+  }
+  return false;
+}
+
 function parseRawCliArgs(
   argv: string[],
 ): {
@@ -38,15 +67,15 @@ function parseRawCliArgs(
     shouldExit: boolean;
   };
 } {
-  if (argv.includes("--help") || argv.includes("-h")) {
-    if (argv.includes("--json")) {
+  if (hasTopLevelFlag(argv, "--help", "-h")) {
+    if (hasTopLevelFlag(argv, "--json")) {
       process.stdout.write(JSON.stringify(CLI_OPTIONS, null, 2) + "\n");
     } else {
       printHelp();
     }
     return { earlyExit: { config: {}, databases: [], oauth: undefined, shouldExit: true } };
   }
-  if (argv.includes("--version") || argv.includes("-v")) {
+  if (hasTopLevelFlag(argv, "--version", "-v")) {
     cliVersion(DEFAULT_CONFIG.version);
     return { earlyExit: { config: {}, databases: [], oauth: undefined, shouldExit: true } };
   }
@@ -72,9 +101,8 @@ function parseRawCliArgs(
     if (code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" || code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
       process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
       printHelp();
-      process.exit(1);
     }
-    throw err;
+    throw err instanceof Error ? err : new Error(String(err));
   }
 }
 
@@ -134,13 +162,15 @@ function buildCliDatabases(
   return cliDatabases;
 }
 
-function parseMetricsExportValue(raw: string): "prometheus" | boolean | undefined {
+function parseMetricsExportValue(raw: string): "prometheus" | false {
   const norm = raw.trim().toLowerCase();
-  if (norm === "prometheus") return "prometheus";
+  if (norm === "prometheus" || norm === "true" || norm === "1") return "prometheus";
   if (norm === "false" || norm === "0" || norm === "no" || norm === "off" || norm === "") {
     return false;
   }
-  return true;
+  throw new Error(
+    `CRITICAL ERROR: Invalid --metrics-export value '${raw}'. Expected 'prometheus', 'true', or 'false'.`,
+  );
 }
 
 type PartialAuditConfig = Partial<Omit<AuditConfig, "backup">> & {
@@ -150,12 +180,18 @@ type PartialAuditConfig = Partial<Omit<AuditConfig, "backup">> & {
 function buildCliAuditLayer(
   validated: ReturnType<typeof validateCliArgs>,
 ): PartialAuditConfig | undefined {
+  const rawAuditLog = validated["audit-log"];
+  if (rawAuditLog?.trim() === "") {
+    throw new Error("CRITICAL ERROR: --audit-log cannot be blank.");
+  }
+  const normalizedAuditLog = rawAuditLog !== undefined ? rawAuditLog.trim() : undefined;
+
   const hasBackupFlags =
     validated["audit-backup"] !== undefined ||
     validated["audit-backup-data"] !== undefined ||
     validated["audit-backup-max-size"] !== undefined;
   const hasAuditFlags =
-    Boolean(validated["audit-log"]) ||
+    normalizedAuditLog !== undefined ||
     validated["audit-redact"] !== undefined ||
     validated["audit-reads"] !== undefined ||
     validated["audit-log-max-size"] !== undefined ||
@@ -175,7 +211,9 @@ function buildCliAuditLayer(
     : undefined;
 
   return {
-    ...(validated["audit-log"] ? { enabled: true, logPath: validated["audit-log"] } : {}),
+    ...(normalizedAuditLog !== undefined
+      ? { enabled: true, logPath: normalizedAuditLog }
+      : {}),
     ...(validated["audit-redact"] !== undefined ? { redact: validated["audit-redact"] } : {}),
     ...(validated["audit-reads"] !== undefined ? { auditReads: validated["audit-reads"] } : {}),
     ...(validated["audit-log-max-size"] !== undefined
@@ -192,12 +230,18 @@ function buildCliConfigAndOauth(
   cliOauth: Partial<OAuthConfig> | undefined;
   cliAudit: PartialAuditConfig | undefined;
 } {
+  if (validated.config?.trim() === "") {
+    throw new Error("CRITICAL ERROR: --config cannot be blank.");
+  }
+  if (validated["allowed-io-roots"]?.trim() === "") {
+    throw new Error("CRITICAL ERROR: --allowed-io-roots cannot be blank.");
+  }
+
   const cliConfig: Partial<McpServerConfig> = {};
   const cliAudit = buildCliAuditLayer(validated);
 
   if (validated["metrics-export"] !== undefined) {
-    const parsedMetrics = parseMetricsExportValue(validated["metrics-export"]);
-    if (parsedMetrics !== undefined) cliConfig.metricsExport = parsedMetrics;
+    cliConfig.metricsExport = parseMetricsExportValue(validated["metrics-export"]);
   }
 
   if (validated.transport) cliConfig.transport = validated.transport;
@@ -213,7 +257,7 @@ function buildCliConfigAndOauth(
     const parsedRoots = parseAllowedIoRoots(validated["allowed-io-roots"]);
     if (parsedRoots !== undefined) cliConfig.allowedIoRoots = parsedRoots;
   }
-  if (validated["log-level"]) {
+  if (validated["log-level"] && !validated["dump-config"]) {
     logger.setLevel(validated["log-level"]);
   }
 
@@ -307,7 +351,7 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
     if (err instanceof Error) {
       process.stderr.write(`Validation error: ${err.message}\n`);
     }
-    process.exit(1);
+    throw err instanceof Error ? err : new Error(String(err));
   }
 
   const poolConfig: PoolConfig = {

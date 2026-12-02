@@ -15,7 +15,7 @@ import {
   type Mock,
 } from "vitest";
 import { logger } from "../logger.js";
-import { redactInlineSecrets } from "../log-sanitizer.js";
+import { redactInlineSecrets, sanitizeLogValue } from "../log-sanitizer.js";
 
 describe("Logger", () => {
   let originalConsoleError: typeof console.error;
@@ -439,6 +439,28 @@ describe("Logger", () => {
       expect(
         redactInlineSecrets("auth failed: password: TopSecretValue=42"),
       ).toBe("auth failed: password:[REDACTED]");
+    });
+
+    it("should redact JSON-quoted secrets, underscore keys, Authorization Basic, and credentialed URLs while keeping token metrics", () => {
+      const jsonSecret = '{"api_secret":"supersecret123","tokenEstimate":42}';
+      const redactedJson = redactInlineSecrets(jsonSecret);
+      expect(redactedJson).not.toContain("supersecret123");
+      expect(redactedJson).toContain('"tokenEstimate":42');
+
+      const authHeader = "Header Authorization: Basic dXNlcjpwYXNz";
+      expect(redactInlineSecrets(authHeader)).not.toContain("dXNlcjpwYXNz");
+
+      const truncUrl = "mysql://admin:secretPass123@db.internal:3306/prod...";
+      expect(redactInlineSecrets(truncUrl)).not.toContain("secretPass123");
+    });
+
+    it("should safely sanitize invalid Dates and reused DAG objects", () => {
+      const invalidDate = new Date("invalid-date");
+      expect(sanitizeLogValue(invalidDate)).toBe("[Invalid Date]");
+
+      const shared = { ok: true };
+      const dag = { a: shared, b: shared };
+      expect(sanitizeLogValue(dag)).toEqual({ a: { ok: true }, b: { ok: true } });
     });
   });
 });

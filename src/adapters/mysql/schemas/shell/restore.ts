@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { booleanCoerce } from "./base.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 export const ShellLoadDumpInputSchemaBase = z
   .object({
@@ -66,30 +67,30 @@ export const ShellLoadDumpInputSchemaBase = z
 export const ShellLoadDumpInputSchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") return val;
-    const obj = val as { inputDir?: unknown; inputUrl?: unknown; dumpDir?: unknown; url?: unknown; path?: unknown; file?: unknown; filepath?: unknown; includeTables?: unknown; includeTable?: unknown; excludeTables?: unknown; excludeTable?: unknown; includeSchemas?: unknown; includeSchema?: unknown; excludeSchemas?: unknown; excludeSchema?: unknown };
+    const obj = toRecord(val);
     
-    const rawIncludeTables = obj.includeTables ?? obj.includeTable;
+    const rawIncludeTables = obj["includeTables"] ?? obj["includeTable"];
     const includeTablesArray = Array.isArray(rawIncludeTables) 
       ? rawIncludeTables.map(String) 
       : typeof rawIncludeTables === "string" 
         ? [rawIncludeTables] 
         : undefined;
 
-    const rawExcludeTables = obj.excludeTables ?? obj.excludeTable;
+    const rawExcludeTables = obj["excludeTables"] ?? obj["excludeTable"];
     const excludeTablesArray = Array.isArray(rawExcludeTables) 
       ? rawExcludeTables.map(String) 
       : typeof rawExcludeTables === "string" 
         ? [rawExcludeTables] 
         : undefined;
         
-    const rawIncludeSchemas = obj.includeSchemas ?? obj.includeSchema;
+    const rawIncludeSchemas = obj["includeSchemas"] ?? obj["includeSchema"];
     const includeSchemasArray = Array.isArray(rawIncludeSchemas) 
       ? rawIncludeSchemas.map(String) 
       : typeof rawIncludeSchemas === "string" 
         ? [rawIncludeSchemas] 
         : undefined;
 
-    const rawExcludeSchemas = obj.excludeSchemas ?? obj.excludeSchema;
+    const rawExcludeSchemas = obj["excludeSchemas"] ?? obj["excludeSchema"];
     const excludeSchemasArray = Array.isArray(rawExcludeSchemas) 
       ? rawExcludeSchemas.map(String) 
       : typeof rawExcludeSchemas === "string" 
@@ -98,7 +99,14 @@ export const ShellLoadDumpInputSchema = z.preprocess(
 
     return {
       ...obj,
-      inputDir: obj.inputDir ?? obj.inputUrl ?? obj.dumpDir ?? obj.url ?? obj.path ?? obj.file ?? obj.filepath,
+      inputDir:
+        obj["inputDir"] ??
+        obj["inputUrl"] ??
+        obj["dumpDir"] ??
+        obj["url"] ??
+        obj["path"] ??
+        obj["file"] ??
+        obj["filepath"],
       includeTables: includeTablesArray,
       excludeTables: excludeTablesArray,
       includeSchemas: includeSchemasArray,

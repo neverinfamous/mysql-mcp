@@ -121,15 +121,21 @@ export async function callToolAndParse(
   const content = response.content as Array<{ type: string; text?: string }>;
   expect(content.length).toBeGreaterThan(0);
 
-  const first = content[0]!;
+  const first = content[0];
+  if (!first) {
+    throw new Error("Expected at least one content item in tool response");
+  }
   expect(first.type).toBe("text");
+  if (typeof first.text !== "string") {
+    throw new Error("Expected text content in first tool response item");
+  }
 
   try {
-    const raw = JSON.parse(first.text!);
+    const raw: unknown = JSON.parse(first.text);
     return McpPayloadSchema.parse(raw);
   } catch (err: unknown) {
     throw new Error(
-      `Failed to parse tool response as JSON. Response text was:\n${first.text}\n\nOriginal error: ${(err as Error).message}`,
+      `Failed to parse tool response as JSON. Response text was:\n${first.text}\n\nOriginal error: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }

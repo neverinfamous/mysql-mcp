@@ -96,9 +96,12 @@ function normalizeMultiArg(
   }
 
   const result: Record<string, unknown> = {};
+  const slotKey = paramMapping[args.length - 1];
   const lastArgIsOptionsObject =
     isPlainObject(lastArg) &&
-    Object.keys(lastArg).some((k) => paramMapping.includes(k));
+    (args.length > paramMapping.length
+      ? Object.keys(lastArg).some((k) => paramMapping.includes(k))
+      : Object.keys(lastArg).some((k) => k !== slotKey && paramMapping.includes(k)));
 
   const argsToMap = lastArgIsOptionsObject ? args.length - 1 : args.length;
   for (let i = 0; i < paramMapping.length && i < argsToMap; i++) {

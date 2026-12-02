@@ -8,7 +8,7 @@
 import { copyRegexLiteral, isRegexStart } from "./js-comment-stripper.js";
 
 const NON_RETURNABLE =
-  /^(?:return\b|throw\b|const\s|let\s|var\s|if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class\s|function\s|function\*|async\s+function\b|[A-Za-z_$][A-Za-z0-9_$]*\s*:|\{|\})/;
+  /^(?:return\b|throw\b|const\b|let\b|var\b|if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class\b|function\b|async\s+function\b|[A-Za-z_$][A-Za-z0-9_$]*\s*:|\{|\})/;
 
 const TRAILING_CONT_KEYWORDS = new Set([
   "await",
@@ -45,6 +45,11 @@ function skipString(code: string, start: number, quote: string): number {
   return code.length;
 }
 
+function findNextLineBreak(code: string, fromIdx: number): number {
+  const rel = code.slice(fromIdx).search(/[\r\n\u2028\u2029]/);
+  return rel === -1 ? -1 : fromIdx + rel;
+}
+
 function skipTemplateLiteral(code: string, start: number): number {
   let i = start + 1;
   const braceDepth: number[] = [];
@@ -70,7 +75,7 @@ function skipTemplateLiteral(code: string, start: number): number {
         i = skipTemplateLiteral(code, i);
         continue;
       } else if (c === "/" && next === "/") {
-        const nl = code.indexOf("\n", i + 2);
+        const nl = findNextLineBreak(code, i + 2);
         i = nl === -1 ? code.length : nl + 1;
         continue;
       } else if (c === "/" && next === "*") {
@@ -107,7 +112,7 @@ function peekNextCodeStart(code: string, start: number): string {
       continue;
     }
     if (ch === "/" && next === "/") {
-      const nl = code.indexOf("\n", i + 2);
+      const nl = findNextLineBreak(code, i + 2);
       if (nl === -1) return "";
       i = nl + 1;
       continue;
@@ -170,7 +175,7 @@ function findLastStatementStart(code: string): {
       i = skipTemplateLiteral(code, i);
       lastToken = "`";
     } else if (ch === "/" && next === "/") {
-      const nl = code.indexOf("\n", i + 2);
+      const nl = findNextLineBreak(code, i + 2);
       if (nl === -1) break;
       i = nl;
     } else if (ch === "/" && next === "*") {
@@ -180,8 +185,9 @@ function findLastStatementStart(code: string): {
       commitBoundary();
       i = copyRegexLiteral(code, i).nextPos;
       lastToken = "/";
-    } else if (ch === ";" || ch === "\n") {
-      if (depth === 0 && (ch === ";" || !isNewlineContinuation(code, i, lastToken))) {
+    } else if (ch === ";" || ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
+      const isLineBreak = ch !== ";";
+      if (depth === 0 && (!isLineBreak || !isNewlineContinuation(code, i, lastToken))) {
         pendingBoundary = i;
         if (ch === ";") {
           hasTrailingSemicolon = true;
@@ -230,7 +236,8 @@ export function transformAutoReturn(code: string): string {
     splitIndex >= 0 ? trimmed.slice(splitIndex + 1) : trimmed
   ).trim();
 
-  if (!lastStmt || NON_RETURNABLE.test(lastStmt)) {
+  const lastStmtCode = peekNextCodeStart(lastStmt, 0);
+  if (!lastStmt || !lastStmtCode || NON_RETURNABLE.test(lastStmtCode)) {
     return code;
   }
 

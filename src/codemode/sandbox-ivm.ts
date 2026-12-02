@@ -233,6 +233,8 @@ function releaseIsolateResources(
 function buildIsolateWrappedCode(code: string, maxResultSize: number): string {
   return `(async () => {
       "use strict";
+      const __finalize = globalThis.__sandbox_finalize;
+      const __finalizeError = globalThis.__sandbox_finalize_error;
       const Buffer = globalThis.Buffer;
       const TextEncoder = globalThis.TextEncoder;
       const TextDecoder = globalThis.TextDecoder;
@@ -243,32 +245,9 @@ function buildIsolateWrappedCode(code: string, maxResultSize: number): string {
           "use strict";
           ${transformAutoReturn(code)}
         })();
-        const __sandbox_str = globalThis.__safe_stringify(__sandbox_result);
-        if (__sandbox_str === undefined) {
-          return { __isIsolateSuccess: true, data: undefined };
-        }
-        const __maxSize = ${String(maxResultSize)};
-        if (__sandbox_str.length > __maxSize || __sandbox_str.length * 3 > __maxSize) {
-          const __byteSize = globalThis.__utf8_byte_length(__sandbox_str);
-          if (__byteSize > __maxSize) {
-            return {
-              __isIsolateSuccess: true,
-              data: {
-                _truncated: true,
-                _originalSize: __byteSize,
-                _maxSize: __maxSize,
-                preview: __sandbox_str.substring(0, 1000) + "...",
-              },
-            };
-          }
-        }
-        return { __isIsolateSuccess: true, data: JSON.parse(__sandbox_str) };
+        return __finalize(__sandbox_result, ${String(maxResultSize)});
       } catch (e) {
-        const __errMsg = e && e.message ? String(e.message) : String(e);
-        return {
-          __isIsolateSuccess: false,
-          message: __errMsg.length > 16384 ? __errMsg.slice(0, 16384) + "...[TRUNCATED]" : __errMsg,
-        };
+        return __finalizeError(e);
       }
     })()`;
 }
@@ -307,6 +286,17 @@ async function runIsolateScriptWithTimeout(
   }
 }
 
+function readIsolateMetricsSafely(isolate: ivm.Isolate): { cpuTimeMs: number; memoryUsedMb: number } {
+  try {
+    const cpuTimeMs = Math.round(Number(isolate.cpuTime) / 1e6);
+    const heapStats = isolate.getHeapStatisticsSync();
+    const memoryUsedMb = Math.round((heapStats.used_heap_size / (1024 * 1024)) * 100) / 100;
+    return { cpuTimeMs, memoryUsedMb };
+  } catch {
+    return { cpuTimeMs: 0, memoryUsedMb: 0 };
+  }
+}
+
 export async function executeMysqlIsolate(
   ivmLib: typeof ivm,
   code: string,
@@ -314,8 +304,9 @@ export async function executeMysqlIsolate(
   effectiveTimeout: number,
   memoryLimitMb: number,
   maxResultSize: number = DEFAULT_SECURITY_CONFIG.maxResultSize,
+  cpuLimitMs?: number,
 ): Promise<SandboxResult & { logs: string[] }> {
-  const isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb });
+  let isolate: ivm.Isolate | undefined;
   let context: ivm.Context | undefined;
   let jail: ivm.Reference<Record<string, unknown>> | undefined;
   let logRef: ivm.Reference<unknown> | undefined;
@@ -327,8 +318,10 @@ export async function executeMysqlIsolate(
   let result: unknown;
   let success = true;
   let errorMsg: string | undefined;
+  let metricsSnapshot = { cpuTimeMs: 0, memoryUsedMb: 0 };
 
   try {
+    isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb });
     context = isolate.createContextSync();
     jail = context.global;
     jail.setSync("global", jail.derefInto());
@@ -337,39 +330,43 @@ export async function executeMysqlIsolate(
     context.evalClosureSync(SANDBOX_SETUP_CLOSURE, [logRef]);
     bindApiToIsolate(ivmLib, context, apiBindings, refCleanup);
 
+    const hasCpuLimit = cpuLimitMs !== undefined && Number.isFinite(cpuLimitMs) && cpuLimitMs > 0;
+    const runTimeoutMs = hasCpuLimit ? Math.min(effectiveTimeout, cpuLimitMs) : effectiveTimeout;
     script = isolate.compileScriptSync(buildIsolateWrappedCode(code, maxResultSize), {
       filename: `code-mode-${crypto.randomUUID()}.js`,
     });
-    const isolateRes = await runIsolateScriptWithTimeout(script, context, effectiveTimeout);
+    const isolateRes = await runIsolateScriptWithTimeout(script, context, runTimeoutMs);
+    metricsSnapshot = readIsolateMetricsSafely(isolate);
 
+    if (hasCpuLimit && metricsSnapshot.cpuTimeMs > cpuLimitMs) {
+      throw new Error(`CPU time limit exceeded (${String(metricsSnapshot.cpuTimeMs)}ms > ${String(cpuLimitMs)}ms)`);
+    }
     if (isolateRes?.__isIsolateSuccess === false) {
       throw new Error(isolateRes.message ?? "Unknown isolate error");
     }
     result = isolateRes?.__isIsolateSuccess ? isolateRes.data : isolateRes;
   } catch (error: unknown) {
     success = false;
-    const rawError = error instanceof Error ? error.message : String(error);
-    errorMsg = redactInlineSecrets(rawError);
+    errorMsg = redactInlineSecrets(error instanceof Error ? error.message : String(error));
+    if (isolate !== undefined && !isolate.isDisposed) {
+      metricsSnapshot = readIsolateMetricsSafely(isolate);
+    }
   } finally {
-    releaseIsolateResources(refCleanup, logRef, script, jail, context, isolate);
+    if (isolate !== undefined) {
+      releaseIsolateResources(refCleanup, logRef, script, jail, context, isolate);
+    }
   }
 
-  const endTime = performance.now();
   return {
     success,
     ...(success
       ? { result }
-      : {
-          error: errorMsg,
-          code: "EXECUTION_ERROR",
-          category: "execution",
-          recoverable: false,
-        }),
+      : { error: errorMsg, code: "EXECUTION_ERROR", category: "execution", recoverable: false }),
     logs,
     metrics: {
-      wallTimeMs: Math.round(endTime - startTime),
-      cpuTimeMs: Math.round(endTime - startTime),
-      memoryUsedMb: 0,
+      wallTimeMs: Math.round(performance.now() - startTime),
+      cpuTimeMs: metricsSnapshot.cpuTimeMs,
+      memoryUsedMb: metricsSnapshot.memoryUsedMb,
     },
   };
 }

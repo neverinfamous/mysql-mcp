@@ -284,6 +284,30 @@ describe("Index Audit Tool", () => {
         expect(result.data.recommendations[0]).toHaveProperty("column");
         expect(result.data.recommendations[0]).toHaveProperty("reason");
       });
+
+      it("should surface non-fatal query warnings instead of silently swallowing audit errors", async () => {
+        const mockTableInfo = createMockTableInfo("orders");
+        mockTableInfo.columns = [
+          { name: "id", type: "int", nullable: false, primaryKey: true },
+        ];
+        mockAdapter.describeTable
+          .mockResolvedValueOnce(mockTableInfo)
+          .mockRejectedValueOnce(new Error("DESCRIBE denied"));
+        mockAdapter.getTableIndexes.mockResolvedValue([]);
+        mockAdapter.executeReadQuery
+          .mockRejectedValueOnce(new Error("key_column_usage denied"))
+          .mockRejectedValueOnce(new Error("SHOW TABLE STATUS denied"));
+
+        const tool = createIndexRecommendationTool(mockAdapter);
+        const result = (await tool.handler(
+          { table: "orders" },
+          mockContext,
+        )) as { success: boolean; data: { warnings?: string[] } };
+
+        expect(result.success).toBe(true);
+        expect(result.data.warnings).toBeDefined();
+        expect(result.data.warnings?.length).toBeGreaterThanOrEqual(2);
+      });
     });
   });
 });

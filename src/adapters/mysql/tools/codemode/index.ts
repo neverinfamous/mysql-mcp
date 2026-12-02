@@ -98,6 +98,8 @@ function wrapTxMethod(
   methodName: string,
   executionTxIds: Set<string>,
   wrappedMap: WeakMap<(...args: unknown[]) => Promise<unknown>, (...args: unknown[]) => Promise<unknown>>,
+  adapter: MySQLAdapter,
+  isExecutionEnded: () => boolean,
 ): (...args: unknown[]) => Promise<unknown> {
   const existing = wrappedMap.get(fn);
   if (existing !== undefined) {
@@ -112,7 +114,16 @@ function wrapTxMethod(
         if (isRecord(data)) {
           const txId = data["transactionId"];
           if (typeof txId === "string" && txId !== "") {
-            executionTxIds.add(txId);
+            if (isExecutionEnded()) {
+              void adapter.rollbackTransaction(txId).catch((rbErr: unknown) => {
+                logger.warning("Failed to rollback late-started codemode transaction", {
+                  txId,
+                  error: rbErr instanceof Error ? rbErr.message : String(rbErr),
+                });
+              });
+            } else {
+              executionTxIds.add(txId);
+            }
           }
         }
       }
@@ -135,6 +146,8 @@ function wrapTxMethod(
 function trackExecutionTransactions(
   bindings: Record<string, unknown>,
   executionTxIds: Set<string>,
+  adapter: MySQLAdapter,
+  isExecutionEnded: () => boolean,
 ): void {
   const wrappedMap = new WeakMap<
     (...args: unknown[]) => Promise<unknown>,
@@ -150,6 +163,8 @@ function trackExecutionTransactions(
           key,
           executionTxIds,
           wrappedMap,
+          adapter,
+          isExecutionEnded,
         );
       }
     }
@@ -237,6 +252,20 @@ function finalizeCodemodeResult(
   };
 }
 
+function withZeroMetricsEstimate<T extends Record<string, unknown>>(payload: T): T & {
+  metrics: { wallTimeMs: number; cpuTimeMs: number; memoryUsedMb: number; tokenEstimate: number };
+} {
+  const withBase = {
+    ...payload,
+    metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+  };
+  const tokenEstimate = Math.ceil(Buffer.byteLength(JSON.stringify(withBase), "utf8") / 4);
+  return {
+    ...payload,
+    metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0, tokenEstimate },
+  };
+}
+
 async function runExecuteCode(
   adapter: MySQLAdapter,
   params: unknown,
@@ -248,43 +277,52 @@ async function runExecuteCode(
 
     const validation = security.validateCode(code);
     if (!validation.valid) {
-      return {
+      return withZeroMetricsEstimate({
         success: false,
         error: `Code validation failed: ${validation.errors.join("; ")}`,
         code: "VALIDATION_ERROR",
         category: "validation",
         recoverable: false,
-        metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-      };
+      });
     }
 
-    const clientId = getAuthContext()?.claims?.sub ?? context.requestId ?? "default";
+    const claims = getAuthContext()?.claims;
+    const sub = typeof claims?.sub === "string" && claims.sub !== "" ? claims.sub : undefined;
+    const azpClient =
+      typeof claims?.client_id === "string" && claims.client_id !== ""
+        ? claims.client_id
+        : undefined;
+    const clientId = sub ?? azpClient ?? "default";
     if (!(await security.checkRateLimit(clientId))) {
-      return {
+      return withZeroMetricsEstimate({
         success: false,
         error: "Rate limit exceeded. Please wait before executing more code.",
         code: "RATE_LIMIT_ERROR",
         category: "rate_limit",
         recoverable: true,
-        metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-      };
+      });
     }
 
     const bindings = buildValidatedCodemodeBindings(adapter, readonly, context);
     if (!bindings) {
-      return {
+      return withZeroMetricsEstimate({
         success: false,
         error:
           "mysql.* API not available: no tool bindings were created. Ensure adapter.getToolDefinitions() returns valid tools.",
         code: "INTERNAL_ERROR",
         category: "internal",
         recoverable: false,
-        metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-      };
+      });
     }
 
     const executionTxIds = new Set<string>();
-    trackExecutionTransactions(bindings, executionTxIds);
+    let executionEnded = false;
+    trackExecutionTransactions(
+      bindings,
+      executionTxIds,
+      adapter,
+      () => executionEnded,
+    );
 
     let result;
     try {
@@ -292,6 +330,7 @@ async function runExecuteCode(
         ? await runInReadonlyContext(true, () => pool.execute(code, bindings, timeout))
         : await pool.execute(code, bindings, timeout);
     } finally {
+      executionEnded = true;
       await cleanupExecutionTransactions(adapter, executionTxIds);
     }
 

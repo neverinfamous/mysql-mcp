@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
+import { logger } from "../../../../utils/logger.js";
 import { z } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -110,8 +111,27 @@ async function fetchRoleMap(
       list.push(`${String(r["FROM_USER"])}@${String(r["FROM_HOST"])}`);
       roleMap.set(key, list);
     }
-  } catch {
-    // Role edges table might not exist in older MySQL versions
+  } catch (err: unknown) {
+    const errRecord = isRecord(err) ? err : undefined;
+    const errno = errRecord?.["errno"];
+    const code = errRecord?.["code"];
+    const message = err instanceof Error ? err.message : String(err);
+    const isMissingRoleEdges =
+      errno === 1146 ||
+      code === "ER_NO_SUCH_TABLE" ||
+      message.toLowerCase().includes("doesn't exist");
+    if (isMissingRoleEdges) {
+      logger.warn("mysql.role_edges unavailable; skipping role lookup", {
+        module: "TOOLS",
+        error: message,
+      });
+      return roleMap;
+    }
+    logger.warn("Failed to query mysql.role_edges", {
+      module: "TOOLS",
+      error: message,
+    });
+    throw err;
   }
   return roleMap;
 }

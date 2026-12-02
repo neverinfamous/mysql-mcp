@@ -156,8 +156,7 @@ export const TransactionExecuteSchema = z
     (data) => {
       return data.statements.every((stmt) => {
         if (typeof stmt === "string") return true;
-        if (typeof stmt === "object" && stmt !== null && "sql" in stmt && typeof (stmt as { sql?: unknown }).sql === "string") return true;
-        return false;
+        return isRecord(stmt) && typeof stmt.sql === "string";
       });
     },
     {
@@ -168,9 +167,9 @@ export const TransactionExecuteSchema = z
     (data) => {
       return data.statements.every((stmt) => {
         if (typeof stmt === "string") return true;
-        if (typeof stmt === "object" && stmt !== null) {
-          const s = stmt as { params?: unknown };
-          if (s.params !== undefined && !Array.isArray(s.params)) return false;
+        if (isRecord(stmt)) {
+          const p = stmt.params;
+          if (p !== undefined && !Array.isArray(p)) return false;
         }
         return true;
       });

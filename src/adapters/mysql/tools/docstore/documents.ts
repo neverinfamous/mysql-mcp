@@ -93,7 +93,7 @@ async function handleFindDocuments(
 
     query += ` LIMIT ${String(limit)} OFFSET ${String(offset)})`;
 
-    const result = await adapter.executeQuery(query, queryParams);
+    const result = await adapter.executeReadQuery(query, queryParams);
     const docs = (result.rows ?? []).map((row) => {
       const docValue = row["doc"];
       const idValue = row["_id"];

@@ -1,5 +1,6 @@
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import { ValidationError } from "../../../../../types/modules/errors.js";
+import { logger } from "../../../../../utils/logger.js";
 import type { ExistingIndex, IndexFinding } from "./types.js";
 export { analyzeQueriesWithExplain } from "./explain-helpers.js";
 
@@ -120,6 +121,7 @@ export async function detectMissingFkIndexes(
   adapter: MySQLAdapter,
   indexesByTable: Map<string, ExistingIndex[]>,
   targetTable?: string,
+  warnings?: string[],
 ): Promise<IndexFinding[]> {
   const findings: IndexFinding[] = [];
 
@@ -160,8 +162,13 @@ export async function detectMissingFkIndexes(
         });
       }
     }
-  } catch {
-    // Ignore errors reading key_column_usage
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn("Failed to inspect foreign keys in information_schema.key_column_usage", {
+      table: targetTable,
+      error: msg,
+    });
+    warnings?.push(`Foreign key index audit skipped: ${msg}`);
   }
 
   return findings;
@@ -174,6 +181,7 @@ export async function detectUnindexedTables(
   adapter: MySQLAdapter,
   indexesByTable: Map<string, ExistingIndex[]>,
   targetTable?: string,
+  warnings?: string[],
 ): Promise<IndexFinding[]> {
   const findings: IndexFinding[] = [];
 
@@ -222,8 +230,13 @@ export async function detectUnindexedTables(
         });
       }
     }
-  } catch {
-    // Ignore errors reading tables
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn("Failed to read SHOW TABLE STATUS for unindexed table detection", {
+      table: targetTable,
+      error: msg,
+    });
+    warnings?.push(`Unindexed table audit skipped: ${msg}`);
   }
 
   return findings;
@@ -237,6 +250,7 @@ export async function heuristicColumnRecommendations(
   adapter: MySQLAdapter,
   indexesByTable: Map<string, ExistingIndex[]>,
   targetTable?: string,
+  warnings?: string[],
 ): Promise<IndexFinding[]> {
   const findings: IndexFinding[] = [];
 
@@ -288,8 +302,13 @@ export async function heuristicColumnRecommendations(
             });
           }
         }
-      } catch {
-        // Ignore schema describe errors
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.warn("Failed to inspect table columns for heuristic index recommendations", {
+          table,
+          error: msg,
+        });
+        warnings?.push(`Heuristic index audit skipped for ${table}: ${msg}`);
       }
     }),
   );

@@ -240,7 +240,7 @@ describe("JSON Enhanced Tools", () => {
 
   describe("createJsonNormalizeTool", () => {
     it("should normalize JSON keys", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(
           createMockQueryResult([{ key_name: "k1" }, { key_name: "k2" }]),
         ) // Keys
@@ -263,12 +263,12 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       )) as { data: { uniqueKeys: string[] } };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(3);
       expect(result.data.uniqueKeys).toEqual(["k1", "k2"]);
     });
 
     it("should include where clause in queries", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ key_name: "k1" }]))
         .mockResolvedValueOnce(
           createMockQueryResult([{ value_type: "STRING", count: 1 }]),
@@ -287,7 +287,7 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       );
 
-      const keysQuery = mockAdapter.executeQuery.mock.calls[0][0];
+      const keysQuery = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(keysQuery).toContain("WHERE active = 1");
     });
 
@@ -295,12 +295,12 @@ describe("JSON Enhanced Tools", () => {
       const manyKeys = Array.from({ length: 25 }, (_, i) => ({
         key_name: `key${i}`,
       }));
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult(manyKeys),
       );
       // Mock type queries for first 20 keys
       for (let i = 0; i < 20; i++) {
-        mockAdapter.executeQuery.mockResolvedValueOnce(
+        mockAdapter.executeReadQuery.mockResolvedValueOnce(
           createMockQueryResult([{ value_type: "STRING", count: 1 }]),
         );
       }
@@ -324,7 +324,7 @@ describe("JSON Enhanced Tools", () => {
 
   describe("createJsonStatsTool", () => {
     it("should calculate JSON stats", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             total_rows: 100,
@@ -343,12 +343,12 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       )) as { data: { totalSampled: number } };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result.data.totalSampled).toBe(100);
     });
 
     it("should include where clause in stats query", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             total_rows: 50,
@@ -367,7 +367,7 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       );
 
-      const query = mockAdapter.executeQuery.mock.calls[0][0];
+      const query = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(query).toContain('WHERE status = "active"');
     });
   });
@@ -558,6 +558,7 @@ describe("JSON Enhanced Tools", () => {
       tableTests.forEach(({ name, toolFn, args }) => {
         it(`${name} should return exists: false for nonexistent table`, async () => {
           mockAdapter.executeQuery.mockRejectedValue(tableError);
+          mockAdapter.executeReadQuery.mockRejectedValue(tableError);
           const tool = toolFn(mockAdapter);
           const result = await tool.handler(args as any, mockContext);
           expect(result).toMatchObject({

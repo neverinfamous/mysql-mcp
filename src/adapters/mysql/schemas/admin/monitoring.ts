@@ -2,11 +2,14 @@ import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
 
 function parseStrictLimit(val: unknown): number {
-  if (typeof val === "number") return val;
+  if (typeof val === "number") {
+    return Number.isSafeInteger(val) ? val : NaN;
+  }
   if (typeof val === "string") {
     const trimmed = val.trim();
     if (!/^-?\d+$/.test(trimmed)) return NaN;
-    return Number(trimmed);
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) ? parsed : NaN;
   }
   return NaN;
 }
@@ -67,7 +70,7 @@ const SHOW_LIKE_ALIASES = [
 
 export const ShowProcesslistSchemaBase = z
   .object({
-    full: z.boolean().optional().default(false).describe("Show full query text"),
+    full: z.boolean().optional().describe("Show full query text"),
     all: z.boolean().optional().describe("Alias for full"),
     verbose: z.boolean().optional().describe("Alias for full"),
     complete: z.boolean().optional().describe("Alias for full"),
@@ -91,7 +94,7 @@ export const ShowProcesslistSchema = z.preprocess((obj: unknown) => {
   };
 }, ShowProcesslistSchemaBase)
   .transform((data) => ({
-    full: data.full,
+    full: data.full ?? false,
     limit: data.limit !== undefined ? parseStrictLimit(data.limit) : 10,
     summary: data.summary ?? false,
   }))

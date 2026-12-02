@@ -41,6 +41,19 @@ export const ExportTableSchemaBase = z.object({
     ),
 });
 
+function parseStrictPositiveInt(val: unknown): number {
+  if (typeof val === "number") {
+    return Number.isSafeInteger(val) ? val : NaN;
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) return NaN;
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) ? parsed : NaN;
+  }
+  return NaN;
+}
+
 export const ExportTableSchema = z
   .preprocess(
     preprocessTableParams,
@@ -75,20 +88,18 @@ export const ExportTableSchema = z
     table: data.table ?? data.tableName ?? data.name ?? "",
     format: data.format,
     where: data.where ?? data.filter ?? data.query ?? data.condition,
-    limit: data.limit !== undefined ? Number(data.limit) : 5,
-    batch: data.batch !== undefined ? Number(data.batch) : 50,
+    limit: data.limit !== undefined ? parseStrictPositiveInt(data.limit) : 5,
+    batch: data.batch !== undefined ? parseStrictPositiveInt(data.batch) : 50,
   }))
   .refine(
     (data) =>
-      !Number.isNaN(data.limit) &&
-      Number.isInteger(data.limit) &&
+      Number.isSafeInteger(data.limit) &&
       data.limit > 0,
     { message: "limit must be a positive integer" },
   )
   .refine(
     (data) =>
-      !Number.isNaN(data.batch) &&
-      Number.isInteger(data.batch) &&
+      Number.isSafeInteger(data.batch) &&
       data.batch > 0,
     { message: "batch must be a positive integer" },
   )

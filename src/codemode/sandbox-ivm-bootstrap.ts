@@ -140,27 +140,42 @@ export const SANDBOX_SETUP_CLOSURE = `
     }
   };
 
-  const sandboxReplacer = function(k, v) {
-    if (typeof v === "bigint") {
-      return v.toString();
-    }
-    if (v instanceof Error) {
-      return { name: v.name, message: v.message };
-    }
-    if (this && this[k] instanceof Uint8Array) {
-      return { type: "Buffer", data: Array.from(this[k]) };
-    }
-    return v;
-  };
-  globalThis.__sandbox_replacer = sandboxReplacer;
+  const nativeFnCall = Function.prototype.call;
+  const nativeStrSlice = String.prototype.slice;
+  const nativeStrCharCodeAt = String.prototype.charCodeAt;
+  const nativeArrayIsArray = Array.isArray;
+  const nativeArrayFrom = Array.from;
+  const nativeJsonStringify = JSON.stringify;
+  const nativeJsonParse = JSON.parse;
+  const nativeObjectKeys = Object.keys;
+  const nativeDefineProperty = Object.defineProperty;
+  const nativeString = String;
+  const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
+  const SENSITIVE_KEY_RE =
+    /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i;
 
-  globalThis.__safe_stringify = function(value) {
+  const strSlice = (s, start, end) => nativeFnCall.call(nativeStrSlice, s, start, end);
+  const redactPreviewStr = (s) => {
+    const out = s
+      .replace(/(\\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{1,64}:)([^/\\s"'@]{1,256})(@|\\.\\.\\.$|$)/gi, (full, p, cred, suf) => (suf === "@" ? p + "[REDACTED]@" : (/^\\d{1,5}$/.test(cred) ? full : p + "[REDACTED]" + suf)))
+      .replace(/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [REDACTED]")
+      .replace(/"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g, (full, key) => (SAFE_TOKEN_KEYS_RE.test(key) || !SENSITIVE_KEY_RE.test(key) ? full : '"' + key + '":"[REDACTED]"'));
+    return out;
+  };
+
+  const safeStringify = function(value, redactSensitive) {
     const ancestors = [];
-    return JSON.stringify(value, function(k, v) {
-      if (typeof v === "bigint") return v.toString();
-      if (v instanceof Error) return { name: v.name, message: v.message };
+    return nativeJsonStringify(value, function(k, v) {
+      if (redactSensitive && k && SENSITIVE_KEY_RE.test(k) && !SAFE_TOKEN_KEYS_RE.test(k) && v !== undefined && v !== null) {
+        return "[REDACTED]";
+      }
+      if (typeof v === "bigint") return nativeString(v);
+      if (v instanceof Error) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
       if (this && this[k] instanceof Uint8Array) {
-        return { type: "Buffer", data: Array.from(this[k]) };
+        return { type: "Buffer", data: nativeArrayFrom(this[k]) };
+      }
+      if (typeof v === "string" && redactSensitive) {
+        return redactPreviewStr(v);
       }
       if (typeof v === "object" && v !== null) {
         while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
@@ -174,15 +189,16 @@ export const SANDBOX_SETUP_CLOSURE = `
       return v;
     });
   };
+  globalThis.__safe_stringify = safeStringify;
 
-  globalThis.__utf8_byte_length = function(str) {
+  const utf8ByteLength = function(str) {
     let bytes = 0;
     for (let i = 0; i < str.length; i++) {
-      const code = str.charCodeAt(i);
+      const code = nativeFnCall.call(nativeStrCharCodeAt, str, i);
       if (code < 0x80) bytes += 1;
       else if (code < 0x800) bytes += 2;
       else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
-        const next = str.charCodeAt(i + 1);
+        const next = nativeFnCall.call(nativeStrCharCodeAt, str, i + 1);
         if (next >= 0xdc00 && next <= 0xdfff) {
           bytes += 4;
           i++;
@@ -195,11 +211,55 @@ export const SANDBOX_SETUP_CLOSURE = `
     }
     return bytes;
   };
+  globalThis.__utf8_byte_length = utf8ByteLength;
+
+  const finalizeResult = function(value, maxSize) {
+    const rawStr = safeStringify(value, false);
+    if (rawStr === undefined) {
+      return { __isIsolateSuccess: true, data: undefined };
+    }
+    if (rawStr.length > maxSize || rawStr.length * 3 > maxSize) {
+      const byteSize = utf8ByteLength(rawStr);
+      if (byteSize > maxSize) {
+        const redactedStr = safeStringify(value, true) ?? rawStr;
+        const previewSlice = redactPreviewStr(strSlice(redactedStr, 0, 1000)) + "...";
+        return {
+          __isIsolateSuccess: true,
+          data: {
+            _truncated: true,
+            _originalSize: byteSize,
+            _maxSize: maxSize,
+            preview: previewSlice,
+          },
+        };
+      }
+    }
+    return { __isIsolateSuccess: true, data: nativeJsonParse(rawStr) };
+  };
+
+  const finalizeError = function(e) {
+    const rawErr = e && e.message ? nativeString(e.message) : nativeString(e);
+    const message = rawErr.length > 16384 ? strSlice(rawErr, 0, 16384) + "...[TRUNCATED]" : rawErr;
+    return { __isIsolateSuccess: false, message };
+  };
+
+  nativeDefineProperty(globalThis, "__sandbox_finalize", {
+    value: finalizeResult,
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  });
+  nativeDefineProperty(globalThis, "__sandbox_finalize_error", {
+    value: finalizeError,
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  });
 
   const reviveSandboxBuffers = function(obj) {
     if (obj === null || typeof obj !== "object") return obj;
-    if (Array.isArray(obj)) return obj.map(item => reviveSandboxBuffers(item));
-    if (obj.type === "Buffer" && Array.isArray(obj.data)) {
+    if (nativeArrayIsArray(obj)) return obj.map(item => reviveSandboxBuffers(item));
+    if (obj.type === "Buffer" && nativeArrayIsArray(obj.data)) {
       return globalThis.Buffer.from(obj.data);
     }
     const revived = {};
@@ -217,16 +277,16 @@ export const SANDBOX_SETUP_CLOSURE = `
   let isolateLogCount = 0;
 
   const truncateLogStr = (str, maxLen) =>
-    str.length > maxLen ? str.slice(0, maxLen) + "...[TRUNCATED]" : str;
+    str.length > maxLen ? strSlice(str, 0, maxLen) + "...[TRUNCATED]" : str;
 
   const stringifyArg = (a) => {
     try {
       if (typeof a === "object" && a !== null) {
-        return truncateLogStr(globalThis.__safe_stringify(a) ?? String(a), MAX_LOG_LINE_LENGTH);
+        return truncateLogStr(safeStringify(a, false) ?? nativeString(a), MAX_LOG_LINE_LENGTH);
       }
-      return truncateLogStr(String(a), MAX_LOG_LINE_LENGTH);
+      return truncateLogStr(nativeString(a), MAX_LOG_LINE_LENGTH);
     } catch {
-      return truncateLogStr(String(a), MAX_LOG_LINE_LENGTH);
+      return truncateLogStr(nativeString(a), MAX_LOG_LINE_LENGTH);
     }
   };
 
@@ -248,7 +308,7 @@ export const SANDBOX_SETUP_CLOSURE = `
       if (i > 0) msg += " ";
       msg += stringifyArg(args[i]);
       if (msg.length > MAX_LOG_LINE_LENGTH) {
-        msg = msg.slice(0, MAX_LOG_LINE_LENGTH) + "...[TRUNCATED]";
+        msg = strSlice(msg, 0, MAX_LOG_LINE_LENGTH) + "...[TRUNCATED]";
         break;
       }
     }
@@ -280,21 +340,30 @@ export const SANDBOX_SETUP_CLOSURE = `
           }
         });
       }
-      if (!Array.isArray(result)) {
+      if (!nativeArrayIsArray(result)) {
         return new NativeProxy(result, {
           get(target, prop) {
-            if (prop in target) return target[prop];
+            if (prop in target) {
+              const val = target[prop];
+              return typeof val === "function" ? val.bind(target) : val;
+            }
             const searchObj = (target.data && typeof target.data === "object") ? target.data : target;
-            if (typeof prop === "string" && prop in searchObj) return searchObj[prop];
+            if (prop === Symbol.iterator && nativeArrayIsArray(searchObj)) {
+              return function* () { yield* searchObj; };
+            }
+            if (typeof prop === "string" && prop in searchObj) {
+              const val = searchObj[prop];
+              return typeof val === "function" ? val.bind(searchObj) : val;
+            }
             if (prop === Symbol.iterator) {
-              const arrayKeys = Object.keys(searchObj).filter(k => Array.isArray(searchObj[k]));
+              const arrayKeys = nativeObjectKeys(searchObj).filter(k => nativeArrayIsArray(searchObj[k]));
               const targetKey = arrayKeys.find(k => ["rows", "columns", "tables", "results", "items", "entries", "keys"].includes(k)) || arrayKeys[0];
               if (targetKey !== undefined) {
                 return function* () { yield* searchObj[targetKey]; };
               }
             }
             if (typeof prop === "string" && ["map", "filter", "reduce", "forEach", "find", "some", "every", "flatMap", "slice", "length"].includes(prop)) {
-              const arrayKeys = Object.keys(searchObj).filter(k => Array.isArray(searchObj[k]));
+              const arrayKeys = nativeObjectKeys(searchObj).filter(k => nativeArrayIsArray(searchObj[k]));
               const targetKey = arrayKeys.find(k => ["rows", "columns", "tables", "results", "items", "entries", "keys"].includes(k)) || arrayKeys[0];
               if (targetKey !== undefined) {
                 const arr = searchObj[targetKey];
@@ -302,7 +371,7 @@ export const SANDBOX_SETUP_CLOSURE = `
                 const method = arr[prop];
                 if (typeof method === "function") return (...args) => method.apply(arr, args);
               }
-              const keys = Object.keys(searchObj).join(", ") || "none";
+              const keys = nativeObjectKeys(searchObj).join(", ") || "none";
               throw new TypeError("CodeMode Non-Array Proxy Error: Attempted to call Array method '" + prop + "' on an Object. Keys available: " + keys);
             }
             return undefined;

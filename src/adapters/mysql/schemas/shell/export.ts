@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 export const ShellExportTableInputSchemaBase = z
   .object({
@@ -33,10 +34,15 @@ export const ShellExportTableInputSchemaBase = z
 export const ShellExportTableInputSchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") return val;
-    const obj = val as { schema?: unknown; database?: unknown; table?: unknown; tableName?: unknown; name?: unknown; tbl?: unknown; table_name?: unknown; where?: unknown; filter?: unknown; outputPath?: unknown; outputUrl?: unknown; path?: unknown; file?: unknown; filepath?: unknown; url?: unknown };
-    const rawSchema = obj.schema ?? obj.database;
-    const rawTable = obj.table ?? obj.tableName ?? obj.name ?? obj.tbl ?? obj.table_name;
-    const finalWhere = obj.where ?? obj.filter;
+    const obj = toRecord(val);
+    const rawSchema = obj["schema"] ?? obj["database"];
+    const rawTable =
+      obj["table"] ??
+      obj["tableName"] ??
+      obj["name"] ??
+      obj["tbl"] ??
+      obj["table_name"];
+    const finalWhere = obj["where"] ?? obj["filter"];
     return {
       ...obj,
       schema:
@@ -48,7 +54,13 @@ export const ShellExportTableInputSchema = z.preprocess(
           ? String(rawTable)
           : rawTable,
       where: finalWhere,
-      outputPath: obj.outputPath ?? obj.outputUrl ?? obj.path ?? obj.file ?? obj.filepath ?? obj.url,
+      outputPath:
+        obj["outputPath"] ??
+        obj["outputUrl"] ??
+        obj["path"] ??
+        obj["file"] ??
+        obj["filepath"] ??
+        obj["url"],
     };
   },
   ShellExportTableInputSchemaBase

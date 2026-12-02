@@ -7,6 +7,7 @@
 import * as fs from "fs";
 import { findSuggestion, heuristicCategorize } from "../../../utils/error-suggestions.js";
 import { isRecord } from "../../../utils/type-guards.js";
+import { logger } from "../../../utils/logger.js";
 import { ResourceMetric } from "../models.js";
 import type { CacheMetric } from "../models.js";
 import type { JsonlState } from "../types.js";
@@ -90,8 +91,24 @@ function recordJsonlErrorStats(
   }
   const tKey = eType ?? "unknown";
   const cKey = eCat ?? "unknown";
-  stats.errorTypes[tKey] = (stats.errorTypes[tKey] ?? 0) + 1;
-  stats.errorCategories[cKey] = (stats.errorCategories[cKey] ?? 0) + 1;
+  const prevType = Object.hasOwn(stats.errorTypes, tKey)
+    ? stats.errorTypes[tKey]
+    : undefined;
+  Object.defineProperty(stats.errorTypes, tKey, {
+    value: (typeof prevType === "number" ? prevType : 0) + 1,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+  const prevCat = Object.hasOwn(stats.errorCategories, cKey)
+    ? stats.errorCategories[cKey]
+    : undefined;
+  Object.defineProperty(stats.errorCategories, cKey, {
+    value: (typeof prevCat === "number" ? prevCat : 0) + 1,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
 }
 
 function processJsonlEntry(
@@ -233,6 +250,21 @@ function applyJsonlResourceStats(
 /**
  * Populate live tool/category/resource stats from the JSONL fallback file when SQLite is empty.
  */
+function resolveAuditLogCliPath(): string | undefined {
+  for (let i = 0; i < process.argv.length; i++) {
+    const arg = process.argv[i];
+    if (arg === undefined) continue;
+    if (arg === "--") break;
+    if (arg === "--audit-log") {
+      return process.argv[i + 1];
+    }
+    if (arg.startsWith("--audit-log=")) {
+      return arg.slice("--audit-log=".length);
+    }
+  }
+  return undefined;
+}
+
 export function loadJsonlFallback(
   jsonlState: JsonlState,
   resources: Map<string, ResourceMetric>,
@@ -242,11 +274,8 @@ export function loadJsonlFallback(
   const liveRows: LiveMetricRow[] = [];
   const categoryRows: LiveCategoryRow[] = [];
   try {
-    const auditLogArgIndex = process.argv.indexOf("--audit-log");
-    const jsonlPath =
-      process.env["AUDIT_LOG_PATH"] ??
-      (auditLogArgIndex !== -1 ? process.argv[auditLogArgIndex + 1] : undefined);
-    if (jsonlPath === undefined || jsonlPath === "") {
+    const jsonlPath = process.env["AUDIT_LOG_PATH"] ?? resolveAuditLogCliPath();
+    if (jsonlPath === undefined || jsonlPath === "" || jsonlPath.trim().toLowerCase() === "stderr") {
       return { liveRows, categoryRows };
     }
 
@@ -268,8 +297,14 @@ export function loadJsonlFallback(
       }
     }
     applyJsonlResourceStats(jsonlState, resources, cache);
-  } catch {
-    // Ignore fallback errors
+  } catch (err: unknown) {
+    const code = isRecord(err) ? err["code"] : undefined;
+    if (code !== "ENOENT") {
+      logger.warn("Historical JSONL metrics fallback failed", {
+        module: "SERVER",
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
   return { liveRows, categoryRows };
 }

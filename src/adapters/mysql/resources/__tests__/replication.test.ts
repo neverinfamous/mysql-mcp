@@ -261,4 +261,22 @@ describe("Replication Resource", () => {
     expect(result.role).toBe("source");
     expect(result.connected_replicas).toHaveLength(1);
   });
+
+  it("should include warnings when non-syntax replication status queries fail", async () => {
+    mockAdapter.executeQuery
+      .mockRejectedValueOnce(new Error("Replica query denied"))
+      .mockRejectedValueOnce(new Error("Binary log denied"))
+      .mockRejectedValueOnce(new Error("GTID denied"))
+      .mockRejectedValueOnce(new Error("Replicas denied"));
+
+    const resource = createReplicationResource(
+      mockAdapter as unknown as MySQLAdapter,
+    );
+    const result = (await resource.handler(
+      "mysql://replication",
+      mockContext,
+    )) as { warnings?: string[] };
+
+    expect(result.warnings?.length).toBeGreaterThanOrEqual(4);
+  });
 });

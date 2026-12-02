@@ -78,9 +78,10 @@ export const ExecuteCodeOutputSchema = z
       .object({
         wallTimeMs: z
           .number()
+          .optional()
           .describe("Wall clock execution time in milliseconds"),
-        cpuTimeMs: z.number().describe("CPU time used in milliseconds"),
-        memoryUsedMb: z.number().describe("Memory used in megabytes"),
+        cpuTimeMs: z.number().optional().describe("CPU time used in milliseconds"),
+        memoryUsedMb: z.number().optional().describe("Memory used in megabytes"),
         tokenEstimate: z
           .number()
           .optional()

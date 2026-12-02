@@ -4,8 +4,6 @@
  * Type definitions for the sandboxed code execution environment.
  */
 
-import type { ToolGroup } from "../types/index.js";
-
 function parsePositiveIntEnv(
   raw: string | undefined,
   fallback: number,
@@ -92,35 +90,38 @@ export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
     100 * 1024,
   ),
   blockedPatterns: [
-    /\brequire\s*\(/,
+    /\brequire\s*(?:\?\.\s*)?\(/,
     /\bimport\s*\(/,
-    /\bprocess(?:\s*\.|\s*\[)/,
-    /\bglobal(?:\s*\.|\s*\[)/,
-    /\bglobalThis(?:\s*\.|\s*\[)/,
-    /\beval\s*\(/,
-    /\bFunction\s*\(/,
+    /\bprocess\s*(?:\?\s*)?(?:\.|\[)/,
+    /\bglobal\s*(?:\?\s*)?(?:\.|\[)/,
+    /\bglobalThis\s*(?:\?\s*)?(?:\.|\[)/,
+    /\beval\s*(?:\?\.\s*)?\(/,
+    /\bFunction\s*(?:\?\.\s*)?\(/,
     /\b__proto__\b/,
-    /\.\s*constructor\b/,
+    /(?:\?\s*)?\.\s*constructor\b/,
     /\bconstructor\s*\.\s*constructor/,
     /\[['"`]constructor['"`]\]/i,
     /\[.*(?:constructor|proto).*\]/i,
     /\bWebAssembly\b/,
     /\bSharedArrayBuffer\b/,
-    /\bReflect\s*(?:\.|\[)/i,
+    /\bReflect\s*(?:\?\s*)?(?:\.|\[)/i,
     /\bSymbol\b/i,
     /\bnew\s+Proxy\s*\(/i,
     /\bchild_process/,
-    /\bfs\./,
-    /\bnet\./,
-    /\bhttp\./,
-    /\bhttps\./,
-    /\bfetch\s*\(/,
+    /\bfs\s*(?:\?\s*)?\./,
+    /\bnet\s*(?:\?\s*)?\./,
+    /\bhttp\s*(?:\?\s*)?\./,
+    /\bhttps\s*(?:\?\s*)?\./,
+    /\bfetch\s*(?:\?\.\s*)?\(/,
     /\bWebSocket\b/,
-    /\bObject\.getPrototypeOf/,
-    /\bObject\.setPrototypeOf/,
+    /\bObject(?:\?\s*)?\.\s*getPrototypeOf/,
+    /\bObject(?:\?\s*)?\.\s*setPrototypeOf/,
     /\b__defineGetter__/,
-    /\bObject\.defineProperty/,
-    /\bObject\.defineProperties/,
+    /\bObject(?:\?\s*)?\.\s*defineProperty/,
+    /\bObject(?:\?\s*)?\.\s*defineProperties/,
+    /\bObject(?:\?\s*)?\[\s*['"`](?:getPrototypeOf|setPrototypeOf|defineProperty|defineProperties)['"`]\s*\]/,
+    /\{[^}]*\b(?:getPrototypeOf|setPrototypeOf|defineProperty|defineProperties)\b[^}]*\}\s*=/,
+    /\bJSON\s*\.\s*(?:parse|stringify)\s*=/,
   ],
 };
 
@@ -136,25 +137,4 @@ export interface ExecutionRecord {
   codePreview: string;
   result: SandboxResult;
   readonly: boolean;
-}
-
-export interface GroupApi {
-  readonly groupName: ToolGroup;
-}
-
-export interface ExecuteCodeOptions {
-  code: string;
-  timeout?: number;
-  readonly?: boolean;
-}
-
-export interface ExecuteCodeResult {
-  success: boolean;
-  result?: unknown;
-  error?: string;
-  code?: string;
-  category?: string;
-  recoverable?: boolean;
-  logs?: string[];
-  metrics: ExecutionMetrics;
 }

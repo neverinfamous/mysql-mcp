@@ -4,13 +4,12 @@ import {
   readFile,
   readdir,
   mkdir,
-  stat,
   lstat,
   unlink,
   rename,
 } from "node:fs/promises";
 import { join, dirname, basename } from "node:path";
-import { gunzipSync, gzip as gzipCb } from "node:zlib";
+import { gzip as gzipCb } from "node:zlib";
 import { promisify } from "node:util";
 
 const gzipAsync = promisify(gzipCb);
@@ -33,53 +32,22 @@ import {
   captureTableData,
   captureSchemaDropSnapshot,
 } from "./capture.js";
-import { getNumber, getString, isRecord } from "../../utils/type-guards.js";
+import { decodeSnapshotBuffer, extractStringOrNested } from "./snapshot-io.js";
+import { logger } from "../../utils/logger.js";
 import {
   parseQualifiedTable,
   validateIdentifier,
   validateQualifiedIdentifier,
 } from "../../utils/validators.js";
 
-/** [BOUNDARY] Narrow untrusted snapshot JSON into SnapshotContent. */
-function toSnapshotContent(val: unknown): SnapshotContent {
-  const meta = isRecord(val) ? val["metadata"] : undefined;
-  if (!isRecord(val) || !isRecord(meta) || typeof val["ddl"] !== "string") {
-    throw new Error("Invalid snapshot content");
-  }
-  const rowCount = meta["rowCount"];
-  const totalSizeBytes = meta["totalSizeBytes"];
-  const reason = meta["dataSkippedReason"];
-  const filename = meta["filename"];
-  const dataSkipped = meta["dataSkipped"];
-  const metadata: SnapshotMetadata = {
-    timestamp: getString(meta, "timestamp"),
-    tool: getString(meta, "tool"),
-    target: getString(meta, "target"),
-    schema: getString(meta, "schema"),
-    type: meta["type"] === "ddl+data" ? "ddl+data" : "ddl",
-    requestId: getString(meta, "requestId"),
-    sizeBytes: getNumber(meta, "sizeBytes"),
-    ...(typeof filename === "string" ? { filename } : {}),
-    ...(typeof rowCount === "number" ? { rowCount } : {}),
-    ...(typeof totalSizeBytes === "number" ? { totalSizeBytes } : {}),
-    ...(typeof dataSkipped === "boolean" ? { dataSkipped } : {}),
-    ...(typeof reason === "string" ? { dataSkippedReason: reason } : {}),
-  };
-  return {
-    metadata,
-    ddl: val["ddl"],
-    ...(typeof val["data"] === "string" ? { data: val["data"] } : {}),
-  };
-}
-
 function pickStringArg(
   args: Record<string, unknown>,
   keys: string[],
 ): string | undefined {
   for (const key of keys) {
-    const val = args[key];
-    if (typeof val === "string" && val.trim() !== "") {
-      return val.trim();
+    const extracted = extractStringOrNested(args[key]);
+    if (extracted !== undefined) {
+      return extracted;
     }
   }
   return undefined;
@@ -309,14 +277,18 @@ export class BackupManager {
       const statEntries = await Promise.all(
         snapshotFiles.map(async (file) => {
           try {
-            return await stat(join(this.snapshotDir, file));
+            return await lstat(join(this.snapshotDir, file));
           } catch {
             return null;
           }
         }),
       );
+      let validCount = 0;
       for (const stats of statEntries) {
-        if (stats === null) continue;
+        if (stats === null || stats.isSymbolicLink() || !stats.isFile()) {
+          continue;
+        }
+        validCount++;
         totalSize += stats.size;
         if (!oldestMtime || stats.mtime < oldestMtime) {
           oldestMtime = stats.mtime;
@@ -324,7 +296,7 @@ export class BackupManager {
       }
 
       return {
-        count: snapshotFiles.length,
+        count: validCount,
         ...(oldestMtime && { oldestAge: oldestMtime.toISOString() }),
         totalSizeKB: Math.round(totalSize / 1024),
       };
@@ -459,13 +431,7 @@ export class BackupManager {
       return null;
     }
     const raw = await readFile(filePath);
-
-    if (raw[0] === 0x1f && raw[1] === 0x8b) {
-      const decompressed = gunzipSync(raw);
-      return toSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
-    }
-
-    return toSnapshotContent(JSON.parse(raw.toString("utf-8")));
+    return decodeSnapshotBuffer(raw);
   }
 
   private async ensureDirectory(): Promise<void> {
@@ -473,8 +439,13 @@ export class BackupManager {
     try {
       await mkdir(this.snapshotDir, { recursive: true });
       this.dirEnsured = true;
-    } catch {
-      this.dirEnsured = true;
+    } catch (err) {
+      logger.error("Failed to create backup snapshot directory", {
+        module: "SERVER",
+        snapshotDir: this.snapshotDir,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
     }
   }
 }

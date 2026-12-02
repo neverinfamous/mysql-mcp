@@ -396,7 +396,7 @@ describe("Handler Execution", () => {
 
   describe("mysql_stats_histogram", () => {
     it("should query histogram data", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_stats_histogram");
       if (!tool) throw new Error('Tool not found');;
@@ -407,12 +407,12 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toBeDefined();
     });
 
     it("should create histogram when update is true", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ TABLE_NAME: "orders" }]),
       );
 
@@ -427,7 +427,7 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      // calls[0] is table existence check (executeQuery), executeWriteQuery is called for ANALYZE TABLE
+      // calls[0] is table existence check (executeReadQuery), executeWriteQuery is called for ANALYZE TABLE
       const calls = mockAdapter.executeWriteQuery.mock.calls.map(
         (c) => c[0],
       );
@@ -435,7 +435,7 @@ describe("Handler Execution", () => {
     });
 
     it("should include warning when buckets exceed 1024", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ TABLE_NAME: "orders" }]),
       );
 
@@ -459,7 +459,7 @@ describe("Handler Execution", () => {
     });
 
     it("should return histogram metadata when exists", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             schemaName: "test",
@@ -990,7 +990,7 @@ describe("Stats Nonexistent Table Handling", () => {
   });
 
   it("mysql_stats_histogram returns success:false for nonexistent table", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(tableDoesNotExistError);
+    mockAdapter.executeReadQuery.mockRejectedValue(tableDoesNotExistError);
 
     const tool = tools.find((t) => t.name === "mysql_stats_histogram");
       if (!tool) throw new Error('Tool not found');;

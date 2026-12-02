@@ -35,14 +35,18 @@ function isPointGeometry(geom: unknown): boolean {
 
 function validateWktLonLat(geom: unknown): string | null {
   if (typeof geom !== "string") return null;
-  const matches = geom.match(/[-\d.]+\s+[-\d.]+/g);
+  const matches = geom.match(/[-+]?\d*\.?\d+\s+[-+]?\d*\.?\d+/g);
   if (!matches) return null;
   for (const match of matches) {
     const [lonStr, latStr] = match.split(/\s+/);
     const lon = Number(lonStr);
     const lat = Number(latStr);
-    if (lon < -180 || lon > 180) return "longitude must be between -180 and 180";
-    if (lat < -90 || lat > 90) return "latitude must be between -90 and 90";
+    if (!Number.isFinite(lon) || lon < -180 || lon > 180) {
+      return "longitude must be between -180 and 180";
+    }
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      return "latitude must be between -90 and 90";
+    }
   }
   return null;
 }

@@ -11,63 +11,74 @@ export interface SnapshotTargetSpec {
   schemaKeys?: string[];
 }
 
+const TABLE_TARGET_KEYS = ["table", "tableName", "name", "tbl", "table_name"];
+const SCHEMA_TARGET_KEYS = [
+  "database",
+  "schema",
+  "databaseName",
+  "schemaName",
+  "dbName",
+  "schema_name",
+  "database_name",
+];
+
 export const SNAPSHOT_TOOL_ARGS: Record<string, SnapshotTargetSpec> = {
   // Core group — destructive
   mysql_drop_table: {
     targetKey: "table",
-    targetKeys: ["table", "tableName"],
+    targetKeys: TABLE_TARGET_KEYS,
     schemaKey: "database",
-    schemaKeys: ["database", "schema", "databaseName", "schemaName"],
+    schemaKeys: SCHEMA_TARGET_KEYS,
   },
 
   // Admin group
   mysql_optimize_table: {
     targetKey: "table",
-    targetKeys: ["table", "tableName"],
+    targetKeys: [...TABLE_TARGET_KEYS, "tables"],
     schemaKey: "database",
-    schemaKeys: ["database", "schema", "databaseName", "schemaName"],
+    schemaKeys: SCHEMA_TARGET_KEYS,
   },
   mysql_repair_table: {
     targetKey: "table",
-    targetKeys: ["table", "tableName"],
+    targetKeys: [...TABLE_TARGET_KEYS, "tables"],
     schemaKey: "database",
-    schemaKeys: ["database", "schema", "databaseName", "schemaName"],
+    schemaKeys: SCHEMA_TARGET_KEYS,
   },
 
   // Backup group — import overwrites
   mysql_import_data: {
     targetKey: "table",
-    targetKeys: ["table", "tableName"],
+    targetKeys: TABLE_TARGET_KEYS,
     schemaKey: "database",
-    schemaKeys: ["database", "schema", "databaseName", "schemaName"],
+    schemaKeys: SCHEMA_TARGET_KEYS,
   },
 
   // Schema group — destructive
   mysql_drop_schema: {
     targetKey: "schema",
-    targetKeys: ["schema", "database", "schemaName", "databaseName"],
+    targetKeys: ["schema", "database", "schemaName", "databaseName", "dbName", "schema_name", "database_name", "name"],
   },
   mysql_drop_view: {
     targetKey: "view",
-    targetKeys: ["view", "viewName", "table"],
+    targetKeys: ["view", "viewName", "name", "table", "tableName"],
     schemaKey: "schema",
-    schemaKeys: ["schema", "database", "schemaName", "databaseName"],
+    schemaKeys: SCHEMA_TARGET_KEYS,
   },
 
   // Partitioning group
   mysql_drop_partition: {
     targetKey: "table",
-    targetKeys: ["table", "tableName"],
+    targetKeys: TABLE_TARGET_KEYS,
     schemaKey: "database",
-    schemaKeys: ["database", "schema", "databaseName", "schemaName"],
+    schemaKeys: SCHEMA_TARGET_KEYS,
   },
 
   // Docstore group
   mysql_doc_drop_collection: {
     targetKey: "collection",
-    targetKeys: ["collection", "collectionName", "table"],
+    targetKeys: ["collection", "collectionName", "name", ...TABLE_TARGET_KEYS],
     schemaKey: "database",
-    schemaKeys: ["database", "schema", "databaseName", "schemaName"],
+    schemaKeys: SCHEMA_TARGET_KEYS,
   },
 };
 

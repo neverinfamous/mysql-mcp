@@ -95,6 +95,10 @@ describe("Admin Schemas", () => {
     it("should handle limit", () => {
       expect(ShowProcesslistSchema.parse({ limit: "50" })).toMatchObject({ full: false, limit: 50 });
     });
+    it("should reject non-boolean full strings and non-safe integer limits", () => {
+      expect(() => ShowProcesslistSchema.parse({ full: "not-a-bool" })).toThrow();
+      expect(() => ShowProcesslistSchema.parse({ limit: "9007199254740993" })).toThrow();
+    });
   });
 
   describe("ShowStatusSchema", () => {

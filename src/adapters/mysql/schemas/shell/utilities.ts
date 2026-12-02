@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 export const ShellCheckUpgradeInputSchemaBase = z
   .object({
@@ -24,13 +25,12 @@ export const ShellCheckUpgradeInputSchemaBase = z
 export const ShellCheckUpgradeInputSchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") return val;
-    const obj = val as { targetVersion?: unknown };
+    const obj = toRecord(val);
+    const tv = obj["targetVersion"];
     return {
       ...obj,
       targetVersion:
-        typeof obj.targetVersion === "string" || typeof obj.targetVersion === "number"
-          ? String(obj.targetVersion)
-          : obj.targetVersion,
+        typeof tv === "string" || typeof tv === "number" ? String(tv) : tv,
     };
   },
   ShellCheckUpgradeInputSchemaBase

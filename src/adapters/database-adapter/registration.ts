@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
+import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { logger } from "../../utils/logger.js";
 import type {
@@ -8,6 +9,9 @@ import type {
 } from "../../types/index.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
 import { metrics } from "../../observability/metrics/index.js";
+import { getAuthContext } from "../../auth/auth-context.js";
+import { hasScope, SCOPES } from "../../auth/scopes.js";
+import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
 import {
   buildToolOptions,
   checkRuntimeScope,
@@ -135,6 +139,43 @@ export function registerResource(
     resource.uri,
     resourceMeta,
     async (uri: string | URL, _extra?: unknown) => {
+      const authCtx = getAuthContext();
+      if (authCtx !== undefined) {
+        const uriStr = uri.toString();
+        if (uriStr === "mysql://audit" && !hasScope(authCtx.scopes, SCOPES.ADMIN)) {
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidRequest,
+            "Forbidden: mysql://audit requires admin scope",
+          );
+        }
+        if (!hasScope(authCtx.scopes, SCOPES.READ)) {
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidRequest,
+            "Forbidden: Reading MCP resources requires read scope",
+          );
+        }
+        if (
+          uriStr === "mysql://schema" ||
+          uriStr === "mysql://tables" ||
+          uriStr === "mysql://indexes" ||
+          uriStr === "mysql://events" ||
+          uriStr === "mysql://spatial" ||
+          uriStr === "mysql://docstore"
+        ) {
+          const authResult = authorizeToolCallScope(
+            authCtx.scopes,
+            "mysql_list_tables",
+            {},
+            adapter.getDefaultDatabase(),
+          );
+          if (!authResult.allowed) {
+            throw new ProtocolError(
+              ProtocolErrorCode.InvalidRequest,
+              authResult.reason ?? "Forbidden: Insufficient database scope for resource",
+            );
+          }
+        }
+      }
       metrics.recordResourceRead(uri.toString());
       const context = adapter.createContext();
       const result = await resource.handler(uri.toString(), context);

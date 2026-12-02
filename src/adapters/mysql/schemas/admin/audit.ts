@@ -12,8 +12,19 @@ function serializePrimitiveOrJson(val: unknown): string {
   return JSON.stringify(val);
 }
 
-function parseBoolInput(raw: unknown): boolean {
-  return raw === "true" || raw === true || raw === 1 || raw === "1";
+function parseStrictBoolInput(raw: unknown): unknown {
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "number") {
+    if (raw === 1) return true;
+    if (raw === 0) return false;
+    return raw;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim().toLowerCase();
+    if (trimmed === "true" || trimmed === "1") return true;
+    if (trimmed === "false" || trimmed === "0") return false;
+  }
+  return raw;
 }
 
 function isValidBackupExt(filename: string): boolean {
@@ -68,20 +79,16 @@ export const ServerConfigSchema = z
       if (settingVal === undefined) {
         settingVal =
           keyVal ??
-          (typeof configVal === "object" &&
-          configVal !== null &&
-          "setting" in configVal
-            ? (configVal as { setting?: unknown }).setting
+          (typeof configVal === "object" && configVal !== null
+            ? toRecord(configVal)["setting"]
             : undefined);
       }
 
       if (valueVal === undefined) {
         valueVal =
           valVal ??
-          (typeof configVal === "object" &&
-          configVal !== null &&
-          "value" in configVal
-            ? (configVal as { value?: unknown }).value
+          (typeof configVal === "object" && configVal !== null
+            ? toRecord(configVal)["value"]
             : undefined);
       }
 
@@ -189,30 +196,43 @@ export const AuditSearchSchema = z.preprocess((obj: unknown) => {
       result[field] = String(v);
     }
   }
-  if (typeof result["limit"] === "string" || typeof result["limit"] === "number") {
-    const num = Number(result["limit"]);
-    if (Number.isNaN(num) || num < 1) delete result["limit"];
-    else result["limit"] = Math.min(100, Math.floor(num));
+  if (typeof result["limit"] === "string") {
+    const trimmed = result["limit"].trim();
+    if (/^\d+$/.test(trimmed)) {
+      const num = Number(trimmed);
+      if (Number.isSafeInteger(num) && num >= 1) {
+        result["limit"] = Math.min(100, num);
+      }
+    }
+  } else if (
+    typeof result["limit"] === "number" &&
+    Number.isInteger(result["limit"]) &&
+    result["limit"] >= 1
+  ) {
+    result["limit"] = Math.min(100, result["limit"]);
   }
-  if (typeof result["offset"] === "string" || typeof result["offset"] === "number") {
-    const num = Number(result["offset"]);
-    if (Number.isNaN(num) || num < 0) delete result["offset"];
-    else result["offset"] = Math.floor(num);
+  if (typeof result["offset"] === "string") {
+    const trimmed = result["offset"].trim();
+    if (/^\d+$/.test(trimmed)) {
+      const num = Number(trimmed);
+      if (Number.isSafeInteger(num) && num >= 0) {
+        result["offset"] = num;
+      }
+    }
   }
   if (typeof result["success"] === "string") {
     const s = result["success"].toLowerCase().trim();
     if (["true", "1", "yes", "y"].includes(s)) result["success"] = true;
     else if (["false", "0", "no", "n"].includes(s)) result["success"] = false;
-    else delete result["success"];
   } else if (typeof result["success"] === "number") {
-    result["success"] = result["success"] > 0;
+    if (result["success"] === 1) result["success"] = true;
+    else if (result["success"] === 0) result["success"] = false;
   }
   for (const field of ["fromTimestamp", "toTimestamp"]) {
     const raw = result[field];
     if (typeof raw === "string" || typeof raw === "number") {
       const d = new Date(raw);
       if (!Number.isNaN(d.getTime())) result[field] = d.toISOString();
-      else if (typeof raw === "number") Reflect.deleteProperty(result, field);
     }
   }
   return result;
@@ -358,9 +378,9 @@ export const AuditRestoreBackupSchema = z
         ...data,
         filename,
         ...(rawIncludeData !== undefined && {
-          includeData: parseBoolInput(rawIncludeData),
+          includeData: parseStrictBoolInput(rawIncludeData),
         }),
-        ...(rawDryRun !== undefined && { dryRun: parseBoolInput(rawDryRun) }),
+        ...(rawDryRun !== undefined && { dryRun: parseStrictBoolInput(rawDryRun) }),
       };
     },
     z.object({

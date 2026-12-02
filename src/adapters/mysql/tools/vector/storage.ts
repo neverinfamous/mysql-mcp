@@ -4,7 +4,7 @@ import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-hel
 import { ValidationError } from "../../../../types/modules/errors.js";
 
 import { WRITE, READ_ONLY, DESTRUCTIVE } from "../../../../utils/annotations.js";
-import { escapeQualifiedTable } from "../../../../utils/validators.js";
+import { escapeIdentifier, escapeQualifiedTable } from "../../../../utils/validators.js";
 import {
   VectorStoreSchemaBase,
   VectorStoreSchema,
@@ -50,10 +50,12 @@ export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
 
         const vectorStr = formatVector(validated.vector);
 
+        const safeIdCol = escapeIdentifier(actualIdCol);
+        const safeCol = escapeIdentifier(column);
         const query = `
-          INSERT INTO ${escapeQualifiedTable(table)} (\`${actualIdCol}\`, \`${column}\`) 
+          INSERT INTO ${escapeQualifiedTable(table)} (\`${safeIdCol}\`, \`${safeCol}\`) 
           VALUES (?, STRING_TO_VECTOR('${vectorStr}'))
-          AS new_row ON DUPLICATE KEY UPDATE \`${column}\` = new_row.\`${column}\`
+          AS new_row ON DUPLICATE KEY UPDATE \`${safeCol}\` = new_row.\`${safeCol}\`
         `;
 
         const result = await adapter.executeQuery(query, [validated.id]);
@@ -110,10 +112,12 @@ export function createVectorBatchStoreTool(adapter: MySQLAdapter): ToolDefinitio
           flatValues.push(item.id);
         }
 
+        const safeIdCol = escapeIdentifier(actualIdCol);
+        const safeCol = escapeIdentifier(column);
         const query = `
-          INSERT INTO ${escapeQualifiedTable(table)} (\`${actualIdCol}\`, \`${column}\`) 
+          INSERT INTO ${escapeQualifiedTable(table)} (\`${safeIdCol}\`, \`${safeCol}\`) 
           VALUES ${placeholders.join(", ")}
-          AS new_row ON DUPLICATE KEY UPDATE \`${column}\` = new_row.\`${column}\`
+          AS new_row ON DUPLICATE KEY UPDATE \`${safeCol}\` = new_row.\`${safeCol}\`
         `;
 
         const result = await adapter.executeQuery(query, flatValues);
@@ -167,7 +171,8 @@ export function createVectorDeleteTool(adapter: MySQLAdapter): ToolDefinition {
         }
         const actualIdCol = idColInfo.name;
 
-        const query = `DELETE FROM ${escapeQualifiedTable(table)} WHERE \`${actualIdCol}\` = ?`;
+        const safeIdCol = escapeIdentifier(actualIdCol);
+        const query = `DELETE FROM ${escapeQualifiedTable(table)} WHERE \`${safeIdCol}\` = ?`;
         const result = await adapter.executeQuery(query, [validated.id]);
 
         if ((result.rowsAffected ?? 0) === 0) {
@@ -225,10 +230,12 @@ export function createVectorGetTool(adapter: MySQLAdapter): ToolDefinition {
         }
         const actualIdCol = idColInfo.name;
 
+        const safeIdCol = escapeIdentifier(actualIdCol);
+        const safeCol = escapeIdentifier(col);
         const query = `
-          SELECT \`${actualIdCol}\`, VECTOR_TO_STRING(\`${col}\`) as vector_str
+          SELECT \`${safeIdCol}\`, VECTOR_TO_STRING(\`${safeCol}\`) as vector_str
           FROM ${escapeQualifiedTable(table)}
-          WHERE \`${actualIdCol}\` = ?
+          WHERE \`${safeIdCol}\` = ?
         `;
         
         const result = await adapter.executeQuery(query, [validated.id]);

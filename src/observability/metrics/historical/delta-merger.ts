@@ -77,11 +77,26 @@ export function applyCategoryDeltas(
     const metric = tools.get(row.tool);
     if (!metric) continue;
     if (row.category !== undefined) {
-      metric.errorCategories[row.category] =
-        (metric.errorCategories[row.category] ?? 0) + row.cat_errors;
+      const prevCat = Object.hasOwn(metric.errorCategories, row.category)
+        ? metric.errorCategories[row.category]
+        : undefined;
+      Object.defineProperty(metric.errorCategories, row.category, {
+        value: (typeof prevCat === "number" ? prevCat : 0) + row.cat_errors,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
     if (row.type !== undefined) {
-      metric.errors[row.type] = (metric.errors[row.type] ?? 0) + row.cat_errors;
+      const prevErr = Object.hasOwn(metric.errors, row.type)
+        ? metric.errors[row.type]
+        : undefined;
+      Object.defineProperty(metric.errors, row.type, {
+        value: (typeof prevErr === "number" ? prevErr : 0) + row.cat_errors,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
   }
 }

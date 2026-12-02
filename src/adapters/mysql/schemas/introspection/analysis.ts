@@ -1,11 +1,16 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
+import { parseQualifiedTable } from "../../../../utils/validators.js";
 
 function parseStrictInt(val: unknown): unknown {
+  if (typeof val === "number") {
+    return Number.isSafeInteger(val) ? val : NaN;
+  }
   if (typeof val === "string") {
     const trimmed = val.trim();
     if (!/^-?\d+$/.test(trimmed)) return NaN;
-    return Number(trimmed);
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) ? parsed : NaN;
   }
   return val;
 }
@@ -105,8 +110,7 @@ export const SchemaSnapshotSchema = z
     message:
       "mysql_schema_snapshot does not support filtering by table. Please use mysql_describe_table instead to inspect a specific table.",
     path: ["table"],
-  })
-  .default({ compact: true, limit: 100 });
+  });
 
 /**
  * mysql_constraint_analysis input
@@ -170,10 +174,10 @@ export const ConstraintAnalysisSchema = z
       val.table.includes(".") &&
       !val.schema
     ) {
-      const parts = val.table.split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        val.schema = parts[0];
-        val.table = parts[1];
+      const parsed = parseQualifiedTable(val.table);
+      if (parsed.schema !== undefined) {
+        val.schema = parsed.schema;
+        val.table = parsed.table;
       }
     }
     return val;
@@ -219,7 +223,7 @@ export const MigrationRisksSchemaBase = z.object({
   schema: z
     .string()
     .optional()
-    .describe("Target schema context (default: public)"),
+    .describe("Target schema context (defaults to current database)"),
   database: z.string().optional().describe("Alias for schema"),
   db: z.string().optional().describe("Alias for schema"),
 });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { booleanCoerce } from "./base.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 
 export const ShellImportTableInputSchemaBase = z
   .object({
@@ -63,9 +64,14 @@ export const ShellImportTableInputSchemaBase = z
 export const ShellImportTableInputSchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") return val;
-    const obj = val as { schema?: unknown; database?: unknown; table?: unknown; tableName?: unknown; name?: unknown; tbl?: unknown; table_name?: unknown; inputPath?: unknown; inputUrl?: unknown; path?: unknown; file?: unknown; filepath?: unknown; url?: unknown };
-    const rawSchema = obj.schema ?? obj.database;
-    const rawTable = obj.table ?? obj.tableName ?? obj.name ?? obj.tbl ?? obj.table_name;
+    const obj = toRecord(val);
+    const rawSchema = obj["schema"] ?? obj["database"];
+    const rawTable =
+      obj["table"] ??
+      obj["tableName"] ??
+      obj["name"] ??
+      obj["tbl"] ??
+      obj["table_name"];
     return {
       ...obj,
       schema:
@@ -76,7 +82,13 @@ export const ShellImportTableInputSchema = z.preprocess(
         typeof rawTable === "number" || typeof rawTable === "boolean"
           ? String(rawTable)
           : rawTable,
-      inputPath: obj.inputPath ?? obj.inputUrl ?? obj.path ?? obj.file ?? obj.filepath ?? obj.url,
+      inputPath:
+        obj["inputPath"] ??
+        obj["inputUrl"] ??
+        obj["path"] ??
+        obj["file"] ??
+        obj["filepath"] ??
+        obj["url"],
     };
   },
   ShellImportTableInputSchemaBase
@@ -117,9 +129,17 @@ export const ShellImportJSONInputSchemaBase = z
 export const ShellImportJSONInputSchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") return val;
-    const obj = val as { schema?: unknown; database?: unknown; collection?: unknown; collectionName?: unknown; table?: unknown; tableName?: unknown; name?: unknown; coll?: unknown; tbl?: unknown; table_name?: unknown; inputPath?: unknown; inputUrl?: unknown; path?: unknown; file?: unknown; filepath?: unknown; url?: unknown };
-    const rawSchema = obj.schema ?? obj.database;
-    const rawCollection = obj.collection ?? obj.collectionName ?? obj.table ?? obj.tableName ?? obj.name ?? obj.coll ?? obj.tbl ?? obj.table_name;
+    const obj = toRecord(val);
+    const rawSchema = obj["schema"] ?? obj["database"];
+    const rawCollection =
+      obj["collection"] ??
+      obj["collectionName"] ??
+      obj["table"] ??
+      obj["tableName"] ??
+      obj["name"] ??
+      obj["coll"] ??
+      obj["tbl"] ??
+      obj["table_name"];
     return {
       ...obj,
       schema:
@@ -130,7 +150,13 @@ export const ShellImportJSONInputSchema = z.preprocess(
         typeof rawCollection === "number" || typeof rawCollection === "boolean"
           ? String(rawCollection)
           : rawCollection,
-      inputPath: obj.inputPath ?? obj.inputUrl ?? obj.path ?? obj.file ?? obj.filepath ?? obj.url,
+      inputPath:
+        obj["inputPath"] ??
+        obj["inputUrl"] ??
+        obj["path"] ??
+        obj["file"] ??
+        obj["filepath"] ??
+        obj["url"],
     };
   },
   ShellImportJSONInputSchemaBase

@@ -9,21 +9,58 @@ import type {
   OAuthConfig,
 } from "../../types/index.js";
 
+const DatabaseEntrySchema = z.object({
+  type: z.literal("mysql"),
+  host: z.string().optional(),
+  port: z.number().int().min(1).max(65535).optional(),
+  username: z.string().optional(),
+  password: z.string().optional(),
+  database: z.string().optional(),
+  connectionString: z.string().optional(),
+  pool: z.record(z.string(), z.unknown()).optional(),
+  options: z.record(z.string(), z.unknown()).optional(),
+}).loose();
+
+const OAuthConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  issuer: z.string().optional(),
+  audience: z.string().optional(),
+  jwksUri: z.string().optional(),
+  clockTolerance: z.number().nonnegative().optional(),
+}).loose();
+
+const AuditConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  logPath: z.string().trim().min(1).optional(),
+  redact: z.boolean().optional(),
+  auditReads: z.boolean().optional(),
+  maxSizeBytes: z.number().int().positive().optional(),
+  backup: z.object({
+    enabled: z.boolean().optional(),
+    includeData: z.boolean().optional(),
+    maxAgeDays: z.number().positive().optional(),
+    maxCount: z.number().int().positive().optional(),
+    maxDataSizeBytes: z.number().int().positive().optional(),
+  }).loose().optional(),
+}).loose().refine((val) => val.enabled !== true || (typeof val.logPath === "string" && val.logPath.length > 0), {
+  message: "auditConfig.logPath must be a non-empty string when auditConfig.enabled is true",
+});
+
 const ConfigFileSchema = z.object({
   name: z.string().optional(),
   version: z.string().optional(),
   transport: z.enum(["stdio", "http", "sse"]).optional(),
   port: z.number().optional(),
   host: z.string().optional(),
-  databases: z.array(z.record(z.string(), z.unknown())).optional(),
-  oauth: z.record(z.string(), z.unknown()).optional(),
+  databases: z.array(DatabaseEntrySchema).optional(),
+  oauth: OAuthConfigSchema.optional(),
   authToken: z.string().optional(),
   stateless: z.boolean().optional(),
   enableHSTS: z.boolean().optional(),
   trustProxy: z.boolean().optional(),
   metricsExport: z.union([z.literal("prometheus"), z.boolean()]).optional(),
   toolFilter: z.string().optional(),
-  auditConfig: z.record(z.string(), z.unknown()).optional(),
+  auditConfig: AuditConfigSchema.optional(),
   allowedIoRoots: z.array(z.string()).optional(),
 }).loose();
 
@@ -64,6 +101,6 @@ export async function loadConfigFile(configPath: string): Promise<LoadedConfig> 
       error: error instanceof Error ? error : new Error(String(error)),
       module: "CLI",
     });
-    process.exit(1);
+    throw error instanceof Error ? error : new Error(String(error));
   }
 }

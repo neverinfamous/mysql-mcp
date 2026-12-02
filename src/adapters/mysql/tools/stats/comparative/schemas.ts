@@ -128,21 +128,38 @@ export const HistogramSchema = z.preprocess(
     if (val === null || typeof val !== "object") return val;
     const obj = isRecord(val) ? val : {};
     let updateVal = obj["update"] ?? obj["force"] ?? obj["refresh"] ?? obj["create"];
-    if (updateVal === "true") updateVal = true;
-    if (updateVal === "false") updateVal = false;
+    if (typeof updateVal === "string") {
+      const normalized = updateVal.trim().toLowerCase();
+      if (normalized === "true" || normalized === "1") updateVal = true;
+      else if (normalized === "false" || normalized === "0") updateVal = false;
+    }
+
+    let bucketsVal =
+      obj["buckets"] ??
+      obj["bucket"] ??
+      obj["num_buckets"] ??
+      obj["bucket_count"] ??
+      obj["numBuckets"];
+    if (typeof bucketsVal === "string") {
+      const trimmed = bucketsVal.trim();
+      if (/^[1-9]\d*$/.test(trimmed)) {
+        const parsed = Number(trimmed);
+        if (Number.isSafeInteger(parsed)) bucketsVal = parsed;
+      }
+    }
 
     return {
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
       column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      buckets: obj["buckets"] ?? obj["bucket"] ?? obj["num_buckets"] ?? obj["bucket_count"] ?? obj["numBuckets"],
+      buckets: bucketsVal,
       update: updateVal,
     };
   },
   z.object({
     table: z.string().min(1, "table is required"),
     column: z.string().min(1, "column is required"),
-    buckets: z.coerce.number().int().min(1).default(16),
+    buckets: z.number().int().min(1).default(16),
     update: z.boolean().default(false),
   })
 );

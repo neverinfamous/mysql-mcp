@@ -56,7 +56,11 @@ export function loadEnvConfig(
   if (metricsExport) {
     if (metricsExport === "prometheus") config.metricsExport = "prometheus";
     else if (metricsExport === "false" || metricsExport === "0") config.metricsExport = false;
-    else if (metricsExport === "true" || metricsExport === "1") config.metricsExport = true;
+    if (metricsExport === "prometheus" || metricsExport === "true" || metricsExport === "1") {
+      config.metricsExport = "prometheus";
+    } else if (metricsExport !== undefined && metricsExport !== "false" && metricsExport !== "0" && metricsExport !== "") {
+      throw new Error(`Invalid MCP_METRICS_EXPORT value: ${metricsExport}`);
+    }
   }
 
   if (process.env["OAUTH_ENABLED"] === "true") {

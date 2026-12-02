@@ -122,6 +122,7 @@ export const JsonStatsOutputSchema = BaseOutputSchema.extend({
       key: z.string(),
       count: z.number()
     })).optional(),
+    warnings: z.array(z.string()).optional(),
   }).optional(),
 });
 

@@ -1,11 +1,16 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
+import { parseQualifiedTable } from "../../../../utils/validators.js";
 
 function parseStrictInt(val: unknown): unknown {
+  if (typeof val === "number") {
+    return Number.isSafeInteger(val) ? val : NaN;
+  }
   if (typeof val === "string") {
     const trimmed = val.trim();
     if (!/^-?\d+$/.test(trimmed)) return NaN;
-    return Number(trimmed);
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) ? parsed : NaN;
   }
   return val;
 }
@@ -82,10 +87,10 @@ export const DependencyGraphSchema = z
       val.table.includes(".") &&
       !val.schema
     ) {
-      const parts = val.table.split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        val.schema = parts[0];
-        val.table = parts[1];
+      const parsed = parseQualifiedTable(val.table);
+      if (parsed.schema !== undefined) {
+        val.schema = parsed.schema;
+        val.table = parsed.table;
       }
     }
     return val;
@@ -164,7 +169,7 @@ export const CascadeSimulatorSchemaBase = z.object({
     .describe("Table name to simulate deletion from (supports schema.table)"),
   tableName: z.string().optional().describe("Alias for table"),
   name: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
+  schema: z.string().optional().describe("Schema name (defaults to current database)"),
   database: z.string().optional().describe("Alias for schema"),
   db: z.string().optional().describe("Alias for schema"),
   operation: z
@@ -221,10 +226,10 @@ export const CascadeSimulatorSchema = z
       val.table.includes(".") &&
       !val.schema
     ) {
-      const parts = val.table.split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        val.schema = parts[0];
-        val.table = parts[1];
+      const parsed = parseQualifiedTable(val.table);
+      if (parsed.schema !== undefined) {
+        val.schema = parsed.schema;
+        val.table = parsed.table;
       }
     }
     if (val.action && !val.operation) val.operation = val.action;

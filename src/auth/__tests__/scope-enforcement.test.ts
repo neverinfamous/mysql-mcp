@@ -137,4 +137,66 @@ describe("authorizeToolCallScope", () => {
     );
     expect(res.allowed).toBe(true);
   });
+
+  it("blocks zero-whitespace backtick/paren delimiters and DDL index/rename targets across databases", () => {
+    const subq = authorizeToolCallScope(
+      ["read", "db:allowed_db"],
+      "mysql_read_query",
+      { query: "SELECT * FROM(SELECT * FROM secret_db.secrets)t" },
+      "allowed_db",
+    );
+    expect(subq.allowed).toBe(false);
+    expect(subq.requiredScope).toBe("table:secret_db:secrets");
+
+    const idx = authorizeToolCallScope(
+      ["write", "db:allowed_db"],
+      "mysql_write_query",
+      { ddlQuery: "CREATE INDEX idx_s ON`secret_db`.`secrets`(id)" },
+      "allowed_db",
+    );
+    expect(idx.allowed).toBe(false);
+
+    const ren = authorizeToolCallScope(
+      ["write", "db:allowed_db"],
+      "mysql_write_query",
+      { statements: ["RENAME TABLE allowed_db.pub TO secret_db.moved"] },
+      "allowed_db",
+    );
+    expect(ren.allowed).toBe(false);
+  });
+
+  it("enforces database scopes across object args, view/trigger bodies, and sensitive tables", () => {
+    const viewRes = authorizeToolCallScope(
+      ["write", "db:allowed_db"],
+      "mysql_create_view",
+      {
+        name: "allowed_db.v_leak",
+        definition: "SELECT * FROM secret_db.credentials",
+      },
+      "allowed_db",
+    );
+    expect(viewRes.allowed).toBe(false);
+    expect(viewRes.requiredScope).toBe("table:secret_db:credentials");
+
+    const trigRes = authorizeToolCallScope(
+      ["write", "db:allowed_db"],
+      "mysql_create_trigger",
+      {
+        name: "secret_db.tr_exfil",
+        table: "allowed_db.pub",
+        body: "BEGIN SELECT * FROM secret_db.audit; END",
+      },
+      "allowed_db",
+    );
+    expect(trigRes.allowed).toBe(false);
+
+    const sensRes = authorizeToolCallScope(
+      ["read", "db:allowed_db"],
+      "mysql_security_sensitive_tables",
+      { table: "`secret_db`" },
+      "allowed_db",
+    );
+    expect(sensRes.allowed).toBe(false);
+    expect(sensRes.requiredScope).toBe("db:secret_db");
+  });
 });

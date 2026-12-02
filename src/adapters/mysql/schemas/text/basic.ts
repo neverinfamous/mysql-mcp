@@ -1,6 +1,32 @@
 import { z } from "zod";
 import { defaultToEmpty } from "../preprocess-utils.js";
 
+function parseStrictBoolParam(v: unknown): unknown {
+  if (typeof v === "boolean") return v;
+  if (typeof v === "string") {
+    const trimmed = v.trim().toLowerCase();
+    if (trimmed === "true" || trimmed === "1") return true;
+    if (trimmed === "false" || trimmed === "0") return false;
+  }
+  return v;
+}
+
+function parseStrictPositiveIntParam(v: unknown): unknown {
+  if (typeof v === "number") return Number.isSafeInteger(v) ? v : NaN;
+  if (typeof v === "string") {
+    const trimmed = v.trim();
+    if (/^[1-9]\d*$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (Number.isSafeInteger(n)) return n;
+    }
+    return NaN;
+  }
+  return v;
+}
+
+const strictBoolDefaultFalse = z.preprocess(parseStrictBoolParam, z.boolean()).optional().default(false);
+const strictLimitOpt = z.preprocess(parseStrictPositiveIntParam, z.number().int().positive()).optional();
+
 // --- RegexpMatch ---
 export const RegexpMatchSchemaBase = z.object({
   table: z.string().optional().describe("Table name (Required)"),
@@ -52,8 +78,8 @@ export const RegexpMatchSchema = z
       regexp: z.coerce.string().optional(),
       where: z.string().optional(),
       filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().int().positive().optional(),
+      includeSourceColumn: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
     }),
   )
   .transform((data) => ({
@@ -127,8 +153,8 @@ export const LikeSearchSchema = z
       search: z.coerce.string().optional(),
       where: z.string().optional(),
       filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().int().positive().optional(),
+      includeSourceColumn: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
     }),
   )
   .transform((data) => ({
@@ -200,8 +226,8 @@ export const SoundexSchema = z
       pattern: z.coerce.string().optional(),
       where: z.string().optional(),
       filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().int().positive().optional(),
+      includeSourceColumn: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
     }),
   )
   .transform((data) => ({
@@ -275,8 +301,8 @@ export const SubstringSchema = z
       len: z.coerce.number().optional(),
       where: z.string().optional(),
       filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().int().positive().optional(),
+      includeSourceColumn: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
     }),
   )
   .transform((data) => ({
@@ -361,8 +387,8 @@ export const ConcatSchema = z
       as: z.string().optional(),
       where: z.string().optional(),
       filter: z.string().optional(),
-      includeSourceColumns: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().int().positive().optional(),
+      includeSourceColumns: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
     }),
   )
   .transform((data) => ({

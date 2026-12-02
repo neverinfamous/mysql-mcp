@@ -8,6 +8,7 @@ import type {
   RequestContext,
 } from "../../../../../types/index.js";
 import { ValidationError } from "../../../../../types/index.js";
+import { isRecord } from "../../../../../utils/type-guards.js";
 import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, parseQualifiedTable } from "../../../../../utils/validators.js";
 import { HistogramOutputSchema } from "../../../schemas/stats.js";
 import { WRITE } from "../../../../../utils/annotations.js";
@@ -30,15 +31,16 @@ async function updateColumnHistogram(
   if (updateResult.rows && updateResult.rows.length > 0) {
     const errorRow = updateResult.rows.find(
       (r: unknown) =>
-        typeof r === "object" &&
-        r !== null &&
-        "Msg_type" in r &&
-        String(r["Msg_type" as keyof typeof r]).toLowerCase() === "error",
+        isRecord(r) &&
+        typeof r["Msg_type"] === "string" &&
+        r["Msg_type"].toLowerCase() === "error",
     );
-    if (errorRow && "Msg_text" in errorRow) {
-      throw new ValidationError(
-        `Histogram update failed: ${String(errorRow["Msg_text" as keyof typeof errorRow])}`,
-      );
+    if (errorRow?.["Msg_text"] !== undefined) {
+      const msgText =
+        typeof errorRow["Msg_text"] === "string"
+          ? errorRow["Msg_text"]
+          : JSON.stringify(errorRow["Msg_text"]);
+      throw new ValidationError(`Histogram update failed: ${msgText}`);
     }
   }
   return warning;
@@ -53,7 +55,7 @@ async function handleHistogram(
     validateQualifiedIdentifier(table, "table");
     validateIdentifier(column, "column");
 
-    await adapter.executeQuery(
+    await adapter.executeReadQuery(
       `SELECT \`${column}\` FROM ${escapeQualifiedTable(table)} LIMIT 1`,
     );
 
@@ -80,7 +82,7 @@ async function handleHistogram(
     const queryParams = schema
       ? [parsedTableName, column, schema]
       : [parsedTableName, column];
-    const result = await adapter.executeQuery(histogramQuery, queryParams);
+    const result = await adapter.executeReadQuery(histogramQuery, queryParams);
 
     if (!result.rows || result.rows.length === 0) {
       if (update) {

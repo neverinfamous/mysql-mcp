@@ -5,18 +5,22 @@
  * circular structures/BigInts/Errors, and redacts credentials/tokens.
  */
 
-const SENSITIVE_KEY_SUBSTRING_RE =
-  /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key/i;
+const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
 
-const INLINE_KEY_VALUE_PATTERNS = [
-  /\bpassword[=:]\s*[^\s,;]{1,100}/gi,
-  /\bsecret[=:]\s*[^\s,;]{1,100}/gi,
-  /\btoken[=:]\s*[^\s,;]{1,100}/gi,
-  /\bauthorization:\s*bearer\s+\S{1,500}/gi,
-];
+const SENSITIVE_KEY_SUBSTRING_RE =
+  /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i;
+
+const JSON_QUOTED_SECRET_RE =
+  /"([a-zA-Z0-9_-]{1,64})"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/g;
+
+const KV_SECRET_RE =
+  /(^|[\s,{;(])([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret|token|api_?key|access_?key|private_?key|credential|dsn|connection_?string|passphrase))\s*([=:])\s*(?:"([^"\r\n]{0,300})"|'([^'\r\n]{0,300})'|([^\s,;'"\r\n]{1,300}))/gi;
+
+const AUTH_HEADER_SECRET_RE =
+  /\b(authorization)\s*:\s*(bearer|basic)\s+\S{1,500}/gi;
 
 const URL_CREDENTIALS_RE =
-  /(\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?):\/\/[^:\s/@]{1,64}:)[^@\s]{1,128}(@)/gi;
+  /(\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\/\/[^:\s/@"']{1,64}:)([^/\s"'@]{1,256})(@|\.\.\.$|$)/gi;
 
 const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 
@@ -31,7 +35,7 @@ const STRIP_CONTROL_RE = new RegExp(
 const MAX_REDACT_LENGTH = 10_000;
 
 /**
- * Redact inline credentials, bearer tokens, and URL passwords from a string.
+ * Redact inline credentials, bearer tokens, JSON-quoted secrets, and URL passwords from a string.
  */
 export function redactInlineSecrets(input: string): string {
   if (input.length > MAX_REDACT_LENGTH) {
@@ -41,22 +45,30 @@ export function redactInlineSecrets(input: string): string {
   }
 
   let result = input
-    .replace(URL_CREDENTIALS_RE, "$1[REDACTED]$2")
-    .replace(BEARER_TOKEN_RE, "$1 [REDACTED]");
+    .replace(URL_CREDENTIALS_RE, (full, prefix: string, cred: string, suffix: string) => {
+      if (suffix === "@") return `${prefix}[REDACTED]@`;
+      if (/^\d{1,5}$/.test(cred)) return full;
+      return `${prefix}[REDACTED]${suffix}`;
+    })
+    .replace(BEARER_TOKEN_RE, "$1 [REDACTED]")
+    .replace(AUTH_HEADER_SECRET_RE, "$1: $2 [REDACTED]");
 
-  for (const pattern of INLINE_KEY_VALUE_PATTERNS) {
-    result = result.replace(pattern, (match) => {
-      const colonIdx = match.indexOf(":");
-      const equalIdx = match.indexOf("=");
-      const sepIdx =
-        colonIdx >= 0 && equalIdx >= 0
-          ? Math.min(colonIdx, equalIdx)
-          : colonIdx >= 0
-            ? colonIdx
-            : equalIdx;
-      return sepIdx >= 0 ? match.slice(0, sepIdx + 1) + "[REDACTED]" : "[REDACTED]";
-    });
-  }
+  result = result.replace(JSON_QUOTED_SECRET_RE, (full, key: string) => {
+    if (SAFE_TOKEN_KEYS_RE.test(key) || !SENSITIVE_KEY_SUBSTRING_RE.test(key)) {
+      return full;
+    }
+    return `"${key}":"[REDACTED]"`;
+  });
+
+  result = result.replace(
+    KV_SECRET_RE,
+    (full, lead: string, key: string, sep: string) => {
+      if (SAFE_TOKEN_KEYS_RE.test(key)) {
+        return full;
+      }
+      return `${lead}${key}${sep}[REDACTED]`;
+    },
+  );
 
   return result;
 }
@@ -106,7 +118,7 @@ export function sanitizeLogValue(
     };
   }
   if (value instanceof Date) {
-    return value.toISOString();
+    return Number.isNaN(value.getTime()) ? "[Invalid Date]" : value.toISOString();
   }
   if (Buffer.isBuffer(value)) {
     return `[Buffer ${String(value.byteLength)} bytes]`;
@@ -121,24 +133,38 @@ export function sanitizeLogValue(
     return "[Circular]";
   }
   seen.add(value);
-
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeLogValue(item, seen, depth + 1));
-  }
-
-  const sanitized: Record<string, unknown> = {};
-  for (const [key, val] of Object.entries(value)) {
-    if (
-      SENSITIVE_KEY_SUBSTRING_RE.test(key) &&
-      val !== undefined &&
-      val !== null
-    ) {
-      sanitized[key] = "[REDACTED]";
-    } else {
-      sanitized[key] = sanitizeLogValue(val, seen, depth + 1);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => sanitizeLogValue(item, seen, depth + 1));
     }
+
+    const sanitized: Record<string, unknown> = {};
+    Object.setPrototypeOf(sanitized, null);
+    for (const [key, val] of Object.entries(value)) {
+      if (
+        SENSITIVE_KEY_SUBSTRING_RE.test(key) &&
+        val !== undefined &&
+        val !== null
+      ) {
+        Object.defineProperty(sanitized, key, {
+          value: "[REDACTED]",
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      } else {
+        Object.defineProperty(sanitized, key, {
+          value: sanitizeLogValue(val, seen, depth + 1),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+    }
+    return sanitized;
+  } finally {
+    seen.delete(value);
   }
-  return sanitized;
 }
 
 /**

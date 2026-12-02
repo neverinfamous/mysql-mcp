@@ -8,7 +8,7 @@ import { toRecord } from "../../../../utils/type-guards.js";
 function normalizeConditionItem(c: unknown): unknown {
   if (typeof c === "object" && c !== null && !Array.isArray(c)) {
     const obj = toRecord(c);
-    if ("column" in obj) return obj;
+    if (Object.hasOwn(obj, "column") && obj["column"] !== undefined) return obj;
     const keys = Object.keys(obj);
     if (keys.length > 0) {
       return keys.map((k) => ({ column: k, value: obj[k] }));

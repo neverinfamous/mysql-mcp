@@ -28,6 +28,18 @@ const SCHEMA_ALIAS_KEYS = [
 
 const VIEW_NAME_ALIAS_KEYS = ["name", "view", "viewName", "tableName"] as const;
 
+function parseStrictSafeInt(val: unknown): unknown {
+  if (typeof val === "number") return val;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (Number.isSafeInteger(n)) return n;
+    }
+  }
+  return val;
+}
+
 export const ListViewsSchemaBase = z.object({
   schema: z
     .string()
@@ -38,8 +50,8 @@ export const ListViewsSchemaBase = z.object({
   databaseName: z.string().optional().describe("Alias for schema"),
   schema_name: z.string().optional().describe("Alias for schema"),
   database_name: z.string().optional().describe("Alias for schema"),
-  limit: z.number().default(50).describe("Maximum number of results to return"),
-  offset: z.number().default(0).describe("Number of results to skip"),
+  limit: z.number().int().min(1).max(1000).default(50).describe("Maximum number of results to return"),
+  offset: z.number().int().min(0).default(0).describe("Number of results to skip"),
   pattern: z
     .string()
     .optional()
@@ -60,8 +72,8 @@ export const ListViewsSchema = z
         return {
           ...obj,
           schema: firstNonEmptyString(obj, SCHEMA_ALIAS_KEYS),
-          limit: obj["limit"] !== undefined ? Number(obj["limit"]) : undefined,
-          offset: obj["offset"] !== undefined ? Number(obj["offset"]) : undefined,
+          limit: obj["limit"] !== undefined ? parseStrictSafeInt(obj["limit"]) : undefined,
+          offset: obj["offset"] !== undefined ? parseStrictSafeInt(obj["offset"]) : undefined,
           pattern: obj["pattern"] ?? obj["filter"] ?? obj["search"],
           view: obj["view"] ?? obj["name"] ?? obj["viewName"] ?? obj["tableName"],
         };
@@ -70,8 +82,8 @@ export const ListViewsSchema = z
     },
     z.object({
       schema: z.string().optional(),
-      limit: z.number().int().min(0).default(50),
-      offset: z.number().int().min(0).default(0),
+      limit: z.number().int().min(1).max(1000).default(50),
+      offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
       pattern: z.string().optional(),
       view: z.unknown().optional(),
     }),

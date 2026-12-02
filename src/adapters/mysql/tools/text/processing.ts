@@ -28,6 +28,7 @@ import {
   TextQueryOutputSchema,
 } from "../../schemas/index.js";
 import {
+  escapeIdentifier,
   validateIdentifier,
   validateQualifiedIdentifier,
   validateWhereClause,
@@ -52,14 +53,14 @@ async function getSelectColumns(
     if (tableInfo?.columns && tableInfo.columns.length > 0) {
       const pkCols = tableInfo.columns
         .filter((c) => c.primaryKey)
-        .map((c) => `\`${c.name}\``);
+        .map((c) => `\`${escapeIdentifier(c.name)}\``);
       const idCol = tableInfo.columns.find((c) => c.name.toLowerCase() === "id");
       if (pkCols.length > 0) {
         selectCols.push(...pkCols);
       } else if (idCol) {
-        selectCols.push(`\`${idCol.name}\``);
+        selectCols.push(`\`${escapeIdentifier(idCol.name)}\``);
       } else if (targetColumns.length === 0 && (!expressions || expressions.length === 0) && tableInfo.columns[0]) {
-        selectCols.push(`\`${tableInfo.columns[0].name}\``);
+        selectCols.push(`\`${escapeIdentifier(tableInfo.columns[0].name)}\``);
       }
     } else if (targetColumns.length === 0 && (!expressions || expressions.length === 0)) {
       selectCols.push("`id`");
@@ -71,7 +72,7 @@ async function getSelectColumns(
   }
 
   for (const col of targetColumns) {
-    const quoted = `\`${col}\``;
+    const quoted = `\`${escapeIdentifier(col)}\``;
     if (!selectCols.includes(quoted)) {
       selectCols.push(quoted);
     }

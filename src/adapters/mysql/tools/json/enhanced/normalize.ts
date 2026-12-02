@@ -55,7 +55,7 @@ export function createJsonNormalizeTool(adapter: MySQLAdapter): ToolDefinition {
                 ) as jt
             `;
 
-        const keysResult = await adapter.executeQuery(keysQuery);
+        const keysResult = await adapter.executeReadQuery(keysQuery);
         const uniqueKeys = (keysResult.rows ?? []).map((r) => String(r["key_name"]));
 
         // Get type distribution for each key
@@ -70,7 +70,7 @@ export function createJsonNormalizeTool(adapter: MySQLAdapter): ToolDefinition {
                     FROM ${sampleSubquery} as sample
                     GROUP BY value_type
                 `;
-            const typeResult = await adapter.executeQuery(typeQuery, [jsonPath]);
+            const typeResult = await adapter.executeReadQuery(typeQuery, [jsonPath]);
             return {
               key,
               types: typeResult.rows ?? [],

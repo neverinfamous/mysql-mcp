@@ -14,6 +14,7 @@ import {
   EventStatusSchemaBase,
   EventStatusSchema,
   SchedulerStatusSchemaBase,
+  SchedulerStatusSchema,
   EventListOutputSchema,
   EventStatusOutputSchema,
   SchedulerStatusOutputSchema,
@@ -183,8 +184,9 @@ export function createSchedulerStatusTool(adapter: MySQLAdapter): ToolDefinition
     outputSchema: SchedulerStatusOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        SchedulerStatusSchema.parse(params ?? {});
         const statusResult = await adapter.executeQuery(
           "SHOW VARIABLES LIKE 'event_scheduler'",
         );

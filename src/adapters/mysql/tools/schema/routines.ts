@@ -61,18 +61,24 @@ const ListObjectsSchema = z.preprocess(
     table: z.unknown().optional(),
     limit: z.preprocess((val) => {
       if (typeof val === "string") {
-        const parsed = Number(val);
-        return isNaN(parsed) ? val : parsed;
+        const trimmed = val.trim();
+        if (/^[1-9]\d*$/.test(trimmed)) {
+          const parsed = Number(trimmed);
+          if (Number.isSafeInteger(parsed)) return parsed;
+        }
       }
       return val;
-    }, z.number().int().positive().default(50)),
+    }, z.number().int().positive().max(1000).default(50)),
     offset: z.preprocess((val) => {
       if (typeof val === "string") {
-        const parsed = Number(val);
-        return isNaN(parsed) ? val : parsed;
+        const trimmed = val.trim();
+        if (/^\d+$/.test(trimmed)) {
+          const parsed = Number(trimmed);
+          if (Number.isSafeInteger(parsed)) return parsed;
+        }
       }
       return val;
-    }, z.number().int().nonnegative().default(0)),
+    }, z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0)),
   })
 ).refine((data) => data.routine === undefined, {
   message: "🛠️ AUTONOMOUS HEALING: Do not pass 'name', 'procedure', or 'function' to list tools. To read data from a routine, use mysql_read_query. To list routines, you don't need to specify a routine name.",

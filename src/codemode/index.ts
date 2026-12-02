@@ -13,9 +13,6 @@ export type {
   SecurityConfig,
   ValidationResult,
   ExecutionRecord,
-  ExecuteCodeOptions,
-  ExecuteCodeResult,
-  GroupApi,
 } from "./types.js";
 
 export {

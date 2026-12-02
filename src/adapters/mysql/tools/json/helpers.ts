@@ -6,9 +6,10 @@
  */
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { ZodError } from "zod";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-helpers.js";
@@ -27,6 +28,7 @@ import {
   JsonUpdateOutputSchema,
 } from "../../schemas/index.js";
 import {
+  escapeIdentifier,
   validateQualifiedIdentifier,
   escapeQualifiedTable,
   validateIdentifier,
@@ -218,11 +220,25 @@ export function createJsonSearchTool(adapter: MySQLAdapter): ToolDefinition {
         const escapeSql = hasEscape ? (escapeChar === '' ? "''" : `'${escapeChar.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`) : 'NULL';
         
         // Use select columns or default to *
-        const selectCols = select ? select.split(",").map(c => {
-          const trimmed = c.trim();
-          if (trimmed === "*") return "*";
-          return trimmed.split(".").map(part => `\`${part.replace(/`/g, "``")}\``).join(".");
-        }).join(", ") : "*";
+        const selectCols = select
+          ? select
+              .split(",")
+              .map((c) => {
+                const trimmed = c.trim();
+                if (trimmed === "") {
+                  throw new ValidationError("select list cannot contain empty column entries");
+                }
+                if (trimmed === "*") return "*";
+                if (trimmed.endsWith(".*")) {
+                  const prefix = trimmed.slice(0, -2);
+                  validateIdentifier(prefix, "table");
+                  return `\`${escapeIdentifier(prefix)}\`.*`;
+                }
+                validateQualifiedIdentifier(trimmed, "column");
+                return escapeQualifiedTable(trimmed);
+              })
+              .join(", ")
+          : "*";
 
         if (path) {
           sql = `SELECT ${selectCols}, CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_SEARCH(\`${column}\`, ?, ?, ${escapeSql}, ?) ELSE NULL END as match_path FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${column}\`) = 1 AND JSON_SEARCH(\`${column}\`, ?, ?, ${escapeSql}, ?) IS NOT NULL${userWhere}${limitClause}`;

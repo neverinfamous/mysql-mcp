@@ -16,6 +16,7 @@ import {
 } from "../../../../types/index.js";
 import { BaseOutputSchema } from "../../schemas/output-schemas.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { parseQualifiedTable } from "../../../../utils/validators.js";
 
 const ListConstraintsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -96,13 +97,13 @@ async function executeListConstraints(
   try {
     const { table, schema, type } = ListConstraintsSchema.parse(params);
 
-    const parts = table.split(".");
+    const parsed = parseQualifiedTable(table);
     let schemaName: string | null = schema ?? null;
     let tableName = table;
 
-    if (parts.length === 2 && parts[0] && parts[1]) {
-      schemaName = parts[0];
-      tableName = parts[1];
+    if (parsed.schema !== undefined) {
+      schemaName = parsed.schema;
+      tableName = parsed.table;
     }
 
     if (schemaName !== null && schemaName !== "") {

@@ -139,14 +139,3 @@ export class ClientRegistrationError extends OAuthError {
 export function isOAuthError(error: unknown): error is OAuthError {
   return error instanceof OAuthError;
 }
-
-/**
- * Get WWW-Authenticate header for an OAuth error.
- * @deprecated Use error.wwwAuthenticate property directly instead.
- */
-export function getWWWAuthenticateHeader(
-  error: OAuthError,
-  _realm = "mysql-mcp",
-): string {
-  return error.wwwAuthenticate;
-}

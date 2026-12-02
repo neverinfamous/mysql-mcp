@@ -95,8 +95,9 @@ export const IndexRecommendationOutputSchema = BaseOutputSchema.extend({
     existingIndexes: z.array(z.record(z.string(), z.unknown())),
     findings: z.array(z.record(z.string(), z.unknown())),
     summary: z.record(z.string(), z.number()),
-    recommendations: z.array(z.record(z.string(), z.unknown()))
-  }).optional()
+    recommendations: z.array(z.record(z.string(), z.unknown())),
+    warnings: z.array(z.string()).optional(),
+  }).optional(),
 });
 
 // --- optimization.ts ---

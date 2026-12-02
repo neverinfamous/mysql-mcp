@@ -117,9 +117,7 @@ export class SchemaManager {
   }
 
   async getSchema(): Promise<SchemaInfo> {
-    const tables = await this.listTables();
-    const views = tables.filter((t) => t.type === "view");
-    const realTables = tables.filter((t) => t.type === "table");
+    const cachedTables = await this.listTables();
 
     // Performance optimization: fetch all indexes and columns in a single query instead of N+1
     const [indexes, allColumns] = await Promise.all([
@@ -127,10 +125,13 @@ export class SchemaManager {
       this.getAllColumns(),
     ]);
 
-    // Attach columns to tables and views
-    for (const table of tables) {
-      table.columns ??= allColumns.get(table.name) ?? [];
-    }
+    // Clone cached table objects before attaching columns so listTables() cache stays immutable
+    const enrichedTables = cachedTables.map((table) => ({
+      ...table,
+      columns: table.columns ?? allColumns.get(table.name) ?? [],
+    }));
+    const views = enrichedTables.filter((t) => t.type === "view");
+    const realTables = enrichedTables.filter((t) => t.type === "table");
 
     return {
       tables: realTables,
@@ -260,14 +261,18 @@ export class SchemaManager {
   }
 
   async listTables(databaseName?: string): Promise<TableInfo[]> {
-    const cacheKey = `tables:${databaseName ?? this.getDbNamespace()}`;
+    const normalizedDb =
+      databaseName !== undefined && databaseName !== ""
+        ? databaseName
+        : undefined;
+    const cacheKey = `tables:${normalizedDb ?? this.getDbNamespace()}`;
     const cached = this.getCached(cacheKey);
     if (isTableInfoArray(cached)) return cached;
 
-    const schemaClause = databaseName
+    const schemaClause = normalizedDb !== undefined
       ? "TABLE_SCHEMA = ?"
       : "TABLE_SCHEMA = DATABASE()";
-    const params = databaseName ? [databaseName] : [];
+    const params = normalizedDb !== undefined ? [normalizedDb] : [];
 
     const result = await this.executor.executeQuery(
       `

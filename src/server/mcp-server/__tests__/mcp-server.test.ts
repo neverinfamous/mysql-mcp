@@ -67,14 +67,6 @@ describe("McpServer", () => {
 
   it("should reject HTTP transport without allowedIoRoots", async () => {
     const server = new McpServer({ transport: "http", allowedIoRoots: [], port: 3333 });
-    
-    // We expect process.exit(1) to be called. We can mock it.
-    const mockExit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as Record<string, unknown>);
-    
-    await server.start();
-    
-    expect(mockExit).toHaveBeenCalledWith(1);
-    
-    mockExit.mockRestore();
+    await expect(server.start()).rejects.toThrow(/ALLOWED_IO_ROOTS/i);
   });
 });

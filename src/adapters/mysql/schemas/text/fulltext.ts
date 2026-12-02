@@ -109,10 +109,9 @@ export const FulltextSearchSchemaBase = z.object({
   sql: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for query"),
   search: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for query"),
   mode: z
-    .enum(["NATURAL", "BOOLEAN", "EXPANSION"])
+    .string()
     .optional()
-    .default("NATURAL")
-    .describe("Search mode"),
+    .describe("Search mode (NATURAL, BOOLEAN, EXPANSION)"),
   maxLength: z
     .unknown()
     .optional()

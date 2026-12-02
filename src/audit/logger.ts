@@ -147,16 +147,22 @@ export class AuditLogger {
   log(entry: AuditLogInput): void {
     if (this.closed || !this.config.enabled) return;
 
-    const cleanEntry = sanitizeAuditEntry(entry);
     try {
-      this.buffer.push(JSON.stringify(cleanEntry));
-    } catch {
-      this.buffer.push(
-        JSON.stringify({
-          ...cleanEntry,
-          args: { error: "Unserializable args" },
-        }),
-      );
+      const cleanEntry = sanitizeAuditEntry(entry);
+      try {
+        this.buffer.push(JSON.stringify(cleanEntry));
+      } catch {
+        this.buffer.push(
+          JSON.stringify({
+            ...cleanEntry,
+            args: { error: "Unserializable args" },
+          }),
+        );
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`[AUDIT] Entry sanitization failed: ${message}\n`);
+      return;
     }
 
     if (this.buffer.length >= BUFFER_HIGH_WATER) {
@@ -228,6 +234,8 @@ export class AuditLogger {
       const lines = this.buffer;
       this.buffer = [];
 
+const MAX_BUFFER_RETRY = 10_000;
+
       if (lines.length > 0) {
         try {
           if (this.stderrMode) {
@@ -243,8 +251,11 @@ export class AuditLogger {
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           process.stderr.write(`[AUDIT] Write failed: ${message}\n`);
-          this.buffer.unshift(...lines);
-          return;
+          const combined = [...lines, ...this.buffer];
+          this.buffer =
+            combined.length > MAX_BUFFER_RETRY
+              ? combined.slice(-MAX_BUFFER_RETRY)
+              : combined;
         }
       }
 
@@ -335,12 +346,8 @@ export class AuditLogger {
 
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
-    try {
-      await mkdir(dirname(this.config.logPath), { recursive: true });
-      this.dirEnsured = true;
-    } catch {
-      this.dirEnsured = true;
-    }
+    await mkdir(dirname(this.config.logPath), { recursive: true });
+    this.dirEnsured = true;
   }
 
   private async rotateIfNeeded(): Promise<void> {

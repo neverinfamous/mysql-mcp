@@ -66,11 +66,26 @@ function parseJsonCounts(
     const json: unknown = JSON.parse(raw);
     if (!isRecord(json)) return undefined;
     const parsed: Record<string, number> = {};
+    Object.setPrototypeOf(parsed, null);
     for (const [k, count] of Object.entries(json)) {
-      if (typeof count === "number") parsed[k] = count;
+      if (typeof count === "number") {
+        Object.defineProperty(parsed, k, {
+          value: count,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
     }
     for (const [k, count] of Object.entries(parsed)) {
-      target[k] = Math.max(target[k] ?? 0, count);
+      const existing = Object.hasOwn(target, k) ? target[k] : undefined;
+      const nextVal = Math.max(typeof existing === "number" ? existing : 0, count);
+      Object.defineProperty(target, k, {
+        value: nextVal,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
     }
     return parsed;
   } catch {

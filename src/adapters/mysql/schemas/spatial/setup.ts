@@ -75,14 +75,14 @@ export function isValidWKT(wkt: string): boolean {
 }
 
 export function hasValidWgs84WktCoords(wkt: string): boolean {
-  const matches = wkt.match(/[-\d.]+\s+[-\d.]+/g);
+  const matches = wkt.match(/[-+]?\d*\.?\d+\s+[-+]?\d*\.?\d+/g);
   if (!matches) return true;
   for (const match of matches) {
     const [lonStr, latStr] = match.split(/\s+/);
     const lon = Number(lonStr);
     const lat = Number(latStr);
-    if (lon < -180 || lon > 180) return false;
-    if (lat < -90 || lat > 90) return false;
+    if (!Number.isFinite(lon) || lon < -180 || lon > 180) return false;
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) return false;
   }
   return true;
 }

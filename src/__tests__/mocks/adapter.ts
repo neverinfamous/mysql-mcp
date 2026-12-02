@@ -1,5 +1,7 @@
 import { vi, type Mock } from "vitest";
 import { MySQLAdapter } from "../../adapters/mysql/mysql-adapter/index.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { Pool, PoolConnection } from "mysql2/promise";
 import type {
   QueryResult,
   TableInfo,
@@ -8,7 +10,13 @@ import type {
   HealthStatus,
   ColumnInfo,
   DatabaseConfig,
+  AdapterCapabilities,
+  ToolGroup,
+  ToolDefinition,
+  ResourceDefinition,
+  PromptDefinition,
 } from "../../types/index.js";
+import type { BackupManager } from "../../audit/backup-manager/index.js";
 
 export function createMockQueryResult(
   rows: Record<string, unknown>[] = [],
@@ -98,7 +106,7 @@ export class MockMySQLAdapter extends MySQLAdapter {
   override beginTransaction: Mock<(txId?: string) => Promise<string>> = vi.fn().mockResolvedValue("txn-123");
   override commitTransaction: Mock<(txId: string) => Promise<void>> = vi.fn().mockResolvedValue(undefined);
   override rollbackTransaction: Mock<(txId: string) => Promise<void>> = vi.fn().mockResolvedValue(undefined);
-  override getTransactionConnection: Mock<(txId: string) => any> = vi.fn().mockReturnValue(undefined);
+  override getTransactionConnection: Mock<(txId: string) => PoolConnection | undefined> = vi.fn().mockReturnValue(undefined);
 
   override getSchema: Mock<() => Promise<SchemaInfo>> = vi.fn().mockResolvedValue(createMockSchemaInfo());
   override listTables: Mock<(schema?: string) => Promise<TableInfo[]>> = vi.fn().mockResolvedValue([createMockTableInfo("users")]);
@@ -106,7 +114,7 @@ export class MockMySQLAdapter extends MySQLAdapter {
   override listSchemas: Mock<() => Promise<string[]>> = vi.fn().mockResolvedValue(["testdb", "information_schema"]);
   override getTableIndexes: Mock<(name: string) => Promise<IndexInfo[]>> = vi.fn().mockResolvedValue([createMockIndexInfo("users", "PRIMARY")]);
 
-  override getCapabilities: Mock<() => any> = vi.fn().mockReturnValue({
+  override getCapabilities: Mock<() => AdapterCapabilities> = vi.fn().mockReturnValue({
     json: true,
     fullTextSearch: true,
     vector: false,
@@ -118,26 +126,26 @@ export class MockMySQLAdapter extends MySQLAdapter {
     replication: true,
   });
   
-  override getSupportedToolGroups: Mock<() => any> = vi.fn().mockReturnValue([
+  override getSupportedToolGroups: Mock<() => ToolGroup[]> = vi.fn().mockReturnValue([
     "core", "transactions", "json", "text", "fulltext", "performance",
     "optimization", "admin", "monitoring", "backup"
   ]);
 
-  override getToolDefinitions: Mock<() => any[]> = vi.fn().mockReturnValue([]);
-  override getResourceDefinitions: Mock<() => any[]> = vi.fn().mockReturnValue([]);
-  override getPromptDefinitions: Mock<() => any[]> = vi.fn().mockReturnValue([]);
+  override getToolDefinitions: Mock<() => ToolDefinition[]> = vi.fn().mockReturnValue([]);
+  override getResourceDefinitions: Mock<() => ResourceDefinition[]> = vi.fn().mockReturnValue([]);
+  override getPromptDefinitions: Mock<() => PromptDefinition[]> = vi.fn().mockReturnValue([]);
 
-  override registerTools: Mock<(server: any, adapter: any) => void> = vi.fn();
-  override registerResources: Mock<(server: any) => void> = vi.fn();
-  override registerPrompts: Mock<(server: any) => void> = vi.fn();
+  override registerTools: Mock<(server: McpServer, enabledTools: Set<string>) => void> = vi.fn();
+  override registerResources: Mock<(server: McpServer) => void> = vi.fn();
+  override registerPrompts: Mock<(server: McpServer) => void> = vi.fn();
 
   override setAllowedIoRoots: Mock<(roots: string[] | undefined) => void> = vi.fn();
   override getAllowedIoRoots: Mock<() => string[]> = vi.fn().mockReturnValue(["/tmp", "C:\\temp", "/backup", "/o", "/in"]);
 
   override clearSchemaCache: Mock<() => void> = vi.fn();
-  override getBackupManager: Mock<() => any> = vi.fn().mockReturnValue(undefined);
+  override getBackupManager: Mock<() => BackupManager | undefined> = vi.fn().mockReturnValue(undefined);
 
-  override getPool: Mock<() => any> = vi.fn().mockImplementation(() => ({
+  override getPool: Mock<() => Pool | undefined> = vi.fn().mockImplementation(() => ({
     getConnection: vi.fn().mockResolvedValue({
       query: vi.fn().mockImplementation(async (...args: unknown[]) => {
         const sql = typeof args[0] === "string" ? args[0] : (args[0] && typeof args[0] === "object" && "sql" in args[0] ? String(Reflect.get(args[0], "sql")) : "");

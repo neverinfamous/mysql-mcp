@@ -258,5 +258,60 @@ describe("Code Mode Tool", () => {
       expect(result.success).toBe(true);
       expect(result.result).toBe(2);
     });
+
+    it("should include metrics.tokenEstimate on early validation error responses", async () => {
+      const tool = createExecuteCodeTool(mockAdapter);
+      const result = (await tool.handler(
+        { code: 'eval("bad")' },
+        { timestamp: new Date(), requestId: "test" },
+      )) as { success: boolean; code: string; metrics?: { tokenEstimate?: number } };
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("VALIDATION_ERROR");
+      expect(result.metrics?.tokenEstimate).toBeGreaterThan(0);
+    });
+
+    it("should rollback late-resolving transactionBegin calls after execution ends", async () => {
+      let resolveBegin!: (val: unknown) => void;
+      let markBeginStarted!: () => void;
+      const beginStarted = new Promise<void>((resolve) => {
+        markBeginStarted = resolve;
+      });
+      const deferredBegin = new Promise((resolve) => {
+        resolveBegin = resolve;
+      });
+      const txBeginTool = mockAdapter
+        .getToolDefinitions()
+        .find((t) => t.name === "mysql_transaction_begin");
+      const readQueryTool = mockAdapter
+        .getToolDefinitions()
+        .find((t) => t.name === "mysql_read_query");
+      if (txBeginTool) {
+        (txBeginTool.handler as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
+          markBeginStarted();
+          return deferredBegin;
+        });
+      }
+      if (readQueryTool) {
+        (readQueryTool.handler as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+          await beginStarted;
+          throw new Error("early exit");
+        });
+      }
+
+      const tool = createExecuteCodeTool(mockAdapter);
+      const result = (await tool.handler(
+        {
+          code: "void mysql.transactions.begin(); await mysql.core.readQuery('abort'); throw new Error('early exit')",
+        },
+        { timestamp: new Date(), requestId: "test" },
+      )) as { success: boolean };
+
+      expect(result.success).toBe(false);
+      resolveBegin({ success: true, data: { transactionId: "late-txn" } });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      expect(mockAdapter.rollbackTransaction).toHaveBeenCalledWith("late-txn");
+    });
   });
 });

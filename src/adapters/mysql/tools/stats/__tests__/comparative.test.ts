@@ -12,8 +12,10 @@ describe("Comparative Stats Tools", () => {
   let histogramTool: ToolDefinition;
 
   beforeEach(() => {
+    const readOrQuery = vi.fn();
     mockAdapter = {
-      executeQuery: vi.fn(),
+      executeQuery: readOrQuery,
+      executeReadQuery: readOrQuery,
       executeWriteQuery: vi.fn(),
     } as unknown as MySQLAdapter;
     correlationTool = createCorrelationTool(mockAdapter as MySQLAdapter);

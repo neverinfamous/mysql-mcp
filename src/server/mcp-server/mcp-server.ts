@@ -75,6 +75,7 @@ export class McpServer {
   private metricsHttpServer: http.Server | null = null;
   private skillCatalog: SkillCatalog | null = null;
   private skillsAttached = false;
+  private stdinCloseHandler: (() => void) | null = null;
 
   constructor(config: Partial<McpServerConfig> = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
@@ -129,9 +130,11 @@ export class McpServer {
       }
       registerAuditResource(this.server, this.auditLogger, this.backupManager);
 
-      if (this.config.auditConfig.logPath !== "stderr") {
+      if (this.config.auditConfig.logPath.trim().toLowerCase() !== "stderr") {
         const isExporter = this.config.metricsExport === "prometheus";
-        const dbPath = isExporter ? ":memory:" : this.config.auditConfig.logPath.replace(/\.jsonl$/, '') + '.sqlite';
+        const dbPath = isExporter
+          ? ":memory:"
+          : this.config.auditConfig.logPath.replace(/\.jsonl$/, "") + ".sqlite";
         const db = new SystemDb({ dbPath });
         this.systemDb = db;
         metrics.setSystemDb(db);
@@ -243,10 +246,10 @@ export class McpServer {
       (this.config.transport === "http" || this.config.transport === "sse") &&
       (!this.config.allowedIoRoots || this.config.allowedIoRoots.length === 0)
     ) {
-      logger.error(
-        "CRITICAL SECURITY ERROR: HTTP transport requires ALLOWED_IO_ROOTS to be configured.",
-      );
-      return process.exit(1);
+      const msg =
+        "CRITICAL SECURITY ERROR: HTTP transport requires ALLOWED_IO_ROOTS to be configured.";
+      logger.error(msg);
+      throw new ProtocolError(ProtocolErrorCode.InvalidRequest, msg);
     }
 
     if (!this.config.allowedIoRoots || this.config.allowedIoRoots.length === 0) {
@@ -319,14 +322,17 @@ export class McpServer {
 
     // If stdin closes, it means the client has disconnected.
     // We must shut down gracefully to ensure metrics and audit logs are flushed.
-    process.stdin.on("close", () => {
-      logger.info("Stdio transport closed, triggering graceful shutdown");
-      void this.stop().finally(() => {
-        if (process.env["NODE_ENV"] !== "test") {
-          process.exit(0);
-        }
-      });
-    });
+    if (this.stdinCloseHandler === null) {
+      this.stdinCloseHandler = () => {
+        logger.info("Stdio transport closed, triggering graceful shutdown");
+        void this.stop().finally(() => {
+          if (process.env["NODE_ENV"] !== "test") {
+            process.exit(0);
+          }
+        });
+      };
+      process.stdin.on("close", this.stdinCloseHandler);
+    }
 
     if (this.config.metricsExport === "prometheus") {
       this.metricsHttpServer = startStdioMetricsServer(this.config);
@@ -334,6 +340,11 @@ export class McpServer {
   }
 
   async stop(): Promise<void> {
+    if (this.stdinCloseHandler !== null) {
+      process.stdin.off("close", this.stdinCloseHandler);
+      this.stdinCloseHandler = null;
+    }
+
     const wasStarted = this.started;
     if (wasStarted) {
       logger.info("Stopping MCP server...");
@@ -370,12 +381,12 @@ export class McpServer {
       await this.auditLogger.close();
       this.auditLogger = null;
     }
+    if (this.systemDbInitPromise) {
+      await this.systemDbInitPromise;
+      this.systemDbInitPromise = null;
+    }
     metrics.close();
     if (this.systemDb) {
-      if (this.systemDbInitPromise) {
-        await this.systemDbInitPromise;
-        this.systemDbInitPromise = null;
-      }
       this.systemDb.close();
       this.systemDb = null;
     }

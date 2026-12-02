@@ -6,8 +6,6 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-export const LIKE_SAFE_RE = /^[a-zA-Z0-9_%\-. *]+$/;
-
 const NETWORK_ERROR_CODES = new Set([
   "ECONNREFUSED",
   "ETIMEDOUT",
@@ -37,12 +35,12 @@ export function getProxySQLConfig(): ProxySQLConfig {
 }
 
 function isNetworkConnectionError(err: unknown): boolean {
-  if (err === null || typeof err !== "object") return false;
-  const e = err as { code?: unknown; errno?: unknown; message?: unknown };
-  if (typeof e.code === "string" && NETWORK_ERROR_CODES.has(e.code)) {
+  if (!isRecord(err)) return false;
+  const code = err["code"];
+  if (typeof code === "string" && NETWORK_ERROR_CODES.has(code)) {
     return true;
   }
-  const msg = typeof e.message === "string" ? e.message : "";
+  const msg = typeof err["message"] === "string" ? err["message"] : "";
   return (
     msg.includes("ECONNREFUSED") ||
     msg.includes("ETIMEDOUT") ||

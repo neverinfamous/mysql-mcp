@@ -167,6 +167,26 @@ export class HttpTransport {
     }
   }
 
+  private async closeRedisClient(): Promise<void> {
+    if (this.redisClient === undefined) return;
+    const client = this.redisClient;
+    this.redisClient = undefined;
+    try {
+      if (client.isOpen) {
+        await client.quit();
+      } else {
+        client.destroy();
+      }
+    } catch (e) {
+      logger.error("Error gracefully closing Redis client", { error: e });
+      try {
+        client.destroy();
+      } catch (e2) {
+        logger.error("Error force disconnecting Redis client", { error: e2 });
+      }
+    }
+  }
+
   /**
    * Stop the HTTP server
    */
@@ -180,27 +200,7 @@ export class HttpTransport {
         this.rateLimitCleanupInterval = null;
       }
 
-      if (this.redisClient !== undefined) {
-        try {
-          if (this.redisClient.isOpen) {
-            await this.redisClient.quit();
-          } else {
-            this.redisClient.destroy();
-          }
-        } catch (e) {
-          logger.error("Error gracefully closing Redis client", { error: e });
-          try {
-            this.redisClient.destroy();
-          } catch (e2) {
-            logger.error("Error force disconnecting Redis client", {
-              error: e2,
-            });
-          }
-        } finally {
-          this.redisClient = undefined;
-        }
-      }
-
+      await this.closeRedisClient();
       await this.sessionManager.closeAll();
 
       await new Promise<void>((resolve) => {
@@ -303,10 +303,18 @@ export class HttpTransport {
       return;
     }
 
-    const url = new URL(
-      req.url ?? "/",
-      `http://${req.headers.host ?? "localhost"}`,
-    );
+    let url: URL;
+    try {
+      url = new URL(
+        req.url ?? "/",
+        `http://${req.headers.host ?? "localhost"}`,
+      );
+    } catch {
+      metrics.recordHttpError(400);
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Bad Request: Malformed URL" }));
+      return;
+    }
 
     if (url.pathname === "/.well-known/oauth-protected-resource") {
       handleProtectedResourceMetadata(res, this.config);

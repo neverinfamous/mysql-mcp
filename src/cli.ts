@@ -53,15 +53,29 @@ function canSkipMySQLConnection(toolFilter: string | undefined): boolean {
   return nonAutoInjectedCount > 0;
 }
 
+function redactSslFields(ssl: Record<string, unknown>): void {
+  for (const field of ["key", "passphrase", "cert", "ca"] as const) {
+    if (typeof ssl[field] === "string") ssl[field] = "***REDACTED***";
+  }
+}
+
 function redactDatabaseConfig(db: Record<string, unknown>): void {
   if (typeof db["password"] === "string") db["password"] = "***REDACTED***";
   if (typeof db["connectionString"] === "string") {
     db["connectionString"] = "***REDACTED***";
   }
   const ssl = db["ssl"];
-  if (!isRecord(ssl)) return;
-  for (const field of ["key", "passphrase", "cert", "ca"] as const) {
-    if (typeof ssl[field] === "string") ssl[field] = "***REDACTED***";
+  if (isRecord(ssl)) {
+    redactSslFields(ssl);
+  }
+  const options = db["options"];
+  if (isRecord(options)) {
+    if (typeof options["password"] === "string") options["password"] = "***REDACTED***";
+    if (isRecord(options["ssl"])) {
+      redactSslFields(options["ssl"]);
+    } else if (typeof options["ssl"] === "string") {
+      options["ssl"] = "***REDACTED***";
+    }
   }
 }
 

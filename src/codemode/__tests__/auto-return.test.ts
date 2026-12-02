@@ -53,4 +53,14 @@ describe("transformAutoReturn", () => {
       "const s = `a ${`b;c`} /* ; */ d`;\nreturn s",
     );
   });
+
+  it("should handle regex after rparen, postfix division, unicode line breaks, and keyword-prefixed identifiers", () => {
+    expect(transformAutoReturn('const a = 1; if (a) /foo;bar/.test("foo;bar")')).toBe(
+      'const a = 1; if (a) /foo;bar/.test("foo;bar")',
+    );
+    expect(transformAutoReturn("let x = 10;\nx++ / 2")).toBe("let x = 10;\n\nreturn x++ / 2");
+    expect(transformAutoReturn("const x = 1;\u2028x + 1")).toBe("const x = 1;\u2028\nreturn x + 1");
+    expect(transformAutoReturn("/* lead */ constValue")).toBe("return /* lead */ constValue");
+    expect(transformAutoReturn("returnValue")).toBe("return returnValue");
+  });
 });

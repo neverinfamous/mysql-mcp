@@ -268,11 +268,34 @@ export function createForceIndexTool(adapter: MySQLAdapter): ToolDefinition {
         const escapeRegExp = (str: string): string =>
           str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const escapedTable = escapeRegExp(table);
-        const regex = new RegExp(
-          `((?:FROM|JOIN|UPDATE|,)\\s+(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapedTable}\`?(?:\\s+(?:AS\\s+)?(?!WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
+        const targetPattern = new RegExp(
+          `((?:FROM|JOIN|UPDATE|,)\\s+(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapedTable}\`?(?:\\s+(?:AS\\s+)?(?!WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
           "ig",
         );
-        if (!regex.test(query)) {
+        const maskRe = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|--[^\r\n]*|\/\*[\s\S]*?\*\//g;
+        const segments: { start: number; end: number; code: boolean }[] = [];
+        let cursor = 0;
+        let m: RegExpExecArray | null;
+        while ((m = maskRe.exec(query)) !== null) {
+          if (m.index > cursor) segments.push({ start: cursor, end: m.index, code: true });
+          segments.push({ start: m.index, end: m.index + m[0].length, code: false });
+          cursor = m.index + m[0].length;
+        }
+        if (cursor < query.length) segments.push({ start: cursor, end: query.length, code: true });
+
+        const escapedIndexName = escapeIdentifier(indexName);
+        let matched = false;
+        const rewritten = segments
+          .map((seg) => {
+            const slice = query.slice(seg.start, seg.end);
+            if (!seg.code) return slice;
+            return slice.replace(targetPattern, (_, p1: string) => {
+              matched = true;
+              return `${p1} FORCE INDEX (\`${escapedIndexName}\`)`;
+            });
+          })
+          .join("");
+        if (!matched) {
           throw new ValidationError(
             `Table '${table}' not found in query FROM/JOIN/UPDATE clause`,
             undefined,
@@ -281,12 +304,6 @@ export function createForceIndexTool(adapter: MySQLAdapter): ToolDefinition {
             },
           );
         }
-
-        const escapedIndexName = escapeIdentifier(indexName);
-        const rewritten = query.replace(
-          regex,
-          (_, p1) => `${p1} FORCE INDEX (\`${escapedIndexName}\`)`,
-        );
         const response = {
           success: true,
           data: {

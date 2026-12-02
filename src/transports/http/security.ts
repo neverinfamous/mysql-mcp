@@ -293,7 +293,8 @@ export async function readBody(
       totalBytes += chunk.length;
       if (totalBytes > maxBodySize) {
         settled = true;
-        req.destroy();
+        req.pause();
+        req.unpipe();
         reject(new PayloadTooLargeError(maxBodySize));
         return;
       }

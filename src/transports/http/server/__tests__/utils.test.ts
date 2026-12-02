@@ -15,6 +15,8 @@ vi.mock("../../../../auth/scope-map.js", () => ({
 
 vi.mock("../../../../auth/scopes.js", () => ({
   hasScope: vi.fn(),
+  hasDatabaseScope: vi.fn(() => true),
+  hasTableScope: vi.fn(() => true),
   SCOPES: {
     READ: "read",
     WRITE: "write",
@@ -104,7 +106,7 @@ describe("HTTP Server Utils", () => {
       expect(hasScope).toHaveBeenCalledWith(["user"], "read");
     });
 
-    it("requires read scope for skill:// resource and directory reads but allows other URIs", () => {
+    it("requires read scope for resource reads and allows non-audit/skill reads when read scope is granted", () => {
       vi.mocked(hasScope).mockReturnValue(false);
       vi.mocked(formatOAuthError).mockReturnValue({
         status: 403,
@@ -114,10 +116,21 @@ describe("HTTP Server Utils", () => {
       expect(checkToolScope(skill, authContext, mockRes)).toBe(false);
       const skillDir = { method: "resources/directory/read", params: { uri: "skill://datadog/" } };
       expect(checkToolScope(skillDir, authContext, mockRes)).toBe(false);
-      const other = { method: "resources/read", params: { uri: "mysql://health" } };
-      expect(checkToolScope(other, authContext, mockRes)).toBe(true);
+      const health = { method: "resources/read", params: { uri: "mysql://health" } };
+      expect(checkToolScope(health, authContext, mockRes)).toBe(false);
       const otherDir = { method: "resources/directory/read", params: { uri: "mysql://health" } };
-      expect(checkToolScope(otherDir, authContext, mockRes)).toBe(true);
+      expect(checkToolScope(otherDir, authContext, mockRes)).toBe(false);
+
+      vi.mocked(hasScope).mockReturnValue(true);
+      expect(checkToolScope(health, authContext, mockRes)).toBe(true);
+
+      vi.mocked(hasScope).mockReturnValue(false);
+      const auditRead = { method: "resources/read", params: { uri: "mysql://audit" } };
+      expect(checkToolScope(auditRead, authContext, mockRes)).toBe(false);
+      expect(hasScope).toHaveBeenCalledWith(["user"], "admin");
+
+      vi.mocked(hasScope).mockReturnValue(true);
+      expect(checkToolScope(auditRead, authContext, mockRes)).toBe(true);
     });
 
     it("allows skills/* methods when read scope is granted", () => {

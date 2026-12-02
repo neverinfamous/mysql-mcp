@@ -216,10 +216,10 @@ describe("CLI Args", () => {
       expect(result.oauth?.clockTolerance).toBe(30);
     });
 
-    it("should exit error if value argument looks like a flag", async () => {
-      // Case: --mysql-user -flag — strict parseArgs throws ERR_PARSE_ARGS_UNKNOWN_OPTION
+    it("should reject error if value argument looks like a flag", async () => {
+      // Case: --mysql-user -flag — strict parseArgs throws ERR_PARSE_ARGS_UNKNOWN_OPTION / ambiguous arg
       await expect(parseArgs(["--mysql-user", "-flag"])).rejects.toThrow(
-        "process.exit(1)",
+        /ambiguous|ERR_PARSE_ARGS|Unknown option/i,
       );
     });
 
@@ -350,10 +350,10 @@ describe("CLI Args", () => {
       expect(result.config.host).toBe("yaml-host");
     });
 
-    it("should exit when configuration file fails to load", async () => {
+    it("should reject when configuration file fails to load", async () => {
       vi.mocked(fs.promises.readFile).mockRejectedValue(new Error("File not found"));
 
-      await expect(parseArgs(["--config", "config.json"])).rejects.toThrow("process.exit(1)");
+      await expect(parseArgs(["--config", "config.json"])).rejects.toThrow("File not found");
     });
 
     it("should prefer CLI over ENV over FILE", async () => {
@@ -413,9 +413,12 @@ describe("CLI Args", () => {
       expect(result.config.metricsExport).toBe("prometheus");
     });
 
-    it("should parse --metrics-export with arbitrary value as boolean true", async () => {
-      const result = await parseArgs(["--metrics-export", "json"]);
-      expect(result.config.metricsExport).toBe(true);
+    it("should reject invalid --metrics-export values and map true/false strictly", async () => {
+      await expect(parseArgs(["--metrics-export", "json"])).rejects.toThrow(
+        /Invalid --metrics-export value/,
+      );
+      expect((await parseArgs(["--metrics-export", "true"])).config.metricsExport).toBe("prometheus");
+      expect((await parseArgs(["--metrics-export", "false"])).config.metricsExport).toBe(false);
     });
 
     it("should parse -m short alias for --mysql", async () => {
@@ -522,8 +525,46 @@ describe("CLI Args", () => {
     });
 
     it("should reject blank numeric CLI flags instead of coercing to 0", async () => {
-      await expect(parseArgs(["--audit-log-max-size", ""])).rejects.toThrow("process.exit(1)");
-      await expect(parseArgs(["--pool-timeout", "   "])).rejects.toThrow("process.exit(1)");
+      await expect(parseArgs(["--audit-log-max-size", ""])).rejects.toThrow();
+      await expect(parseArgs(["--pool-timeout", "   "])).rejects.toThrow();
+    });
+
+    it("should ignore --help after -- or as a string option value", async () => {
+      const afterDash = await parseArgs(["--name", "srv", "--"]);
+      expect(afterDash.shouldExit).toBe(false);
+      await expect(parseArgs(["--", "--help"])).rejects.toThrow();
+      await expect(parseArgs(["--name", "--help"])).rejects.toThrow(/ambiguous/i);
+      const optVal = await parseArgs(["--name=--help"]);
+      expect(optVal.shouldExit).toBe(false);
+      expect(optVal.config.name).toBe("--help");
+    });
+
+    it("should accept case-insensitive RFC 5424 log levels", async () => {
+      const { logger } = await import("../../utils/logger.js");
+      const mockSetLevel = vi.spyOn(logger, "setLevel").mockImplementation(() => {});
+
+      await parseArgs(["--log-level", "CRITICAL"]);
+      expect(mockSetLevel).toHaveBeenCalledWith("critical");
+
+      await parseArgs(["--log-level", "Notice"]);
+      expect(mockSetLevel).toHaveBeenCalledWith("notice");
+      mockSetLevel.mockRestore();
+    });
+
+    it("should handle MCP_METRICS_EXPORT normalization and fail-closed validation", async () => {
+      vi.stubEnv("MCP_METRICS_EXPORT", "true");
+      const enabled = await parseArgs([]);
+      expect(enabled.config.metricsExport).toBe("prometheus");
+
+      vi.stubEnv("MCP_METRICS_EXPORT", "invalid-sink");
+      await expect(parseArgs([])).rejects.toThrow(/Invalid MCP_METRICS_EXPORT/);
+      vi.unstubAllEnvs();
+    });
+
+    it("should reject blank --config, --audit-log, and --allowed-io-roots values", async () => {
+      await expect(parseArgs(["--config", "   "])).rejects.toThrow();
+      await expect(parseArgs(["--audit-log", "   "])).rejects.toThrow();
+      await expect(parseArgs(["--allowed-io-roots", "   "])).rejects.toThrow();
     });
   });
 });

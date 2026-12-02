@@ -53,6 +53,80 @@ function writeForbiddenResponse(
   );
 }
 
+const DB_SCOPED_RESOURCE_URIS = new Set([
+  "mysql://schema",
+  "mysql://tables",
+  "mysql://indexes",
+  "mysql://events",
+  "mysql://spatial",
+  "mysql://docstore",
+]);
+
+function checkResourceReadScope(
+  msg: JsonRpcMessageLike,
+  authContext: AuthenticatedContext,
+  res: ServerResponse,
+  defaultDatabase?: string,
+): boolean {
+  const uri = typeof msg.params?.uri === "string" ? msg.params.uri : "";
+  if (uri === "mysql://audit") {
+    if (!hasScope(authContext.scopes, SCOPES.ADMIN)) {
+      const error = new InsufficientScopeError(
+        [SCOPES.ADMIN],
+        "Audit resource requires admin scope",
+      );
+      writeForbiddenResponse(res, error);
+      return false;
+    }
+    return true;
+  }
+
+  if (!hasScope(authContext.scopes, SCOPES.READ)) {
+    const reason = uri.toLowerCase().startsWith("skill://")
+      ? "Bundled skills require read scope"
+      : "Reading MCP resources requires read scope";
+    writeForbiddenResponse(res, new InsufficientScopeError([SCOPES.READ], reason));
+    return false;
+  }
+
+  if (uri.startsWith("mysql://table/")) {
+    let tableName = uri.slice("mysql://table/".length);
+    try {
+      tableName = decodeURIComponent(tableName);
+    } catch {
+      // Keep raw segment if malformed percent-encoding
+    }
+    const result = authorizeToolCallScope(
+      authContext.scopes,
+      "mysql_describe_table",
+      { table: tableName },
+      defaultDatabase,
+    );
+    if (!result.allowed) {
+      writeForbiddenResponse(
+        res,
+        new InsufficientScopeError([result.requiredScope], result.reason),
+      );
+      return false;
+    }
+  } else if (DB_SCOPED_RESOURCE_URIS.has(uri)) {
+    const result = authorizeToolCallScope(
+      authContext.scopes,
+      "mysql_list_tables",
+      {},
+      defaultDatabase,
+    );
+    if (!result.allowed) {
+      writeForbiddenResponse(
+        res,
+        new InsufficientScopeError([result.requiredScope], result.reason),
+      );
+      return false;
+    }
+  }
+  return true;
+}
+
 function checkSingleRpcMessage(
   msg: JsonRpcMessageLike,
   authContext: AuthenticatedContext,
@@ -84,18 +158,13 @@ function checkSingleRpcMessage(
       }
     }
   } else if (
-    msg.method === "resources/read" &&
-    msg.params?.uri === "mysql://audit" &&
-    !hasScope(authContext.scopes, SCOPES.ADMIN)
+    msg.method === "resources/read" ||
+    msg.method === "resources/directory/read"
   ) {
-    const error = new InsufficientScopeError(
-      [SCOPES.ADMIN],
-      "Audit resource requires admin scope",
-    );
-    writeForbiddenResponse(res, error);
-    return false;
+    return checkResourceReadScope(msg, authContext, res, defaultDatabase);
   } else if (
-    isSkillRequest(msg) &&
+    typeof msg.method === "string" &&
+    msg.method.startsWith("skills/") &&
     !hasScope(authContext.scopes, SCOPES.READ)
   ) {
     const error = new InsufficientScopeError(
@@ -106,19 +175,6 @@ function checkSingleRpcMessage(
     return false;
   }
   return true;
-}
-
-/** True for `skills/*` methods and `skill://` resource reads/directory reads (SEP-2640). */
-function isSkillRequest(msg: JsonRpcMessageLike): boolean {
-  if (typeof msg.method === "string" && msg.method.startsWith("skills/")) {
-    return true;
-  }
-  return (
-    (msg.method === "resources/read" ||
-      msg.method === "resources/directory/read") &&
-    typeof msg.params?.uri === "string" &&
-    msg.params.uri.toLowerCase().startsWith("skill://")
-  );
 }
 
 /**

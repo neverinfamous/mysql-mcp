@@ -20,7 +20,12 @@ import {
   VectorStatsOutputSchema,
 } from "../../schemas/vector.js";
 import { ensureVectorSupport, ensureVectorIndexSupport, sanitizeIdentifier, resolveVectorColumn } from "./helpers.js";
-import { escapeQualifiedTable } from "../../../../utils/validators.js";
+import {
+  escapeIdentifier,
+  escapeQualifiedTable,
+  parseQualifiedTable,
+  validateIdentifier,
+} from "../../../../utils/validators.js";
 
 export function createVectorInfoTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -117,12 +122,16 @@ export function createVectorCreateIndexTool(adapter: MySQLAdapter): ToolDefiniti
         // HNSW indexes were added in MySQL 9.1
         await ensureVectorIndexSupport(adapter);
         
-        const indexName = `idx_${table}_${column}_vec`;
+        const bareTable = parseQualifiedTable(table).table || table;
+        const rawIndexName = `idx_${bareTable}_${column}_vec`;
+        const indexName =
+          rawIndexName.length > 64 ? rawIndexName.slice(0, 64) : rawIndexName;
+        validateIdentifier(indexName, "index");
 
         // Syntax: ALTER TABLE t1 ADD VECTOR INDEX idx_t1_c1_vec (c1)
         const query = `
           ALTER TABLE ${escapeQualifiedTable(table)} 
-          ADD VECTOR INDEX \`${indexName}\` (\`${column}\`)
+          ADD VECTOR INDEX \`${escapeIdentifier(indexName)}\` (\`${escapeIdentifier(column)}\`)
         `;
 
         await adapter.executeQuery(query);

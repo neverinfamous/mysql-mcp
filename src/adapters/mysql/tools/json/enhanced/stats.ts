@@ -17,6 +17,7 @@ import {
   validateWhereClause,
 } from "../../../../../utils/validators.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { logger } from "../../../../../utils/logger.js";
 
 async function fetchTopJsonKeys(
   adapter: MySQLAdapter,
@@ -24,7 +25,7 @@ async function fetchTopJsonKeys(
   column: string,
   whereClause: string,
   sampleSize: number,
-): Promise<{ key: string; count: number }[]> {
+): Promise<{ keys: { key: string; count: number }[]; warning?: string }> {
   const topKeysQuery = `
     SELECT jt.key_name as key_name, COUNT(*) as count
     FROM (SELECT \`${column}\` FROM ${escapeQualifiedTable(table)} ${whereClause} LIMIT ${String(sampleSize)}) as sample,
@@ -34,14 +35,24 @@ async function fetchTopJsonKeys(
     LIMIT 10
   `;
   try {
-    const topKeysResult = await adapter.executeQuery(topKeysQuery);
-    return (topKeysResult.rows ?? []).map((r) => ({
-      key: String(r["key_name"]),
-      count: Number(r["count"]),
-    }));
-  } catch {
-    // Ignore if JSON_TABLE is not supported or errors out
-    return [];
+    const topKeysResult = await adapter.executeReadQuery(topKeysQuery);
+    return {
+      keys: (topKeysResult.rows ?? []).map((r) => ({
+        key: String(r["key_name"]),
+        count: Number(r["count"]),
+      })),
+    };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.warn("JSON top-keys analysis failed; omitting topKeys", {
+      module: "TOOLS",
+      operation: "fetchTopJsonKeys",
+      error: message,
+    });
+    return {
+      keys: [],
+      warning: `Top JSON keys analysis unavailable: ${message}`,
+    };
   }
 }
 
@@ -74,9 +85,9 @@ async function executeJsonStats(
       FROM (SELECT \`${column}\` FROM ${escapeQualifiedTable(table)} ${whereClause} LIMIT ${String(sampleSize)}) as sample
     `;
 
-    const result = await adapter.executeQuery(statsQuery);
+    const result = await adapter.executeReadQuery(statsQuery);
     const row = result.rows?.[0];
-    const topKeys = await fetchTopJsonKeys(
+    const topKeysResult = await fetchTopJsonKeys(
       adapter,
       table,
       column,
@@ -104,7 +115,10 @@ async function executeJsonStats(
           max: Number(row?.["max_size_bytes"] ?? 0),
         },
         sampleSize,
-        topKeys,
+        topKeys: topKeysResult.keys,
+        ...(topKeysResult.warning !== undefined
+          ? { warnings: [topKeysResult.warning] }
+          : {}),
       },
     });
   } catch (error: unknown) {

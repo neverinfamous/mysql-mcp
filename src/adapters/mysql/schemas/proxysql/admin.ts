@@ -31,7 +31,7 @@ const PROXYSQL_COMMANDS = [
 export const ProxySQLCommandInputSchemaBase = z
   .object({
     command: z
-      .enum(PROXYSQL_COMMANDS)
+      .string()
       .optional()
       .describe(
         "ProxySQL admin command to execute. Valid commands: LOAD/SAVE <item> TO RUNTIME/DISK, LOAD <item> FROM DISK/CONFIG (where <item> is MYSQL USERS, MYSQL SERVERS, MYSQL QUERY RULES, MYSQL VARIABLES, ADMIN VARIABLES), PROXYSQL FLUSH QUERY CACHE, PROXYSQL FLUSH LOGS. Anti-Hallucination Hint: use 'command', not 'query' or 'sql'.",

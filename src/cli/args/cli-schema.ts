@@ -9,7 +9,16 @@ import { z } from "zod/v4";
 
 const transportSchema = z.enum(["stdio", "http", "sse"]);
 
-const logLevelSchema = z.enum(["debug", "info", "warning", "error"]);
+const logLevelSchema = z.enum([
+  "debug",
+  "info",
+  "notice",
+  "warning",
+  "error",
+  "critical",
+  "alert",
+  "emergency",
+]);
 
 function preprocessStrictInteger(val: unknown): unknown {
   if (val === undefined) return undefined;
@@ -108,10 +117,11 @@ export type ValidatedCliArgs = z.infer<typeof cliArgsSchema>;
 export function validateCliArgs(
   values: Record<string, string | boolean | string[] | undefined>,
 ): ValidatedCliArgs {
-  // Normalise "warn" → "warning" before Zod sees the value
+  // Normalise log-level (case-insensitive RFC 5424 + "warn" → "warning") before Zod parses
   const raw = { ...values };
-  if (typeof raw["log-level"] === "string" && raw["log-level"].toLowerCase() === "warn") {
-    raw["log-level"] = "warning";
+  if (typeof raw["log-level"] === "string") {
+    const normalized = raw["log-level"].trim().toLowerCase();
+    raw["log-level"] = normalized === "warn" ? "warning" : normalized;
   }
 
   // Normalise transport to lowercase

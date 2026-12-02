@@ -3,7 +3,8 @@
  *
  * Replication status, lag monitoring, and GTID information.
  */
-import { getString } from "../../../utils/type-guards.js";
+import { getString, isRecord } from "../../../utils/type-guards.js";
+import { logger } from "../../../utils/logger.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -11,14 +12,14 @@ import type {
 } from "../../../types/index.js";
 
 function isMysqlSyntaxError(err: unknown): boolean {
-  if (err === null || typeof err !== "object") {
+  if (!isRecord(err)) {
     return false;
   }
-  const e = err as { errno?: unknown; code?: unknown; message?: unknown };
+  const msg = err["message"];
   return (
-    e.code === "ER_PARSE_ERROR" ||
-    e.errno === 1064 ||
-    (typeof e.message === "string" && e.message.toLowerCase().includes("syntax"))
+    err["code"] === "ER_PARSE_ERROR" ||
+    err["errno"] === 1064 ||
+    (typeof msg === "string" && msg.toLowerCase().includes("syntax"))
   );
 }
 
@@ -26,40 +27,40 @@ async function queryWithLegacyFallback(
   adapter: MySQLAdapter,
   primarySql: string,
   legacySql: string,
+  warnings: string[],
 ): Promise<Record<string, unknown>[]> {
   try {
     const result = await adapter.executeQuery(primarySql);
     return result.rows ?? [];
   } catch (err: unknown) {
     if (!isMysqlSyntaxError(err)) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn(`Replication query failed: ${primarySql}`, {
+        module: "RESOURCES",
+        error: msg,
+      });
+      warnings.push(`${primarySql}: ${msg}`);
       return [];
     }
     try {
       const legacyResult = await adapter.executeQuery(legacySql);
       return legacyResult.rows ?? [];
-    } catch {
+    } catch (legacyErr: unknown) {
+      const msg = legacyErr instanceof Error ? legacyErr.message : String(legacyErr);
+      logger.warn(`Replication fallback query failed: ${legacySql}`, {
+        module: "RESOURCES",
+        error: msg,
+      });
+      warnings.push(`${legacySql}: ${msg}`);
       return [];
     }
   }
 }
 
-async function handleReplicationResource(
+async function fetchGtidInfo(
   adapter: MySQLAdapter,
-): Promise<Record<string, unknown>> {
-  const replicaRows = await queryWithLegacyFallback(
-    adapter,
-    "SHOW REPLICA STATUS",
-    "SHOW SLAVE STATUS",
-  );
-  const replicaStatus: Record<string, unknown> | null = replicaRows[0] ?? null;
-
-  const sourceRows = await queryWithLegacyFallback(
-    adapter,
-    "SHOW BINARY LOG STATUS",
-    "SHOW MASTER STATUS",
-  );
-  const sourceStatus: Record<string, unknown> | null = sourceRows[0] ?? null;
-
+  warnings: string[],
+): Promise<Record<string, string>> {
   const gtidInfo: Record<string, string> = {};
   try {
     const gtidResult = await adapter.executeQuery(`
@@ -70,22 +71,64 @@ async function handleReplicationResource(
     for (const row of gtidResult.rows ?? []) {
       gtidInfo[getString(row, "Variable_name")] = getString(row, "Value");
     }
-  } catch {
-    // GTID may not be available
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn("GTID variable lookup failed", {
+      module: "RESOURCES",
+      error: msg,
+    });
+    warnings.push(`GTID status unavailable: ${msg}`);
   }
+  return gtidInfo;
+}
 
+function formatReplicaStatus(
+  replicaStatus: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (!replicaStatus) return null;
+  return {
+    source_host: replicaStatus["Source_Host"] ?? replicaStatus["Master_Host"],
+    source_port: replicaStatus["Source_Port"] ?? replicaStatus["Master_Port"],
+    io_running: replicaStatus["Replica_IO_Running"] ?? replicaStatus["Slave_IO_Running"],
+    sql_running: replicaStatus["Replica_SQL_Running"] ?? replicaStatus["Slave_SQL_Running"],
+    seconds_behind:
+      replicaStatus["Seconds_Behind_Source"] ?? replicaStatus["Seconds_Behind_Master"],
+    last_error: replicaStatus["Last_Error"],
+    relay_log_file: replicaStatus["Relay_Log_File"],
+    relay_log_pos: replicaStatus["Relay_Log_Pos"],
+  };
+}
+
+async function handleReplicationResource(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  const warnings: string[] = [];
+  const replicaRows = await queryWithLegacyFallback(
+    adapter,
+    "SHOW REPLICA STATUS",
+    "SHOW SLAVE STATUS",
+    warnings,
+  );
+  const replicaStatus: Record<string, unknown> | null = replicaRows[0] ?? null;
+
+  const sourceRows = await queryWithLegacyFallback(
+    adapter,
+    "SHOW BINARY LOG STATUS",
+    "SHOW MASTER STATUS",
+    warnings,
+  );
+  const sourceStatus: Record<string, unknown> | null = sourceRows[0] ?? null;
+  const gtidInfo = await fetchGtidInfo(adapter, warnings);
   const replicas: unknown[] = await queryWithLegacyFallback(
     adapter,
     "SHOW REPLICAS",
     "SHOW SLAVE HOSTS",
+    warnings,
   );
 
   let role = "standalone";
-  if (replicaStatus) {
-    role = sourceStatus ? "replica-source" : "replica";
-  } else if (sourceStatus) {
-    role = "source";
-  }
+  if (replicaStatus) role = sourceStatus ? "replica-source" : "replica";
+  else if (sourceStatus) role = "source";
 
   return {
     role,
@@ -97,28 +140,10 @@ async function handleReplicationResource(
           binlog_ignore_db: sourceStatus["Binlog_Ignore_DB"],
         }
       : null,
-    replica: replicaStatus
-      ? {
-          source_host:
-            replicaStatus["Source_Host"] ?? replicaStatus["Master_Host"],
-          source_port:
-            replicaStatus["Source_Port"] ?? replicaStatus["Master_Port"],
-          io_running:
-            replicaStatus["Replica_IO_Running"] ??
-            replicaStatus["Slave_IO_Running"],
-          sql_running:
-            replicaStatus["Replica_SQL_Running"] ??
-            replicaStatus["Slave_SQL_Running"],
-          seconds_behind:
-            replicaStatus["Seconds_Behind_Source"] ??
-            replicaStatus["Seconds_Behind_Master"],
-          last_error: replicaStatus["Last_Error"],
-          relay_log_file: replicaStatus["Relay_Log_File"],
-          relay_log_pos: replicaStatus["Relay_Log_Pos"],
-        }
-      : null,
+    replica: formatReplicaStatus(replicaStatus),
     gtid: gtidInfo,
     connected_replicas: replicas,
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
 

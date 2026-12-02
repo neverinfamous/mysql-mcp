@@ -504,4 +504,22 @@ describe("CodeModeSecurityManager", () => {
       expect(await manager.getRateLimitRemaining("active")).toBe(59);
     });
   });
+
+  describe("Round 2 security hardening", () => {
+    it("should block optional-chaining, destructuring getPrototypeOf, and JSON.parse reassignment", () => {
+      expect(manager.validateCode('eval?.("1")').valid).toBe(false);
+      expect(manager.validateCode("const { getPrototypeOf } = Object").valid).toBe(false);
+      expect(manager.validateCode("JSON.parse = () => ({})").valid).toBe(false);
+    });
+
+    it("should redact sensitive values inside truncated oversized objects", () => {
+      const small = new CodeModeSecurityManager({ maxResultSize: 20 });
+      const truncated = small.sanitizeResult({
+        password: "ultra-secret-password",
+        pad: "x".repeat(80),
+      }) as { _truncated: boolean; preview: string };
+      expect(truncated._truncated).toBe(true);
+      expect(truncated.preview).not.toContain("ultra-secret-password");
+    });
+  });
 });

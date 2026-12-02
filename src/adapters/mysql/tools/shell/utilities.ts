@@ -47,14 +47,16 @@ function parseUpgradeCheckResult(rawResult: {
 
   let checkResult: unknown;
   if (rawResult.stdout) {
-    try {
-      const stdoutStr = rawResult.stdout.trim();
-      const jsonStart = stdoutStr.indexOf("{");
-      if (jsonStart !== -1) {
-        checkResult = JSON.parse(stdoutStr.substring(jsonStart)) as unknown;
+    const lines = rawResult.stdout.trim().split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const candidate = lines.slice(i).join("\n").trim();
+      if (!candidate.startsWith("{")) continue;
+      try {
+        checkResult = JSON.parse(candidate) as unknown;
+        break;
+      } catch {
+        // Keep scanning backward for JSON start line
       }
-    } catch {
-      // Handled explicitly below via structured error
     }
   }
 

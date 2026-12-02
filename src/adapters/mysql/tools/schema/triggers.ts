@@ -13,6 +13,7 @@ import {
 import {
   validateQualifiedIdentifier,
   escapeQualifiedTable,
+  parseQualifiedTable,
 } from "../../../../utils/validators.js";
 import { READ_ONLY, WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
 import {
@@ -52,10 +53,10 @@ async function assertTriggerTableExists(
 ): Promise<string> {
   let unqualifiedTable = table;
   let tableSchemaForCheck = targetSchema || null;
-  if (table.includes(".")) {
-    const parts = table.split(".");
-    tableSchemaForCheck = parts[0] || tableSchemaForCheck;
-    unqualifiedTable = parts[1] || table;
+  const parsed = parseQualifiedTable(table);
+  if (parsed.schema !== undefined) {
+    tableSchemaForCheck = parsed.schema || tableSchemaForCheck;
+    unqualifiedTable = parsed.table || table;
   }
   const tableCheck = await adapter.executeQuery(
     "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?",
@@ -216,10 +217,10 @@ export function createDropTriggerTool(adapter: MySQLAdapter): ToolDefinition {
 
         let unqualifiedName = name;
         let schemaForCheck = targetSchema;
-        if (name.includes(".")) {
-          const parts = name.split(".");
-          schemaForCheck = parts[0] || targetSchema;
-          unqualifiedName = parts[1] || name;
+        const parsedName = parseQualifiedTable(name);
+        if (parsedName.schema !== undefined) {
+          schemaForCheck = parsedName.schema || targetSchema;
+          unqualifiedName = parsedName.table || name;
         }
 
         const check = await adapter.executeQuery(

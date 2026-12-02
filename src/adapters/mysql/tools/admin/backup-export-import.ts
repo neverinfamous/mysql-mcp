@@ -22,6 +22,7 @@ import {
   ImportDataOutputSchema,
 } from "../../schemas/index.js";
 import {
+  escapeIdentifier,
   validateIdentifier,
   validateWhereClause,
 } from "../../../../utils/validators.js";
@@ -167,7 +168,7 @@ function formatExportSql(
     return { sql: "", rowCount: 0 };
   }
   const columns = Object.keys(firstRow)
-    .map((c) => `\`${c}\``)
+    .map((c) => `\`${escapeIdentifier(c)}\``)
     .join(", ");
   const insertStatements: string[] = [];
 
@@ -177,7 +178,7 @@ function formatExportSql(
       (row) => `(${Object.values(row).map(formatForMySQL).join(", ")})`,
     );
     insertStatements.push(
-      `INSERT INTO \`${table}\` (${columns}) VALUES ${valueGroups.join(", ")};`,
+      `INSERT INTO \`${escapeIdentifier(table)}\` (${columns}) VALUES ${valueGroups.join(", ")};`,
     );
   }
   return { sql: insertStatements.join("\n"), rowCount: rows.length };
@@ -280,8 +281,14 @@ async function handleImportData(
     reporter?.start(data.length, `Importing ${data.length} rows...`);
 
     try {
-      const columnNames = Object.keys(firstRow);
-      const columns = columnNames.map((c) => `\`${c}\``).join(", ");
+      const columnSet = new Set<string>();
+      for (const row of data) {
+        for (const key of Object.keys(row)) {
+          columnSet.add(key);
+        }
+      }
+      const columnNames = [...columnSet];
+      const columns = columnNames.map((c) => `\`${escapeIdentifier(c)}\``).join(", ");
       const batchSize = 100;
       const chunks: { start: number; rows: Record<string, unknown>[] }[] = [];
       for (let i = 0; i < data.length; i += batchSize) {

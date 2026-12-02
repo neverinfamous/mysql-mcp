@@ -121,6 +121,18 @@ export const EventDropSchema = z.object({
 })).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
 
 
+function parseStrictSafeInt(val: unknown): unknown {
+  if (typeof val === "number") return val;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (Number.isSafeInteger(n)) return n;
+    }
+  }
+  return val;
+}
+
 export const EventListSchemaBase = z.object({
   schema: z
     .string()
@@ -136,8 +148,14 @@ export const EventListSchemaBase = z.object({
     .enum(["ENABLED", "DISABLED", "SLAVESIDE_DISABLED", "REPLICA_SIDE_DISABLED"])
     .optional()
     .describe("Filter by status"),
-  limit: z.coerce.number().int().min(1).default(50).describe("Maximum number of results to return"),
-  offset: z.coerce.number().int().min(0).default(0).describe("Number of results to skip"),
+  limit: z.preprocess(
+    parseStrictSafeInt,
+    z.number().int().min(1).max(1000).default(50),
+  ).describe("Maximum number of results to return"),
+  offset: z.preprocess(
+    parseStrictSafeInt,
+    z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
+  ).describe("Number of results to skip"),
 });
 
 export const EventListSchema = z.object({
@@ -149,8 +167,11 @@ export const EventListSchema = z.object({
   eventName: z.string().optional(),
   event: z.string().optional(),
   status: z.enum(["ENABLED", "DISABLED", "SLAVESIDE_DISABLED", "REPLICA_SIDE_DISABLED"]).optional(),
-  limit: z.coerce.number().int().min(1).default(50),
-  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.preprocess(parseStrictSafeInt, z.number().int().min(1).max(1000).default(50)),
+  offset: z.preprocess(
+    parseStrictSafeInt,
+    z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
+  ),
 }).transform(data => ({
   schema: (data.schema ?? data.schemaName ?? data.database) === "" ? undefined : (data.schema ?? data.schemaName ?? data.database),
   pattern: data.pattern ?? data.name ?? data.eventName ?? data.event,

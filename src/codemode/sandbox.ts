@@ -4,9 +4,7 @@
  * Sandboxed execution environment using isolated-vm with AST validation.
  */
 
-import { createHash } from "node:crypto";
 import type ivm from "isolated-vm";
-import * as acorn from "acorn";
 import {
   DEFAULT_SANDBOX_OPTIONS,
   DEFAULT_POOL_OPTIONS,
@@ -15,180 +13,12 @@ import {
   type SandboxResult,
 } from "./types.js";
 import { logger } from "../utils/logger.js";
-import { isRecord } from "../utils/type-guards.js";
-import { ValidationError, PoolError } from "../types/modules/errors.js";
+import { PoolError } from "../types/modules/errors.js";
 import { executeMysqlIsolate } from "./sandbox-ivm.js";
+import { validateAstOrError } from "./ast-validator.js";
 
 const GROUP_NAME_REGEX = /^[a-zA-Z0-9_]+$/;
-const astHashCache = new Set<string>();
-const MAX_AST_CACHE_SIZE = 500;
 const MAX_ACCUMULATED_LOGS = 2000;
-
-const FORBIDDEN_IDENTIFIERS = new Set([
-  "process",
-  "require",
-  "global",
-  "globalThis",
-  "eval",
-  "Function",
-  "Proxy",
-  "Reflect",
-  "WebAssembly",
-  "SharedArrayBuffer",
-  "Symbol",
-  "import",
-]);
-
-const FORBIDDEN_MEMBER_PROPS = new Set([
-  "constructor",
-  "__proto__",
-  "prototype",
-  "__defineGetter__",
-  "__defineSetter__",
-  "__lookupGetter__",
-  "__lookupSetter__",
-]);
-
-function checkObjectPatternProps(n: Record<string, unknown>): void {
-  const properties = n["properties"];
-  if (!Array.isArray(properties)) return;
-  for (const prop of properties) {
-    if (!isRecord(prop)) continue;
-    const p = prop;
-    if (p["type"] !== "Property") continue;
-    const key = p["key"];
-    if (!isRecord(key)) continue;
-    const k = key;
-    const computed = p["computed"] === true;
-    let name: string | null = null;
-    if (!computed && k["type"] === "Identifier" && typeof k["name"] === "string") {
-      name = k["name"];
-    } else if (k["type"] === "Literal" && typeof k["value"] === "string") {
-      name = k["value"];
-    } else if (computed && k["type"] === "TemplateLiteral") {
-      const quasis = k["quasis"];
-      const exprs = k["expressions"];
-      if (
-        Array.isArray(exprs) &&
-        exprs.length === 0 &&
-        Array.isArray(quasis) &&
-        quasis.length === 1
-      ) {
-        const q: unknown = quasis[0];
-        const qValue = isRecord(q) ? q["value"] : undefined;
-        const cooked = isRecord(qValue) ? qValue["cooked"] : undefined;
-        if (typeof cooked === "string") name = cooked;
-      }
-    }
-    if (name !== null && FORBIDDEN_MEMBER_PROPS.has(name)) {
-      throw new ValidationError(`Property access to '${name}' is forbidden.`);
-    }
-  }
-}
-
-function checkMemberProperty(n: Record<string, unknown>): void {
-  const prop = n["property"];
-  if (!isRecord(prop)) return;
-  const computed = n["computed"] === true;
-  if (
-    !computed &&
-    prop["type"] === "Identifier" &&
-    typeof prop["name"] === "string" &&
-    FORBIDDEN_MEMBER_PROPS.has(prop["name"])
-  ) {
-    throw new ValidationError(
-      `Property access to '${prop["name"]}' is forbidden.`,
-    );
-  }
-  if (
-    computed &&
-    prop["type"] === "Literal" &&
-    typeof prop["value"] === "string" &&
-    FORBIDDEN_MEMBER_PROPS.has(prop["value"])
-  ) {
-    throw new ValidationError(
-      `Property access to '${prop["value"]}' is forbidden.`,
-    );
-  }
-  if (computed && prop["type"] === "TemplateLiteral") {
-    const quasis = prop["quasis"];
-    const exprs = prop["expressions"];
-    if (
-      Array.isArray(exprs) &&
-      exprs.length === 0 &&
-      Array.isArray(quasis) &&
-      quasis.length === 1
-    ) {
-      const q: unknown = quasis[0];
-      const qValue = isRecord(q) ? q["value"] : undefined;
-      const val = isRecord(qValue) ? qValue["cooked"] : undefined;
-      if (typeof val === "string" && FORBIDDEN_MEMBER_PROPS.has(val)) {
-        throw new ValidationError(`Property access to '${val}' is forbidden.`);
-      }
-    }
-  }
-}
-
-function validateAstNode(
-  node: unknown,
-  parentType?: string,
-  parentKey?: string,
-  parentComputed?: boolean,
-): void {
-  if (!isRecord(node)) {
-    return;
-  }
-  const n = node;
-  const nodeType = typeof n["type"] === "string" ? n["type"] : "";
-
-  if (
-    nodeType === "WithStatement" ||
-    nodeType === "ImportExpression" ||
-    nodeType === "MetaProperty"
-  ) {
-    const label =
-      nodeType === "WithStatement"
-        ? "with"
-        : nodeType === "ImportExpression"
-          ? "import()"
-          : "import.meta";
-    throw new ValidationError(`'${label}' is forbidden in sandbox code.`);
-  }
-
-  if (nodeType === "MemberExpression") {
-    checkMemberProperty(n);
-  } else if (nodeType === "ObjectPattern") {
-    checkObjectPatternProps(n);
-  }
-
-  const isNonComputedPropertyKey =
-    (parentComputed !== true &&
-      ((parentType === "MemberExpression" && parentKey === "property") ||
-        (parentType === "Property" && parentKey === "key") ||
-        (parentType === "MethodDefinition" && parentKey === "key")));
-
-  if (
-    nodeType === "Identifier" &&
-    !isNonComputedPropertyKey &&
-    typeof n["name"] === "string" &&
-    FORBIDDEN_IDENTIFIERS.has(n["name"])
-  ) {
-    throw new ValidationError(`Access to '${n["name"]}' is forbidden.`);
-  }
-
-  const ownComputed = n["computed"] === true;
-  for (const [key, value] of Object.entries(n)) {
-    if (key !== "loc" && key !== "start" && key !== "end") {
-      if (Array.isArray(value)) {
-        for (const item of value) {
-          validateAstNode(item, nodeType, key, ownComputed);
-        }
-      } else {
-        validateAstNode(value, nodeType, key, ownComputed);
-      }
-    }
-  }
-}
 
 export class CodeModeSandbox {
   private readonly options: Required<SandboxOptions>;
@@ -228,32 +58,6 @@ export class CodeModeSandbox {
     return null;
   }
 
-  private validateAstOrError(code: string): SandboxResult | null {
-    try {
-      const wrappedCode = `async function __wrapper() { ${code} }`;
-      const codeHash = createHash("sha256").update(wrappedCode, "utf8").digest("hex");
-      if (!astHashCache.has(codeHash)) {
-        const ast = acorn.parse(wrappedCode, { ecmaVersion: "latest", sourceType: "script" });
-        validateAstNode(ast);
-        if (astHashCache.size >= MAX_AST_CACHE_SIZE) {
-          const firstKey = astHashCache.values().next().value;
-          if (firstKey !== undefined) astHashCache.delete(firstKey);
-        }
-        astHashCache.add(codeHash);
-      }
-      return null;
-    } catch (e: unknown) {
-      return {
-        success: false,
-        error: "Code validation failed: " + (e instanceof Error ? e.message : String(e)),
-        code: "VALIDATION_ERROR",
-        category: "validation",
-        recoverable: false,
-        metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-      };
-    }
-  }
-
   async execute(
     code: string,
     apiBindings: Record<string, unknown>,
@@ -274,7 +78,7 @@ export class CodeModeSandbox {
     const bindingError = this.validateApiBindings(apiBindings);
     if (bindingError) return bindingError;
 
-    const astError = this.validateAstOrError(code);
+    const astError = validateAstOrError(code);
     if (astError) return astError;
 
     const requestedTimeout = timeoutMs ?? this.options.timeoutMs;
@@ -304,7 +108,13 @@ export class CodeModeSandbox {
     }
 
     const rawResult = await executeMysqlIsolate(
-      ivmLib, code, apiBindings, effectiveTimeout, this.options.memoryLimitMb,
+      ivmLib,
+      code,
+      apiBindings,
+      effectiveTimeout,
+      this.options.memoryLimitMb,
+      undefined,
+      this.options.cpuLimitMs,
     );
 
     const remaining = Math.max(0, MAX_ACCUMULATED_LOGS - this.accumulatedLogs.length);
@@ -338,12 +148,41 @@ export class SandboxPool {
   private inUseCount = 0;
   private disposed = false;
   private readonly idlePool: CodeModeSandbox[] = [];
+  private readonly idleTimers = new Map<CodeModeSandbox, NodeJS.Timeout>();
   private static ivmPromise: Promise<typeof ivm | null> | null = null;
   private static cachedIvmLib: typeof ivm | null = null;
 
   constructor(poolOptions?: PoolOptions, sandboxOptions?: SandboxOptions) {
     this.options = { ...DEFAULT_POOL_OPTIONS, ...poolOptions };
     this.sandboxOptions = { ...DEFAULT_SANDBOX_OPTIONS, ...sandboxOptions };
+  }
+
+  private clearIdleTimer(sandbox: CodeModeSandbox): void {
+    const timer = this.idleTimers.get(sandbox);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.idleTimers.delete(sandbox);
+    }
+  }
+
+  private scheduleIdleEviction(sandbox: CodeModeSandbox): void {
+    this.clearIdleTimer(sandbox);
+    if (this.options.idleTimeoutMs <= 0 || this.idlePool.length <= this.options.minInstances) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.idleTimers.delete(sandbox);
+      if (this.disposed || this.idlePool.length <= this.options.minInstances) {
+        return;
+      }
+      const idx = this.idlePool.indexOf(sandbox);
+      if (idx !== -1) {
+        this.idlePool.splice(idx, 1);
+        sandbox.dispose();
+      }
+    }, this.options.idleTimeoutMs);
+    timer.unref();
+    this.idleTimers.set(sandbox, timer);
   }
 
   static getIvmLib(): typeof ivm {
@@ -372,6 +211,10 @@ export class SandboxPool {
   async initialize(): Promise<void> {
     this.disposed = false;
     await SandboxPool.initialize();
+    const warmTarget = Math.min(this.options.minInstances, this.options.maxInstances);
+    while (this.idlePool.length < warmTarget) {
+      this.idlePool.push(CodeModeSandbox.create(this.sandboxOptions));
+    }
   }
 
   async execute(
@@ -398,6 +241,7 @@ export class SandboxPool {
     if (sandbox === undefined) {
       sandbox = CodeModeSandbox.create(this.sandboxOptions);
     } else {
+      this.clearIdleTimer(sandbox);
       sandbox.clearConsoleOutput();
     }
 
@@ -405,8 +249,10 @@ export class SandboxPool {
       return await sandbox.execute(code, apiBindings, timeoutMs);
     } finally {
       this.inUseCount--;
-      if (!this.disposed && this.idlePool.length < 4 && sandbox.isHealthy()) {
+      const maxIdle = Math.max(this.options.minInstances, Math.min(this.options.maxInstances, 4));
+      if (!this.disposed && this.idlePool.length < maxIdle && sandbox.isHealthy()) {
         this.idlePool.push(sandbox);
+        this.scheduleIdleEviction(sandbox);
       } else {
         sandbox.dispose();
       }
@@ -414,6 +260,10 @@ export class SandboxPool {
   }
 
   cleanup(): void {
+    for (const timer of this.idleTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.idleTimers.clear();
     for (const sandbox of this.idlePool) {
       sandbox.dispose();
     }
