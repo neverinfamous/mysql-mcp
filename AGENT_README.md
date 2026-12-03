@@ -102,11 +102,11 @@ mysql-mcp/
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
 │   ├── __tests__/ (15 files)               # Co-located adapter, CLI, and core unit tests
-│   ├── adapters/ (444 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
-│   ├── audit/ (13 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
-│   ├── auth/ (20 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
+│   ├── adapters/ (445 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
+│   ├── audit/ (14 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
+│   ├── auth/ (24 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
 │   ├── cli/ (11 files)                     # CLI option parsing and server configuration helpers
-│   ├── codemode/ (33 files)                # Isolated-VM sandboxed Code Mode runtime and bridges
+│   ├── codemode/ (34 files)                # Isolated-VM sandboxed Code Mode runtime and bridges
 │   ├── constants/ (63 files)               # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                # Dynamic tool-group filter parser and registry
 │   ├── logging/ (3 files)                  # Structured stderr/file logging utilities
@@ -116,7 +116,7 @@ mysql-mcp/
 │   ├── server/ (22 files)                  # MCP server initialization and request handlers
 │   ├── transports/ (18 files)              # stdio and Streamable HTTP transports
 │   ├── types/ (9 files)                    # Shared TypeScript interfaces and MCP type definitions
-│   ├── utils/ (20 files)                   # SQL identifier quoting, error formatting, and helpers
+│   ├── utils/ (18 files)                   # SQL identifier quoting, error formatting, and helpers
 │   ├── cli.ts                              # CLI binary entrypoint
 │   ├── index.ts                            # Programmatic library and server entrypoint
 │   └── version.ts                          # Runtime package.json version loader
