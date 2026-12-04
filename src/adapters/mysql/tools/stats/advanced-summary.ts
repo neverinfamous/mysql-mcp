@@ -42,7 +42,7 @@ async function resolveNumericColumns(
       AND TABLE_NAME = ?
     ORDER BY ORDINAL_POSITION
   `;
-  const colResult = await adapter.executeQuery(
+  const colResult = await adapter.executeReadQuery(
     colQuery,
     dbParam != null ? [dbParam, tblParam] : [tblParam],
   );
@@ -92,20 +92,26 @@ async function handleStatsSummary(
     }
 
     const parsedTable = parseQualifiedTable(table);
-    if (database !== undefined && parsedTable.schema !== undefined && parsedTable.schema !== database) {
+    if (
+      database !== undefined &&
+      database !== "" &&
+      parsedTable.schema !== undefined &&
+      parsedTable.schema !== database
+    ) {
       return withTokenEstimate({
         success: false,
         code: "VALIDATION_ERROR", category: "validation", recoverable: false,
         error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
       });
     }
-    const dbPart = database ?? parsedTable.schema;
+    const dbPart =
+      database !== undefined && database !== "" ? database : parsedTable.schema;
     const tblPart = parsedTable.table;
     const fullTableName = dbPart !== undefined && dbPart !== ""
       ? `\`${dbPart}\`.\`${tblPart}\``
       : `\`${tblPart}\``;
 
-    await adapter.executeQuery(`SELECT 1 FROM ${fullTableName} LIMIT 1`);
+    await adapter.executeReadQuery(`SELECT 1 FROM ${fullTableName} LIMIT 1`);
     const targetColumns = await resolveNumericColumns(
       adapter,
       dbPart,
@@ -124,7 +130,7 @@ async function handleStatsSummary(
       `STDDEV_SAMP(\`${col}\`) AS \`${col}_stddev\``,
     ]);
 
-    const result = await adapter.executeQuery(
+    const result = await adapter.executeReadQuery(
       `SELECT ${selectParts.join(",\n            ")} FROM ${fullTableName} ${whereClause}`,
     );
     const row = result.rows?.[0];

@@ -94,7 +94,7 @@ const SchemaStatsSchema = z.preprocess(
   }).strict()
 );
 
-function cleanSysRow(row: Record<string, unknown>): Record<string, unknown> {
+export function cleanSysRow(row: Record<string, unknown>): Record<string, unknown> {
   const cleaned: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
     if (
@@ -118,7 +118,7 @@ async function resolveSysSchemaName(
   schema: string | undefined,
 ): Promise<{ schemaName?: string; error?: ReturnType<typeof formatHandlerErrorResponse> }> {
   if (schema) {
-    const schemaCheck = await adapter.executeQuery(
+    const schemaCheck = await adapter.executeReadQuery(
       "WITH sys_query AS (SELECT schema_name FROM information_schema.schemata WHERE schema_name = ?) SELECT * FROM sys_query",
       [schema],
     );
@@ -137,7 +137,7 @@ async function resolveSysSchemaName(
     return { schemaName: schema };
   }
 
-  const dbResult = await adapter.executeQuery(
+  const dbResult = await adapter.executeReadQuery(
     "WITH sys_query AS (SELECT DATABASE() as db) SELECT * FROM sys_query",
   );
   const dbRow = (dbResult.rows ?? [])[0];
@@ -205,9 +205,9 @@ async function handleSysSchemaStats(
       ) SELECT * FROM sys_query
     `;
 
-    const tableStats = await adapter.executeQuery(tableStatsQuery, [schema ?? null]);
-    const indexStats = await adapter.executeQuery(indexStatsQuery, [schema ?? null]);
-    const autoIncStats = await adapter.executeQuery(autoIncQuery, [schema ?? null]);
+    const tableStats = await adapter.executeReadQuery(tableStatsQuery, [schema ?? null]);
+    const indexStats = await adapter.executeReadQuery(indexStatsQuery, [schema ?? null]);
+    const autoIncStats = await adapter.executeReadQuery(autoIncQuery, [schema ?? null]);
 
     return withTokenEstimate({
       success: true,
@@ -296,22 +296,12 @@ export function createSysInnoDBLockWaitsTool(
                 ) SELECT * FROM sys_query
             `;
 
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "0 ps" && value !== "  0 ps" && value !== "0 bytes" && value !== "   0 bytes" && value !== "" && value !== null) {
-              cleaned[key] = value;
-            }
-          }
-          return cleaned;
-        };
-
-        const result = await adapter.executeQuery(query);
+        const result = await adapter.executeReadQuery(query);
 
         return withTokenEstimate({
           success: true,
           data: {
-            rows: (result.rows ?? []).map(cleanRow),
+            rows: (result.rows ?? []).map(cleanSysRow),
             count: result.rows?.length ?? 0,
             hasContention: (result.rows?.length ?? 0) > 0,
           },
@@ -374,24 +364,14 @@ export function createSysMemorySummaryTool(
                 ) SELECT * FROM sys_query
             `;
 
-        const globalStats = await adapter.executeQuery(globalQuery);
-        const userStats = await adapter.executeQuery(userQuery);
-
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "0 ps" && value !== "  0 ps" && value !== "0 bytes" && value !== "   0 bytes" && value !== "" && value !== null) {
-              cleaned[key] = value;
-            }
-          }
-          return cleaned;
-        };
+        const globalStats = await adapter.executeReadQuery(globalQuery);
+        const userStats = await adapter.executeReadQuery(userQuery);
 
         return withTokenEstimate({
           success: true,
           data: {
-            globalMemory: (globalStats.rows ?? []).map(cleanRow),
-            memoryByUser: (userStats.rows ?? []).map(cleanRow),
+            globalMemory: (globalStats.rows ?? []).map(cleanSysRow),
+            memoryByUser: (userStats.rows ?? []).map(cleanSysRow),
             globalMemoryCount: (globalStats.rows ?? []).length,
             memoryByUserCount: (userStats.rows ?? []).length,
           },

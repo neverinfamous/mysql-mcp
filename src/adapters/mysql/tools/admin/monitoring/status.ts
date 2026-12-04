@@ -8,7 +8,7 @@ import {
   ShowStatusSchemaBase,
   ShowStatusOutputSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 export function createShowStatusTool(adapter: MySQLAdapter): ToolDefinition {
@@ -35,7 +35,7 @@ export function createShowStatusTool(adapter: MySQLAdapter): ToolDefinition {
           sql += ` LIKE '${escapedLike}'`;
         }
 
-        const result = await adapter.executeQuery(sql);
+        const result = await adapter.executeReadQuery(sql);
 
         // Convert to object for easier use
         // Handle both uppercase and Pascal case column names
@@ -88,10 +88,7 @@ export function createShowStatusTool(adapter: MySQLAdapter): ToolDefinition {
             ...(limited && { limited: true }),
           };
         }
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify({ success: true, data }), "utf8") / 4,
-        );
-        return { success: true, data, metrics: { tokenEstimate } };
+        return withTokenEstimate({ success: true, data });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

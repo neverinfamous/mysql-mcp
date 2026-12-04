@@ -100,12 +100,12 @@ export function createReplicationStatusTool(
 
         let result;
         try {
-          result = await adapter.executeQuery("SHOW REPLICA STATUS");
+          result = await adapter.executeReadQuery("SHOW REPLICA STATUS");
         } catch (err: unknown) {
           if (!isMysqlSyntaxError(err)) {
             throw err;
           }
-          result = await adapter.executeQuery("SHOW SLAVE STATUS");
+          result = await adapter.executeReadQuery("SHOW SLAVE STATUS");
         }
         return buildReplicationResult(
           result.rows,

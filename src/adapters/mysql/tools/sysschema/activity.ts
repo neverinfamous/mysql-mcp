@@ -24,6 +24,7 @@ import {
   type RequestContext,
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { cleanSysRow } from "./resources.js";
 
 // =============================================================================
 // Helpers
@@ -153,17 +154,7 @@ export function createSysUserSummaryTool(
 
         query += ` LIMIT ${String(actualLimit)}`;
 
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "0 ps" && value !== "  0 ps" && value !== "0 bytes" && value !== "   0 bytes" && value !== "" && value !== null) {
-              cleaned[key] = value;
-            }
-          }
-          return cleaned;
-        };
-
-        const result = await adapter.executeQuery(query, queryParams);
+        const result = await adapter.executeReadQuery(query, queryParams);
 
         if (user !== undefined && (!result.rows || result.rows.length === 0)) {
           return formatHandlerErrorResponse(
@@ -179,7 +170,7 @@ export function createSysUserSummaryTool(
         return withTokenEstimate({
           success: true,
           data: {
-            rows: (result.rows ?? []).map(cleanRow),
+            rows: (result.rows ?? []).map(cleanSysRow),
             count: result.rows?.length ?? 0,
           },
         });
@@ -188,6 +179,61 @@ export function createSysUserSummaryTool(
       }
     },
   };
+}
+
+async function handleSysHostSummary(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { host, limit } = HostSummarySchema.parse(params);
+    const actualLimit = Math.min(limit, 100);
+
+    let query = `
+      WITH sys_query AS (
+      SELECT
+          host,
+          statements,
+          statement_latency,
+          statement_avg_latency,
+          table_scans,
+          file_ios,
+          file_io_latency,
+          current_connections,
+          total_connections
+      FROM sys.host_summary
+      ) SELECT * FROM sys_query
+    `;
+
+    const queryParams: unknown[] = [];
+    if (host !== undefined) {
+      query += " WHERE host = ?";
+      queryParams.push(host);
+    }
+    query += ` LIMIT ${String(actualLimit)}`;
+
+    const result = await adapter.executeReadQuery(query, queryParams);
+    if (host !== undefined && (!result.rows || result.rows.length === 0)) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Host '${host}' not found`,
+          "NOT_FOUND_ERROR",
+          ErrorCategory.RESOURCE,
+          { recoverable: false },
+        ),
+      );
+    }
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        rows: (result.rows ?? []).map(cleanSysRow),
+        count: result.rows?.length ?? 0,
+      },
+    });
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
 }
 
 /**
@@ -205,72 +251,7 @@ export function createSysHostSummaryTool(
     outputSchema: SysHostSummaryOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { host, limit } = HostSummarySchema.parse(params);
-
-        const actualLimit = Math.min(limit, 100);
-
-        let query = `
-                WITH sys_query AS (
-                SELECT
-                    host,
-                    statements,
-                    statement_latency,
-                    statement_avg_latency,
-                    table_scans,
-                    file_ios,
-                    file_io_latency,
-                    current_connections,
-                    total_connections
-                FROM sys.host_summary
-                ) SELECT * FROM sys_query
-            `;
-
-        const queryParams: unknown[] = [];
-        if (host !== undefined) {
-          query += " WHERE host = ?";
-          queryParams.push(host);
-        }
-
-        query += ` LIMIT ${String(actualLimit)}`;
-
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "0 ps" && value !== "  0 ps" && value !== "0 bytes" && value !== "   0 bytes" && value !== "" && value !== null) {
-              cleaned[key] = value;
-            }
-          }
-          return cleaned;
-        };
-
-        const result = await adapter.executeQuery(query, queryParams);
-
-        if (host !== undefined && (!result.rows || result.rows.length === 0)) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError(
-              `Host '${host}' not found`,
-              "NOT_FOUND_ERROR",
-              ErrorCategory.RESOURCE,
-              { recoverable: false },
-            ),
-          );
-        }
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            rows: (result.rows ?? []).map(cleanRow),
-            count: result.rows?.length ?? 0,
-          },
-        });
-      } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleSysHostSummary(adapter, params),
   };
 }

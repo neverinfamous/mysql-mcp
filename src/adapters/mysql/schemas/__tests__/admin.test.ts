@@ -18,6 +18,10 @@ import {
   AuditRestoreBackupSchema,
   AuditDiffBackupSchema,
 } from "../admin.js";
+import { JsonSearchSchema } from "../json/search.js";
+import { JsonRemoveSchema, JsonArrayAppendSchema } from "../json/modify-array.js";
+import { RegexpMatchSchema } from "../text/basic.js";
+import { OptimizerTraceOutputSchema } from "../performance-outputs.js";
 
 describe("Admin Schemas", () => {
   describe("OptimizeTableSchema", () => {
@@ -238,6 +242,49 @@ describe("Admin Schemas", () => {
     it("rejects loose booleans and empty strings in AuditListBackupsSchema.limit", () => {
       expect(() => AuditListBackupsSchema.parse({ limit: true })).toThrow();
       expect(() => AuditListBackupsSchema.parse({ limit: "" })).toThrow();
+    });
+  });
+
+  describe("Pass 3 Schema Validation & Output Regressions", () => {
+    it("rejects object inputs for JSON searchValue aliases and RegexpMatch pattern", () => {
+      expect(() =>
+        JsonSearchSchema.parse({ table: "t", column: "doc", searchString: { bad: 1 } }),
+      ).toThrow();
+      expect(() =>
+        RegexpMatchSchema.parse({ table: "t", column: "c", pattern: { bad: 1 } }),
+      ).toThrow();
+    });
+
+    it("rejects wildcard and malformed JSON paths via key/keys in modification schemas", () => {
+      expect(() =>
+        JsonArrayAppendSchema.parse({
+          table: "t",
+          column: "doc",
+          key: "a.*",
+          value: 1,
+          where: "id = 1",
+        }),
+      ).toThrow();
+      expect(() =>
+        JsonRemoveSchema.parse({
+          table: "t",
+          column: "doc",
+          keys: ["$.a", "$.bad[path"],
+          where: "id = 1",
+        }),
+      ).toThrow();
+    });
+
+    it("accepts truncated trace object payloads in OptimizerTraceOutputSchema", () => {
+      const parsed = OptimizerTraceOutputSchema.parse({
+        success: true,
+        data: {
+          query: "SELECT 1",
+          trace: { _truncated: true, maxBytes: 262144, summary: [] },
+          _truncated: true,
+        },
+      });
+      expect(parsed.success).toBe(true);
     });
   });
 });

@@ -60,7 +60,7 @@ function copyTemplateBody(
 }
 
 const REGEX_KEYWORD_BEFORE_PAREN_RE =
-  /(?:^|[^a-zA-Z0-9_$])(?:if|while|for|with|catch)$/;
+  /(?:^|[^a-zA-Z0-9_$])(?:if|while|for|with|catch|switch)$/;
 
 function isStatementParenEnd(trimmed: string): boolean {
   let depth = 0;
@@ -83,7 +83,7 @@ function isStatementParenEnd(trimmed: string): boolean {
 const STATEMENT_BLOCK_PREFIX_RE =
   /(?:^|[;{]|[^a-zA-Z0-9_$](?:else|do|try|finally))$/;
 
-function isStatementBlockEnd(trimmed: string): boolean {
+export function isStatementBlockEnd(trimmed: string): boolean {
   let depth = 0;
   for (let i = trimmed.length - 1; i >= 0; i--) {
     const ch = trimmed.charAt(i);
@@ -188,7 +188,7 @@ function advanceTemplateBrace(
   return {
     text: ch + res.text,
     nextPos: res.nextPos,
-    structuralToken: res.openedExpr ? " ` {" : " ` ",
+    structuralToken: res.openedExpr ? " ` (" : " ` ",
   };
 }
 
@@ -233,7 +233,7 @@ export function stripJsCommentsPreserveStrings(source: string): string {
     if (ch === "`") {
       const res = copyTemplateBody(source, i + 1, braceDepthStack);
       out += "`" + res.text;
-      structural += res.openedExpr ? "{" : " ` ";
+      structural += res.openedExpr ? "(" : " ` ";
       i = res.nextPos;
       continue;
     }

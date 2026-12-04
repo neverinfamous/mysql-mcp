@@ -23,7 +23,7 @@ describe("Outliers Tool", () => {
     });
 
     it("should detect outliers using Z-score", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1 }]);
         if (query.includes("DATA_TYPE")) return createMockQueryResult([{ DATA_TYPE: "int" }]);
         if (query.includes("AVG(")) {
@@ -56,7 +56,7 @@ describe("Outliers Tool", () => {
     });
 
     it("should handle z-score with zero stddev", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1 }]);
         if (query.includes("DATA_TYPE")) return createMockQueryResult([{ DATA_TYPE: "int" }]);
         if (query.includes("AVG(")) {
@@ -80,7 +80,7 @@ describe("Outliers Tool", () => {
     });
 
     it("should detect outliers using IQR", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1 }]);
         if (query.includes("DATA_TYPE")) return createMockQueryResult([{ DATA_TYPE: "int" }]);
         if (query.includes("COUNT(")) {
@@ -120,7 +120,7 @@ describe("Outliers Tool", () => {
     });
 
     it("should handle empty tables for IQR", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1 }]);
         if (query.includes("DATA_TYPE")) return createMockQueryResult([{ DATA_TYPE: "int" }]);
         if (query.includes("COUNT(")) {

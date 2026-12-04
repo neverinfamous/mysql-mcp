@@ -69,7 +69,7 @@ async function handleFindDocuments(
     let selectClause = "_id, doc";
     if (fields && fields.length > 0) {
       for (const f of fields) {
-        if (!/^[a-zA-Z_][a-zA-Z0-9_.]*$/.test(f)) {
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*$/.test(f)) {
           throw new ValidationError(
             `Invalid field name: "${f}". Field names must be valid identifiers or dot-notation paths.`,
           );

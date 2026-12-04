@@ -23,7 +23,7 @@ describe("Schema Management Tools", () => {
         mockAdapter,
       );
 
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { name: "db1", charset: "utf8", collation: "utf8_bin" },
           { name: "db2", charset: "utf8mb4", collation: "utf8mb4_unicode_ci" },
@@ -32,7 +32,7 @@ describe("Schema Management Tools", () => {
 
       const result = await tool.handler({ pattern: "db%" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
         expect.stringContaining("LIKE ?"),
         ["db%"],
       );
@@ -44,11 +44,11 @@ describe("Schema Management Tools", () => {
       const tool = createListSchemasTool(
         mockAdapter,
       );
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
         expect.not.stringContaining("LIKE ?"),
         [],
       );

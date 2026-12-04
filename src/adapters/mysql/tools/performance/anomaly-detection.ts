@@ -13,7 +13,6 @@
  *   - toNum, toStr, safeNum, riskFromScore, RiskLevel
  */
 
-import { ZodError } from "zod";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -27,7 +26,10 @@ import {
   DetectBloatRiskSchema,
   DetectBloatRiskOutputSchema,
 } from "../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { ValidationError, ExtensionNotAvailableError } from "../../../../types/index.js";
 
@@ -80,7 +82,7 @@ async function executeDetectQueryAnomalies(
     const { threshold, minCalls } = DetectQueryAnomaliesSchema.parse(params);
 
     try {
-      await adapter.executeQuery(
+      await adapter.executeReadQuery(
         `SELECT 1 FROM performance_schema.events_statements_summary_by_digest LIMIT 1`,
       );
     } catch {
@@ -89,14 +91,14 @@ async function executeDetectQueryAnomalies(
       });
     }
 
-    const countResult = await adapter.executeQuery(
+    const countResult = await adapter.executeReadQuery(
       `SELECT COUNT(*) AS total FROM performance_schema.events_statements_summary_by_digest WHERE COUNT_STAR >= ?`,
       [minCalls],
     );
     const totalAnalyzed = toNum(countResult.rows?.[0]?.["total"]);
 
     // PICO_TO_MS = 1,000,000,000
-    const result = await adapter.executeQuery(
+    const result = await adapter.executeReadQuery(
       `
       SELECT
         LEFT(DIGEST_TEXT, 150) AS query_preview,
@@ -136,16 +138,11 @@ async function executeDetectQueryAnomalies(
         ? `No query anomalies detected (analyzed ${String(totalAnalyzed)} queries with variance threshold ${String(threshold)}x)`
         : `${String(anomalyCount)} anomalous queries detected out of ${String(totalAnalyzed)} analyzed (threshold: ${String(threshold)}x, max variance: ${String(maxVariance)}x)`;
 
-    const response = {
+    return withTokenEstimate({
       success: true,
       data: { anomalies, riskLevel, totalAnalyzed, anomalyCount, summary },
-    };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return { ...response, metrics: { tokenEstimate } };
+    });
   } catch (error: unknown) {
-    if (error instanceof ZodError) return formatHandlerErrorResponse(error);
     return formatHandlerErrorResponse(error);
   }
 }
@@ -187,7 +184,7 @@ async function resolveBloatFilters(
     if (!/^[a-zA-Z0-9_$-]+$/.test(schema)) {
       throw new ValidationError("Invalid schema name");
     }
-    const schemaExists = await adapter.executeQuery(
+    const schemaExists = await adapter.executeReadQuery(
       `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?`,
       [schema],
     );
@@ -204,11 +201,11 @@ async function resolveBloatFilters(
       throw new ValidationError("Invalid table name");
     }
     const tableExists = schema
-      ? await adapter.executeQuery(
+      ? await adapter.executeReadQuery(
           `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?`,
           [table, schema],
         )
-      : await adapter.executeQuery(
+      : await adapter.executeReadQuery(
           `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND ${schemaFilter}`,
           [table],
         );
@@ -288,7 +285,7 @@ async function executeDetectBloatRisk(
     const minSizeParam = table ? 0 : minSizeMb * 1024 * 1024;
     queryParams.unshift(minSizeParam);
 
-    const result = await adapter.executeQuery(
+    const result = await adapter.executeReadQuery(
       `
       SELECT
         TABLE_SCHEMA AS db_schema,
@@ -323,16 +320,11 @@ async function executeDetectBloatRisk(
         ? `No high-risk table bloat detected across ${String(tables.length)} tables`
         : `${String(highRiskCount)} table(s) at high fragmentation risk out of ${String(tables.length)} analyzed`;
 
-    const response = {
+    return withTokenEstimate({
       success: true,
       data: { tables, highRiskCount, totalAnalyzed: tables.length, summary },
-    };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return { ...response, metrics: { tokenEstimate } };
+    });
   } catch (error: unknown) {
-    if (error instanceof ZodError) return formatHandlerErrorResponse(error);
     return formatHandlerErrorResponse(error);
   }
 }

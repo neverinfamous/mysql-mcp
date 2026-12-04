@@ -64,7 +64,7 @@ export const ExportTableSchema = z
       filter: z.string().optional(),
       query: z.string().optional(),
       condition: z.string().optional(),
-      limit: z.preprocess(coerceStrictInt, z.number().int().positive("limit must be a positive integer")).default(5),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive("limit must be a positive integer").max(10000, "limit cannot exceed 10000")).default(5),
       batch: z.preprocess(coerceStrictInt, z.number().int().positive("batch must be a positive integer")).default(50),
     }),
   )

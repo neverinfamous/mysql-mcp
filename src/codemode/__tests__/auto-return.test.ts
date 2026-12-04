@@ -51,7 +51,7 @@ describe("transformAutoReturn", () => {
 
   it("should handle regex literals containing semicolons and nested template literals", () => {
     expect(transformAutoReturn('const a = 1;\n/foo;bar/.test("foo;bar")')).toBe(
-      'const a = 1;\nreturn /foo;bar/.test("foo;bar")',
+      'const a = 1;\n\nreturn /foo;bar/.test("foo;bar")',
     );
     expect(transformAutoReturn("const s = `a ${`b;c`} /* ; */ d`; s")).toBe(
       "const s = `a ${`b;c`} /* ; */ d`;\nreturn s",
@@ -98,5 +98,19 @@ describe("transformAutoReturn", () => {
     expect(
       stripJsCommentsPreserveStrings("const x = {} /* drop */ / 2"),
     ).toBe("const x = {}   / 2");
+  });
+
+  it("should handle do...while statements, unary +/- and regex after blocks, template objects, and switch blocks", () => {
+    expect(transformAutoReturn("do { x++; } while (x < 3)\nfinalVal")).toBe(
+      "do { x++; } while (x < 3)\n\nreturn finalVal",
+    );
+    expect(transformAutoReturn("if (ok) {}\n+1")).toBe("if (ok) {}\n\nreturn +1");
+    expect(transformAutoReturn("if (ok) {}\n/abc/.test(s)")).toBe(
+      "if (ok) {}\n\nreturn /abc/.test(s)",
+    );
+    expect(isRegexStart("`${{ a: 1 } / 2}`")).toBe(false);
+    expect(stripJsCommentsPreserveStrings("switch (x) {} /a/")).toBe(
+      "switch (x) {} /a/",
+    );
   });
 });

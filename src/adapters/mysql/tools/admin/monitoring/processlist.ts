@@ -8,7 +8,7 @@ import {
   ShowProcesslistSchemaBase,
   ShowProcesslistOutputSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 export function createShowProcesslistTool(
@@ -27,7 +27,7 @@ export function createShowProcesslistTool(
       try {
         const { full, limit, summary } = ShowProcesslistSchema.parse(params);
         const sql = full ? "SHOW FULL PROCESSLIST" : "SHOW PROCESSLIST";
-        const result = await adapter.executeQuery(sql);
+        const result = await adapter.executeReadQuery(sql);
         const allRows = result.rows ?? [];
         const totalAvailable = allRows.length;
         
@@ -64,14 +64,10 @@ export function createShowProcesslistTool(
           };
         }
         
-        const response = {
+        return withTokenEstimate({
           success: true,
           data,
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
+        });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

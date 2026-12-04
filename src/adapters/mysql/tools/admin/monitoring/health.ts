@@ -4,7 +4,7 @@ import type {
   RequestContext,
 } from "../../../../../types/index.js";
 import { ServerHealthSchema, ServerHealthSchemaBase, ServerHealthOutputSchema } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 function parseStatusNumber(value: unknown): number | undefined {
@@ -26,7 +26,7 @@ async function handleServerHealth(
     const health = await adapter.getHealth();
 
     if (summary || !health.connected) {
-      const response = {
+      return withTokenEstimate({
         success: true,
         data: {
           serverHealth: {
@@ -37,24 +37,20 @@ async function handleServerHealth(
           },
           summary: true,
         },
-      };
-      const tokenEstimate = Math.ceil(
-        Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-      );
-      return { ...response, metrics: { tokenEstimate } };
+      });
     }
 
-    const uptimeResult = await adapter.executeQuery(
+    const uptimeResult = await adapter.executeReadQuery(
       "SHOW GLOBAL STATUS LIKE 'Uptime'",
     );
-    const connectionsResult = await adapter.executeQuery(
+    const connectionsResult = await adapter.executeReadQuery(
       "SHOW GLOBAL STATUS LIKE 'Threads_connected'",
     );
-    const queriesResult = await adapter.executeQuery(
+    const queriesResult = await adapter.executeReadQuery(
       "SHOW GLOBAL STATUS LIKE 'Questions'",
     );
 
-    const response = {
+    return withTokenEstimate({
       success: true,
       data: {
         serverHealth: {
@@ -66,11 +62,7 @@ async function handleServerHealth(
           totalQueries: parseStatusNumber(queriesResult.rows?.[0]?.["Value"]),
         },
       },
-    };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return { ...response, metrics: { tokenEstimate } };
+    });
   } catch (err) {
     return formatHandlerErrorResponse(err);
   }

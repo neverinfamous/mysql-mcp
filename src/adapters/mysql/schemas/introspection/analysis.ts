@@ -1,19 +1,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
-import { parseQualifiedTable, coerceStrictBoolean } from "../../../../utils/validators.js";
-
-function parseStrictInt(val: unknown): unknown {
-  if (typeof val === "number") {
-    return Number.isSafeInteger(val) ? val : NaN;
-  }
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (!/^-?\d+$/.test(trimmed)) return NaN;
-    const parsed = Number(trimmed);
-    return Number.isSafeInteger(parsed) ? parsed : NaN;
-  }
-  return val;
-}
+import { parseQualifiedTable, coerceStrictBoolean, coerceStrictInt } from "../../../../utils/validators.js";
 
 /**
  * mysql_schema_snapshot input
@@ -87,7 +74,7 @@ export const SchemaSnapshotSchema = z
     ),
     compact: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional().default(true)),
     limit: z.preprocess(
-      parseStrictInt,
+      coerceStrictInt,
       z.number().int().min(1).max(500).optional().default(100),
     ),
   })

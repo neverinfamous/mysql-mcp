@@ -5,11 +5,10 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { RedisClientType } from "redis";
 import { validateAuth, formatOAuthError } from "../../../auth/middleware.js";
 import type { AuthenticatedContext } from "../../../auth/middleware.js";
 import type { HttpTransportConfig, RateLimitEntry } from "../types.js";
-import { checkRateLimit, verifyBearerToken } from "../security.js";
+import { checkRateLimit, verifyBearerToken, type RateLimitRedisClient } from "../security.js";
 import { metrics } from "../../../observability/metrics/index.js";
 import { isPublicPath } from "./utils.js";
 
@@ -174,7 +173,7 @@ export async function checkRateLimitOrRespond(
   res: ServerResponse,
   config: HttpTransportConfig,
   rateLimitMap: Map<string, RateLimitEntry>,
-  redisClient?: RedisClientType,
+  redisClient?: RateLimitRedisClient,
 ): Promise<boolean> {
   const rateLimitResult = await checkRateLimit(
     req,

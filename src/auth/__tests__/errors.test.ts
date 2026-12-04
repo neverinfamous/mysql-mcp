@@ -124,6 +124,14 @@ describe("OAuth Error Classes", () => {
       expect(error.message).toBe("Admin access required");
       expect(error.requiredScopes).toEqual(["admin"]);
     });
+
+    it("should sanitize header parameter values against CRLF/control chars and unescaped quotes", () => {
+      const error = new InsufficientScopeError(['read\r\nInjected: "val"\\x\u007f']);
+      const header = error.wwwAuthenticate;
+      expect(header).toBeDefined();
+      expect(header).not.toMatch(/[\r\n\u007f]/);
+      expect(header).toContain('scope="readInjected: \\"val\\"\\\\x"');
+    });
   });
 
   describe("AuthServerDiscoveryError", () => {

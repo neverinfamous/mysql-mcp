@@ -21,6 +21,7 @@ import {
   CreateDocIndexOutputSchema,
 } from "../../schemas/index.js";
 import { WRITE } from "../../../../utils/annotations.js";
+import { validateIdentifier } from "../../../../utils/validators.js";
 
 const SINGLE_TYPE_RE =
   /^(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|FLOAT|DOUBLE|DECIMAL|CHAR|VARCHAR|DATE|DATETIME|TIMESTAMP|TIME|YEAR|TEXT|STRING|BOOLEAN|JSON|BINARY|VARBINARY)(?:\(\d+(?:,\s*\d+)?\))?$/i;
@@ -31,9 +32,9 @@ async function ensureGeneratedIndexColumn(
   field: { path: string; type: string; required?: boolean | undefined },
 ): Promise<void> {
   const cleanPath = field.path.replace(/^\$\.?/, "");
-  if (!/^[a-zA-Z0-9_.]+$/.test(cleanPath)) {
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*$/.test(cleanPath)) {
     throw new ValidationError(
-      `Invalid field path: "${field.path}". Paths must contain only letters, digits, underscores, and dots.`,
+      `Invalid field path: "${field.path}". Paths must contain only valid dot-separated identifier segments.`,
     );
   }
   const trimmedType = field.type.trim();
@@ -43,6 +44,7 @@ async function ensureGeneratedIndexColumn(
     );
   }
   const colName = `_idx_${cleanPath.replace(/\./g, "_")}`;
+  validateIdentifier(colName, "column");
   const typeUpper = trimmedType.toUpperCase();
   const cast =
     typeUpper === "TEXT" || typeUpper === "STRING" || typeUpper === "VARCHAR"

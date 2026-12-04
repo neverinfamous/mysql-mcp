@@ -103,6 +103,37 @@ async function computeSharedKeyDifferences(
   return { differences, truncated };
 }
 
+function capDiffKeyLists(lists: string[][]): boolean {
+  let truncated = false;
+  for (const arr of lists) {
+    if (arr.length > MAX_KEYS) {
+      arr.length = MAX_KEYS;
+      truncated = true;
+    }
+  }
+  return truncated;
+}
+
+async function computeJsonDifferences(
+  adapter: MySQLAdapter,
+  json1: string,
+  json2: string,
+  identical: boolean,
+  type1: unknown,
+  type2: unknown,
+  sharedKeys: string[],
+): Promise<{ differences: JsonDiffItem[]; truncated: boolean }> {
+  if (identical) return { differences: [], truncated: false };
+  if (type1 !== "OBJECT" || type2 !== "OBJECT") {
+    return {
+      differences: [{ path: "$", value1: parseDiffValue(json1), value2: parseDiffValue(json2) }],
+      truncated: false,
+    };
+  }
+  if (sharedKeys.length === 0) return { differences: [], truncated: false };
+  return computeSharedKeyDifferences(adapter, json1, json2, sharedKeys);
+}
+
 async function executeJsonDiff(
   adapter: MySQLAdapter,
   params: unknown,
@@ -129,9 +160,6 @@ async function executeJsonDiff(
 
     const row = result.rows?.[0];
     const identical = row?.["identical"] === 1;
-    const type1 = row?.["json1_type"];
-    const type2 = row?.["json2_type"];
-
     const json1Keys = parseJsonKeys(row?.["json1_keys"]);
     const json2Keys = parseJsonKeys(row?.["json2_keys"]);
     const json1KeySet = new Set(json1Keys);
@@ -140,30 +168,11 @@ async function executeJsonDiff(
     const removedKeys = json1Keys.filter((k) => !json2KeySet.has(k));
     const sharedKeys = json1Keys.filter((k) => json2KeySet.has(k));
 
-    let truncated = false;
-    for (const arr of [json1Keys, json2Keys, addedKeys, removedKeys, sharedKeys]) {
-      if (arr.length > MAX_KEYS) {
-        arr.length = MAX_KEYS;
-        truncated = true;
-      }
-    }
-
-    let differences: JsonDiffItem[] = [];
-    if (!identical) {
-      if (type1 !== "OBJECT" || type2 !== "OBJECT") {
-        differences.push({
-          path: "$",
-          value1: parseDiffValue(json1),
-          value2: parseDiffValue(json2),
-        });
-      } else if (sharedKeys.length > 0) {
-        const computed = await computeSharedKeyDifferences(
-          adapter, json1, json2, sharedKeys,
-        );
-        differences = computed.differences;
-        truncated = truncated || computed.truncated;
-      }
-    }
+    let truncated = capDiffKeyLists([json1Keys, json2Keys, addedKeys, removedKeys, sharedKeys]);
+    const diffRes = await computeJsonDifferences(
+      adapter, json1, json2, identical, row?.["json1_type"], row?.["json2_type"], sharedKeys,
+    );
+    truncated = truncated || diffRes.truncated;
 
     return withTokenEstimate({
       success: true,
@@ -177,7 +186,7 @@ async function executeJsonDiff(
         json2Keys,
         addedKeys,
         removedKeys,
-        differences,
+        differences: diffRes.differences,
         ...(truncated ? { truncated: true } : {}),
       },
     });

@@ -139,7 +139,7 @@ export async function checkCollectionExists(
   | { exists: false; reason: "schema" | "collection" | "not_a_collection"; name: string }
 > {
   if (schema) {
-    const schemaCheck = await adapter.executeQuery(
+    const schemaCheck = await adapter.executeReadQuery(
       `SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`
     );
     if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
@@ -150,7 +150,7 @@ export async function checkCollectionExists(
 
   const tableRef = escapeTableRef(collection, schema);
   try {
-    const result = await adapter.executeQuery(`SHOW COLUMNS FROM ${tableRef}`);
+    const result = await adapter.executeReadQuery(`SHOW COLUMNS FROM ${tableRef}`);
     if (!result.rows || result.rows.length === 0) {
       return { exists: false, reason: "collection", name: collection };
     }

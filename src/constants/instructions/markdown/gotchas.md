@@ -9,7 +9,7 @@
 
 ## Code Mode
 
-- **Code Mode Execution**: Advanced tool interactions, testing, and script executions are verified via `mysql_execute_code` (Code Mode), which evaluates logic inside an isolated Node.js VM.
+- **Code Mode Execution**: Advanced tool interactions, testing, and script executions are verified via `mysql_execute_code` (Code Mode), which evaluates logic inside an isolated V8 isolate (`isolated-vm`).
 
 ## Parameter Aliases
 
@@ -25,7 +25,7 @@ Many tools accept **alternative parameter names** (aliases) for commonly used fi
 - **Substring constraints**: `start` accepts `pos` or `position`. `length` accepts `len` — accepted by `mysql_substring`.
 - **Process ID**: `processId` or `id` — accepted by `mysql_kill_query`.
 - **Script Path**: `path` or `scriptPath` — accepted by `mysqlsh_run_script`.
-- **Input/Output Path**: `path`, `url`, `file`, `filepath` — accepted by Backup and Shell tools.
+- **Input/Output Path**: `path`, `url`, `file`, `filepath` — accepted by Shell tools (`mysql_export_table` and `mysql_import_data` return/accept payload data directly and reject file paths).
 - **Router targets**: `routeName`, `metadataName`, `poolName`, or simply `name` — accepted by all Router REST API tools.
 - **Admin tables array**: Admin maintenance tools accept a singular `table` (or `tableName`/`name`) as an alias for the `tables` array parameter, automatically wrapping it in an array.
 

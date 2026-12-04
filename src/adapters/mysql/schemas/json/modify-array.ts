@@ -9,6 +9,12 @@ const JSON_REMOVE_PATH_RE =
   /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\]))*$/;
 const JSON_REMOVE_PATH_MSG =
   "Invalid JSON path expression (must start with $ and use valid path legs)";
+const validatedKeyPath = z
+  .string()
+  .refine(
+    (v) => JSON_REMOVE_PATH_RE.test(ensureJsonPath(v) ?? v),
+    JSON_REMOVE_PATH_MSG,
+  );
 
 // --- JsonRemove ---
 export const JsonRemoveSchemaBase = z.object({
@@ -53,10 +59,10 @@ export const JsonRemoveSchema = z
     preprocessJsonColumnParams,
     z.object({
       table: z.string().optional(),
-      tableName: z.coerce.string().optional(),
-      name: z.coerce.string().optional(),
+      tableName: z.string().optional(),
+      name: z.string().optional(),
       column: z.string().optional(),
-      col: z.coerce.string().optional(),
+      col: z.string().optional(),
       paths: z
         .union([
           z.array(z.string().regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG)),
@@ -64,14 +70,14 @@ export const JsonRemoveSchema = z
         ])
         .optional(),
       path: z.string().regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG).optional(),
-      keys: z.union([z.array(z.string()), z.string()]).optional(),
-      key: z.string().optional(),
+      keys: z.union([z.array(validatedKeyPath), validatedKeyPath]).optional(),
+      key: validatedKeyPath.optional(),
       where: z.string().optional(),
-      filter: z.coerce.string().optional(),
-      condition: z.coerce.string().optional(),
-      sql: z.coerce.string().optional(),
-      query: z.coerce.string().optional(),
-      columnName: z.coerce.string().optional(),
+      filter: z.string().optional(),
+      condition: z.string().optional(),
+      sql: z.string().optional(),
+      query: z.string().optional(),
+      columnName: z.string().optional(),
       id: z.unknown().optional(),
     }),
   )
@@ -125,10 +131,10 @@ export const JsonArrayAppendSchema = z
     preprocessJsonColumnParams,
     z.object({
       table: z.string().optional(),
-      tableName: z.coerce.string().optional(),
-      name: z.coerce.string().optional(),
+      tableName: z.string().optional(),
+      name: z.string().optional(),
       column: z.string().optional(),
-      col: z.coerce.string().optional(),
+      col: z.string().optional(),
       path: z
         .string()
         .regex(
@@ -136,8 +142,8 @@ export const JsonArrayAppendSchema = z
           "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported for modification)",
         )
         .optional(),
-      key: z.string().optional(),
-      keys: z.string().optional(),
+      key: validatedKeyPath.optional(),
+      keys: validatedKeyPath.optional(),
       value: z.unknown().optional(),
       val: z.unknown().optional(),
       data: z.unknown().optional(),
@@ -145,11 +151,11 @@ export const JsonArrayAppendSchema = z
       element: z.unknown().optional(),
       document: z.unknown().optional(),
       where: z.string().optional(),
-      filter: z.coerce.string().optional(),
-      condition: z.coerce.string().optional(),
-      sql: z.coerce.string().optional(),
-      query: z.coerce.string().optional(),
-      columnName: z.coerce.string().optional(),
+      filter: z.string().optional(),
+      condition: z.string().optional(),
+      sql: z.string().optional(),
+      query: z.string().optional(),
+      columnName: z.string().optional(),
       id: z.unknown().optional(),
     }),
   )

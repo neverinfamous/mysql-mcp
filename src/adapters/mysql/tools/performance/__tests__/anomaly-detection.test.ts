@@ -13,7 +13,7 @@ describe("Anomaly Detection Tools", () => {
 
   beforeEach(() => {
     mockAdapter = {
-      executeQuery: vi.fn(),
+      executeReadQuery: vi.fn(),
     };
     mockContext = {
       connectionId: "test-conn",
@@ -63,7 +63,7 @@ describe("Anomaly Detection Tools", () => {
     });
 
     it("should return error if performance_schema is disabled", async () => {
-      mockAdapter.executeQuery.mockRejectedValueOnce(
+      mockAdapter.executeReadQuery.mockRejectedValueOnce(
         new Error("Access denied"),
       );
       const tool = createDetectQueryAnomaliesTool(mockAdapter);
@@ -76,7 +76,7 @@ describe("Anomaly Detection Tools", () => {
     });
 
     it("should process anomalies correctly", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (q: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (q: string) => {
         if (q.includes("SELECT 1 FROM")) return { rows: [] };
         if (q.includes("COUNT(*)")) return { rows: [{ total: 100 }] };
         return {
@@ -103,7 +103,7 @@ describe("Anomaly Detection Tools", () => {
     });
 
     it("should calculate risk scores for 10+ anomalies", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (q: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (q: string) => {
         if (q.includes("SELECT 1 FROM")) return { rows: [] };
         if (q.includes("COUNT(*)")) return { rows: [{ total: 100 }] };
         return {
@@ -127,7 +127,7 @@ describe("Anomaly Detection Tools", () => {
     });
 
     it("should handle no anomalies gracefully", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (q: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (q: string) => {
         if (q.includes("SELECT 1 FROM")) return { rows: [] };
         if (q.includes("COUNT(*)")) return { rows: [{ total: 100 }] };
         return { rows: [] };
@@ -163,7 +163,7 @@ describe("Anomaly Detection Tools", () => {
     });
 
     it("should score high fragmentation correctly", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
         rows: [
           {
             db_schema: "test",
@@ -187,7 +187,7 @@ describe("Anomaly Detection Tools", () => {
     });
 
     it("should score size and fragmentation correctly", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
         rows: [
           {
             db_schema: "test",
@@ -231,18 +231,18 @@ describe("Anomaly Detection Tools", () => {
     });
 
     it("should handle schema filter", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ SCHEMA_NAME: "mydb" }] });
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({ rows: [{ SCHEMA_NAME: "mydb" }] });
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({ rows: [] });
       const tool = createDetectBloatRiskTool(mockAdapter);
       await tool.handler({ schema: "mydb" }, mockContext);
-      const sql = mockAdapter.executeQuery.mock.calls[1][0];
-      const params = mockAdapter.executeQuery.mock.calls[1][1];
+      const sql = mockAdapter.executeReadQuery.mock.calls[1][0];
+      const params = mockAdapter.executeReadQuery.mock.calls[1][1];
       expect(sql).toContain("TABLE_SCHEMA = ?");
       expect(params).toContain("mydb");
     });
 
     it("should catch outer errors", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("outer"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("outer"));
       const tool = createDetectBloatRiskTool(mockAdapter);
       const result = await tool.handler({}, mockContext);
       expect(result.success).toBe(false);

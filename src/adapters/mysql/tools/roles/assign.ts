@@ -235,11 +235,7 @@ async function executeRoleAssign(
     await adapter.rawQuery(
       `SET DEFAULT ROLE '${role}'@'${roleHost}' TO '${user}'@'${host}'`,
     );
-    const response = { success: true, data: { role, user, host } };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+    return withTokenEstimate({ success: true, data: { role, user, host } });
   } catch (error: unknown) {
     if (error instanceof ZodError) {
       return formatHandlerErrorResponse(error);
@@ -427,7 +423,7 @@ async function executeUserRoles(adapter: MySQLAdapter, params: unknown): Promise
     validateMySQLUserHost(user, "user");
     validateMySQLUserHost(host, "host");
 
-    const userCheck = await adapter.executeQuery(
+    const userCheck = await adapter.executeReadQuery(
       `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
       [user, host],
     );
@@ -437,13 +433,11 @@ async function executeUserRoles(adapter: MySQLAdapter, params: unknown): Promise
       );
     }
 
-    const result = await adapter.executeQuery(
+    const result = await adapter.executeReadQuery(
       `(SELECT FROM_USER as roleName, FROM_HOST as roleHost, WITH_ADMIN_OPTION as admin FROM mysql.role_edges WHERE TO_USER=? AND TO_HOST=?)`,
       [user, host],
     );
-    const response = { success: true, data: { user, host, roles: result.rows ?? [] } };
-    const tokenEstimate = Math.ceil(Buffer.byteLength(JSON.stringify(response), "utf8") / 4);
-    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+    return withTokenEstimate({ success: true, data: { user, host, roles: result.rows ?? [] } });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }

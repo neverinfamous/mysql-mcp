@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { preprocessAdminTableParams } from "../preprocess-utils.js";
 import { toRecord } from "../../../../utils/type-guards.js";
-import { coerceStrictBoolean } from "../../../../utils/validators.js";
+import { coerceStrictBoolean, coerceStrictInt } from "../../../../utils/validators.js";
 
 function coerceBoolFields(
   obj: unknown,
@@ -14,16 +14,6 @@ function coerceBoolFields(
     record[field] = coerceStrictBoolean(record[field], true);
   }
   return record;
-}
-
-function parseStrictIntValue(val: unknown): number {
-  if (typeof val === "number") return val;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (!/^-?\d+$/.test(trimmed)) return NaN;
-    return Number(trimmed);
-  }
-  return NaN;
 }
 
 // --- OptimizeTable ---
@@ -247,8 +237,8 @@ export const KillQuerySchema = z
   }))
   .refine(
     (data) => {
-      const n = parseStrictIntValue(data.processId);
-      return Number.isInteger(n) && n > 0;
+      const n = coerceStrictInt(data.processId);
+      return typeof n === "number" && Number.isSafeInteger(n) && n > 0;
     },
     {
       message:
@@ -256,6 +246,6 @@ export const KillQuerySchema = z
     },
   )
   .transform((data) => ({
-    processId: Number(data.processId),
+    processId: Number(coerceStrictInt(data.processId)),
     connection: data.connection,
   }));

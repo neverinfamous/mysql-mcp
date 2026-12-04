@@ -4,7 +4,7 @@ import type {
   RequestContext,
 } from "../../../../../types/index.js";
 import { InnodbStatusSchema, InnodbStatusSchemaBase, InnodbStatusOutputSchema } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 /**
@@ -105,7 +105,7 @@ export function createInnodbStatusTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { summary } = InnodbStatusSchema.parse(params);
-        const result = await adapter.executeQuery("SHOW ENGINE INNODB STATUS");
+        const result = await adapter.executeReadQuery("SHOW ENGINE INNODB STATUS");
         const rawRow = result.rows?.[0];
         const rawStatus =
           typeof rawRow?.["Status"] === "string" ? rawRow["Status"] :
@@ -114,11 +114,10 @@ export function createInnodbStatusTool(adapter: MySQLAdapter): ToolDefinition {
           "";
 
         if (summary) {
-          const data = { summary: parseInnodbStatusSummary(rawStatus) };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify({ success: true, data }), "utf8") / 4,
-          );
-          return { success: true, data, metrics: { tokenEstimate } };
+          return withTokenEstimate({
+            success: true,
+            data: { summary: parseInnodbStatusSummary(rawStatus) },
+          });
         }
 
         const maxRawLength = 8000;
@@ -127,14 +126,13 @@ export function createInnodbStatusTool(adapter: MySQLAdapter): ToolDefinition {
             ? rawStatus.substring(0, maxRawLength) + "\n... (truncated)"
             : rawStatus;
 
-        const data = {
-          status: statusStr,
-          ...(rawStatus.length > maxRawLength && { truncated: true }),
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify({ success: true, data }), "utf8") / 4,
-        );
-        return { success: true, data, metrics: { tokenEstimate } };
+        return withTokenEstimate({
+          success: true,
+          data: {
+            status: statusStr,
+            ...(rawStatus.length > maxRawLength && { truncated: true }),
+          },
+        });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

@@ -32,7 +32,7 @@ async function assertNumericColumns(
   column2: string,
 ): Promise<void> {
   const { schema, table: parsedTableName } = parseQualifiedTable(table);
-  const colCheck = await adapter.executeQuery(
+  const colCheck = await adapter.executeReadQuery(
     `SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS 
      WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? 
      AND COLUMN_NAME IN (?, ?)`,
@@ -96,7 +96,7 @@ async function handleCorrelation(
       ? `WHERE (${where}) AND \`${column1}\` IS NOT NULL AND \`${column2}\` IS NOT NULL`
       : `WHERE \`${column1}\` IS NOT NULL AND \`${column2}\` IS NOT NULL`;
 
-    await adapter.executeQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
+    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
     await assertNumericColumns(adapter, table, column1, column2);
 
     const query = `
@@ -114,7 +114,7 @@ async function handleCorrelation(
       ${whereClause}
     `;
 
-    const result = await adapter.executeQuery(query);
+    const result = await adapter.executeReadQuery(query);
     const stats = result.rows?.[0];
     const correlationVal = stats?.["correlation"];
     const correlation = typeof correlationVal === "number" ? correlationVal : null;

@@ -18,7 +18,13 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { validateIdentifier, validateWhereClause, parseQualifiedTable } from "../../../../utils/validators.js";
+import {
+  validateIdentifier,
+  validateWhereClause,
+  parseQualifiedTable,
+  coerceStrictInt,
+  coerceStrictNumber,
+} from "../../../../utils/validators.js";
 
 // =============================================================================
 // Schemas
@@ -64,28 +70,6 @@ export const StatsOutliersSchemaBase = z.object({
   max_outliers: z.unknown().optional().describe("Alias for maxOutliers"),
 });
 
-function preprocessStrictInt(val: unknown): unknown {
-  if (val === undefined) return undefined;
-  if (typeof val === "number") return val;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (trimmed === "" || !/^-?\d+$/.test(trimmed)) return Number.NaN;
-    return Number(trimmed);
-  }
-  return Number.NaN;
-}
-
-function preprocessStrictFloat(val: unknown): unknown {
-  if (val === undefined) return undefined;
-  if (typeof val === "number") return val;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (trimmed === "" || !/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(trimmed)) return Number.NaN;
-    return Number(trimmed);
-  }
-  return Number.NaN;
-}
-
 export const StatsOutliersSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
@@ -96,9 +80,9 @@ export const StatsOutliersSchema = z.preprocess(
       column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
       where: obj["where"] ?? obj["filter"] ?? obj["condition"] ?? obj["sql"] ?? obj["query"],
       method: typeof (obj["method"] ?? obj["type"]) === "string" ? String(obj["method"] ?? obj["type"]).replace(/[-_]/g, "") : (obj["method"] ?? obj["type"]),
-      threshold: preprocessStrictFloat(obj["threshold"] ?? obj["multiplier"]),
-      limit: preprocessStrictInt(obj["limit"] ?? obj["maxRows"] ?? obj["max_rows"]),
-      maxOutliers: preprocessStrictInt(obj["maxOutliers"] ?? obj["max_outliers"]),
+      threshold: coerceStrictNumber(obj["threshold"] ?? obj["multiplier"]),
+      limit: coerceStrictInt(obj["limit"] ?? obj["maxRows"] ?? obj["max_rows"]),
+      maxOutliers: coerceStrictInt(obj["maxOutliers"] ?? obj["max_outliers"]),
     };
   },
   z.object({
@@ -134,7 +118,7 @@ async function verifyOutlierColumn(
     WHERE TABLE_NAME = ? 
     ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
   `;
-  const tableRes = await adapter.executeQuery(tableCheckSql, dbPart ? [tblPart, dbPart] : [tblPart]);
+  const tableRes = await adapter.executeReadQuery(tableCheckSql, dbPart ? [tblPart, dbPart] : [tblPart]);
   if (!tableRes.rows || tableRes.rows.length === 0) {
     return withTokenEstimate({ success: false, code: "TABLE_NOT_FOUND", category: "resource", recoverable: false, error: `Table '${tblPart}' not found` });
   }
@@ -146,7 +130,7 @@ async function verifyOutlierColumn(
     AND COLUMN_NAME = ?
     ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
   `;
-  const typeRes = await adapter.executeQuery(typeCheckSql, dbPart ? [tblPart, column, dbPart] : [tblPart, column]);
+  const typeRes = await adapter.executeReadQuery(typeCheckSql, dbPart ? [tblPart, column, dbPart] : [tblPart, column]);
   const firstRow = typeRes.rows && typeRes.rows.length > 0 ? typeRes.rows[0] : undefined;
   if (!firstRow) {
     return withTokenEstimate({ success: false, code: "COLUMN_NOT_FOUND", category: "resource", recoverable: false, error: `Column '${column}' not found in table '${tblPart}'` });
@@ -206,7 +190,7 @@ async function handleStatsOutliers(
     if (colErr) return colErr;
 
     const whereClause = where ? `WHERE (${where})` : "";
-    const countRes = await adapter.executeQuery(`SELECT COUNT(\`${column}\`) AS cnt FROM ${fullTableName} ${whereClause}`);
+    const countRes = await adapter.executeReadQuery(`SELECT COUNT(\`${column}\`) AS cnt FROM ${fullTableName} ${whereClause}`);
     const totalRows = Number(countRes.rows?.[0]?.["cnt"] ?? 0);
     if (totalRows < 3) {
       return withTokenEstimate({
@@ -258,6 +242,31 @@ interface QueryParts {
   whereClause: string;
 }
 
+function buildOutlierPayload(
+  method: "zscore" | "iqr",
+  column: string,
+  stats: Record<string, number>,
+  totalRows: number,
+  allOutliers: { value: number }[],
+  maxOutliers: number,
+): Record<string, unknown> {
+  const truncated = allOutliers.length > maxOutliers;
+  const outliers = truncated ? allOutliers.slice(0, maxOutliers) : allOutliers;
+  const data: Record<string, unknown> = {
+    method,
+    column,
+    stats,
+    outlierCount: outliers.length,
+    totalCount: totalRows,
+    outliers,
+  };
+  if (truncated) {
+    data["truncated"] = true;
+    data["totalOutliers"] = allOutliers.length;
+  }
+  return { success: true, data };
+}
+
 async function detectZScoreOutliers(
   adapter: MySQLAdapter,
   parts: QueryParts,
@@ -266,8 +275,6 @@ async function detectZScoreOutliers(
   maxOutliers: number,
 ): Promise<Record<string, unknown>> {
   const { table, column, whereClause } = parts;
-
-  // Get statistics
   const statsSql = `
     SELECT
       AVG(\`${column}\`) AS mean,
@@ -276,7 +283,7 @@ async function detectZScoreOutliers(
     FROM ${table}
     ${whereClause}
   `;
-  const statsResult = await adapter.executeQuery(statsSql);
+  const statsResult = await adapter.executeReadQuery(statsSql);
   const statsRowRaw: unknown = statsResult.rows?.[0];
   const statsRow = isRecord(statsRowRaw) ? statsRowRaw : undefined;
 
@@ -297,7 +304,6 @@ async function detectZScoreOutliers(
   const mean = Number(statsRow["mean"]);
   const stdDev = Number(statsRow["stddev"]);
   const totalRows = Number(statsRow["total_count"]);
-
   if (stdDev === 0) {
     return {
       success: false,
@@ -310,8 +316,6 @@ async function detectZScoreOutliers(
 
   const lowerBound = mean - threshold * stdDev;
   const upperBound = mean + threshold * stdDev;
-
-  // Find outliers — values outside threshold standard deviations
   const outlierSql = `
     SELECT \`${column}\` AS value
     FROM ${table}
@@ -320,30 +324,19 @@ async function detectZScoreOutliers(
     ORDER BY ABS(\`${column}\` - ${String(mean)}) DESC
     LIMIT ${String(limit)}
   `;
-
-  const outlierResult = await adapter.executeQuery(outlierSql);
+  const outlierResult = await adapter.executeReadQuery(outlierSql);
   const allOutliers = (outlierResult.rows ?? []).map((row) => ({
     value: Number(isRecord(row) ? row["value"] : undefined),
   }));
 
-  const truncated = allOutliers.length > maxOutliers;
-  const outliers = truncated ? allOutliers.slice(0, maxOutliers) : allOutliers;
-
-  const data: Record<string, unknown> = {
-    method: "zscore",
+  return buildOutlierPayload(
+    "zscore",
     column,
-    stats: { mean, stdDev, lowerBound, upperBound },
-    outlierCount: outliers.length,
-    totalCount: totalRows,
-    outliers,
-  };
-
-  if (truncated) {
-    data["truncated"] = true;
-    data["totalOutliers"] = allOutliers.length;
-  }
-
-  return { success: true, data };
+    { mean, stdDev, lowerBound, upperBound },
+    totalRows,
+    allOutliers,
+    maxOutliers,
+  );
 }
 
 // =============================================================================
@@ -366,7 +359,7 @@ async function fetchPercentileValue(
     ORDER BY \`${column}\`
     LIMIT 1 OFFSET ${String(offset)}
   `;
-  const result = await adapter.executeQuery(query);
+  const result = await adapter.executeReadQuery(query);
   return Number(result.rows?.[0]?.["value"] ?? 0);
 }
 
@@ -382,7 +375,7 @@ async function detectIqrOutliers(
     ? `${whereClause} AND \`${column}\` IS NOT NULL`
     : `WHERE \`${column}\` IS NOT NULL`;
 
-  const countResult = await adapter.executeQuery(
+  const countResult = await adapter.executeReadQuery(
     `SELECT COUNT(\`${column}\`) AS total_count FROM ${table} ${iqrWhereClause}`,
   );
   const countRow: unknown = countResult.rows?.[0];
@@ -427,7 +420,7 @@ async function detectIqrOutliers(
     ORDER BY ABS(\`${column}\` - ${String((q1 + q3) / 2)}) DESC
     LIMIT ${String(limit)}
   `;
-  const outlierResult = await adapter.executeQuery(outlierSql);
+  const outlierResult = await adapter.executeReadQuery(outlierSql);
   const allOutliers = (outlierResult.rows ?? []).map((row) => ({
     value: Number(isRecord(row) ? row["value"] : undefined),
   }));

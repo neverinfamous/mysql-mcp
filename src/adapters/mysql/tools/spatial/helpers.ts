@@ -222,3 +222,28 @@ export function handleSpatialQueryError(
   }
   return formatHandlerErrorResponse(error);
 }
+
+/**
+ * Parse GeoJSON result from MySQL.
+ * MySQL returns ST_AsGeoJSON as a string, but mysql2 driver may auto-parse JSON.
+ * This handles both cases.
+ */
+export function parseGeoJsonResult(
+  value: unknown,
+): Record<string, unknown> | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return isRecord(parsed) ? parsed : {};
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value === "object") {
+    return isRecord(value) ? value : null;
+  }
+  return null;
+}

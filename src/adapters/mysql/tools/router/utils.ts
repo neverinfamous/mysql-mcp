@@ -156,8 +156,13 @@ function executeRouterRequest(
   apiPath: string,
   cfg: RouterConfig,
 ): Promise<unknown> {
-  const apiVersion = cfg.apiVersion ?? "/api/20190715";
-  const parsedUrl = new URL(`${baseUrl}${apiVersion}${apiPath}`);
+  const normalizedBase = baseUrl.replace(/\/+$/, "");
+  const rawApiVersion = cfg.apiVersion ?? "/api/20190715";
+  const apiVersion = rawApiVersion.startsWith("/") ? rawApiVersion : `/${rawApiVersion}`;
+  const parsedUrl = new URL(`${normalizedBase}${apiVersion}${apiPath}`);
+  if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+    throw new Error(`Unsupported Router protocol: ${parsedUrl.protocol}`);
+  }
   const headers: Record<string, string> = { Accept: "application/json" };
   if (cfg.username && cfg.password) {
     const auth = Buffer.from(`${cfg.username}:${cfg.password}`).toString("base64");
@@ -167,7 +172,7 @@ function executeRouterRequest(
   const requestOptions: https.RequestOptions = {
     hostname: parsedUrl.hostname,
     ...(parsedUrl.port ? { port: Number(parsedUrl.port) } : {}),
-    path: parsedUrl.pathname,
+    path: `${parsedUrl.pathname}${parsedUrl.search}`,
     method: "GET",
     headers,
     timeout: 10000,

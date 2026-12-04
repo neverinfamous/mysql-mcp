@@ -38,6 +38,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { logger } from "../../../../utils/logger.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 
 
@@ -65,7 +66,11 @@ async function getSelectColumns(
     } else if (targetColumns.length === 0 && (!expressions || expressions.length === 0)) {
       selectCols.push("`id`");
     }
-  } catch {
+  } catch (err: unknown) {
+    logger.warn("describeTable failed in getSelectColumns; using fallback", {
+      table,
+      error: err instanceof Error ? err.message : String(err),
+    });
     if (targetColumns.length === 0 && (!expressions || expressions.length === 0)) {
       selectCols.push("`id`");
     }

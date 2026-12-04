@@ -241,7 +241,7 @@ export function createListSchemasTool(adapter: MySQLAdapter): ToolDefinition {
 
         query += " ORDER BY SCHEMA_NAME";
 
-        const result = await adapter.executeQuery(query, queryParams);
+        const result = await adapter.executeReadQuery(query, queryParams);
         return withTokenEstimate({
           success: true,
           data: {

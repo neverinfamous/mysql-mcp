@@ -2,7 +2,6 @@
  * MySQL Event Scheduler Tools - Query Operations (List, Status, Scheduler Status)
  */
 
-import { ZodError } from "zod";
 import { QueryError } from "../../../../types/modules/errors.js";
 import {
   formatHandlerErrorResponse,
@@ -39,7 +38,7 @@ export function createEventListTool(adapter: MySQLAdapter): ToolDefinition {
         const { schema, pattern, status, limit, offset } = EventListSchema.parse(params);
 
         if (schema !== undefined && schema !== "") {
-          const schemaCheck = await adapter.executeQuery(
+          const schemaCheck = await adapter.executeReadQuery(
             "(SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?)",
             [schema],
           );
@@ -84,7 +83,7 @@ export function createEventListTool(adapter: MySQLAdapter): ToolDefinition {
 
         query += ` ORDER BY EVENT_NAME LIMIT ${String(limit)} OFFSET ${String(offset)})`;
 
-        const result = await adapter.executeQuery(query, queryParams);
+        const result = await adapter.executeReadQuery(query, queryParams);
         return withTokenEstimate({
           success: true,
           data: {
@@ -93,9 +92,6 @@ export function createEventListTool(adapter: MySQLAdapter): ToolDefinition {
           },
         });
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error);
-        }
         return formatHandlerErrorResponse(error);
       }
     },
@@ -118,7 +114,7 @@ export function createEventStatusTool(adapter: MySQLAdapter): ToolDefinition {
         const { name, schema } = EventStatusSchema.parse(params);
 
         if (schema) {
-          const schemaCheck = await adapter.executeQuery(
+          const schemaCheck = await adapter.executeReadQuery(
             "(SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?)",
             [schema],
           );
@@ -151,7 +147,7 @@ export function createEventStatusTool(adapter: MySQLAdapter): ToolDefinition {
             AND EVENT_NAME = ?)
         `;
 
-        const result = await adapter.executeQuery(query, [
+        const result = await adapter.executeReadQuery(query, [
           schema ?? null,
           name,
         ]);
@@ -165,9 +161,6 @@ export function createEventStatusTool(adapter: MySQLAdapter): ToolDefinition {
           data: { name, event: result.rows[0] },
         });
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error);
-        }
         return formatHandlerErrorResponse(error);
       }
     },
@@ -187,11 +180,11 @@ export function createSchedulerStatusTool(adapter: MySQLAdapter): ToolDefinition
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         SchedulerStatusSchema.parse(params ?? {});
-        const statusResult = await adapter.executeQuery(
+        const statusResult = await adapter.executeReadQuery(
           "SHOW VARIABLES LIKE 'event_scheduler'",
         );
 
-        const countResult = await adapter.executeQuery(`
+        const countResult = await adapter.executeReadQuery(`
           (SELECT
               STATUS as status,
               COUNT(*) as count
@@ -199,7 +192,7 @@ export function createSchedulerStatusTool(adapter: MySQLAdapter): ToolDefinition
           GROUP BY STATUS)
         `);
 
-        const recentResult = await adapter.executeQuery(`
+        const recentResult = await adapter.executeReadQuery(`
           (SELECT
               EVENT_NAME as name,
               EVENT_SCHEMA as schemaName,
@@ -223,9 +216,6 @@ export function createSchedulerStatusTool(adapter: MySQLAdapter): ToolDefinition
           },
         });
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error);
-        }
         return formatHandlerErrorResponse(error);
       }
     },

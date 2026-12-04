@@ -31,7 +31,7 @@ async function assertNumericColumn(
   column: string,
 ): Promise<void> {
   const { schema, table: parsedTableName } = parseQualifiedTable(table);
-  const colCheck = await adapter.executeQuery(
+  const colCheck = await adapter.executeReadQuery(
     `SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
     schema ? [schema, parsedTableName, column] : [parsedTableName, column],
   );
@@ -64,10 +64,10 @@ async function handlePercentiles(
     const baseWhere = where ? `(${where}) AND ` : "";
     const whereClause = `WHERE ${baseWhere}\`${column}\` IS NOT NULL`;
 
-    await adapter.executeQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
+    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
     await assertNumericColumn(adapter, table, column);
 
-    const countResult = await adapter.executeQuery(
+    const countResult = await adapter.executeReadQuery(
       `SELECT COUNT(*) as cnt FROM ${escapeQualifiedTable(table)} ${whereClause}`,
     );
     const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
@@ -89,7 +89,7 @@ async function handlePercentiles(
           ORDER BY \`${column}\`
           LIMIT 1 OFFSET ${String(offset)}
         `;
-        const result = await adapter.executeQuery(query);
+        const result = await adapter.executeReadQuery(query);
         const valueRow = result.rows?.[0];
         return [`p${String(p)}`, valueRow?.["value"] ?? null];
       }),

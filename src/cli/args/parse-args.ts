@@ -110,16 +110,6 @@ function parseRawCliArgs(
   }
 }
 
-function parseBoundedPort(raw: string | undefined): number | undefined {
-  if (!raw) return undefined;
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return undefined;
-  const parsed = Number(trimmed);
-  return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535
-    ? parsed
-    : undefined;
-}
-
 function buildCliDatabases(
   validated: ReturnType<typeof validateCliArgs>,
   poolConfig: PoolConfig,
@@ -147,7 +137,7 @@ function buildCliDatabases(
     mysqlDatabase
   ) {
     const host = mysqlHost ?? process.env["MYSQL_HOST"] ?? "localhost";
-    const port = explicitPort ?? parseBoundedPort(process.env["MYSQL_PORT"]) ?? 3306;
+    const port = explicitPort ?? parseBoundedInt(process.env["MYSQL_PORT"], 1, 65535) ?? 3306;
     const user = mysqlUser ?? process.env["MYSQL_USER"];
     const password = mysqlPassword ?? process.env["MYSQL_PASSWORD"];
     const database = mysqlDatabase ?? process.env["MYSQL_DATABASE"];

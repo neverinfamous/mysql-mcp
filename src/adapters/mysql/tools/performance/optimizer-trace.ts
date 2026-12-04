@@ -127,7 +127,11 @@ export function createOptimizerTraceTool(
         const { query, summary } = OptimizerTraceSchema.parse(params);
         validateSqlSafety(query, true);
 
-        const pool = adapter.getPool();
+        let pool = adapter.getPool();
+        if (!pool) {
+          await adapter.ensureConnection();
+          pool = adapter.getPool();
+        }
         if (!pool) throw new Error("Not connected to database");
         connection = await pool.getConnection();
 

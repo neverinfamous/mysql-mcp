@@ -50,7 +50,7 @@ export const GROUP_EXAMPLES: Record<string, string[]> = {
     "mysql.admin.analyzeTable({ table: 'orders' })",
     "mysql.admin.flushTables()",
     "mysql.admin.killQuery({ processId: 12345 })",
-    "mysql.admin.serverConfig({ logLevel: 'debug' })",
+    "mysql.admin.serverConfig({ action: 'set', setting: 'logLevel', value: 'debug' })",
   ],
   monitoring: [
     "mysql.monitoring.showStatus({ pattern: 'Threads%' })",

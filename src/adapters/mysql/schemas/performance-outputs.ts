@@ -122,6 +122,11 @@ export const OptimizerTraceOutputSchema = BaseOutputSchema.extend({
   data: z.object({
     query: z.string(),
     decisions: z.array(z.record(z.string(), z.unknown())).optional(),
-    trace: z.array(z.record(z.string(), z.unknown())).optional()
+    trace: z.union([
+      z.array(z.record(z.string(), z.unknown())),
+      z.record(z.string(), z.unknown()),
+      z.string(),
+    ]).optional(),
+    _truncated: z.boolean().optional(),
   }).optional()
 });

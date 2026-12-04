@@ -77,7 +77,7 @@ export function createSamplingTool(adapter: MySQLAdapter): ToolDefinition {
                     LIMIT ${String(sampleSize)}
                 `;
         }
-        const result = await adapter.executeQuery(query);
+        const result = await adapter.executeReadQuery(query);
 
         return withTokenEstimate({
           success: true,

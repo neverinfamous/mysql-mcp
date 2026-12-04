@@ -31,7 +31,7 @@ async function assertNumericColumn(
   column: string,
 ): Promise<void> {
   const { schema, table: parsedTableName } = parseQualifiedTable(table);
-  const colCheck = await adapter.executeQuery(
+  const colCheck = await adapter.executeReadQuery(
     `SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
     schema ? [schema, parsedTableName, column] : [parsedTableName, column],
   );
@@ -107,10 +107,10 @@ async function handleDistribution(
       ? `WHERE (${where}) AND \`${column}\` IS NOT NULL`
       : `WHERE \`${column}\` IS NOT NULL`;
 
-    await adapter.executeQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
+    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
     await assertNumericColumn(adapter, table, column);
 
-    const rangeResult = await adapter.executeQuery(
+    const rangeResult = await adapter.executeReadQuery(
       `SELECT MIN(\`${column}\`) as min_val, MAX(\`${column}\`) as max_val, COUNT(*) as total_count FROM ${escapeQualifiedTable(table)} ${whereClause}`,
     );
     const rangeRow = rangeResult.rows?.[0];
@@ -134,7 +134,7 @@ async function handleDistribution(
       GROUP BY bucket
       ORDER BY bucket
     `;
-    const result = await adapter.executeQuery(query);
+    const result = await adapter.executeReadQuery(query);
     const distribution = (result.rows ?? []).map((row) => {
       const bucketNum = Number(row["bucket"]) || 0;
       return {

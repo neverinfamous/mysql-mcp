@@ -8,7 +8,6 @@
  *   - mysql_detect_connection_spike: connection concentration detection
  */
 
-import { ZodError } from "zod";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -19,7 +18,10 @@ import {
   DetectConnectionSpikeSchema,
   DetectConnectionSpikeOutputSchema,
 } from "../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../core/error-helpers.js";
 import { toNum, toStr, riskFromScore } from "./anomaly-detection.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 
@@ -125,11 +127,11 @@ async function executeDetectConnectionSpike(
     const idleSeconds = windowMinutes * 60;
 
     const [processlistResult, maxResult] = await Promise.all([
-      adapter.executeQuery(`
+      adapter.executeReadQuery(`
         SELECT ID, USER, HOST, DB, COMMAND, TIME, STATE
         FROM information_schema.PROCESSLIST
       `),
-      adapter.executeQuery(`SHOW GLOBAL VARIABLES LIKE 'max_connections'`),
+      adapter.executeReadQuery(`SHOW GLOBAL VARIABLES LIKE 'max_connections'`),
     ]);
 
     const userProcesses = (processlistResult.rows ?? []).filter(
@@ -176,7 +178,7 @@ async function executeDetectConnectionSpike(
         ? `No connection anomalies detected (${String(totalConnections)}/${String(maxConnections)} connections, ${String(usagePercent)}% usage)`
         : `${String(warnings.length)} warning(s) detected: ${String(totalConnections)}/${String(maxConnections)} connections (${String(usagePercent)}% usage)`;
 
-    const response = {
+    return withTokenEstimate({
       success: true,
       data: {
         totalConnections,
@@ -188,13 +190,8 @@ async function executeDetectConnectionSpike(
         riskLevel,
         summary,
       },
-    };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return { ...response, metrics: { tokenEstimate } };
+    });
   } catch (error: unknown) {
-    if (error instanceof ZodError) return formatHandlerErrorResponse(error);
     return formatHandlerErrorResponse(error);
   }
 }

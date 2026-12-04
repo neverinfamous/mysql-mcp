@@ -17,11 +17,11 @@ describe("Schema Constraint Tools", () => {
   describe("mysql_list_constraints", () => {
     it("should query INFORMATION_SCHEMA for constraints", async () => {
       // Existence check returns table found
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "users" }]),
       );
       // Main query returns constraints
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { name: "PRIMARY", type: "PRIMARY KEY", tableName: "users" },
         ]),
@@ -32,93 +32,93 @@ describe("Schema Constraint Tools", () => {
       );
       const result = await tool.handler({ table: "users" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("information_schema");
       expect(result).toBeDefined();
     });
 
     it("should filter by table when provided", async () => {
       // Existence check returns table found
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "users" }]),
       );
       // Main query returns empty constraints
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createListConstraintsTool(
         mockAdapter,
       );
       await tool.handler({ table: "users" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const params = mockAdapter.executeQuery.mock.calls[1][1];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
+      const params = mockAdapter.executeReadQuery.mock.calls[1][1];
       expect(params).toContain("users");
     });
 
     it("should filter by type when provided", async () => {
       // Existence check returns table found
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "users" }]),
       );
       // Main query returns empty constraints
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createListConstraintsTool(
         mockAdapter,
       );
       await tool.handler({ table: "users", type: "PRIMARY KEY" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("CONSTRAINT_TYPE = ?");
-      const params = mockAdapter.executeQuery.mock.calls[1][1];
+      const params = mockAdapter.executeReadQuery.mock.calls[1][1];
       expect(params).toContain("PRIMARY KEY");
     });
 
     it("should parse schema.table format and pass schema as first param", async () => {
       // Existence check returns table found
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "users" }]),
       );
       // Main query returns empty constraints
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createListConstraintsTool(
         mockAdapter,
       );
       await tool.handler({ table: "myschema.users" }, mockContext);
 
-      const params = mockAdapter.executeQuery.mock.calls[1][1];
+      const params = mockAdapter.executeReadQuery.mock.calls[1][1];
       expect(params[0]).toBe("myschema"); // schemaName
       expect(params[1]).toBe("users"); // tableName
     });
 
     it("should pass null schema for unqualified table names", async () => {
       // Existence check returns table found
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "users" }]),
       );
       // Main query returns empty constraints
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createListConstraintsTool(
         mockAdapter,
       );
       await tool.handler({ table: "users" }, mockContext);
 
-      const params = mockAdapter.executeQuery.mock.calls[1][1];
+      const params = mockAdapter.executeReadQuery.mock.calls[1][1];
       expect(params[0]).toBeNull(); // schemaName should be null
       expect(params[1]).toBe("users");
     });
 
     it("should handle special characters in schema-qualified names", async () => {
       // Existence check returns table found
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "order_items" }]),
       );
       // Main query returns constraints
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           {
             name: "fk_orders",
@@ -135,7 +135,7 @@ describe("Schema Constraint Tools", () => {
         mockContext,
       );
 
-      const params = mockAdapter.executeQuery.mock.calls[1][1];
+      const params = mockAdapter.executeReadQuery.mock.calls[1][1];
       expect(params[0]).toBe("test_db");
       expect(params[1]).toBe("order_items");
       expect(result).toHaveProperty("data.constraints");
@@ -143,7 +143,7 @@ describe("Schema Constraint Tools", () => {
 
     it("should return exists false for nonexistent table (P154)", async () => {
       // First call (existence check) returns empty
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createListConstraintsTool(
         mockAdapter,
@@ -156,7 +156,7 @@ describe("Schema Constraint Tools", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("does not exist");
       // Should only call once (existence check), not the main query
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
     });
     it("should return structured error for invalid constraint type", async () => {
       const tool = createListConstraintsTool(
@@ -169,7 +169,7 @@ describe("Schema Constraint Tools", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
-      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).not.toHaveBeenCalled();
     });
   });
 });

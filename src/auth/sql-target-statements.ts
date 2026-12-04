@@ -52,7 +52,7 @@ function handleShowCommand(
         (isKw(tokens[i], "DATABASE") || isKw(tokens[i], "SCHEMA")
           ? parsed.target.table
           : undefined);
-      if (db !== undefined) targets.push({ database: db });
+      targets.push(db !== undefined ? { database: db } : {});
       return parsed.nextIdx;
     }
     state.hasDynamicOrGlobal = true;
@@ -129,11 +129,28 @@ function handleRenameLikeExplain(
     return k;
   }
 
-  if (isKw(tokens[i], "RENAME") && (isKw(tokens[i + 1], "TO") || isKw(tokens[i + 1], "AS"))) {
-    const parsed = parseQualifiedIdent(tokens, i + 2);
-    if (parsed !== undefined) {
-      targets.push(parsed.target);
-      return parsed.nextIdx;
+  if (isKw(tokens[i], "RENAME")) {
+    if (isKw(tokens[i + 1], "TO") || isKw(tokens[i + 1], "AS")) {
+      const parsed = parseQualifiedIdent(tokens, i + 2);
+      if (parsed !== undefined) {
+        targets.push(parsed.target);
+        return parsed.nextIdx;
+      }
+      return undefined;
+    }
+    if (
+      !isKw(tokens[i + 1], "TABLE") &&
+      !isKw(tokens[i + 1], "COLUMN") &&
+      !isKw(tokens[i + 1], "INDEX") &&
+      !isKw(tokens[i + 1], "KEY") &&
+      !isKw(tokens[i + 1], "USER") &&
+      !isKw(tokens[i + 1], "ROLE")
+    ) {
+      const parsed = parseQualifiedIdent(tokens, i + 1);
+      if (parsed !== undefined) {
+        targets.push(parsed.target);
+        return parsed.nextIdx;
+      }
     }
     return undefined;
   }
@@ -205,6 +222,55 @@ function handleLockOrCallKeyword(
   return undefined;
 }
 
+const GLOBAL_STMT_START_KEYWORDS = new Set([
+  "GRANT", "REVOKE", "INSTALL", "UNINSTALL", "SHUTDOWN", "KILL", "PURGE", "RESET",
+]);
+
+const GLOBAL_DDL_OBJECT_KEYWORDS = new Set([
+  "USER", "ROLE", "SERVER", "TABLESPACE", "LOGFILE",
+]);
+
+function checkGlobalOrPrivilegeStmt(
+  tokens: SqlToken[],
+  i: number,
+  prev: SqlToken | undefined,
+  state: { hasDynamicOrGlobal: boolean },
+): number | undefined {
+  const atStmtStart = prev === undefined || prev.kind === "semi";
+  if (atStmtStart && tokens[i]?.kind === "word" && GLOBAL_STMT_START_KEYWORDS.has(tokens[i].upper)) {
+    state.hasDynamicOrGlobal = true;
+    return i + 1;
+  }
+  const nextTok = tokens[i + 1];
+  if (
+    (isKw(tokens[i], "CREATE") || isKw(tokens[i], "ALTER") || isKw(tokens[i], "DROP") || isKw(tokens[i], "RENAME")) &&
+    ((nextTok?.kind === "word" && GLOBAL_DDL_OBJECT_KEYWORDS.has(nextTok.upper)) ||
+      (isKw(tokens[i], "ALTER") && isKw(nextTok, "INSTANCE")))
+  ) {
+    state.hasDynamicOrGlobal = true;
+    return i + 2;
+  }
+  if (atStmtStart && isKw(tokens[i], "SET")) {
+    for (let k = i + 1; k < tokens.length && tokens[k]?.kind !== "semi"; k++) {
+      const tk = tokens[k];
+      if (
+        tk?.kind === "word" &&
+        (tk.upper === "GLOBAL" ||
+          tk.upper === "PERSIST" ||
+          tk.upper === "PERSIST_ONLY" ||
+          tk.upper.startsWith("@@GLOBAL") ||
+          tk.upper.startsWith("@@PERSIST"))
+      ) {
+        if (tk.upper.startsWith("@@") || tk.upper === "GLOBAL" || tk.upper === "PERSIST" || tk.upper === "PERSIST_ONLY") {
+          state.hasDynamicOrGlobal = true;
+          return k + 1;
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 /**
  * Process DDL, SHOW, USE, TRUNCATE, HANDLER, RENAME, LIKE, CALL, LOCK, FLUSH, and DESCRIBE/EXPLAIN keywords.
  */
@@ -216,6 +282,9 @@ export function handleStatementKeyword(
   state: { hasDynamicOrGlobal: boolean },
 ): number | undefined {
   const prev = i > 0 ? tokens[i - 1] : undefined;
+
+  const globalNext = checkGlobalOrPrivilegeStmt(tokens, i, prev, state);
+  if (globalNext !== undefined) return globalNext;
 
   if (isKw(tokens[i], "CREATE") || isKw(tokens[i], "DROP") || isKw(tokens[i], "ALTER")) {
     return handleDdlKeyword(tokens, i, targets, scanNested);

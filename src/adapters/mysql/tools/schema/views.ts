@@ -31,7 +31,7 @@ async function assertSchemaExistsIfProvided(
 ): Promise<void> {
   if (targetSchema === undefined || targetSchema === "") return;
   validateIdentifier(targetSchema, "schema");
-  const schemaCheck = await adapter.executeQuery(
+  const schemaCheck = await adapter.executeReadQuery(
     "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
     [targetSchema],
   );
@@ -78,7 +78,7 @@ export function createListViewsTool(adapter: MySQLAdapter): ToolDefinition {
         }
         query += ` ORDER BY TABLE_NAME LIMIT ${parsedParams.limit} OFFSET ${parsedParams.offset}`;
 
-        const result = await adapter.executeQuery(query, queryParams);
+        const result = await adapter.executeReadQuery(query, queryParams);
         return withTokenEstimate({
           success: true,
           data: {

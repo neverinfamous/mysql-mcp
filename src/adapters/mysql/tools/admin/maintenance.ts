@@ -146,21 +146,17 @@ export function createCheckTableTool(adapter: MySQLAdapter): ToolDefinition {
 
         const optionClause = option ? ` ${option}` : "";
         const rows: Record<string, unknown>[] = [];
+        const validTables = tables.filter((t): t is string => Boolean(t));
         const reporter = progressFactory.create(_context.progressToken);
-
-        await tables.reduce(
-          (chain, t, i) =>
-            chain.then(async () => {
-              if (!t) return;
-              reporter?.progress(i, tables.length, `Checking table: ${t}`);
-              // Use rawQuery - CHECK TABLE not supported in prepared statement protocol
-              const result = await adapter.rawQuery(`CHECK TABLE ${escapeQualifiedTable(t)}${optionClause}`);
-              if (result.rows) {
-                rows.push(...result.rows);
-              }
-            }),
-          Promise.resolve(),
-        );
+        if (validTables.length > 0) {
+          reporter?.progress(0, validTables.length, `Checking ${String(validTables.length)} table(s)`);
+          const tableList = validTables.map((t) => escapeQualifiedTable(t)).join(", ");
+          // Use rawQuery - CHECK TABLE not supported in prepared statement protocol
+          const result = await adapter.rawQuery(`CHECK TABLE ${tableList}${optionClause}`);
+          if (result.rows) {
+            rows.push(...result.rows);
+          }
+        }
         reporter?.complete();
         return formatMaintenanceResult(rows);
       } catch (err) {

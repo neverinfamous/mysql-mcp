@@ -119,7 +119,7 @@ async function queryPerformanceSchemaFallback(
   }
   query += ` ORDER BY e.TIMER_START DESC LIMIT ${limit}`;
 
-  const result = await adapter.executeQuery(query, params);
+  const result = await adapter.executeReadQuery(query, params);
   const data: Record<string, unknown> = {
     source: "performance_schema",
     message:
@@ -190,7 +190,7 @@ export function createSecurityAuditTool(adapter: MySQLAdapter): ToolDefinition {
         const { limit, user, eventType, startTime } =
           AuditLogSchema.parse(params);
 
-        const checkResult = await adapter.executeQuery(
+        const checkResult = await adapter.executeReadQuery(
           "SHOW TABLES IN mysql LIKE 'audit_log'",
         );
         if (!checkResult.rows || checkResult.rows.length === 0) {
@@ -219,7 +219,7 @@ export function createSecurityAuditTool(adapter: MySQLAdapter): ToolDefinition {
         }
         const whereClause =
           conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
-        const result = await adapter.executeQuery(
+        const result = await adapter.executeReadQuery(
           `SELECT * FROM mysql.audit_log${whereClause} ORDER BY timestamp DESC LIMIT ${limit}`,
           queryParams,
         );

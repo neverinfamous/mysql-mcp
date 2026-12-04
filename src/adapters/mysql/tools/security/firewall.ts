@@ -116,7 +116,7 @@ async function queryFirewallPluginRows(adapter: MySQLAdapter): Promise<{
   rawRows: Record<string, unknown>[] | undefined;
   plugins: Record<string, unknown>[];
 }> {
-  const pluginResult = await adapter.executeQuery(
+  const pluginResult = await adapter.executeReadQuery(
     "SELECT PLUGIN_NAME as Name, PLUGIN_STATUS as Status FROM information_schema.PLUGINS WHERE PLUGIN_NAME LIKE ?",
     ["%firewall%"],
   );
@@ -161,7 +161,7 @@ export function createSecurityFirewallStatusTool(
           });
         }
 
-        const varsResult = await adapter.executeQuery(
+        const varsResult = await adapter.executeReadQuery(
           "SHOW VARIABLES LIKE 'mysql_firewall%'",
         );
         const variables: Record<string, unknown> = Object.fromEntries(
@@ -228,7 +228,7 @@ export function createSecurityFirewallRulesTool(
         }
         const whereClause =
           conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
-        const usersResult = await adapter.executeQuery(
+        const usersResult = await adapter.executeReadQuery(
           `SELECT USERHOST, MODE FROM mysql.firewall_users${whereClause} LIMIT ${limit}`,
           queryParams,
         );
@@ -248,7 +248,7 @@ export function createSecurityFirewallRulesTool(
         if (rulesConditions.length > 0) {
           rulesQuery += ` WHERE ${rulesConditions.join(" AND ")}`;
         }
-        const rulesResult = await adapter.executeQuery(
+        const rulesResult = await adapter.executeReadQuery(
           `${rulesQuery} LIMIT ${limit}`,
           rulesParams,
         );

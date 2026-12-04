@@ -187,7 +187,7 @@ export function createSysStatementSummaryTool(
            ORDER BY ${orderBy} DESC
            LIMIT ${String(actualLimit)})`;
 
-        const result = await adapter.executeQuery(query);
+        const result = await adapter.executeReadQuery(query);
         return withTokenEstimate({
           success: true,
           data: {
@@ -231,7 +231,7 @@ export function createSysWaitSummaryTool(
         }
 
         const query = buildWaitSummaryQuery(type, Math.min(limit, 100));
-        const result = await adapter.executeQuery(query);
+        const result = await adapter.executeReadQuery(query);
         return withTokenEstimate({
           success: true,
           data: {
@@ -273,7 +273,7 @@ export function createSysIOSummaryTool(adapter: MySQLAdapter): ToolDefinition {
         }
 
         const query = buildIOSummaryQuery(type, Math.min(limit, 100));
-        const result = await adapter.executeQuery(query);
+        const result = await adapter.executeReadQuery(query);
         return withTokenEstimate({
           success: true,
           data: {

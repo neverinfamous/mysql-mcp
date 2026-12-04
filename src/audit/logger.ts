@@ -217,12 +217,15 @@ export class AuditLogger {
     }
   }
 
+  private async waitForActiveFlush(): Promise<void> {
+    if (!this.activeFlush) return;
+    await this.activeFlush;
+    return this.waitForActiveFlush();
+  }
+
   async flush(): Promise<void> {
-    if (this.activeFlush) {
-      await this.activeFlush;
-      if (this.buffer.length === 0 && this.sqliteRetryQueue.length === 0) {
-        return;
-      }
+    if (this.activeFlush !== null) {
+      await this.waitForActiveFlush();
     }
 
     if (this.buffer.length === 0 && this.sqliteRetryQueue.length === 0) {

@@ -7,7 +7,7 @@ export const ShellConnectSchema = ShellToolBaseSchema.extend({
   user: z.string().optional().describe("Username for connection"),
   password: z.string().optional().describe("Password for connection"),
   host: z.string().optional().describe("Host for connection"),
-  port: z.number().optional().describe("Port for connection"),
+  port: z.number().int().min(1).max(65535).optional().describe("Port for connection"),
   database: z.string().optional().describe("Default database/schema"),
   sslMode: z
     .enum(["DISABLED", "REQUIRED", "VERIFY_CA", "VERIFY_IDENTITY"])

@@ -33,6 +33,7 @@ export class TransactionManager {
 
   async beginTransaction(isolationLevel?: string): Promise<string> {
     assertWriteAllowedInContext("beginTransaction");
+    await this.adapter.ensureConnection();
     if (!this.adapter.pool) {
       throw new ConnectionError("Not connected");
     }

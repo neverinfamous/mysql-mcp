@@ -78,6 +78,21 @@ export class InvalidSignatureError extends OAuthError {
   }
 }
 
+export function sanitizeAuthHeaderParam(val: string): string {
+  let out = "";
+  for (let i = 0; i < val.length; i++) {
+    const code = val.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) continue;
+    const ch = val.charAt(i);
+    if (ch === '"' || ch === "\\") {
+      out += `\\${ch}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
 /**
  * Token lacks required scope
  */
@@ -85,13 +100,14 @@ export class InsufficientScopeError extends OAuthError {
   public readonly requiredScopes: string[];
 
   constructor(requiredScopes: string[], message?: string) {
+    const safeScopeHeader = requiredScopes.map(sanitizeAuthHeaderParam).join(" ");
     super(
       message ?? `Insufficient scope. Required: ${requiredScopes.join(", ")}`,
       "INSUFFICIENT_SCOPE",
       403,
       {
         details: { requiredScopes },
-        wwwAuthenticate: `Bearer error="insufficient_scope", scope="${requiredScopes.join(" ")}"`,
+        wwwAuthenticate: `Bearer error="insufficient_scope", scope="${safeScopeHeader}"`,
       },
     );
     this.name = "InsufficientScopeError";

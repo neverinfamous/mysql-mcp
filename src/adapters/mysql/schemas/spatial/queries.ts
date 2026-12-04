@@ -167,8 +167,9 @@ export const DistanceSchema = z
     (data) =>
       Number.isFinite(data.limit) &&
       Number.isInteger(data.limit) &&
-      data.limit > 0,
-    { message: "limit must be a positive integer" },
+      data.limit > 0 &&
+      data.limit <= 1000,
+    { message: "limit must be a positive integer (max 1000)" },
   )
   .refine((data) => isValidSrid(data.srid), {
     message: "srid must be a valid positive integer (0 to 4294967295)",
@@ -300,8 +301,9 @@ export const ContainsSchema = z
     (data) =>
       Number.isFinite(data.limit) &&
       Number.isInteger(data.limit) &&
-      data.limit > 0,
-    { message: "limit must be a positive integer" },
+      data.limit > 0 &&
+      data.limit <= 1000,
+    { message: "limit must be a positive integer (max 1000)" },
   )
   .refine((data) => isValidSrid(data.srid), {
     message: "srid must be a valid positive integer (0 to 4294967295)",
@@ -398,8 +400,9 @@ export const WithinSchema = z
     (data) =>
       Number.isFinite(data.limit) &&
       Number.isInteger(data.limit) &&
-      data.limit > 0,
-    { message: "limit must be a positive integer" },
+      data.limit > 0 &&
+      data.limit <= 1000,
+    { message: "limit must be a positive integer (max 1000)" },
   )
   .refine((data) => isValidSrid(data.srid), {
     message: "srid must be a valid positive integer (0 to 4294967295)",

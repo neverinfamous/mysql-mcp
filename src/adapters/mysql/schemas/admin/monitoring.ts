@@ -1,19 +1,6 @@
 import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
-import { coerceStrictBoolean } from "../../../../utils/validators.js";
-
-function parseStrictLimit(val: unknown): number {
-  if (typeof val === "number") {
-    return Number.isSafeInteger(val) ? val : NaN;
-  }
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (!/^-?\d+$/.test(trimmed)) return NaN;
-    const parsed = Number(trimmed);
-    return Number.isSafeInteger(parsed) ? parsed : NaN;
-  }
-  return NaN;
-}
+import { coerceStrictBoolean, coerceStrictInt } from "../../../../utils/validators.js";
 
 function normalizeFlagValue(val: unknown): unknown {
   return coerceStrictBoolean(val, true);
@@ -90,7 +77,7 @@ export const ShowProcesslistSchema = z.preprocess((obj: unknown) => {
     ...rest,
     full: normalizeFlagValue(full ?? all ?? verbose ?? complete),
     summary: normalizeFlagValue(rest["summary"]),
-    ...(rawLimit !== undefined ? { limit: parseStrictLimit(rawLimit) } : {}),
+    ...(rawLimit !== undefined ? { limit: coerceStrictInt(rawLimit) } : {}),
   };
 }, ShowProcesslistSchemaBase)
   .transform((data) => ({
@@ -149,7 +136,7 @@ export const ShowStatusSchema = z.preprocess((obj: unknown) => {
     like: likeVal,
     global: normalizeFlagValue(rec["global"]),
     summary: normalizeFlagValue(rec["summary"]),
-    ...(rawLimit !== undefined ? { limit: parseStrictLimit(rawLimit) } : {}),
+    ...(rawLimit !== undefined ? { limit: coerceStrictInt(rawLimit) } : {}),
   };
 }, ShowStatusSchemaBase)
   .transform((data) => ({
@@ -206,7 +193,7 @@ export const ShowVariablesSchema = z
     }
     const rawLimit = rec["limit"];
     const coercedLimit =
-      rawLimit !== undefined ? parseStrictLimit(rawLimit) : undefined;
+      rawLimit !== undefined ? coerceStrictInt(rawLimit) : undefined;
     return {
       ...rec,
       like: likeVal,

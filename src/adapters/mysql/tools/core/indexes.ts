@@ -145,7 +145,7 @@ async function executeCreateIndex(
         new MySQLMcpError("Invalid table name", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
       );
     }
-    if (columns?.some((c) => !isValidId(c))) {
+    if (columns?.some((c) => !isValidId(c) || c.includes("."))) {
       return formatHandlerErrorResponse(
         new MySQLMcpError("Invalid column name", "VALIDATION_ERROR", ErrorCategory.VALIDATION),
       );

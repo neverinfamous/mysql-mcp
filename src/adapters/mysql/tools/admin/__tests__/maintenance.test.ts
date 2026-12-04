@@ -213,10 +213,7 @@ describe("Admin Maintenance Tools", () => {
       );
 
       expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
-        "CHECK TABLE `t1` MEDIUM",
-      );
-      expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
-        "CHECK TABLE `t2` MEDIUM",
+        "CHECK TABLE `t1`, `t2` MEDIUM",
       );
     });
 

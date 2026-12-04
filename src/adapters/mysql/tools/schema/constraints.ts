@@ -107,7 +107,7 @@ async function executeListConstraints(
     }
 
     if (schemaName !== null && schemaName !== "") {
-      const schemaCheck = await adapter.executeQuery(
+      const schemaCheck = await adapter.executeReadQuery(
         "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
         [schemaName],
       );
@@ -122,7 +122,7 @@ async function executeListConstraints(
       }
     }
 
-    const existsResult = await adapter.executeQuery(
+    const existsResult = await adapter.executeReadQuery(
       `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?`,
       [schemaName, tableName],
     );
@@ -147,7 +147,7 @@ async function executeListConstraints(
       " GROUP BY tc.CONSTRAINT_NAME, tc.CONSTRAINT_TYPE, tc.TABLE_NAME, kcu.REFERENCED_TABLE_NAME, rc.UPDATE_RULE, rc.DELETE_RULE";
     query += " ORDER BY tc.CONSTRAINT_TYPE, tc.CONSTRAINT_NAME";
 
-    const result = await adapter.executeQuery(query, queryParams);
+    const result = await adapter.executeReadQuery(query, queryParams);
     return withTokenEstimate({
       success: true,
       data: {

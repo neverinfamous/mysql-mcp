@@ -36,7 +36,7 @@ If agents consistently hallucinate inputs that can be logically inferred or norm
 * **Positional Params:** If agents intuitively pass positional arguments (e.g., \`mysql.core.readQuery("SELECT 1")\` instead of \`{ sql: "SELECT 1" }\`), update bindings in \`src/codemode/api/constants/positional.ts\`.
 
 ### Layer 3: Intercept Sandbox Proxies
-When agents execute code in Code Mode, they often make standard Javascript mistakes. Instead of cryptic V8 runtime failures, use Proxy interceptors in \`src/codemode/sandbox.ts\` to throw explicit guidance.
+When agents execute code in Code Mode, they often make standard Javascript mistakes. Instead of cryptic V8 runtime failures, use Proxy interceptors in \`src/codemode/sandbox-ivm-bootstrap.ts\` to throw explicit guidance.
 
 * **Missing \`await\` Catching:** Wrap all RPC Promise returns. If the agent attempts synchronous access (e.g., \`result.success\`), throw: "Did you forget to 'await' the tool call?".
 * **Array Method Healing:** Bind array methods (\`.map\`, \`.filter\`) dynamically to the inner array if tools return objects containing arrays (e.g. \`.rows\`, \`.tables\`).

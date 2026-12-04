@@ -117,7 +117,7 @@ function normalizeImportValue(raw: unknown): unknown {
 async function verifyTableExists(
   adapter: MySQLAdapter,
   table: string,
-): Promise<Record<string, unknown> | null> {
+): Promise<unknown> {
   try {
     const tableCheck = await adapter.executeReadQuery(
       `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,
@@ -137,7 +137,7 @@ async function verifyTableExists(
     }
     return null;
   } catch (dbErr) {
-    return withTokenEstimate({ ...formatHandlerErrorResponse(dbErr) });
+    return formatHandlerErrorResponse(dbErr);
   }
 }
 
@@ -188,7 +188,7 @@ async function handleExportTable(
   adapter: MySQLAdapter,
   params: unknown,
   context: RequestContext,
-): Promise<Record<string, unknown>> {
+): Promise<unknown> {
   try {
     const { table, format, where, limit, batch } =
       ExportTableSchema.parse(params);
@@ -219,7 +219,7 @@ async function handleExportTable(
       rows = result.rows ?? [];
       reporter?.progress(1, `Processing ${rows.length} rows...`);
     } catch (error) {
-      return withTokenEstimate({ ...formatHandlerErrorResponse(error) });
+      return formatHandlerErrorResponse(error);
     }
 
     if (format === "CSV") {
@@ -241,7 +241,7 @@ async function handleExportTable(
       data: formatExportSql(table, rows, batch),
     });
   } catch (err) {
-    return withTokenEstimate({ ...formatHandlerErrorResponse(err) });
+    return formatHandlerErrorResponse(err);
   }
 }
 
@@ -261,7 +261,7 @@ async function handleImportData(
   adapter: MySQLAdapter,
   params: unknown,
   context: RequestContext,
-): Promise<Record<string, unknown>> {
+): Promise<unknown> {
   try {
     const { table, data } = ImportDataSchema.parse(params);
     validateIdentifier(table, "table");
@@ -332,7 +332,7 @@ async function handleImportData(
       data: { rowsInserted: totalInserted },
     });
   } catch (err) {
-    return withTokenEstimate({ ...formatHandlerErrorResponse(err) });
+    return formatHandlerErrorResponse(err);
   }
 }
 

@@ -170,11 +170,19 @@ describe("Vector Tools", () => {
   });
 
   describe("mysql_vector_store", () => {
-    it("should store a vector", async () => {
+    it("should store a vector via write-capable executeQuery (not executeReadQuery)", async () => {
       const tool = createVectorStoreTool(adapter);
       const result = await tool.handler({ table: "my_table", column: "vec", idColumn: "id", id: 1, vector: [0.1, 0.2] }, context) as Record<string, unknown>;
       if (!result.success) console.error("store error:", result.error);
       expect(result.success).toBe(true);
+      expect(adapter.executeQuery).toHaveBeenCalledWith(
+        expect.stringContaining("INSERT INTO"),
+        expect.any(Array),
+      );
+      expect(adapter.executeReadQuery).not.toHaveBeenCalledWith(
+        expect.stringContaining("INSERT INTO"),
+        expect.anything(),
+      );
     });
   });
 
@@ -193,11 +201,19 @@ describe("Vector Tools", () => {
   });
 
   describe("mysql_vector_delete", () => {
-    it("should delete vector", async () => {
+    it("should delete vector via write-capable executeQuery (not executeReadQuery)", async () => {
       const tool = createVectorDeleteTool(adapter);
       const result = await tool.handler({ table: "my_table", column: "vec", idColumn: "id", id: 1 }, context) as Record<string, unknown>;
       if (!result.success) console.error("delete error:", result.error);
       expect(result.success).toBe(true);
+      expect(adapter.executeQuery).toHaveBeenCalledWith(
+        expect.stringContaining("DELETE FROM"),
+        expect.any(Array),
+      );
+      expect(adapter.executeReadQuery).not.toHaveBeenCalledWith(
+        expect.stringContaining("DELETE FROM"),
+        expect.anything(),
+      );
     });
   });
 

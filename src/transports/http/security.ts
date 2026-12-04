@@ -14,7 +14,18 @@ import {
   DEFAULT_HSTS_MAX_AGE,
 } from "./types.js";
 import { logger } from "../../utils/logger.js";
-import type { RedisClientType } from "redis";
+
+/**
+ * Minimal structural Redis client interface for distributed HTTP rate limiting.
+ */
+export interface RateLimitRedisClient {
+  isOpen: boolean;
+  eval(
+    script: string,
+    options: { keys: string[]; arguments: string[] },
+  ): Promise<unknown>;
+  pTTL(key: string): Promise<number>;
+}
 
 /**
  * Error thrown when an incoming HTTP body exceeds `maxBodySize`.
@@ -79,7 +90,7 @@ export async function checkRateLimit(
   req: IncomingMessage,
   config: HttpTransportConfig,
   rateLimitMap: Map<string, RateLimitEntry>,
-  redisClient?: RedisClientType,
+  redisClient?: RateLimitRedisClient,
 ): Promise<{ allowed: boolean; retryAfterSeconds?: number }> {
   if (!config.enableRateLimit) {
     return { allowed: true };

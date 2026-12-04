@@ -37,6 +37,59 @@ function formatSelectColumns(cols: string[] | undefined): string {
     .join(", ");
 }
 
+function transformVectorSearchRows(
+  rows: Record<string, unknown>[] | undefined,
+  select: string[] | undefined,
+  targetColumn: string,
+): Record<string, unknown>[] {
+  // Strip the raw vector from the output to save tokens
+  return (rows ?? []).map((row) =>
+    select && select.length > 0
+      ? row
+      : Object.fromEntries(Object.entries(row).filter(([key]) => key !== targetColumn)),
+  );
+}
+
+async function handleVectorSearch(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const validated = VectorSearchSchema.parse(params);
+    validateQualifiedIdentifier(validated.table, "table");
+    const table = sanitizeIdentifier(validated.table);
+    const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
+    await ensureVectorSupport(adapter);
+    validateIdentifier(targetColumn, "column");
+    const column = escapeIdentifier(sanitizeIdentifier(targetColumn));
+
+    const selectCols = formatSelectColumns(validated.select);
+    const vectorStr = formatVector(validated.queryVector);
+    let whereClause = `WHERE \`${column}\` IS NOT NULL`;
+    if (validated.filter && validated.filter.trim().length > 0) {
+      validateWhereClause(validated.filter);
+      whereClause += ` AND (${validated.filter})`;
+    }
+
+    const metricLiteral = validated.metric === "DOT" ? "DOT" : validated.metric === "EUCLIDEAN" ? "EUCLIDEAN" : "COSINE";
+    const query = `SELECT ${selectCols}, DISTANCE(\`${column}\`, STRING_TO_VECTOR('${vectorStr}'), '${metricLiteral}') as distance FROM ${escapeQualifiedTable(table)} ${whereClause} ORDER BY distance ASC LIMIT ${validated.k}`.replace(/\s+/g, " ").trim();
+    const result = await adapter.executeReadQuery(query, []);
+    const transformedRows = transformVectorSearchRows(result.rows, validated.select, targetColumn);
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        table: validated.table,
+        metric: validated.metric,
+        results: transformedRows,
+        count: transformedRows.length,
+      },
+    });
+  } catch (error) {
+    return formatHybridSearchError(error);
+  }
+}
+
 export function createVectorSearchTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_vector_search",
@@ -47,80 +100,50 @@ export function createVectorSearchTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: VectorSearchOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const validated = VectorSearchSchema.parse(params);
-        validateQualifiedIdentifier(validated.table, "table");
-        const table = sanitizeIdentifier(validated.table);
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        await ensureVectorSupport(adapter);
-        validateIdentifier(targetColumn, "column");
-        const column = escapeIdentifier(sanitizeIdentifier(targetColumn));
-
-        const selectCols = formatSelectColumns(validated.select);
-        const vectorStr = formatVector(validated.queryVector);
-
-        let whereClause = `WHERE \`${column}\` IS NOT NULL`;
-        if (validated.filter && validated.filter.trim().length > 0) {
-          validateWhereClause(validated.filter);
-          whereClause += ` AND (${validated.filter})`;
-        }
-
-        // distance function requires literal string for metric: 'COSINE', 'EUCLIDEAN', or 'DOT'
-        const metricLiteral = validated.metric === "DOT" ? "DOT" : validated.metric === "EUCLIDEAN" ? "EUCLIDEAN" : "COSINE";
-
-        // DISTANCE() handles the metric parameter internally
-        const query = `SELECT ${selectCols}, DISTANCE(\`${column}\`, STRING_TO_VECTOR('${vectorStr}'), '${metricLiteral}') as distance FROM ${escapeQualifiedTable(table)} ${whereClause} ORDER BY distance ASC LIMIT ${validated.k}`.replace(/\s+/g, ' ').trim();
-
-        const result = await adapter.executeReadQuery(query, []);
-
-        // Strip the raw vector from the output to save tokens, 
-        // user only needs the distance scores and the document data
-        const transformedRows = (result.rows ?? []).map(row => {
-          if (validated.select && validated.select.length > 0) {
-             return row;
-          }
-          return Object.fromEntries(
-            Object.entries(row).filter(([key]) => key !== targetColumn)
-          );
-        });
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            table: validated.table,
-            metric: validated.metric,
-            results: transformedRows,
-            count: transformedRows.length
-          }
-        });
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        if (msg.includes("FUNCTION") && msg.includes("DISTANCE") && msg.includes("does not exist")) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError(
-              "Vector distance functions require MySQL HeatWave or a specific vector plugin.",
-              "EXTENSION_MISSING",
-              ErrorCategory.CONFIGURATION,
-              { suggestion: "Vector similarity search is only available in MySQL HeatWave or with compatible plugins." }
-            )
-          );
-        }
-        if (msg.includes("from_vector") || msg.includes("VECTOR_TO_STRING")) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError(
-              "Column is not a valid VECTOR type.",
-              "INVALID_COLUMN_TYPE",
-              ErrorCategory.VALIDATION,
-              { suggestion: "Ensure the specified column is a VECTOR data type." }
-            )
-          );
-        }
-
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleVectorSearch(adapter, params),
   };
+}
+
+async function handleVectorRangeSearch(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const validated = VectorRangeSearchSchema.parse(params);
+    validateQualifiedIdentifier(validated.table, "table");
+    const table = sanitizeIdentifier(validated.table);
+    const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
+    await ensureVectorSupport(adapter);
+    validateIdentifier(targetColumn, "column");
+    const column = escapeIdentifier(sanitizeIdentifier(targetColumn));
+
+    const vectorStr = formatVector(validated.queryVector);
+    let whereClause = `WHERE \`${column}\` IS NOT NULL`;
+    if (validated.filter && validated.filter.trim().length > 0) {
+      validateWhereClause(validated.filter);
+      whereClause += ` AND (${validated.filter})`;
+    }
+
+    const metricLiteral = validated.metric === "DOT" ? "DOT" : validated.metric === "EUCLIDEAN" ? "EUCLIDEAN" : "COSINE";
+    const selectCols = formatSelectColumns(validated.select);
+    const query = `SELECT ${selectCols}, DISTANCE(\`${column}\`, STRING_TO_VECTOR('${vectorStr}'), '${metricLiteral}') as distance FROM ${escapeQualifiedTable(table)} ${whereClause} HAVING distance <= ? ORDER BY distance ASC LIMIT ${validated.limit}`.replace(/\s+/g, " ").trim();
+    const result = await adapter.executeReadQuery(query, [validated.maxDistance]);
+    const transformedRows = transformVectorSearchRows(result.rows, validated.select, targetColumn);
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        table: validated.table,
+        metric: validated.metric,
+        maxDistance: validated.maxDistance,
+        results: transformedRows,
+        count: transformedRows.length,
+      },
+    });
+  } catch (error) {
+    return formatHybridSearchError(error);
+  }
 }
 
 export function createVectorRangeSearchTool(adapter: MySQLAdapter): ToolDefinition {
@@ -133,78 +156,8 @@ export function createVectorRangeSearchTool(adapter: MySQLAdapter): ToolDefiniti
     outputSchema: VectorRangeSearchOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const validated = VectorRangeSearchSchema.parse(params);
-        validateQualifiedIdentifier(validated.table, "table");
-        const table = sanitizeIdentifier(validated.table);
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        await ensureVectorSupport(adapter);
-        validateIdentifier(targetColumn, "column");
-        const column = escapeIdentifier(sanitizeIdentifier(targetColumn));
-
-        const vectorStr = formatVector(validated.queryVector);
-
-        let whereClause = `WHERE \`${column}\` IS NOT NULL`;
-        if (validated.filter && validated.filter.trim().length > 0) {
-          validateWhereClause(validated.filter);
-          whereClause += ` AND (${validated.filter})`;
-        }
-
-        const metricLiteral = validated.metric === "DOT" ? "DOT" : validated.metric === "EUCLIDEAN" ? "EUCLIDEAN" : "COSINE";
-        const selectCols = formatSelectColumns(validated.select);
-
-        const query = `SELECT ${selectCols}, DISTANCE(\`${column}\`, STRING_TO_VECTOR('${vectorStr}'), '${metricLiteral}') as distance FROM ${escapeQualifiedTable(table)} ${whereClause} HAVING distance <= ? ORDER BY distance ASC LIMIT ${validated.limit}`.replace(/\s+/g, ' ').trim();
-
-        const result = await adapter.executeReadQuery(query, [validated.maxDistance]);
-
-        // Strip the raw vector from the output to save tokens,
-        // user only needs the distance scores and the document data
-        const transformedRows = (result.rows ?? []).map(row => {
-          if (validated.select && validated.select.length > 0) {
-             return row;
-          }
-          return Object.fromEntries(
-            Object.entries(row).filter(([key]) => key !== targetColumn)
-          );
-        });
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            table: validated.table,
-            metric: validated.metric,
-            maxDistance: validated.maxDistance,
-            results: transformedRows,
-            count: transformedRows.length
-          }
-        });
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        if (msg.includes("FUNCTION") && msg.includes("DISTANCE") && msg.includes("does not exist")) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError(
-              "Vector distance functions require MySQL HeatWave or a specific vector plugin.",
-              "EXTENSION_MISSING",
-              ErrorCategory.CONFIGURATION,
-              { suggestion: "Vector similarity search is only available in MySQL HeatWave or with compatible plugins." }
-            )
-          );
-        }
-        if (msg.includes("from_vector") || msg.includes("VECTOR_TO_STRING")) {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError(
-              "Column is not a valid VECTOR type.",
-              "INVALID_COLUMN_TYPE",
-              ErrorCategory.VALIDATION,
-              { suggestion: "Ensure the specified column is a VECTOR data type." }
-            )
-          );
-        }
-
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleVectorRangeSearch(adapter, params),
   };
 }
 

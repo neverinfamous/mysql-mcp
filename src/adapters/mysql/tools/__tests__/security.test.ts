@@ -21,10 +21,10 @@ describe("Security Tools", () => {
   describe("mysql_security_audit", () => {
     it("should first check for audit log table", async () => {
       // Check table exists (fail)
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       // Check performance schema fallback
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { event: "SELECT", user: "root", startTime: 123456 },
         ]),
@@ -39,12 +39,12 @@ describe("Security Tools", () => {
 
     it("should query mysql.audit_log if exists", async () => {
       // Check table exists (success)
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "audit_log" }]),
       );
 
       // Query audit log
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ event_type: "CONNECT", user: "root" }]),
       );
 
@@ -56,28 +56,28 @@ describe("Security Tools", () => {
 
       expect(result.data.source).toBe("mysql.audit_log");
       expect(result.data.events).toHaveLength(1);
-      const queryArgs = mockAdapter.executeQuery.mock.calls[1][1];
+      const queryArgs = mockAdapter.executeReadQuery.mock.calls[1][1];
       expect(queryArgs).toContain("%root%");
     });
 
     it("should filter by start time", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "audit_log" }]),
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_security_audit");
       await tool?.handler({ startTime: "2023-01-01" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("timestamp >= ?");
     });
 
     it("should filter by event type and start time in main audit log", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "audit_log" }]),
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_security_audit");
       await tool?.handler(
@@ -85,7 +85,7 @@ describe("Security Tools", () => {
         mockContext,
       );
 
-      const callArgs = mockAdapter.executeQuery.mock.calls[1];
+      const callArgs = mockAdapter.executeReadQuery.mock.calls[1];
       const query = callArgs[0];
       const params = callArgs[1];
 
@@ -96,7 +96,7 @@ describe("Security Tools", () => {
     });
 
     it("should handle audit log unavailable", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Connect error"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Connect error"));
 
       const tool = tools.find((t) => t.name === "mysql_security_audit");
       const result = (await tool?.handler({ user: "root" }, mockContext));
@@ -108,7 +108,7 @@ describe("Security Tools", () => {
     });
 
     it("should return authorization error for access-denied response", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = tools.find((t) => t.name === "mysql_security_audit");
       const result = (await tool?.handler({ user: "root" }, mockContext));
@@ -121,15 +121,15 @@ describe("Security Tools", () => {
 
   describe("mysql_security_firewall_rules", () => {
     it("should list firewall rules", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ Name: "MYSQL_FIREWALL", Status: "ACTIVE" }])
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { USERHOST: "root@localhost", MODE: "RECORDING" },
         ]),
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { USERHOST: "root@localhost", RULE: "SELECT * FROM users" },
         ]),
@@ -149,23 +149,23 @@ describe("Security Tools", () => {
     });
 
     it("should filter by mode", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ Name: "MYSQL_FIREWALL", Status: "ACTIVE" }])
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find(
         (t) => t.name === "mysql_security_firewall_rules",
       );
       await tool?.handler({ mode: "PROTECTING" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("MODE = ?");
     });
 
     it("should handle firewall tables access denied error", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = tools.find(
         (t) => t.name === "mysql_security_firewall_rules",
@@ -180,13 +180,13 @@ describe("Security Tools", () => {
 
   describe("mysql_security_firewall_status", () => {
     it("should return installed status if plugin found", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Name: "mysql_firewall", Status: "ACTIVE" },
         ]),
       );
 
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "mysql_firewall_mode", Value: "ON" },
         ]),
@@ -205,7 +205,7 @@ describe("Security Tools", () => {
     });
 
     it("should return not installed if plugin missing", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find(
         (t) => t.name === "mysql_security_firewall_status",
@@ -217,7 +217,7 @@ describe("Security Tools", () => {
     });
 
     it("should handle plugin check failure", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("DB Error"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("DB Error"));
 
       const tool = tools.find(
         (t) => t.name === "mysql_security_firewall_status",
@@ -368,13 +368,13 @@ describe("Security Tools", () => {
   describe("mysql_security_password_validate", () => {
     it("should return password strength", async () => {
       // Variables (checked first to detect component)
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "validate_password.policy", Value: "STRONG" },
         ]),
       );
       // VALIDATE_PASSWORD_STRENGTH
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ strength: 100 }]),
       );
 
@@ -400,12 +400,12 @@ describe("Security Tools", () => {
       );
 
       // Strong
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "validate_password.policy", Value: "MEDIUM" },
         ]),
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ strength: 75 }]),
       );
       const resultStrong = (await tool?.handler(
@@ -415,12 +415,12 @@ describe("Security Tools", () => {
       expect(resultStrong.data.interpretation).toBe("Strong");
 
       // Medium
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "validate_password.policy", Value: "MEDIUM" },
         ]),
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ strength: 50 }]),
       );
       const resultMedium = (await tool?.handler(
@@ -430,12 +430,12 @@ describe("Security Tools", () => {
       expect(resultMedium.data.interpretation).toBe("Medium");
 
       // Weak
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "validate_password.policy", Value: "MEDIUM" },
         ]),
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ strength: 25 }]),
       );
       const resultWeak = (await tool?.handler(
@@ -445,12 +445,12 @@ describe("Security Tools", () => {
       expect(resultWeak.data.interpretation).toBe("Weak");
 
       // Very Weak
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "validate_password.policy", Value: "MEDIUM" },
         ]),
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ strength: 0 }]),
       );
       const resultVeryWeak = (await tool?.handler(
@@ -462,7 +462,7 @@ describe("Security Tools", () => {
 
     it("should detect component not installed when no policy variables exist", async () => {
       // Empty policy variables = component not installed
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find(
         (t) => t.name === "mysql_security_password_validate",
@@ -478,13 +478,13 @@ describe("Security Tools", () => {
 
     it("should handle validation function error", async () => {
       // Policy check passes (component installed)
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "validate_password.policy", Value: "MEDIUM" },
         ]),
       );
       // But function call fails
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Function error"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Function error"));
 
       const tool = tools.find(
         (t) => t.name === "mysql_security_password_validate",
@@ -502,18 +502,18 @@ describe("Security Tools", () => {
   describe("mysql_security_ssl_status", () => {
     it("should return ssl status", async () => {
       // Status
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "Ssl_cipher", Value: "AES256-SHA" },
           { Variable_name: "Ssl_version", Value: "TLSv1.3" },
         ]),
       );
       // Variables
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ Variable_name: "ssl_ca", Value: "ca.pem" }]),
       );
       // Connection
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ cipher: "AES256-SHA", verifyCert: 1 }]),
       );
 
@@ -526,9 +526,9 @@ describe("Security Tools", () => {
     });
 
     it("should handle undefined values gracefully", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_security_ssl_status");
       const result = (await tool?.handler({}, mockContext));
@@ -539,16 +539,16 @@ describe("Security Tools", () => {
 
     it("should return 'None' for empty cipher string", async () => {
       // Status with empty Ssl_cipher (SSL disabled but variable present)
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "Ssl_cipher", Value: "" },
           { Variable_name: "Ssl_version", Value: "" },
         ]),
       );
       // Variables
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
       // Connection
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_security_ssl_status");
       const result = (await tool?.handler({}, mockContext));
@@ -754,21 +754,21 @@ describe("Security Tools", () => {
   describe("mysql_security_encryption_status", () => {
     it("should return encryption status", async () => {
       // Keyring
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Name: "keyring_file", Status: "ACTIVE" },
         ]),
       );
       // Tablespaces
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ NAME: "mysql", ENCRYPTION: "Y" }]),
       );
       // Tablespaces COUNT
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ cnt: 1 }]),
       );
       // Variables
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "innodb_encryption_threads", Value: "4" },
           { Variable_name: "innodb_redo_log_encrypt", Value: "ON" }
@@ -786,11 +786,11 @@ describe("Security Tools", () => {
     });
 
     it("should handle missing keyring", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find(
         (t) => t.name === "mysql_security_encryption_status",
@@ -805,18 +805,18 @@ describe("Security Tools", () => {
   describe("mysql_security_ssl_status (Edge Cases)", () => {
     it("should handle partial data in ssl status", async () => {
       // Status with some missing/malformed rows
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "Ssl_cipher", Value: "AES256-SHA" },
           { Variable_name: 123, Value: "invalid" }, // Invalid variable name
         ]),
       );
       // Variables (undefined rows)
-      mockAdapter.executeQuery.mockResolvedValueOnce({
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
         rows: undefined,
       });
       // Connection
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_security_ssl_status");
       const result = (await tool?.handler({}, mockContext));
@@ -830,23 +830,23 @@ describe("Security Tools", () => {
   describe("mysql_security_encryption_status (Edge Cases)", () => {
     it("should handle partial data in encryption status", async () => {
       // Keyring
-      mockAdapter.executeQuery.mockResolvedValueOnce({
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
         rows: undefined,
       });
       // Tablespaces
-      mockAdapter.executeQuery.mockResolvedValueOnce({
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
         rows: undefined,
       });
       // Tablespaces COUNT
-      mockAdapter.executeQuery.mockResolvedValueOnce({
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
         rows: undefined,
       });
       // Variables with invalid names
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ Variable_name: 123, Value: "invalid" }]),
       );
       // InnoDB Vars with invalid names
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ Variable_name: 123, Value: "invalid" }]),
       );
 
@@ -863,7 +863,7 @@ describe("Security Tools", () => {
 
   describe("Error handling (try/catch wrapping)", () => {
     it("mysql_security_ssl_status should return structured error on query failure", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = tools.find((t) => t.name === "mysql_security_ssl_status");
       const result = (await tool?.handler({}, mockContext));
@@ -875,7 +875,7 @@ describe("Security Tools", () => {
     });
 
     it("mysql_security_encryption_status should return structured error on query failure", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("Query failed: Execute failed: Access denied"),
       );
 

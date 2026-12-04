@@ -18,7 +18,7 @@ describe("Schema Routine Tools", () => {
 
   describe("mysql_list_stored_procedures", () => {
     it("should query INFORMATION_SCHEMA for routines", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { ROUTINE_NAME: "get_users", ROUTINE_TYPE: "PROCEDURE" },
         ]),
@@ -29,14 +29,14 @@ describe("Schema Routine Tools", () => {
       );
       const result = await tool.handler({ schema: "testdb" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("information_schema.ROUTINES");
       expect(result).toBeDefined();
     });
 
     it("should return exists false for nonexistent schema", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createListStoredProceduresTool(
         mockAdapter,
@@ -53,7 +53,7 @@ describe("Schema Routine Tools", () => {
 
   describe("mysql_list_functions", () => {
     it("should query INFORMATION_SCHEMA for functions", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { ROUTINE_NAME: "calc_total", ROUTINE_TYPE: "FUNCTION" },
         ]),
@@ -64,12 +64,12 @@ describe("Schema Routine Tools", () => {
       );
       const result = await tool.handler({ schema: "testdb" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toBeDefined();
     });
 
     it("should return exists false for nonexistent schema", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createListFunctionsTool(
         mockAdapter,

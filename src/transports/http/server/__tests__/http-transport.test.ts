@@ -69,14 +69,38 @@ describe("HttpTransport", () => {
       await t.start();
       
       const { createClient } = await import("redis");
-      expect(createClient).toHaveBeenCalledWith({ 
-        url: "redis://localhost",
-        disableOfflineQueue: true
-      });
+      expect(createClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "redis://localhost",
+          disableOfflineQueue: true,
+        }),
+      );
       
       if (origUrl === undefined) delete process.env["REDIS_URL"];
       else process.env["REDIS_URL"] = origUrl;
       
+      await t.stop();
+    });
+
+    it("should resolve start() without blocking when REDIS_URL connect is unreachable", async () => {
+      const origUrl = process.env["REDIS_URL"];
+      process.env["REDIS_URL"] = "redis://127.0.0.1:6399";
+      const { createClient } = await import("redis");
+      const mockCreateClient = vi.mocked(createClient);
+      mockCreateClient.mockImplementationOnce((() => ({
+        connect: vi.fn(() => new Promise<void>(() => {})),
+        destroy: vi.fn(),
+        quit: vi.fn().mockResolvedValue(undefined),
+        isOpen: false,
+        on: vi.fn(),
+      })) as never);
+
+      const t = new HttpTransport({ port: 8081 });
+      await expect(t.start()).resolves.toBeUndefined();
+
+      if (origUrl === undefined) delete process.env["REDIS_URL"];
+      else process.env["REDIS_URL"] = origUrl;
+
       await t.stop();
     });
 

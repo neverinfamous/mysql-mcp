@@ -32,7 +32,7 @@ async function assertNumericRegressionColumns(
   yColumn: string,
 ): Promise<void> {
   const { schema, table: parsedTableName } = parseQualifiedTable(table);
-  const colCheck = await adapter.executeQuery(
+  const colCheck = await adapter.executeReadQuery(
     `SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS 
      WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? 
      AND LOWER(COLUMN_NAME) IN (LOWER(?), LOWER(?))`,
@@ -87,7 +87,7 @@ async function handleRegression(
     validateWhereClause(where);
 
     const whereClause = where ? `WHERE (${where})` : "";
-    await adapter.executeQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
+    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
     await assertNumericRegressionColumns(adapter, table, xColumn, yColumn);
 
     const statsQuery = `
@@ -104,7 +104,7 @@ async function handleRegression(
       ${whereClause}
     `;
 
-    const result = await adapter.executeQuery(statsQuery);
+    const result = await adapter.executeReadQuery(statsQuery);
     const stats = result.rows?.[0];
     const nVal = stats?.["n"];
     const n = typeof nVal === "number" ? nVal : Number(nVal) || 0;

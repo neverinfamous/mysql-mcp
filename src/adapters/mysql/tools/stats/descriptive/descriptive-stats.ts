@@ -31,7 +31,7 @@ async function assertNumericColumn(
   column: string,
 ): Promise<void> {
   const { schema, table: parsedTableName } = parseQualifiedTable(table);
-  const colCheck = await adapter.executeQuery(
+  const colCheck = await adapter.executeReadQuery(
     `SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
     schema ? [schema, parsedTableName, column] : [parsedTableName, column],
   );
@@ -81,10 +81,10 @@ async function handleDescriptiveStats(
     const baseWhere = where ? `(${where}) AND ` : "";
     const whereClause = `WHERE ${baseWhere}\`${column}\` IS NOT NULL`;
 
-    await adapter.executeQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
+    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
     await assertNumericColumn(adapter, table, column);
 
-    const countResult = await adapter.executeQuery(
+    const countResult = await adapter.executeReadQuery(
       `SELECT COUNT(*) as count FROM ${escapeQualifiedTable(table)} ${whereClause}`,
     );
     const totalCount = Number(countResult.rows?.[0]?.["count"] ?? 0);
@@ -121,8 +121,8 @@ async function handleDescriptiveStats(
     `;
 
     const [statsResult, medianResult] = await Promise.all([
-      adapter.executeQuery(query),
-      adapter.executeQuery(medianQuery),
+      adapter.executeReadQuery(query),
+      adapter.executeReadQuery(medianQuery),
     ]);
     const stats = statsResult.rows?.[0];
     const medianRow = medianResult.rows?.[0];

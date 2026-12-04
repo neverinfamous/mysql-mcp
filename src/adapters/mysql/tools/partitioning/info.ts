@@ -31,7 +31,7 @@ export function createPartitionInfoTool(adapter: MySQLAdapter): ToolDefinition {
           return target.errorResponse;
         }
 
-        const result = await adapter.executeQuery(
+        const result = await adapter.executeReadQuery(
           `
             SELECT
                 PARTITION_NAME,

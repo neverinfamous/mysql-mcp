@@ -21,7 +21,7 @@ import {
 } from "../types.js";
 import { SessionManager } from "../session-manager.js";
 import { setSecurityHeaders, setCorsHeaders } from "../security.js";
-import { createClient, type RedisClientType } from "redis";
+import { createClient } from "redis";
 import {
   handleHealthCheck,
   handleRootInfo,
@@ -59,7 +59,7 @@ export class HttpTransport {
   /** Rate limiting state */
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
   private rateLimitCleanupInterval: NodeJS.Timeout | null = null;
-  private redisClient: RedisClientType | undefined;
+  private redisClient: ReturnType<typeof createClient> | undefined;
   private stopPromise: Promise<void> | null = null;
 
   constructor(
@@ -143,9 +143,8 @@ export class HttpTransport {
         if (!this.config.stateless) {
           this.sessionManager.startSweep();
         }
-        this.initRedisClient()
-          .then(() => resolve())
-          .catch(() => resolve());
+        void this.initRedisClient();
+        resolve();
       });
     });
   }
@@ -154,10 +153,16 @@ export class HttpTransport {
     if (!process.env["REDIS_URL"]) {
       return;
     }
+    let client: ReturnType<typeof createClient> | undefined;
     try {
-      const client = createClient({
+      client = createClient({
         url: process.env["REDIS_URL"],
         disableOfflineQueue: true,
+        socket: {
+          connectTimeout: 3000,
+          reconnectStrategy: (retries: number) =>
+            retries >= 3 ? false : Math.min(retries * 200, 1000),
+        },
       });
       client.on("error", (err: unknown) => {
         logger.error("Redis Client Error", {
@@ -167,6 +172,13 @@ export class HttpTransport {
       this.redisClient = client;
       await client.connect();
     } catch (err: unknown) {
+      if (client) {
+        try {
+          client.destroy();
+        } catch {
+          // Ignore destroy failure during failed connect cleanup
+        }
+      }
       this.redisClient = undefined;
       logger.error("Redis connection failed in HttpTransport", {
         error: err instanceof Error ? err : new Error(String(err)),

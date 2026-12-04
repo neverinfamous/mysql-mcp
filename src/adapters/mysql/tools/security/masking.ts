@@ -6,7 +6,7 @@
 
 import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
-import { z, ZodError } from "zod";
+import { z } from "zod";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -231,14 +231,6 @@ export function createSecurityMaskDataTool(
           }),
         );
       } catch (error) {
-        if (error instanceof ZodError) {
-          return Promise.resolve(
-            formatHandlerErrorResponse(error, {
-              module: "security",
-              tool: "mysql_security_mask_data",
-            }),
-          );
-        }
         return Promise.resolve(
           formatHandlerErrorResponse(error, {
             module: "security",

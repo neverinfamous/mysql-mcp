@@ -40,6 +40,7 @@ import {
   withTokenEstimate,
 } from "./core/error-helpers.js";
 import { READ_ONLY } from "../../../utils/annotations.js";
+import { logger } from "../../../utils/logger.js";
 
 /**
  * Get replication tools
@@ -74,7 +75,7 @@ function createMasterStatusTool(adapter: MySQLAdapter): ToolDefinition {
         return formatHandlerErrorResponse(e);
       }
       try {
-        const result = await adapter.executeQuery("SHOW BINARY LOG STATUS");
+        const result = await adapter.executeReadQuery("SHOW BINARY LOG STATUS");
         const response = {
           success: true as const,
           data: { status: result.rows?.[0] },
@@ -84,7 +85,7 @@ function createMasterStatusTool(adapter: MySQLAdapter): ToolDefinition {
         const e = describeDbError(error);
         if (e.code === "ER_PARSE_ERROR" || e.errno === 1064 || e.message?.toLowerCase().includes("syntax")) {
           try {
-            const result = await adapter.executeQuery("SHOW MASTER STATUS");
+            const result = await adapter.executeReadQuery("SHOW MASTER STATUS");
             const response = {
               success: true as const,
               data: { status: result.rows?.[0] },
@@ -142,7 +143,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
 
       // Try new syntax first
       try {
-        const result = await adapter.executeQuery(`SHOW REPLICA STATUS${channelClause}`);
+        const result = await adapter.executeReadQuery(`SHOW REPLICA STATUS${channelClause}`);
         const status = result.rows?.[0];
         if (status) {
           const response = { success: true as const, data: { status } };
@@ -152,7 +153,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
         const e = describeDbError(error);
         if (e.code === "ER_PARSE_ERROR" || e.errno === 1064 || e.message?.toLowerCase().includes("syntax")) {
           try {
-            const result = await adapter.executeQuery(`SHOW SLAVE STATUS${channelClause}`);
+            const result = await adapter.executeReadQuery(`SHOW SLAVE STATUS${channelClause}`);
             const status = result.rows?.[0];
             if (status) {
               const response = { success: true as const, data: { status } };
@@ -194,14 +195,26 @@ async function resolveEffectiveBinlogFile(
   try {
     let masterResult;
     try {
-      masterResult = await adapter.executeQuery("SHOW BINARY LOG STATUS");
-    } catch {
-      masterResult = await adapter.executeQuery("SHOW MASTER STATUS");
+      masterResult = await adapter.executeReadQuery("SHOW BINARY LOG STATUS");
+    } catch (innerErr: unknown) {
+      const innerInfo = describeDbError(innerErr);
+      if (
+        innerInfo.code === "ER_PARSE_ERROR" ||
+        innerInfo.errno === 1064 ||
+        innerInfo.message?.toLowerCase().includes("syntax")
+      ) {
+        masterResult = await adapter.executeReadQuery("SHOW MASTER STATUS");
+      } else {
+        throw innerErr;
+      }
     }
     const firstRow = masterResult.rows?.[0];
     const currentFile = firstRow ? getOptionalString(firstRow, "File") : undefined;
     return currentFile || undefined;
-  } catch {
+  } catch (err: unknown) {
+    logger.warn("Failed to resolve default binlog file; running SHOW BINLOG EVENTS without IN clause", {
+      error: err instanceof Error ? err.message : String(err),
+    });
     return undefined;
   }
 }
@@ -231,7 +244,7 @@ async function executeBinlogEvents(
     const sql = `SHOW BINLOG EVENTS ${parts.join(" ")}`;
 
     try {
-      const result = await adapter.executeQuery(sql);
+      const result = await adapter.executeReadQuery(sql);
       const events = (result.rows ?? []).map((row: Record<string, unknown>) => {
         let info = row["Info"];
         if (typeof info === "string" && info.length > 50) {
@@ -312,7 +325,7 @@ function createGtidStatusTool(adapter: MySQLAdapter): ToolDefinition {
         return formatHandlerErrorResponse(e);
       }
       try {
-        const result = await adapter.executeQuery(
+        const result = await adapter.executeReadQuery(
           "SHOW GLOBAL VARIABLES LIKE 'gtid_%'",
         );
 
@@ -357,7 +370,7 @@ async function fetchLegacySlaveLag(
   channelClause: string,
 ): Promise<unknown> {
   try {
-    const result = await adapter.executeQuery(
+    const result = await adapter.executeReadQuery(
       `SHOW SLAVE STATUS${channelClause}`,
     );
     const status = result.rows?.[0];
@@ -406,7 +419,7 @@ async function executeReplicationLag(
     : "";
 
   try {
-    const result = await adapter.executeQuery(
+    const result = await adapter.executeReadQuery(
       `SHOW REPLICA STATUS${channelClause}`,
     );
     const status = result.rows?.[0];

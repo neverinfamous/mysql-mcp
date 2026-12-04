@@ -19,15 +19,24 @@ const MAX_LOG_ENTRIES = 1000;
 const MAX_LOG_LINE_LENGTH = 4096;
 
 const DDL_TOOL_NAMES = new Set([
+  "createTable",
+  "dropTable",
+  "createIndex",
   "enableVersioning",
   "disableVersioning",
   "createTrigger",
   "dropTrigger",
-  "createIndex",
-  "dropIndex",
-  "dropTable",
-  "renameTable",
-  "truncateTable",
+  "createSchema",
+  "dropSchema",
+  "createView",
+  "dropView",
+  "drop",
+  "create",
+  "indexCreate",
+  "enable",
+  "disable",
+  "versioning",
+  "unversioning",
 ]);
 
 function reviveBuffers(obj: unknown): unknown {

@@ -5,7 +5,11 @@
  * templates, and comments and prepends `return ` when it is an expression.
  */
 
-import { copyRegexLiteral, isRegexStart } from "./js-comment-stripper.js";
+import {
+  copyRegexLiteral,
+  isRegexStart,
+  isStatementBlockEnd,
+} from "./js-comment-stripper.js";
 
 const NON_RETURNABLE =
   /^(?:return\b|throw\b|debugger\b|const\b|let\b|var\b|if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class\b|function\b|async\s+function\b|[A-Za-z_$][A-Za-z0-9_$]*\s*:|\{|\})/;
@@ -27,7 +31,9 @@ const TRAILING_CONT_KEYWORDS = new Set([
 ]);
 
 const LEADING_CONT_RE =
-  /^(?:\.(?!\.\.)|\?\.|\?\?|&&|\|\||=>|===?|!==?|<=|>=|[+-](?![+-])|[?:*/%&|^<>)\]}]|(?:in|instanceof)\b)/;
+  /^(?:\.(?!\.\.)|\?\.|\?\?|&&|\|\||=>|===?|!==?|<=|>=|[?:*%&|^<>)\]}]|(?:in|instanceof)\b)/;
+
+const AMBIGUOUS_BINARY_LEADING_RE = /^(?:[+-](?![+-])|\/(?![/*]))/;
 
 const HEADER_KEYWORD_RE = /^(?:if|for|while|with)$/;
 
@@ -161,11 +167,23 @@ function endsWithContinuationToken(lastToken: string): boolean {
   return "?:,=+-*/%&|^~!<>.".includes(last);
 }
 
-function isNewlineContinuation(code: string, nlPos: number, lastToken: string): boolean {
+function isNewlineContinuation(
+  code: string,
+  nlPos: number,
+  lastToken: string,
+  codePrefix: string,
+): boolean {
   if (endsWithContinuationToken(lastToken)) return true;
   const nextCode = peekNextCodeStart(code, nlPos + 1);
   if (nextCode === "") return false;
   if (LEADING_CONT_RE.test(nextCode)) return true;
+  if (AMBIGUOUS_BINARY_LEADING_RE.test(nextCode)) {
+    return (
+      lastToken !== "" &&
+      lastToken !== ";" &&
+      !(lastToken === "}" && isStatementBlockEnd(codePrefix))
+    );
+  }
   return EXPR_CONTINUING_PREFIX_RE.test(nextCode) && canContinueWithCallOrIndex(lastToken);
 }
 
@@ -190,6 +208,9 @@ interface HeaderTrackState {
   awaitingParen: boolean;
   inHeaderParen: boolean;
   waitingBody: boolean;
+  pendingDoWhile: boolean;
+  awaitingDoWhileParen: boolean;
+  inDoWhileParen: boolean;
 }
 
 function updateHeaderOnToken(
@@ -199,13 +220,13 @@ function updateHeaderOnToken(
   depthAfter: number,
 ): void {
   if (depthAfter === 0) {
+    if (st.inDoWhileParen && token === ")") {
+      st.inDoWhileParen = false;
+      return;
+    }
     if (st.inHeaderParen && token === ")") {
       st.inHeaderParen = false;
       st.waitingBody = true;
-      return;
-    }
-    if (token === "{" && st.waitingBody) {
-      st.waitingBody = false;
       return;
     }
     const atStmtBoundary =
@@ -216,6 +237,17 @@ function updateHeaderOnToken(
       prevToken === "{" ||
       prevToken === ")" ||
       prevToken === "else";
+    if (prevToken !== "." && token === "while" && st.pendingDoWhile) {
+      st.pendingDoWhile = false;
+      st.awaitingDoWhileParen = true;
+      st.waitingBody = false;
+      return;
+    }
+    if (prevToken !== "." && token === "do" && atStmtBoundary) {
+      st.pendingDoWhile = true;
+      st.waitingBody = true;
+      return;
+    }
     if (prevToken !== "." && HEADER_KEYWORD_RE.test(token) && atStmtBoundary) {
       st.awaitingParen = true;
       st.waitingBody = false;
@@ -230,9 +262,14 @@ function updateHeaderOnToken(
     }
     return;
   }
-  if (depthAfter === 1 && token === "(" && st.awaitingParen) {
-    st.awaitingParen = false;
-    st.inHeaderParen = true;
+  if (depthAfter === 1 && token === "(") {
+    if (st.awaitingDoWhileParen) {
+      st.awaitingDoWhileParen = false;
+      st.inDoWhileParen = true;
+    } else if (st.awaitingParen) {
+      st.awaitingParen = false;
+      st.inHeaderParen = true;
+    }
   } else if (depthAfter === 1 && token === "{" && st.waitingBody) {
     st.waitingBody = false;
   }
@@ -244,6 +281,7 @@ function scanBlockComment(
   depth: number,
   waitingBody: boolean,
   lastToken: string,
+  codePrefix: string,
 ): { commentEnd: number; boundary: number } {
   const end = code.indexOf("*/", i + 2);
   const commentEnd = end === -1 ? code.length : end + 2;
@@ -252,7 +290,7 @@ function scanBlockComment(
     depth === 0 &&
     /[\r\n\u2028\u2029]/.test(commentBody) &&
     !waitingBody &&
-    !isNewlineContinuation(code, commentEnd - 1, lastToken);
+    !isNewlineContinuation(code, commentEnd - 1, lastToken, codePrefix);
   return { commentEnd, boundary: isNewlineSep ? commentEnd - 1 : -1 };
 }
 
@@ -262,7 +300,14 @@ function findLastStatementStart(code: string): {
 } {
   let depth = 0, splitIndex = -1, pendingBoundary = -1, hasTrailingSemicolon = false;
   let lastToken = "", codePrefix = "", i = 0;
-  const hdr: HeaderTrackState = { awaitingParen: false, inHeaderParen: false, waitingBody: false };
+  const hdr: HeaderTrackState = {
+    awaitingParen: false,
+    inHeaderParen: false,
+    waitingBody: false,
+    pendingDoWhile: false,
+    awaitingDoWhileParen: false,
+    inDoWhileParen: false,
+  };
   const commitBoundary = (): void => {
     if (pendingBoundary !== -1) { splitIndex = pendingBoundary; pendingBoundary = -1; }
     hasTrailingSemicolon = false;
@@ -281,7 +326,7 @@ function findLastStatementStart(code: string): {
       codePrefix += " ";
       i = nl;
     } else if (ch === "/" && next === "*") {
-      const { commentEnd, boundary } = scanBlockComment(code, i, depth, hdr.waitingBody, lastToken);
+      const { commentEnd, boundary } = scanBlockComment(code, i, depth, hdr.waitingBody, lastToken, codePrefix);
       if (boundary !== -1) pendingBoundary = boundary;
       codePrefix += " ";
       i = commentEnd;
@@ -292,7 +337,7 @@ function findLastStatementStart(code: string): {
       lastToken = "/";
       codePrefix += " _RE_ ";
     } else if (ch === ";" || ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
-      if (depth === 0 && (ch === ";" || (!hdr.waitingBody && !isNewlineContinuation(code, i, lastToken)))) {
+      if (depth === 0 && (ch === ";" || (!hdr.waitingBody && !isNewlineContinuation(code, i, lastToken, codePrefix)))) {
         if (ch === ";") { hdr.waitingBody = false; hasTrailingSemicolon = true; }
         pendingBoundary = i;
       }

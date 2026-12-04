@@ -245,15 +245,13 @@ async function handleDropCollection(
 
     const tableRef = escapeTableRef(name, schema);
 
-    if (schema) {
-      const schemaCheck = await adapter.executeQuery(`SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`);
-      if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-        return formatHandlerErrorResponse(new Error(`Schema '${schema}' does not exist`));
-      }
-    }
-
     const check = await checkCollectionExists(adapter, name, schema);
     if (!check.exists) {
+      if (check.reason === "schema") {
+        return formatHandlerErrorResponse(
+          new MySQLMcpError(`Schema '${check.name}' does not exist`, "SCHEMA_NOT_FOUND", ErrorCategory.RESOURCE),
+        );
+      }
       if (check.reason === "not_a_collection") {
         return formatHandlerErrorResponse(
           new ValidationError(`Table '${name}' exists but is not a valid document collection`),

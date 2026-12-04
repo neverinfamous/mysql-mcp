@@ -7,7 +7,7 @@ describe("Connection Analysis Tools", () => {
 
   beforeEach(() => {
     mockAdapter = {
-      executeQuery: vi.fn(),
+      executeReadQuery: vi.fn(),
     };
     mockContext = {
       connectionId: "test-conn",
@@ -36,7 +36,7 @@ describe("Connection Analysis Tools", () => {
     });
 
     it("should process normal connections correctly", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (q: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (q: string) => {
         if (q.includes("PROCESSLIST")) {
           return {
             rows: [
@@ -86,7 +86,7 @@ describe("Connection Analysis Tools", () => {
     });
 
     it("should detect user concentration and long sleep", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (q: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (q: string) => {
         if (q.includes("PROCESSLIST")) {
           return {
             rows: Array(8)
@@ -151,7 +151,7 @@ describe("Connection Analysis Tools", () => {
     });
 
     it("should detect high connection pressure and 50+ sleep buildup", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (q: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (q: string) => {
         if (q.includes("PROCESSLIST")) {
           return {
             // 60 sleeping connections, out of 85 total
@@ -192,7 +192,7 @@ describe("Connection Analysis Tools", () => {
     });
 
     it("should catch unexpected errors and return structured error", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("unexpected"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("unexpected"));
       const tool = createDetectConnectionSpikeTool(mockAdapter);
       const result = await tool.handler({}, mockContext);
       expect(result.success).toBe(false);

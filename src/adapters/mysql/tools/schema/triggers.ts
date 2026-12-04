@@ -33,7 +33,7 @@ async function assertTriggerSchemaExists(
   targetSchema: string | undefined,
 ): Promise<void> {
   if (targetSchema === undefined || targetSchema === "") return;
-  const schemaCheck = await adapter.executeQuery(
+  const schemaCheck = await adapter.executeReadQuery(
     "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
     [targetSchema],
   );
@@ -58,7 +58,7 @@ async function assertTriggerTableExists(
     tableSchemaForCheck = parsed.schema || tableSchemaForCheck;
     unqualifiedTable = parsed.table || table;
   }
-  const tableCheck = await adapter.executeQuery(
+  const tableCheck = await adapter.executeReadQuery(
     "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?",
     [tableSchemaForCheck, unqualifiedTable],
   );
@@ -116,7 +116,7 @@ export function createListTriggersTool(adapter: MySQLAdapter): ToolDefinition {
         }
         query += ` ORDER BY EVENT_OBJECT_TABLE, ACTION_TIMING, EVENT_MANIPULATION LIMIT ${parsedParams.limit} OFFSET ${parsedParams.offset}`;
 
-        const result = await adapter.executeQuery(query, queryParams);
+        const result = await adapter.executeReadQuery(query, queryParams);
         return withTokenEstimate({
           success: true,
           data: { triggers: result.rows, count: result.rows?.length ?? 0 },
@@ -161,10 +161,6 @@ export function createCreateTriggerTool(adapter: MySQLAdapter): ToolDefinition {
         if (parsedParams.order && parsedParams.otherTrigger) {
           validateQualifiedIdentifier(parsedParams.otherTrigger, "trigger");
           sql += ` ${parsedParams.order} ${escapeQualifiedTable(parsedParams.otherTrigger)}`;
-        } else if (parsedParams.order && !parsedParams.otherTrigger) {
-          return formatHandlerErrorResponse(
-            new Error("Validation error: otherTrigger is required when order is specified"),
-          );
         }
         sql += ` ${parsedParams.body}`;
 

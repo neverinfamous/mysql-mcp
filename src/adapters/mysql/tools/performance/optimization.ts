@@ -19,7 +19,10 @@ import {
   ForceIndexOutputSchema,
 } from "../../schemas/index.js";
 import { z } from "zod";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/modules/errors.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { escapeIdentifier } from "../../../../utils/validators.js";
@@ -263,12 +266,16 @@ export function createForceIndexTool(adapter: MySQLAdapter): ToolDefinition {
 
         const escapeRegExp = (str: string): string =>
           str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const escapedTable = escapeRegExp(table);
+        const tableParts = table.split(".");
+        const tableMatchExpr =
+          tableParts.length === 2 && tableParts[0] && tableParts[1]
+            ? `\`?${escapeRegExp(tableParts[0])}\`?\\.\`?${escapeRegExp(tableParts[1])}\`?`
+            : `(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapeRegExp(table)}\`?`;
         const targetPattern = new RegExp(
-          `((?:FROM|JOIN|UPDATE|,)\\s+(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapedTable}\`?(?:\\s+(?:AS\\s+)?(?!(?:WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT)\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
+          `((?:FROM|JOIN|UPDATE|,)\\s+${tableMatchExpr}(?:\\s+(?:AS\\s+)?(?!(?:WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT)\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
           "ig",
         );
-        const maskRe = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|--[^\r\n]*|\/\*[\s\S]*?\*\//g;
+        const maskRe = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\//g;
         const segments: { start: number; end: number; code: boolean }[] = [];
         let cursor = 0;
         let m: RegExpExecArray | null;
@@ -300,18 +307,14 @@ export function createForceIndexTool(adapter: MySQLAdapter): ToolDefinition {
             },
           );
         }
-        const response = {
+        return withTokenEstimate({
           success: true,
           data: {
             originalQuery: query,
             rewrittenQuery: rewritten,
             hint: `FORCE INDEX (\`${escapedIndexName}\`)`,
           },
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
+        });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

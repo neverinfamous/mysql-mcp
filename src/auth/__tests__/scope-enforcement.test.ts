@@ -312,15 +312,48 @@ describe("authorizeToolCallScope", () => {
       "SHOW PROCESSLIST",
       "SHOW PROCEDURE STATUS",
       "SHOW GRANTS FOR 'admin'@'%'",
+      "GRANT SELECT ON allowed_db.pub TO 'u'@'%'",
+      "CREATE USER 'u'@'%'",
+      "SET GLOBAL max_connections = 100",
     ]) {
       const denied = authorizeToolCallScope(
-        ["read", "db:allowed_db"],
-        "mysql_read_query",
+        ["read", "write", "db:allowed_db"],
+        "mysql_write_query",
         { query: stmt },
         "allowed_db",
       );
       expect(denied.allowed).toBe(false);
       expect(denied.requiredScope).toBe("admin");
     }
+
+    for (const stmt of ["SHOW CREATE TRIGGER tr_foo", "SHOW CREATE EVENT ev_foo"]) {
+      const deniedWrongDb = authorizeToolCallScope(
+        ["read", "db:other_db"],
+        "mysql_read_query",
+        { query: stmt },
+        "allowed_db",
+      );
+      expect(deniedWrongDb.allowed).toBe(false);
+      expect(deniedWrongDb.requiredScope).toBe("db:allowed_db");
+
+      const deniedNoDefault = authorizeToolCallScope(
+        ["read", "db:other_db"],
+        "mysql_read_query",
+        { query: stmt },
+        undefined,
+      );
+      expect(deniedNoDefault.allowed).toBe(false);
+    }
+  });
+
+  it("extracts ALTER TABLE ... RENAME target without TO/AS keyword", () => {
+    const res = authorizeToolCallScope(
+      ["write", "db:allowed_db"],
+      "mysql_write_query",
+      { ddlQuery: "ALTER TABLE allowed_db.pub RENAME secret_db.moved" },
+      "allowed_db",
+    );
+    expect(res.allowed).toBe(false);
+    expect(res.requiredScope).toBe("table:secret_db:moved");
   });
 });

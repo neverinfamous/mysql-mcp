@@ -30,17 +30,6 @@ import { ServerConfigSchemaBase, ServerConfigSchema, ServerConfigOutputSchema } 
 // Tool
 // =============================================================================
 
-const VALID_LOG_LEVELS = [
-  "debug",
-  "info",
-  "notice",
-  "warning",
-  "error",
-  "critical",
-  "alert",
-  "emergency",
-];
-
 function handleServerConfig(params: unknown): Promise<unknown> {
   const authCtx = getAuthContext();
   if (authCtx && !hasScope(authCtx.scopes, SCOPES.ADMIN)) {
@@ -67,18 +56,19 @@ function handleServerConfig(params: unknown): Promise<unknown> {
     }
 
     if (action === "set" && setting === "logLevel" && value) {
-      if (!VALID_LOG_LEVELS.includes(value.toLowerCase())) {
+      const normalized = value.toLowerCase();
+      const newLevel = LOG_LEVEL_LIST.find((l) => l === normalized);
+      if (newLevel === undefined) {
         return Promise.resolve(
           formatHandlerErrorResponse(
             new ValidationError(
-              `Invalid log level: ${value}. Must be one of: ${VALID_LOG_LEVELS.join(", ")}`,
+              `Invalid log level: ${value}. Must be one of: ${LOG_LEVEL_LIST.join(", ")}`,
             ),
           ),
         );
       }
 
-      const newLevel = LOG_LEVEL_LIST.find((l) => l === value.toLowerCase());
-      if (newLevel !== undefined) logger.setLevel(newLevel);
+      logger.setLevel(newLevel);
       logger.info(
         `Log level dynamically changed to ${value} via mysql_server_config tool`,
         {

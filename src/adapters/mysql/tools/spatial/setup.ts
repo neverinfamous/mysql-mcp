@@ -47,6 +47,77 @@ function paramStr(params: unknown, key: string): string {
 
 // =============================================================================
 
+function formatSpatialColumnError(error: unknown, params: unknown): unknown {
+  if (error instanceof ValidationError) {
+    return withTokenEstimate({ success: false, error: error.message, code: "VALIDATION_ERROR", category: "validation", recoverable: false });
+  }
+  const msg = error instanceof Error ? error.message : String(error);
+  if (msg.includes("Invalid use of NULL value")) {
+    return withTokenEstimate({
+      success: false, error: "Cannot add a NOT NULL column to a table with existing rows without a default. Please set nullable: true or clear the table.", code: "QUERY_ERROR", category: "query", recoverable: false,
+    });
+  }
+  if (msg.includes("does not exist") || msg.includes("doesn't exist")) {
+    const tbl = paramStr(params, "table") || paramStr(params, "tableName") || paramStr(params, "name");
+    return withTokenEstimate({
+      success: false, error: `Table '${tbl}' does not exist`, code: "TABLE_NOT_FOUND", category: "resource", recoverable: false,
+      details: { exists: false, table: tbl },
+    });
+  }
+  if (msg.includes("Duplicate column name")) {
+    const col = paramStr(params, "column") || paramStr(params, "columnName") || paramStr(params, "col") || paramStr(params, "spatialColumn") || paramStr(params, "geometryColumn");
+    const tbl = paramStr(params, "table") || paramStr(params, "tableName") || paramStr(params, "name");
+    return withTokenEstimate({
+      success: false, error: `Column '${col}' already exists on table '${tbl}'`, code: "QUERY_ERROR", category: "query", recoverable: false,
+    });
+  }
+  return formatHandlerErrorResponse(error);
+}
+
+async function handleSpatialCreateColumn(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { table, column, type, srid, nullable } =
+      SpatialColumnSchema.parse(params);
+
+    validateQualifiedIdentifier(table, "table");
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
+      return withTokenEstimate({
+        success: false, error: "Invalid column name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+      });
+    }
+
+    const upperType = type.toUpperCase();
+    if (!VALID_GEOMETRY_TYPES.has(upperType)) {
+      return withTokenEstimate({
+        success: false, error: `Invalid type: '${type}' — expected one of: ${[...VALID_GEOMETRY_TYPES].join(", ")}`, code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+      });
+    }
+
+    const nullClause = nullable ? "" : " NOT NULL";
+    const sridClause = srid !== undefined ? ` SRID ${String(srid)}` : "";
+    await adapter.executeQuery(
+      `ALTER TABLE ${escapeQualifiedTable(table)} ADD COLUMN \`${column}\` ${upperType}${sridClause}${nullClause}`,
+    );
+
+    adapter.clearSchemaCache();
+    return withTokenEstimate({
+      success: true,
+      data: {
+        table,
+        column,
+        type,
+        srid: srid ?? null,
+        nullable,
+      },
+    });
+  } catch (error) {
+    return formatSpatialColumnError(error, params);
+  }
+}
+
 /**
  * Add a spatial column to a table
  */
@@ -62,75 +133,8 @@ export function createSpatialCreateColumnTool(
     outputSchema: SpatialCreateColumnOutputSchema,
     requiredScopes: ["write"],
     annotations: WRITE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, column, type, srid, nullable } =
-          SpatialColumnSchema.parse(params);
-
-        // Validate identifiers
-        validateQualifiedIdentifier(table, "table");
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
-          return withTokenEstimate({
-            success: false, error: "Invalid column name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-          });
-        }
-
-        // Validate geometry type
-        const upperType = type.toUpperCase();
-        if (!VALID_GEOMETRY_TYPES.has(upperType)) {
-          return withTokenEstimate({
-            success: false, error: `Invalid type: '${type}' — expected one of: ${[...VALID_GEOMETRY_TYPES].join(", ")}`, code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-          });
-        }
-
-        const nullClause = nullable ? "" : " NOT NULL";
-        const sridClause = srid !== undefined ? ` SRID ${String(srid)}` : "";
-
-        await adapter.executeQuery(
-          `ALTER TABLE ${escapeQualifiedTable(table)} ADD COLUMN \`${column}\` ${upperType}${sridClause}${nullClause}`,
-        );
-
-        adapter.clearSchemaCache();
-        return withTokenEstimate({
-          success: true,
-          data: {
-            table,
-            column,
-            type,
-            srid: srid ?? null,
-            nullable,
-          },
-        });
-      } catch (error) {
-        if (error instanceof ValidationError) {
-          return withTokenEstimate({ success: false, error: error.message, code: "VALIDATION_ERROR", category: "validation", recoverable: false });
-        }
-        const msg = error instanceof Error ? error.message : String(error);
-        if (msg.includes("Invalid use of NULL value")) {
-          return withTokenEstimate({
-            success: false, error: "Cannot add a NOT NULL column to a table with existing rows without a default. Please set nullable: true or clear the table.", code: "QUERY_ERROR", category: "query", recoverable: false,
-          });
-        }
-        if (msg.includes("does not exist") || msg.includes("doesn't exist")) {
-          const tbl = paramStr(params, "table") || paramStr(params, "tableName") || paramStr(params, "name");
-          return withTokenEstimate({
-            success: false, error: `Table '${tbl}' does not exist`, code: "TABLE_NOT_FOUND", category: "resource", recoverable: false,
-            details: {
-              exists: false,
-              table: tbl,
-            },
-          });
-        }
-        if (msg.includes("Duplicate column name")) {
-          const col = paramStr(params, "column") || paramStr(params, "columnName") || paramStr(params, "col") || paramStr(params, "spatialColumn") || paramStr(params, "geometryColumn");
-          const tbl = paramStr(params, "table") || paramStr(params, "tableName") || paramStr(params, "name");
-          return withTokenEstimate({
-            success: false, error: `Column '${col}' already exists on table '${tbl}'`, code: "QUERY_ERROR", category: "query", recoverable: false,
-          });
-        }
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleSpatialCreateColumn(adapter, params),
   };
 }
 

@@ -21,6 +21,7 @@ import type {
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { ExtensionNotAvailableError } from "../../../../types/modules/errors.js";
+import { logger } from "../../../../utils/logger.js";
 
 // =============================================================================
 // Helpers
@@ -75,7 +76,7 @@ export function createSecuritySSLStatusTool(
         z.object({}).strict().parse(params);
 
         // Get SSL status
-        const statusResult = await adapter.executeQuery(
+        const statusResult = await adapter.executeReadQuery(
           "SHOW STATUS LIKE 'Ssl%'",
         );
 
@@ -91,7 +92,7 @@ export function createSecuritySSLStatusTool(
         );
 
         // Get SSL variables
-        const varsResult = await adapter.executeQuery(
+        const varsResult = await adapter.executeReadQuery(
           "SHOW VARIABLES LIKE '%ssl%'",
         );
 
@@ -159,7 +160,7 @@ export function createSecurityEncryptionStatusTool(
         z.object({}).strict().parse(params);
 
         // Check for keyring plugins
-        const keyringResult = await adapter.executeQuery(`
+        const keyringResult = await adapter.executeReadQuery(`
                 /* admin */ SELECT PLUGIN_NAME, PLUGIN_STATUS
                 FROM information_schema.PLUGINS
                 WHERE PLUGIN_NAME LIKE 'keyring%' AND PLUGIN_STATUS = 'ACTIVE'
@@ -171,7 +172,7 @@ export function createSecurityEncryptionStatusTool(
         let encryptedTablespaces: Record<string, unknown>[] = [];
         let encryptedTablespaceCount = 0;
         try {
-          const tablespaceResult = await adapter.executeQuery(`
+          const tablespaceResult = await adapter.executeReadQuery(`
                   /* admin */ SELECT
                       NAME,
                       ENCRYPTION
@@ -181,18 +182,20 @@ export function createSecurityEncryptionStatusTool(
               `);
           encryptedTablespaces = tablespaceResult.rows ?? [];
 
-          const countResult = await adapter.executeQuery(`
+          const countResult = await adapter.executeReadQuery(`
                   /* admin */ SELECT COUNT(*) as cnt
                   FROM information_schema.INNODB_TABLESPACES
                   WHERE ENCRYPTION = 'Y'
               `);
           encryptedTablespaceCount = Number(countResult.rows?.[0]?.["cnt"] ?? encryptedTablespaces.length);
-        } catch {
-          // Ignore, table or column might not exist
+        } catch (tablespaceErr: unknown) {
+          logger.warn("Encrypted tablespace lookup failed; omitting tablespace encryption details", {
+            error: tablespaceErr instanceof Error ? tablespaceErr.message : String(tablespaceErr),
+          });
         }
 
         // Check encryption variables
-        const varsResult = await adapter.executeQuery(
+        const varsResult = await adapter.executeReadQuery(
           "SHOW VARIABLES LIKE '%encrypt%'",
         );
 
@@ -249,7 +252,7 @@ export function createSecurityPasswordValidateTool(
 
         // First check if validate_password component is installed
         // by checking for its variables
-        const policyResult = await adapter.executeQuery(
+        const policyResult = await adapter.executeReadQuery(
           "SHOW VARIABLES LIKE 'validate_password%'",
         );
 
@@ -272,7 +275,7 @@ export function createSecurityPasswordValidateTool(
         }
 
         // Use validate_password function
-        const result = await adapter.executeQuery(
+        const result = await adapter.executeReadQuery(
           "/* admin */ SELECT VALIDATE_PASSWORD_STRENGTH(?) AS strength",
           [password],
         );

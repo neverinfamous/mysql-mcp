@@ -28,7 +28,7 @@ describe("Descriptive Stats Tools", () => {
     });
 
     it("should calculate descriptive stats", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
@@ -69,7 +69,7 @@ describe("Descriptive Stats Tools", () => {
     });
 
     it("should handle empty tables gracefully", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
@@ -109,7 +109,7 @@ describe("Descriptive Stats Tools", () => {
     });
 
     it("should calculate percentiles", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
@@ -135,7 +135,7 @@ describe("Descriptive Stats Tools", () => {
     });
 
     it("should reject non-numeric columns", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "varchar" }]);
         }
@@ -160,7 +160,7 @@ describe("Descriptive Stats Tools", () => {
     });
 
     it("should calculate distribution buckets", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
@@ -200,7 +200,7 @@ describe("Descriptive Stats Tools", () => {
     });
 
     it("should aggregate time series data", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query) => {
         if (query.includes("information_schema.COLUMNS")) {
           return createMockQueryResult([
             { COLUMN_NAME: "amount", DATA_TYPE: "decimal" },
@@ -237,7 +237,7 @@ describe("Descriptive Stats Tools", () => {
     });
 
     it("should reject invalid intervals", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query) => {
         if (query.includes("information_schema.COLUMNS")) {
           return createMockQueryResult([
             { COLUMN_NAME: "amount", DATA_TYPE: "decimal" },
@@ -267,7 +267,7 @@ describe("Descriptive Stats Tools", () => {
     });
 
     it("should return random sample", async () => {
-      mockAdapter.executeQuery.mockImplementation(async () => {
+      mockAdapter.executeReadQuery.mockImplementation(async () => {
         return createMockQueryResult([
           { id: 1, name: "Alice" },
           { id: 2, name: "Bob" },
@@ -287,7 +287,7 @@ describe("Descriptive Stats Tools", () => {
     });
 
     it("should handle specific columns and seed", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         expect(query).toContain("`name`");
         expect(query).toContain("RAND(123)");
         return createMockQueryResult([{ name: "Alice" }]);

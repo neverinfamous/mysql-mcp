@@ -9,6 +9,10 @@ const strictBoolDefaultFalse = z
 const strictLimitOpt = z
   .preprocess(coerceStrictInt, z.number().int().positive())
   .optional();
+const strictStringOrNumOpt = z
+  .union([z.string(), z.number()])
+  .transform(String)
+  .optional();
 
 // --- RegexpMatch ---
 export const RegexpMatchSchemaBase = z.object({
@@ -52,13 +56,13 @@ export const RegexpMatchSchema = z
       table_name: z.string().optional(),
       column: z.string().optional(),
       col: z.string().optional(),
-      pattern: z.coerce.string().optional(),
-      query: z.coerce.string().optional(),
-      sql: z.coerce.string().optional(),
-      value: z.coerce.string().optional(),
-      search: z.coerce.string().optional(),
-      regex: z.coerce.string().optional(),
-      regexp: z.coerce.string().optional(),
+      pattern: strictStringOrNumOpt,
+      query: strictStringOrNumOpt,
+      sql: strictStringOrNumOpt,
+      value: strictStringOrNumOpt,
+      search: strictStringOrNumOpt,
+      regex: strictStringOrNumOpt,
+      regexp: strictStringOrNumOpt,
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumn: strictBoolDefaultFalse,
@@ -129,11 +133,11 @@ export const LikeSearchSchema = z
       table_name: z.string().optional(),
       column: z.string().optional(),
       col: z.string().optional(),
-      pattern: z.coerce.string().optional(),
-      query: z.coerce.string().optional(),
-      sql: z.coerce.string().optional(),
-      value: z.coerce.string().optional(),
-      search: z.coerce.string().optional(),
+      pattern: strictStringOrNumOpt,
+      query: strictStringOrNumOpt,
+      sql: strictStringOrNumOpt,
+      value: strictStringOrNumOpt,
+      search: strictStringOrNumOpt,
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumn: strictBoolDefaultFalse,
@@ -203,10 +207,10 @@ export const SoundexSchema = z
       table_name: z.string().optional(),
       column: z.string().optional(),
       col: z.string().optional(),
-      value: z.coerce.string().optional(),
-      query: z.coerce.string().optional(),
-      search: z.coerce.string().optional(),
-      pattern: z.coerce.string().optional(),
+      value: strictStringOrNumOpt,
+      query: strictStringOrNumOpt,
+      search: strictStringOrNumOpt,
+      pattern: strictStringOrNumOpt,
       where: z.string().optional(),
       filter: z.string().optional(),
       includeSourceColumn: strictBoolDefaultFalse,

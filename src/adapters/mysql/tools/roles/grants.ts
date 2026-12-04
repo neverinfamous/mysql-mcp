@@ -118,7 +118,7 @@ async function executeRoleGrants(
     validateMySQLUserHost(role, "role");
     validateMySQLUserHost(roleHost, "host");
 
-    const checkResult = await adapter.executeQuery(
+    const checkResult = await adapter.executeReadQuery(
       `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
       [role, roleHost],
     );
@@ -133,15 +133,11 @@ async function executeRoleGrants(
       );
     }
 
-    const result = await adapter.rawQuery(
+    const result = await adapter.executeReadQuery(
       `SHOW GRANTS FOR '${role}'@'${roleHost}'`,
     );
     const grants = (result.rows ?? []).map((r) => Object.values(r)[0]);
-    const response = { success: true, data: { role, grants, exists: true } };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+    return withTokenEstimate({ success: true, data: { role, grants, exists: true } });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }
@@ -162,7 +158,7 @@ async function executeRoleGrant(
       validateMySQLPrivilege(priv);
     }
 
-    const checkResult = await adapter.executeQuery(
+    const checkResult = await adapter.executeReadQuery(
       `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
       [role, roleHost],
     );

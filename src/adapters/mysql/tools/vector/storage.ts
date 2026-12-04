@@ -58,7 +58,7 @@ export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
           AS new_row ON DUPLICATE KEY UPDATE \`${safeCol}\` = new_row.\`${safeCol}\`
         `;
 
-        const result = await adapter.executeReadQuery(query, [validated.id]);
+        const result = await adapter.executeQuery(query, [validated.id]);
 
         return withTokenEstimate({
           success: true,
@@ -173,7 +173,7 @@ export function createVectorDeleteTool(adapter: MySQLAdapter): ToolDefinition {
 
         const safeIdCol = escapeIdentifier(actualIdCol);
         const query = `DELETE FROM ${escapeQualifiedTable(table)} WHERE \`${safeIdCol}\` = ?`;
-        const result = await adapter.executeReadQuery(query, [validated.id]);
+        const result = await adapter.executeQuery(query, [validated.id]);
 
         if ((result.rowsAffected ?? 0) === 0) {
           return withTokenEstimate({
@@ -238,7 +238,7 @@ export function createVectorGetTool(adapter: MySQLAdapter): ToolDefinition {
           WHERE \`${safeIdCol}\` = ?
         `;
         
-        const result = await adapter.executeReadQuery(query, [validated.id]);
+        const result = await adapter.executeQuery(query, [validated.id]);
 
         if (!result.rows || result.rows.length === 0) {
           return withTokenEstimate({

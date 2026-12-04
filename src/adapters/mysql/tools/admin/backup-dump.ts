@@ -211,7 +211,7 @@ const RestoreDumpSchema = z
 async function verifyDatabaseExists(
   adapter: MySQLAdapter,
   database: string,
-): Promise<Record<string, unknown> | null> {
+): Promise<unknown> {
   try {
     const dbCheck = await adapter.executeReadQuery(
       `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?`,
@@ -229,7 +229,7 @@ async function verifyDatabaseExists(
     }
     return null;
   } catch (dbErr) {
-    return withTokenEstimate({ ...formatHandlerErrorResponse(dbErr) });
+    return formatHandlerErrorResponse(dbErr);
   }
 }
 
@@ -237,7 +237,7 @@ async function verifyTablesExist(
   adapter: MySQLAdapter,
   database: string,
   tables: string[],
-): Promise<Record<string, unknown> | null> {
+): Promise<unknown> {
   try {
     const placeholders = tables.map(() => "?").join(", ");
     const tableCheck = await adapter.executeReadQuery(
@@ -265,14 +265,14 @@ async function verifyTablesExist(
     }
     return null;
   } catch (tableErr) {
-    return withTokenEstimate({ ...formatHandlerErrorResponse(tableErr) });
+    return formatHandlerErrorResponse(tableErr);
   }
 }
 
 async function handleCreateDump(
   adapter: MySQLAdapter,
   params: unknown,
-): Promise<Record<string, unknown>> {
+): Promise<unknown> {
   try {
     const { database, tables, noData, singleTransaction } =
       CreateDumpSchema.parse(params);
@@ -312,21 +312,21 @@ async function handleCreateDump(
       },
     });
   } catch (err) {
-    return withTokenEstimate({ ...formatHandlerErrorResponse(err) });
+    return formatHandlerErrorResponse(err);
   }
 }
 
 async function handleRestoreDump(
   adapter: MySQLAdapter,
   params: unknown,
-): Promise<Record<string, unknown>> {
+): Promise<unknown> {
   try {
     const { database, filename } = RestoreDumpSchema.parse(params);
 
     const dbError = await verifyDatabaseExists(adapter, database);
     if (dbError !== null) return dbError;
 
-    if (/[&|;$`"\n\r<>]/.test(filename)) {
+    if (/[&|;$`"\n\r<>\\]/.test(filename)) {
       return withTokenEstimate({
         success: false,
         error: "Filename contains invalid shell characters.",
@@ -346,7 +346,7 @@ async function handleRestoreDump(
       },
     });
   } catch (err) {
-    return withTokenEstimate({ ...formatHandlerErrorResponse(err) });
+    return formatHandlerErrorResponse(err);
   }
 }
 

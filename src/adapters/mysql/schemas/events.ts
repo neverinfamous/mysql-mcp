@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
+import { coerceStrictInt } from "../../../utils/validators.js";
 
 // =============================================================================
 // Input Schemas
@@ -121,18 +122,6 @@ export const EventDropSchema = z.object({
 })).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
 
 
-function parseStrictSafeInt(val: unknown): unknown {
-  if (typeof val === "number") return val;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (/^\d+$/.test(trimmed)) {
-      const n = Number(trimmed);
-      if (Number.isSafeInteger(n)) return n;
-    }
-  }
-  return val;
-}
-
 export const EventListSchemaBase = z.object({
   schema: z
     .string()
@@ -149,11 +138,11 @@ export const EventListSchemaBase = z.object({
     .optional()
     .describe("Filter by status"),
   limit: z.preprocess(
-    parseStrictSafeInt,
+    coerceStrictInt,
     z.number().int().min(1).max(1000).default(50),
   ).describe("Maximum number of results to return"),
   offset: z.preprocess(
-    parseStrictSafeInt,
+    coerceStrictInt,
     z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   ).describe("Number of results to skip"),
 });
@@ -167,9 +156,9 @@ export const EventListSchema = z.object({
   eventName: z.string().optional(),
   event: z.string().optional(),
   status: z.enum(["ENABLED", "DISABLED", "SLAVESIDE_DISABLED", "REPLICA_SIDE_DISABLED"]).optional(),
-  limit: z.preprocess(parseStrictSafeInt, z.number().int().min(1).max(1000).default(50)),
+  limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000).default(50)),
   offset: z.preprocess(
-    parseStrictSafeInt,
+    coerceStrictInt,
     z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   ),
 }).transform(data => ({

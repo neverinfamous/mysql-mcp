@@ -143,7 +143,7 @@ export async function verifyPartitionTarget(
   validateIdentifier(table, "table");
   if (database !== undefined && database !== "") {
     validateIdentifier(database, "database");
-    const dbCheck = await adapter.executeQuery(
+    const dbCheck = await adapter.executeReadQuery(
       "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
       [database],
     );
@@ -157,7 +157,7 @@ export async function verifyPartitionTarget(
 
   const dbFilter = database ? "?" : "DATABASE()";
   const checkParams = database ? [database, table] : [table];
-  const tableCheck = await adapter.executeQuery(
+  const tableCheck = await adapter.executeReadQuery(
     `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ${dbFilter} AND TABLE_NAME = ?`,
     checkParams,
   );
@@ -180,7 +180,7 @@ export async function resolveExistingPartitionMethod(
   dbFilter: string,
   checkParams: string[],
 ): Promise<string> {
-  const typeResult = await adapter.executeQuery(
+  const typeResult = await adapter.executeReadQuery(
     `SELECT PARTITION_METHOD FROM information_schema.PARTITIONS WHERE TABLE_SCHEMA = ${dbFilter} AND TABLE_NAME = ? LIMIT 1`,
     checkParams,
   );

@@ -36,7 +36,7 @@ async function assertTimeSeriesColumns(
   timeColumn: string,
 ): Promise<void> {
   const { schema, table: parsedTableName } = parseQualifiedTable(table);
-  const colCheck = await adapter.executeQuery(
+  const colCheck = await adapter.executeReadQuery(
     `SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS 
      WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? 
      AND LOWER(COLUMN_NAME) IN (LOWER(?), LOWER(?))`,
@@ -83,7 +83,7 @@ async function handleTimeSeriesStats(
     validateIdentifier(timeColumn, "column");
     validateWhereClause(where);
 
-    await adapter.executeQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
+    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
     await assertTimeSeriesColumns(adapter, table, valueColumn, timeColumn);
 
     const normalizedInterval = interval.toLowerCase();
@@ -116,7 +116,7 @@ async function handleTimeSeriesStats(
       ORDER BY period DESC
       LIMIT ${String(limit)}
     `;
-    const result = await adapter.executeQuery(query);
+    const result = await adapter.executeReadQuery(query);
 
     return withTokenEstimate({
       success: true,

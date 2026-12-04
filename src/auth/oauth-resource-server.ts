@@ -8,6 +8,7 @@ import type {
   ResourceServerConfig,
   ProtectedResourceMetadata,
 } from "./types.js";
+import { sanitizeAuthHeaderParam } from "./errors.js";
 
 /**
  * OAuth 2.1 Resource Server (RFC 9728)
@@ -87,14 +88,14 @@ export class OAuthResourceServer {
    * Generate WWW-Authenticate header for 401 responses
    */
   getWWWAuthenticateHeader(error?: string, errorDescription?: string): string {
-    const parts = [`Bearer realm="${this.config.resource}"`];
+    const parts = [`Bearer realm="${sanitizeAuthHeaderParam(this.config.resource)}"`];
 
     if (error) {
-      parts.push(`error="${error}"`);
+      parts.push(`error="${sanitizeAuthHeaderParam(error)}"`);
     }
 
     if (errorDescription) {
-      parts.push(`error_description="${errorDescription}"`);
+      parts.push(`error_description="${sanitizeAuthHeaderParam(errorDescription)}"`);
     }
 
     return parts.join(", ");
