@@ -566,5 +566,20 @@ describe("CLI Args", () => {
       await expect(parseArgs(["--audit-log", "   "])).rejects.toThrow();
       await expect(parseArgs(["--allowed-io-roots", "   "])).rejects.toThrow();
     });
+
+    it("should normalize config-file metricsExport: true and reject non-absolute allowedIoRoots", async () => {
+      vi.mocked(fs.promises.readFile).mockResolvedValueOnce(
+        JSON.stringify({ metricsExport: true, allowedIoRoots: ["/tmp"] }),
+      );
+      const ok = await parseArgs(["--config", "config.json"]);
+      expect(ok.config.metricsExport).toBe("prometheus");
+
+      vi.mocked(fs.promises.readFile).mockResolvedValueOnce(
+        JSON.stringify({ allowedIoRoots: ["./relative"] }),
+      );
+      await expect(parseArgs(["--config", "config.json"])).rejects.toThrow(
+        /absolute paths/,
+      );
+    });
   });
 });

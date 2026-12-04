@@ -237,7 +237,10 @@ export function buildSandboxBindings(
       try {
         const { progressFactory } = await import("../../../progress/index.js");
         const reporter = progressFactory.create(api.baseContext.progressToken);
-        reporter?.report(progress, total, message);
+        if (!reporter) {
+          return { success: false, error: "Progress reporter is not available" };
+        }
+        reporter.report(progress, total, message);
         return { success: true };
       } catch (err) {
         return { success: false, error: String(err) };

@@ -1165,4 +1165,38 @@ describe("Stats Zod Validation Guards", () => {
       expect(result.error).toContain("dangerous SQL patterns");
     }
   });
+
+  it("rejects prototype keys in time_series interval, non-int top_n booleans/hex, and invalid percentile strings", async () => {
+    mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      if (query.includes("information_schema.COLUMNS")) {
+        return createMockQueryResult([
+          { COLUMN_NAME: "val", DATA_TYPE: "int" },
+          { COLUMN_NAME: "ts", DATA_TYPE: "datetime" },
+        ]);
+      }
+      return createMockQueryResult([]);
+    });
+
+    const tsTool = tools.find((t) => t.name === "mysql_stats_time_series")!;
+    const tsRes = (await tsTool.handler(
+      { table: "sales", valueColumn: "val", timeColumn: "ts", interval: "constructor" },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(tsRes.success).toBe(false);
+    expect(tsRes.error).toContain("Invalid interval");
+
+    const topNTool = tools.find((t) => t.name === "mysql_stats_top_n")!;
+    const topNRes = (await topNTool.handler(
+      { table: "sales", column: "val", n: true },
+      mockContext,
+    )) as { success: boolean };
+    expect(topNRes.success).toBe(false);
+
+    const pctTool = tools.find((t) => t.name === "mysql_stats_percentiles")!;
+    const pctRes = (await pctTool.handler(
+      { table: "sales", column: "val", percentiles: "25, abc, 50" },
+      mockContext,
+    )) as { success: boolean };
+    expect(pctRes.success).toBe(false);
+  });
 });

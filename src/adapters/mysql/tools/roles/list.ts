@@ -7,16 +7,23 @@ import { RoleListOutputSchema } from "../../schemas/roles.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type { ToolDefinition, RequestContext } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 export const RoleListSchemaBase = z.object({
   pattern: z.coerce.string().optional().describe("Filter pattern (LIKE syntax)"),
   name: z.coerce.string().optional().describe("Alias for pattern"),
   role: z.coerce.string().optional().describe("Alias for pattern"),
   roleName: z.coerce.string().optional().describe("Alias for pattern"),
-  limit: z.coerce.number().int().min(1).max(100).default(50).describe("Max results"),
+  limit: z.union([z.number(), z.string()]).optional().describe("Max results (default: 50, max: 100)"),
 });
 
-export const RoleListSchema = RoleListSchemaBase.transform((val) => {
+export const RoleListSchema = z.object({
+  pattern: z.coerce.string().optional(),
+  name: z.coerce.string().optional(),
+  role: z.coerce.string().optional(),
+  roleName: z.coerce.string().optional(),
+  limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(100)).default(50),
+}).transform((val) => {
   const pattern = val.pattern || val.name || val.role || val.roleName;
   return { ...val, pattern };
 });

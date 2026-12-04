@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -67,7 +68,7 @@ const FirewallRulesSchema = z.preprocess(
   },
   z
     .object({
-      limit: z.coerce.number().int().min(1).max(1000).default(50),
+      limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(50),
       user: z.string().optional(),
       mode: z.enum(["RECORDING", "PROTECTING", "DETECTING", "OFF"]).optional(),
     })

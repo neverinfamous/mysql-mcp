@@ -269,7 +269,7 @@ export function createForceIndexTool(adapter: MySQLAdapter): ToolDefinition {
           str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const escapedTable = escapeRegExp(table);
         const targetPattern = new RegExp(
-          `((?:FROM|JOIN|UPDATE|,)\\s+(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapedTable}\`?(?:\\s+(?:AS\\s+)?(?!WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
+          `((?:FROM|JOIN|UPDATE|,)\\s+(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapedTable}\`?(?:\\s+(?:AS\\s+)?(?!(?:WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT)\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
           "ig",
         );
         const maskRe = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|--[^\r\n]*|\/\*[\s\S]*?\*\//g;

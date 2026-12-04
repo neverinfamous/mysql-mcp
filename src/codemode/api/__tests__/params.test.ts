@@ -6,6 +6,9 @@ vi.mock("../constants/positional.js", () => ({
     singleStringMethod: "strParam",
     multiStringMethod: ["firstParam", "secondParam"],
     restMethod: ["firstParam", "...restParams"],
+    createTable: ["name", "columns"],
+    readQuery: ["sql", "params"],
+    diff: ["json1", "json2"],
   },
   ARRAY_WRAP_MAP: {
     arrayWrapMethod: "items",
@@ -115,6 +118,22 @@ describe("normalizeParams", () => {
         firstParam: "val1",
         secondParam: "val2",
         option: "opt1",
+      });
+    });
+
+    it("should merge trailing options objects on non-object slots without double-nesting", () => {
+      const cols = [{ name: "id", type: "INT" }];
+      expect(normalizeParams("createTable", ["orders", { columns: cols }])).toEqual({
+        name: "orders",
+        columns: cols,
+      });
+      expect(normalizeParams("readQuery", ["SELECT 1", { transactionId: "tx-1" }])).toEqual({
+        sql: "SELECT 1",
+        transactionId: "tx-1",
+      });
+      expect(normalizeParams("diff", [{ a: 1 }, { b: 2 }])).toEqual({
+        json1: { a: 1 },
+        json2: { b: 2 },
       });
     });
   });

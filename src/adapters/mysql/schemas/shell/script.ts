@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { booleanCoerce } from "./base.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 export const ShellRunScriptInputSchemaBase = z
   .object({
@@ -18,13 +19,9 @@ export const ShellRunScriptInputSchemaBase = z
       .default("js")
       .describe("Script language (JavaScript, Python, or SQL)"),
     dryRun: booleanCoerce.optional().describe("If true, perform a dry run without executing"),
-    timeout: z.coerce
-      .number()
-      .int()
-      .min(1000)
-      .max(3600000)
+    timeout: z
+      .union([z.number(), z.string()])
       .optional()
-      .default(60000)
       .describe("Timeout in milliseconds (default: 60 seconds)"),
   })
   .describe("Execute JavaScript, Python, or SQL script via MySQL Shell");
@@ -45,7 +42,10 @@ export const ShellRunScriptInputSchema = z
       .optional()
       .default("js"),
     dryRun: booleanCoerce.optional(),
-    timeout: z.coerce.number().int().min(1000).max(3600000).optional().default(60000),
+    timeout: z
+      .preprocess(coerceStrictInt, z.number().int().min(1000).max(3600000))
+      .optional()
+      .default(60000),
   })
   .transform((data) => {
     let resolvedScript = "";

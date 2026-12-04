@@ -32,7 +32,7 @@ function copyTemplateBody(
   source: string,
   start: number,
   braceDepthStack: number[],
-): { text: string; nextPos: number } {
+): { text: string; nextPos: number; openedExpr: boolean } {
   let out = "";
   let i = start;
   while (i < source.length) {
@@ -47,16 +47,16 @@ function copyTemplateBody(
       continue;
     }
     if (ch === "`") {
-      return { text: out + ch, nextPos: i + 1 };
+      return { text: out + ch, nextPos: i + 1, openedExpr: false };
     }
     if (ch === "$" && source[i + 1] === "{") {
       braceDepthStack.push(1);
-      return { text: out + "${", nextPos: i + 2 };
+      return { text: out + "${", nextPos: i + 2, openedExpr: true };
     }
     out += ch;
     i++;
   }
-  return { text: out, nextPos: i };
+  return { text: out, nextPos: i, openedExpr: false };
 }
 
 const REGEX_KEYWORD_BEFORE_PAREN_RE =
@@ -141,22 +141,26 @@ function advanceTemplateBrace(
   pos: number,
   ch: string,
   braceDepthStack: number[],
-): { text: string; nextPos: number } | null {
+): { text: string; nextPos: number; structuralToken: string } | null {
   if (braceDepthStack.length === 0) return null;
   const topIdx = braceDepthStack.length - 1;
   const depth = braceDepthStack[topIdx] ?? 1;
   if (ch === "{") {
     braceDepthStack[topIdx] = depth + 1;
-    return { text: ch, nextPos: pos + 1 };
+    return { text: ch, nextPos: pos + 1, structuralToken: ch };
   }
   if (ch !== "}") return null;
   if (depth > 1) {
     braceDepthStack[topIdx] = depth - 1;
-    return { text: ch, nextPos: pos + 1 };
+    return { text: ch, nextPos: pos + 1, structuralToken: ch };
   }
   braceDepthStack.pop();
   const res = copyTemplateBody(source, pos + 1, braceDepthStack);
-  return { text: ch + res.text, nextPos: res.nextPos };
+  return {
+    text: ch + res.text,
+    nextPos: res.nextPos,
+    structuralToken: res.openedExpr ? " ` {" : " ` ",
+  };
 }
 
 function skipJsBlockComment(source: string, start: number): { text: string; nextPos: number } {
@@ -186,7 +190,7 @@ export function stripJsCommentsPreserveStrings(source: string): string {
     const templateStep = advanceTemplateBrace(source, i, ch, braceDepthStack);
     if (templateStep !== null) {
       out += templateStep.text;
-      structural += " ` ";
+      structural += templateStep.structuralToken;
       i = templateStep.nextPos;
       continue;
     }
@@ -200,7 +204,7 @@ export function stripJsCommentsPreserveStrings(source: string): string {
     if (ch === "`") {
       const res = copyTemplateBody(source, i + 1, braceDepthStack);
       out += "`" + res.text;
-      structural += " ` ";
+      structural += res.openedExpr ? "{" : " ` ";
       i = res.nextPos;
       continue;
     }

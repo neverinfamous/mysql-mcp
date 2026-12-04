@@ -227,5 +227,28 @@ describe("AuditLogger", () => {
       expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining("COUNT"));
       expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining("SELECT *"));
     });
+
+    it("should drain sqliteRetryQueue on flush when buffer is empty", async () => {
+      let shouldFail = true;
+      const runMock = vi.fn().mockImplementation(() => {
+        if (shouldFail) throw new Error("SQLITE_BUSY");
+      });
+      const mockDb = {
+        prepare: vi.fn().mockReturnValue({ run: runMock }),
+        transaction: vi.fn((fn: (entries: string[]) => void) => fn),
+      };
+      const mockSystemDb = { getDb: vi.fn().mockReturnValue(mockDb) };
+
+      const logger = new AuditLogger(mockConfig);
+      logger.setSystemDb(mockSystemDb as never);
+      logger.log(sampleEntry);
+
+      await logger.flush();
+      expect(runMock).toHaveBeenCalledTimes(1);
+
+      shouldFail = false;
+      await logger.close();
+      expect(runMock).toHaveBeenCalledTimes(2);
+    });
   });
 });

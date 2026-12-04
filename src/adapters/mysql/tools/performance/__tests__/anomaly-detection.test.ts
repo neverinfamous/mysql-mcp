@@ -147,7 +147,7 @@ describe("Anomaly Detection Tools", () => {
         mockContext,
       );
       expect(result.success).toBe(false);
-      expect(result.error).toContain("expected number, received NaN");
+      expect(result.error).toContain("expected number, received string");
     });
   });
 
@@ -256,7 +256,7 @@ describe("Anomaly Detection Tools", () => {
         mockContext,
       );
       expect(result.success).toBe(false);
-      expect(result.error).toContain("expected number, received NaN");
+      expect(result.error).toContain("expected number, received string");
     });
   });
 });

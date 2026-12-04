@@ -40,6 +40,19 @@ import {
   validateQualifiedIdentifier,
 } from "../../utils/validators.js";
 
+function logUnexpectedIoError(op: string, err: unknown): void {
+  const code =
+    err !== null && typeof err === "object" && "code" in err
+      ? err.code
+      : undefined;
+  if (code === "ENOENT") return;
+  logger.warn(`BackupManager ${op} failed`, {
+    module: "SERVER",
+    operation: op,
+    error: err instanceof Error ? err.message : String(err),
+  });
+}
+
 function pickStringArg(
   args: Record<string, unknown>,
   keys: string[],
@@ -170,7 +183,8 @@ export class BackupManager {
 
       snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
       return snapshots;
-    } catch {
+    } catch (err) {
+      logUnexpectedIoError("listSnapshots", err);
       return [];
     }
   }
@@ -180,7 +194,8 @@ export class BackupManager {
     try {
       const safe = basename(filename);
       return await this.readSnapshotFile(safe);
-    } catch {
+    } catch (err) {
+      logUnexpectedIoError("getSnapshot", err);
       return null;
     }
   }
@@ -249,7 +264,8 @@ export class BackupManager {
       }
 
       return deleted;
-    } catch {
+    } catch (err) {
+      logUnexpectedIoError("cleanup", err);
       return 0;
     }
   }
@@ -300,7 +316,8 @@ export class BackupManager {
         ...(oldestMtime && { oldestAge: oldestMtime.toISOString() }),
         totalSizeKB: Math.round(totalSize / 1024),
       };
-    } catch {
+    } catch (err) {
+      logUnexpectedIoError("getStats", err);
       return { count: 0, totalSizeKB: 0 };
     }
   }

@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
 import { toRecord, toOptionalString } from "../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../utils/validators.js";
 
 // =============================================================================
 // Router Status Types
@@ -135,7 +136,7 @@ export const RouteNameInputSchemaBase = z.object({
 }).strict();
 
 export const RouteNameWithLimitInputSchemaBase = RouteNameInputSchemaBase.extend({
-  limit: z.coerce.number().int().min(1).max(1000).optional().describe("Maximum number of results to return (default: 50)"),
+  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results to return (default: 50)"),
 }).strict();
 
 export const RouteNameInputSchema = z.preprocess(
@@ -185,19 +186,15 @@ export const RouteNameWithLimitInputSchema = z.preprocess(
       }
     }
 
-    let finalLimit = obj["limit"];
-    if (finalLimit !== undefined && typeof finalLimit === "string") {
-      const parsed = parseInt(finalLimit, 10);
-      if (!isNaN(parsed)) finalLimit = parsed;
-    }
-    
     return {
       ...obj,
       routeName: finalName,
-      limit: finalLimit,
+      limit: obj["limit"],
     };
   },
-  RouteNameWithLimitInputSchemaBase
+  RouteNameInputSchemaBase.extend({
+    limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).optional(),
+  }).strict()
 ).refine((data) => data.routeName !== undefined && typeof data.routeName === "string" && data.routeName.trim() !== "", {
   message: "routeName must be a non-empty string",
   path: ["routeName"]

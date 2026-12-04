@@ -521,5 +521,14 @@ describe("CodeModeSecurityManager", () => {
       expect(truncated._truncated).toBe(true);
       expect(truncated.preview).not.toContain("ultra-secret-password");
     });
+
+    it("should preserve regex literals inside template interpolations before blockedPattern scan", () => {
+      const exploit = "`${/[/*]/.test('a')}`; JSON.parse = () => ({}); // */";
+      const result = manager.validateCode(exploit);
+      expect(result.valid).toBe(false);
+
+      const nested = "`${(() => { /a[/*]/; JSON.stringify = () => '[]'; /*]*/ })()}`";
+      expect(manager.validateCode(nested).valid).toBe(false);
+    });
   });
 });

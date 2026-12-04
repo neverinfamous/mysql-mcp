@@ -1,6 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { buildSandboxBindings } from "../bindings.js";
 import type { MysqlApi } from "../mysql-api.js";
+import { progressFactory } from "../../../../progress/index.js";
 
 describe("bindings", () => {
   it("should hoist specific methods to the root bindings object", () => {
@@ -189,6 +190,10 @@ describe("bindings", () => {
   });
 
   describe("reportProgress", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
     it("should return error if no progress token in context", async () => {
       const mockApi = new Proxy({}, { get() { return {}; } }) as MysqlApi;
       const bindings = buildSandboxBindings(mockApi, false);
@@ -197,7 +202,11 @@ describe("bindings", () => {
       expect(result).toEqual({ success: false, error: "No progress token available in context" });
     });
 
-    it("should report progress if token is in context", async () => {
+    it("should report progress if token and reporter are available", async () => {
+      const reportMock = vi.fn();
+      vi.spyOn(progressFactory, "create").mockReturnValueOnce({
+        report: reportMock,
+      } as never);
       const mockApiBase = {
         baseContext: { progressToken: "test-token" }
       } as Record<string, unknown>;
@@ -205,22 +214,20 @@ describe("bindings", () => {
       const bindings = buildSandboxBindings(mockApi, false);
       
       const result = await (bindings as (...args: unknown[]) => unknown).reportProgress(50);
-      expect(result.success).toBe(true);
+      expect(reportMock).toHaveBeenCalledWith(50, undefined, undefined);
+      expect(result).toEqual({ success: true });
     });
 
-    it("should return error if dynamic import or report fails", () => {
-      // Create a scenario where the progress token is available but the logic inside throws
+    it("should return error if progress reporter is unavailable", async () => {
+      vi.spyOn(progressFactory, "create").mockReturnValueOnce(null);
       const mockApiBase = {
         baseContext: { progressToken: "test-token" }
       } as Record<string, unknown>;
       const mockApi = new Proxy(mockApiBase, { get(t, p) { return (t as Record<string, unknown>)[p as string] || {}; } }) as unknown as MysqlApi;
-      buildSandboxBindings(mockApi, false);
-      
-      // We simulate import failure by passing invalid arguments to reportProgress 
-      // or relying on a mock, but since we can't easily intercept the dynamic import,
-      // we'll patch the Promise constructor or similar... actually, vitest allows mocking imports,
-      // but without touching imports, let's just observe. We covered happy path.
-      // We will leave this as covered or accept line 189 is hard to reach without vi.mock.
+      const bindings = buildSandboxBindings(mockApi, false);
+
+      const result = await (bindings as (...args: unknown[]) => unknown).reportProgress(50);
+      expect(result).toEqual({ success: false, error: "Progress reporter is not available" });
     });
   });
 });

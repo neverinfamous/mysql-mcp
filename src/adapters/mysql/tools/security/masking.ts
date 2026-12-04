@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -39,20 +40,20 @@ const MaskDataSchemaBase = z.object({
     .describe("Include original unmasked value in response (default: false)"),
 });
 
-const MASK_TYPE_ALIASES: Record<string, string> = {
-  cc: "credit_card",
-  creditcard: "credit_card",
-  card: "credit_card",
-  pan: "credit_card",
-  social: "ssn",
-  socialsecurity: "ssn",
-  sin: "ssn",
-  nin: "ssn",
-  mail: "email",
-  telephone: "phone",
-  cell: "phone",
-  mobile: "phone",
-};
+const MASK_TYPE_ALIASES = new Map<string, string>([
+  ["cc", "credit_card"],
+  ["creditcard", "credit_card"],
+  ["card", "credit_card"],
+  ["pan", "credit_card"],
+  ["social", "ssn"],
+  ["socialsecurity", "ssn"],
+  ["sin", "ssn"],
+  ["nin", "ssn"],
+  ["mail", "email"],
+  ["telephone", "phone"],
+  ["cell", "phone"],
+  ["mobile", "phone"],
+]);
 
 function parseBoolFlag(val: unknown): unknown {
   if (typeof val === "string") {
@@ -71,7 +72,7 @@ const MaskDataSchema = z.preprocess(
     let mappedType = rawType;
     if (typeof rawType === "string") {
       const normalized = rawType.toLowerCase().replace(/[\s-_]/g, "");
-      mappedType = MASK_TYPE_ALIASES[normalized] ?? rawType.toLowerCase();
+      mappedType = MASK_TYPE_ALIASES.get(normalized) ?? rawType.toLowerCase();
     }
     return {
       ...raw,
@@ -83,8 +84,8 @@ const MaskDataSchema = z.preprocess(
   z.object({
     value: z.union([z.string(), z.number()]).transform(String),
     type: z.enum(["email", "phone", "ssn", "credit_card", "partial"]),
-    keepFirst: z.coerce.number().int().min(0).default(0),
-    keepLast: z.coerce.number().int().min(0).default(0),
+    keepFirst: z.preprocess(coerceStrictInt, z.number().int().min(0)).default(0),
+    keepLast: z.preprocess(coerceStrictInt, z.number().int().min(0)).default(0),
     maskChar: z
       .string()
       .length(1, "maskChar must be a single character")

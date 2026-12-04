@@ -15,6 +15,7 @@ import { CODEMODE_HELP } from "../../constants/instructions/codemode.js";
 import type { DatabaseAdapter } from "../../adapters/database-adapter/index.js";
 import { SubscriptionManager } from "../subscription-manager.js";
 import type * as http from "node:http";
+import path from "node:path";
 import type {
   McpServerConfig,
   TransportType,
@@ -135,7 +136,9 @@ export class McpServer {
       registerAuditResource(this.server, this.auditLogger, this.backupManager);
 
       if (this.config.auditConfig.logPath.trim().toLowerCase() !== "stderr") {
-        const isExporter = this.config.metricsExport === "prometheus";
+        const isExporter =
+          this.config.metricsExport === "prometheus" ||
+          this.config.metricsExport === true;
         const dbPath = isExporter
           ? ":memory:"
           : this.config.auditConfig.logPath.replace(/\.jsonl$/, "") + ".sqlite";
@@ -246,9 +249,13 @@ export class McpServer {
 
     logger.info("Starting MCP server...");
 
+    const validIoRoots = (this.config.allowedIoRoots ?? []).filter(
+      (root) => root.trim() !== "" && path.isAbsolute(root.trim()),
+    );
+
     if (
       (this.config.transport === "http" || this.config.transport === "sse") &&
-      (!this.config.allowedIoRoots || this.config.allowedIoRoots.length === 0)
+      validIoRoots.length === 0
     ) {
       const msg =
         "CRITICAL SECURITY ERROR: HTTP transport requires ALLOWED_IO_ROOTS to be configured.";
@@ -256,7 +263,7 @@ export class McpServer {
       throw new ProtocolError(ProtocolErrorCode.InvalidRequest, msg);
     }
 
-    if (!this.config.allowedIoRoots || this.config.allowedIoRoots.length === 0) {
+    if (validIoRoots.length === 0) {
       logger.warn(
         "SECURITY WARNING: ALLOWED_IO_ROOTS is empty. Tools that require filesystem access will be blocked.",
       );
@@ -338,7 +345,10 @@ export class McpServer {
       process.stdin.on("close", this.stdinCloseHandler);
     }
 
-    if (this.config.metricsExport === "prometheus") {
+    if (
+      this.config.metricsExport === "prometheus" ||
+      this.config.metricsExport === true
+    ) {
       this.metricsHttpServer = startStdioMetricsServer(this.config);
     }
   }

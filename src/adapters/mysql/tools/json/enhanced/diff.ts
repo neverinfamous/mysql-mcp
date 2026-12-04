@@ -51,10 +51,9 @@ async function computeSharedKeyDifferences(
   json1: string,
   json2: string,
   sharedKeys: string[],
-  initialTruncated: boolean,
 ): Promise<{ differences: JsonDiffItem[]; truncated: boolean }> {
   const differences: JsonDiffItem[] = [];
-  let truncated = initialTruncated;
+  let truncated = false;
   const batches: string[][] = [];
   for (let i = 0; i < sharedKeys.length; i += BATCH_SIZE) {
     batches.push(sharedKeys.slice(i, i + BATCH_SIZE));
@@ -159,10 +158,10 @@ async function executeJsonDiff(
         });
       } else if (sharedKeys.length > 0) {
         const computed = await computeSharedKeyDifferences(
-          adapter, json1, json2, sharedKeys, truncated,
+          adapter, json1, json2, sharedKeys,
         );
         differences = computed.differences;
-        truncated = computed.truncated;
+        truncated = truncated || computed.truncated;
       }
     }
 

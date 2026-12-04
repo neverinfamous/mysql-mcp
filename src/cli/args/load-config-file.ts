@@ -1,6 +1,7 @@
 import { logger } from "../../utils/logger.js";
 import { isRecord } from "../../utils/type-guards.js";
 import fs from "node:fs";
+import path from "node:path";
 import yaml from "yaml";
 import { z } from "zod";
 import type {
@@ -58,10 +59,24 @@ const ConfigFileSchema = z.object({
   stateless: z.boolean().optional(),
   enableHSTS: z.boolean().optional(),
   trustProxy: z.boolean().optional(),
-  metricsExport: z.union([z.literal("prometheus"), z.boolean()]).optional(),
+  metricsExport: z
+    .union([z.literal("prometheus"), z.boolean()])
+    .transform((v) => (v === true ? ("prometheus" as const) : v))
+    .optional(),
   toolFilter: z.string().optional(),
   auditConfig: AuditConfigSchema.optional(),
-  allowedIoRoots: z.array(z.string()).optional(),
+  allowedIoRoots: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, "allowedIoRoots entries must be non-empty paths")
+        .refine(
+          (p) => path.isAbsolute(p),
+          "allowedIoRoots entries must be absolute paths",
+        ),
+    )
+    .optional(),
 }).loose();
 
 type LoadedConfig = Partial<McpServerConfig> & {

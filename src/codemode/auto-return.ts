@@ -29,6 +29,14 @@ const TRAILING_CONT_KEYWORDS = new Set([
 const LEADING_CONT_RE =
   /^(?:\.(?!\.\.)|\?\.|\?\?|&&|\|\||=>|===?|!==?|<=|>=|[?:*/%&|^<>)\]}]|(?:in|instanceof)\b)/;
 
+const EXPR_CONTINUING_PREFIX_RE = /^[[(`]/;
+
+function canContinueWithCallOrIndex(lastToken: string): boolean {
+  if (!lastToken) return false;
+  if (lastToken === ";" || lastToken === "}" || lastToken === "{") return false;
+  return !TRAILING_CONT_KEYWORDS.has(lastToken);
+}
+
 function skipString(code: string, start: number, quote: string): number {
   let i = start + 1;
   while (i < code.length) {
@@ -154,7 +162,26 @@ function endsWithContinuationToken(lastToken: string): boolean {
 function isNewlineContinuation(code: string, nlPos: number, lastToken: string): boolean {
   if (endsWithContinuationToken(lastToken)) return true;
   const nextCode = peekNextCodeStart(code, nlPos + 1);
-  return nextCode !== "" && LEADING_CONT_RE.test(nextCode);
+  if (nextCode === "") return false;
+  if (LEADING_CONT_RE.test(nextCode)) return true;
+  return EXPR_CONTINUING_PREFIX_RE.test(nextCode) && canContinueWithCallOrIndex(lastToken);
+}
+
+function consumeIdentifierOrOp(
+  code: string,
+  i: number,
+  ch: string,
+  next: string,
+): { token: string; step: number } {
+  if (/[A-Za-z_$]/.test(ch)) {
+    const match = /^[A-Za-z0-9_$]+/.exec(code.slice(i));
+    const token = match ? match[0] : ch;
+    return { token, step: token.length };
+  }
+  if ((ch === "+" && next === "+") || (ch === "-" && next === "-") || (ch === "=" && next === ">")) {
+    return { token: ch + next, step: 2 };
+  }
+  return { token: ch, step: 1 };
 }
 
 function findLastStatementStart(code: string): {
@@ -196,20 +223,26 @@ function findLastStatementStart(code: string): {
       i = nl;
     } else if (ch === "/" && next === "*") {
       const end = code.indexOf("*/", i + 2);
+      const commentEnd = end === -1 ? len : end + 2;
+      const commentBody = code.slice(i + 2, end === -1 ? len : end);
+      if (
+        depth === 0 &&
+        /[\r\n\u2028\u2029]/.test(commentBody) &&
+        !isNewlineContinuation(code, commentEnd - 1, lastToken)
+      ) {
+        pendingBoundary = commentEnd - 1;
+      }
       codePrefix += " ";
-      i = end === -1 ? len : end + 2;
+      i = commentEnd;
     } else if (ch === "/" && isRegexStart(codePrefix)) {
       commitBoundary();
       i = copyRegexLiteral(code, i).nextPos;
       lastToken = "/";
       codePrefix += " _RE_ ";
     } else if (ch === ";" || ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
-      const isLineBreak = ch !== ";";
-      if (depth === 0 && (!isLineBreak || !isNewlineContinuation(code, i, lastToken))) {
+      if (depth === 0 && (ch === ";" || !isNewlineContinuation(code, i, lastToken))) {
         pendingBoundary = i;
-        if (ch === ";") {
-          hasTrailingSemicolon = true;
-        }
+        if (ch === ";") hasTrailingSemicolon = true;
       }
       if (ch === ";") lastToken = ";";
       codePrefix += ch;
@@ -221,21 +254,10 @@ function findLastStatementStart(code: string): {
       commitBoundary();
       if (ch === "{" || ch === "[" || ch === "(") depth += 1;
       else if ((ch === "}" || ch === "]" || ch === ")") && depth > 0) depth -= 1;
-
-      if (/[A-Za-z_$]/.test(ch)) {
-        const match = /^[A-Za-z0-9_$]+/.exec(code.slice(i));
-        lastToken = match ? match[0] : ch;
-        codePrefix += lastToken;
-        i += lastToken.length;
-      } else if ((ch === "+" && next === "+") || (ch === "-" && next === "-") || (ch === "=" && next === ">")) {
-        lastToken = ch + next;
-        codePrefix += lastToken;
-        i += 2;
-      } else {
-        lastToken = ch;
-        codePrefix += ch;
-        i += 1;
-      }
+      const { token, step } = consumeIdentifierOrOp(code, i, ch, next);
+      lastToken = token;
+      codePrefix += token;
+      i += step;
     }
   }
 

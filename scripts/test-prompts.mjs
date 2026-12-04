@@ -93,7 +93,7 @@ async function main() {
     // Extended/Infra Prompts
     {
       name: "mysql_setup_observability",
-      args: { integration: "datadog" },
+      args: {},
       expect: "Datadog",
     },
     { name: "mysql_database_health_check", args: {}, expect: "health" },

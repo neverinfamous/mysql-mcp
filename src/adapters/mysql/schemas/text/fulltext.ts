@@ -5,6 +5,7 @@ import {
   defaultToEmpty,
 } from "../preprocess-utils.js";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 function preprocessFulltextParams(val: unknown): unknown {
   const v1 = preprocessTableParams(val);
@@ -149,8 +150,8 @@ export const FulltextSearchSchema = z
         (val) => (typeof val === "string" ? val.toUpperCase() : val),
         z.enum(["NATURAL", "BOOLEAN", "EXPANSION"]).optional().default("NATURAL")
       ),
-      maxLength: z.coerce.number().optional(),
-      limit: z.coerce.number().int().positive().optional(),
+      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
       includeFacets: z.boolean().optional().default(false),
       cursor: z.string().optional(),
     }),
@@ -266,8 +267,8 @@ export const FulltextBooleanSchema = z
       query: z.string().optional(),
       sql: z.string().optional(),
       search: z.string().optional(),
-      maxLength: z.coerce.number().optional(),
-      limit: z.coerce.number().int().positive().optional(),
+      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
       includeFacets: z.boolean().optional().default(false),
       cursor: z.string().optional(),
     }),
@@ -343,8 +344,8 @@ export const FulltextExpandSchema = z
       query: z.string().optional(),
       sql: z.string().optional(),
       search: z.string().optional(),
-      maxLength: z.coerce.number().optional(),
-      limit: z.coerce.number().int().positive().optional(),
+      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
       includeFacets: z.boolean().optional().default(false),
       cursor: z.string().optional(),
     }),

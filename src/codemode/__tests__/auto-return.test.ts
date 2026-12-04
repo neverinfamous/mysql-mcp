@@ -63,4 +63,16 @@ describe("transformAutoReturn", () => {
     expect(transformAutoReturn("/* lead */ constValue")).toBe("return /* lead */ constValue");
     expect(transformAutoReturn("returnValue")).toBe("return returnValue");
   });
+
+  it("should keep newline call/index continuations intact and detect multiline block-comment ASI", () => {
+    expect(transformAutoReturn("const arr = [10, 20]\narr\n[0]")).toBe(
+      "const arr = [10, 20]\n\nreturn arr\n[0]",
+    );
+    expect(transformAutoReturn("const fn = (x) => x * 2\nfn\n(21)")).toBe(
+      "const fn = (x) => x * 2\n\nreturn fn\n(21)",
+    );
+    expect(transformAutoReturn("const x = 1 /*\n*/ x + 1")).toBe(
+      "const x = 1 /*\n*/\nreturn x + 1",
+    );
+  });
 });

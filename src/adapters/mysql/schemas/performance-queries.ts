@@ -5,6 +5,7 @@ import {
 } from "./preprocess-utils.js";
 import { validateSqlSafety } from "../../database-adapter/validation.js";
 import { toRecord } from "../../../utils/type-guards.js";
+import { coerceStrictInt, coerceStrictNumber } from "../../../utils/validators.js";
 
 // =============================================================================
 // Performance Query & Stats Schemas
@@ -145,18 +146,13 @@ export const SlowQuerySchemaBase = z.object({
 }).strict();
 
 export const SlowQuerySchema = z.object({
-  limit: z.coerce
-    .number()
-    .int()
-    .positive()
-    .max(100)
+  limit: z
+    .preprocess(coerceStrictInt, z.number().int().positive().max(100))
     .optional()
     .default(3)
     .describe("Number of slow queries to return"),
-  minTime: z.coerce
-    .number()
-    .min(0)
-    .max(86400) // 1 day max to prevent Infinity math issues
+  minTime: z
+    .preprocess(coerceStrictNumber, z.number().min(0).max(86400))
     .optional()
     .describe("Minimum query time in seconds"),
   query: z.string().optional(),
@@ -189,11 +185,8 @@ export const QueryStatsSchema = z.object({
     .optional()
     .default("total_time")
     .describe("Order results by metric"),
-  limit: z.coerce
-    .number()
-    .int()
-    .positive()
-    .max(100)
+  limit: z
+    .preprocess(coerceStrictInt, z.number().int().positive().max(100))
     .optional()
     .default(3)
     .describe("Maximum number of queries to return"),
@@ -235,7 +228,7 @@ export const IndexUsageSchema = z
       name: z.string().optional(),
       tbl: z.string().optional(),
       table_name: z.string().optional(),
-      limit: z.coerce.number().int().positive().max(100).optional().default(5),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional().default(5),
       schema: z.string().optional(),
       database: z.string().optional(),
       db: z.string().optional(),
@@ -311,9 +304,9 @@ export const ThreadStatsSchema = z
       };
     },
     z.object({
-      limit: z.coerce.number().int().positive().max(100).optional().default(5),
-      maxThreads: z.coerce.number().optional(),
-      threads: z.coerce.number().optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional().default(5),
+      maxThreads: z.preprocess(coerceStrictInt, z.number()).optional(),
+      threads: z.preprocess(coerceStrictInt, z.number()).optional(),
       query: z.string().optional(),
       sql: z.string().optional(),
       table: z.string().optional(),

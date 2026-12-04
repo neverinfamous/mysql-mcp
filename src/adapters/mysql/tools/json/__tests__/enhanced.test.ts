@@ -584,6 +584,41 @@ describe("JSON Enhanced Tools", () => {
           });
         });
       });
+
+      it("json_diff should still compare shared keys when key lists are truncated", async () => {
+        const keys1 = Array.from({ length: 105 }, (_, i) => `k${i}`);
+        const keys2 = [...keys1, "extra_added"];
+        mockAdapter.executeReadQuery
+          .mockResolvedValueOnce(
+            createMockQueryResult([
+              {
+                identical: 0,
+                json1_contains_json2: 0,
+                json2_contains_json1: 0,
+                json1_length: 105,
+                json2_length: 106,
+                json1_keys: JSON.stringify(keys1),
+                json2_keys: JSON.stringify(keys2),
+                json1_type: "OBJECT",
+                json2_type: "OBJECT",
+              },
+            ]),
+          )
+          .mockResolvedValueOnce(
+            createMockQueryResult([{ v1_0: "a", v2_0: "b" }]),
+          )
+          .mockResolvedValue(createMockQueryResult([{}]));
+
+        const tool = createJsonDiffTool(mockAdapter);
+        const result = (await tool.handler(
+          { json1: { k0: "a" }, json2: { k0: "b", extra_added: 1 } },
+          mockContext,
+        )) as { success: boolean; data: { differences: unknown[]; truncated?: boolean } };
+
+        expect(result.success).toBe(true);
+        expect(result.data.truncated).toBe(true);
+        expect(result.data.differences.length).toBeGreaterThan(0);
+      });
     });
   });
 });

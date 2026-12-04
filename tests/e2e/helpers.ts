@@ -102,7 +102,7 @@ export const McpPayloadSchema = z.object({
   data: z.record(z.string(), z.unknown()).optional(),
   error: z.string().optional(),
   _meta: z.record(z.string(), z.unknown()).optional(),
-}).passthrough();
+}).loose();
 
 export type McpPayload = z.infer<typeof McpPayloadSchema>;
 

@@ -88,9 +88,28 @@ export function sanitizeLogText(input: string): string {
  * Recursively sanitize an arbitrary value for safe structured logging/auditing.
  * Handles circular references, BigInt values, Error instances, and sensitive keys.
  */
-function sanitizeErrorValue(value: Error): Record<string, unknown> {
+interface ErrorLike {
+  name: string;
+  message: string;
+  stack?: string;
+}
+
+function isErrorLike(value: unknown): value is ErrorLike {
+  if (value instanceof Error) return true;
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    Object.prototype.toString.call(value) === "[object Error]" &&
+    "name" in value &&
+    typeof value.name === "string" &&
+    "message" in value &&
+    typeof value.message === "string"
+  );
+}
+
+function sanitizeErrorValue(value: ErrorLike): Record<string, unknown> {
   const cleanStack =
-    value.stack !== undefined
+    typeof value.stack === "string"
       ? redactInlineSecrets(
           value.stack
             .replace(ANSI_ESCAPE_RE, "")
@@ -105,47 +124,52 @@ function sanitizeErrorValue(value: Error): Record<string, unknown> {
   };
 }
 
+function sanitizeRecordEntries(
+  value: object,
+  seen: WeakSet<object>,
+  depth: number,
+): Record<string, unknown> {
+  const sanitized: Record<string, unknown> = {};
+  Object.setPrototypeOf(sanitized, null);
+  for (const [key, val] of Object.entries(value)) {
+    const cleanValue =
+      SENSITIVE_KEY_SUBSTRING_RE.test(key) && val !== undefined && val !== null
+        ? "[REDACTED]"
+        : sanitizeLogValue(val, seen, depth + 1);
+    Object.defineProperty(sanitized, key, {
+      value: cleanValue,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return sanitized;
+}
+
 export function sanitizeLogValue(
   value: unknown,
   seen = new WeakSet(),
   depth = 0,
 ): unknown {
-  if (value === null || value === undefined) {
-    return value;
-  }
-  if (typeof value === "string") {
-    return sanitizeLogText(value);
-  }
-  if (typeof value === "bigint") {
-    return String(value);
-  }
-  if (typeof value === "number" || typeof value === "boolean") {
-    return value;
-  }
+  if (value === null || value === undefined) return value;
+  if (typeof value === "string") return sanitizeLogText(value);
+  if (typeof value === "bigint") return String(value);
+  if (typeof value === "number" || typeof value === "boolean") return value;
   if (typeof value === "function" || typeof value === "symbol") {
     return `[${typeof value}]`;
   }
-  if (value instanceof Error) {
-    return sanitizeErrorValue(value);
-  }
-  if (value instanceof URL) {
-    return sanitizeLogText(value.href);
-  }
+  if (isErrorLike(value)) return sanitizeErrorValue(value);
+  if (value instanceof URL) return sanitizeLogText(value.href);
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? "[Invalid Date]" : value.toISOString();
   }
   if (Buffer.isBuffer(value)) {
     return `[Buffer ${String(value.byteLength)} bytes]`;
   }
-  if (depth > 8) {
-    return "[MaxDepth]";
-  }
-  if (typeof value !== "object") {
-    return `[${typeof value}]`;
-  }
-  if (seen.has(value)) {
-    return "[Circular]";
-  }
+  if (depth > 8) return "[MaxDepth]";
+  if (typeof value !== "object") return `[${typeof value}]`;
+  if (seen.has(value)) return "[Circular]";
+
   seen.add(value);
   try {
     if (Array.isArray(value)) {
@@ -157,31 +181,7 @@ export function sanitizeLogValue(
         return sanitizeLogValue(serialized, seen, depth + 1);
       }
     }
-
-    const sanitized: Record<string, unknown> = {};
-    Object.setPrototypeOf(sanitized, null);
-    for (const [key, val] of Object.entries(value)) {
-      if (
-        SENSITIVE_KEY_SUBSTRING_RE.test(key) &&
-        val !== undefined &&
-        val !== null
-      ) {
-        Object.defineProperty(sanitized, key, {
-          value: "[REDACTED]",
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
-      } else {
-        Object.defineProperty(sanitized, key, {
-          value: sanitizeLogValue(val, seen, depth + 1),
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
-      }
-    }
-    return sanitized;
+    return sanitizeRecordEntries(value, seen, depth);
   } finally {
     seen.delete(value);
   }

@@ -3,6 +3,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 import { z } from "zod";
 import { BaseOutputSchema } from "../../schemas/output-schemas.js";
 
@@ -60,11 +61,24 @@ export const ListTriggersSchema = z.preprocess(
     table: z.string().optional(),
     schema: z.string().optional(),
     limit: z
-      .number()
-      .min(1, "Limit must be at least 1")
-      .max(1000, "Limit cannot exceed 1000")
+      .preprocess(
+        coerceStrictInt,
+        z
+          .number()
+          .int("Limit must be an integer")
+          .min(1, "Limit must be at least 1")
+          .max(1000, "Limit cannot exceed 1000"),
+      )
       .default(50),
-    offset: z.number().min(0, "Offset cannot be negative").default(0),
+    offset: z
+      .preprocess(
+        coerceStrictInt,
+        z
+          .number()
+          .int("Offset cannot be fractional")
+          .min(0, "Offset cannot be negative"),
+      )
+      .default(0),
   }),
 );
 

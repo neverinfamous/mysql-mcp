@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 import { z } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -95,11 +96,8 @@ const SensitiveTablesSchema = z
           "medical",
           "health",
         ]),
-      limit: z.coerce
-        .number()
-        .int()
-        .positive()
-        .max(100)
+      limit: z
+        .preprocess(coerceStrictInt, z.number().int().positive().max(100))
         .optional()
         .default(20),
     }),

@@ -30,6 +30,20 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Slots whose positional value can legitimately be a plain object rather than an options bag. */
+const OBJECT_VALUE_SLOT_KEYS = new Set([
+  "value",
+  "document",
+  "patch",
+  "data",
+  "query",
+  "geometry",
+  "geometry1",
+  "geometry2",
+  "json1",
+  "json2",
+]);
+
 function normalizeSingleArg(
   methodName: string,
   arg: unknown,
@@ -101,7 +115,10 @@ function normalizeMultiArg(
     isPlainObject(lastArg) &&
     (args.length > paramMapping.length
       ? Object.keys(lastArg).some((k) => paramMapping.includes(k))
-      : Object.keys(lastArg).some((k) => k !== slotKey && paramMapping.includes(k)));
+      : (slotKey !== undefined && !OBJECT_VALUE_SLOT_KEYS.has(slotKey)) ||
+        Object.keys(lastArg).some(
+          (k) => k !== slotKey && paramMapping.includes(k),
+        ));
 
   const argsToMap = lastArgIsOptionsObject ? args.length - 1 : args.length;
   for (let i = 0; i < paramMapping.length && i < argsToMap; i++) {

@@ -72,7 +72,7 @@ export const StatsTopNSchema = z.preprocess(
       ...obj,
       table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
       column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      n: rawN !== undefined ? Number(rawN) : undefined,
+      n: rawN,
       direction: typeof obj["direction"] === "string" ? obj["direction"].toLowerCase() : obj["direction"],
       selectColumns: typeof rawSelectCols === "string" ? rawSelectCols.split(",").map(s => s.trim()) : rawSelectCols,
       where: obj["where"] ?? obj["sql"] ?? obj["query"],

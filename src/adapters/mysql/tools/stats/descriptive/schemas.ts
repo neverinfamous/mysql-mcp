@@ -69,7 +69,11 @@ export const PercentilesSchema = z.preprocess(
     if (typeof p === "number") {
       p = [p];
     } else if (typeof p === "string") {
-      p = p.split(",").map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
+      const trimmed = p.trim();
+      p =
+        trimmed === ""
+          ? []
+          : trimmed.split(",").map((s) => coerceStrictNumber(s.trim()));
     }
 
     return {

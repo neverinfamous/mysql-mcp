@@ -196,7 +196,7 @@ class Logger {
     const entry: LogEntry = {
       level,
       module: context?.module ?? this.defaultModule,
-      code: context?.code,
+      code: context?.code !== undefined ? sanitizeLogText(context.code) : undefined,
       message: sanitizedMessage,
       timestamp: new Date().toISOString(),
       context,

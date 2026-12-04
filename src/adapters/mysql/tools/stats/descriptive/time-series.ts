@@ -20,13 +20,13 @@ const NUMERIC_TYPES = new Set([
 const TEMPORAL_TYPES = new Set([
   "date", "datetime", "timestamp", "time", "year",
 ]);
-const INTERVAL_FORMATS: Record<string, string> = {
-  minute: "%Y-%m-%d %H:%i:00",
-  hour: "%Y-%m-%d %H:00:00",
-  day: "%Y-%m-%d",
-  week: "%x-W%v",
-  month: "%Y-%m",
-};
+const INTERVAL_FORMATS = new Map<string, string>([
+  ["minute", "%Y-%m-%d %H:%i:00"],
+  ["hour", "%Y-%m-%d %H:00:00"],
+  ["day", "%Y-%m-%d"],
+  ["week", "%x-W%v"],
+  ["month", "%Y-%m"],
+]);
 const VALID_AGGREGATIONS = ["avg", "sum", "count", "min", "max"];
 
 async function assertTimeSeriesColumns(
@@ -87,10 +87,10 @@ async function handleTimeSeriesStats(
     await assertTimeSeriesColumns(adapter, table, valueColumn, timeColumn);
 
     const normalizedInterval = interval.toLowerCase();
-    const dateFormat = INTERVAL_FORMATS[normalizedInterval];
+    const dateFormat = INTERVAL_FORMATS.get(normalizedInterval);
     if (dateFormat === undefined) {
       throw new ValidationError(
-        `Invalid interval: '${interval}' — expected one of: ${Object.keys(INTERVAL_FORMATS).join(", ")}`,
+        `Invalid interval: '${interval}' — expected one of: ${Array.from(INTERVAL_FORMATS.keys()).join(", ")}`,
       );
     }
 

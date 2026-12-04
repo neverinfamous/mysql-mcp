@@ -234,7 +234,7 @@ export class AuditLogger {
       const lines = this.buffer;
       this.buffer = [];
 
-const MAX_BUFFER_RETRY = 10_000;
+      const MAX_BUFFER_RETRY = 10_000;
 
       if (lines.length > 0) {
         try {
@@ -258,6 +258,8 @@ const MAX_BUFFER_RETRY = 10_000;
               ? combined.slice(-MAX_BUFFER_RETRY)
               : combined;
         }
+      } else if (this.sqliteRetryQueue.length > 0) {
+        this.flushToSystemDb([]);
       }
     };
 

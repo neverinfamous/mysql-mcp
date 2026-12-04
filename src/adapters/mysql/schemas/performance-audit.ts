@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { preprocessTableParams } from "./preprocess-utils.js";
 import { toRecord } from "../../../utils/type-guards.js";
+import { coerceStrictInt, coerceStrictNumber } from "../../../utils/validators.js";
 
 // =============================================================================
 // Performance Audit & Anomaly Schemas
@@ -175,10 +176,10 @@ export const DetectQueryAnomaliesSchema = z
       };
     },
     z.object({
-      threshold: z.coerce.number().min(2).max(10000).optional().default(10.0),
-      stdDevThreshold: z.coerce.number().optional(),
-      minCalls: z.coerce.number().int().min(1).max(100000).optional().default(50),
-      minExecutions: z.coerce.number().optional(),
+      threshold: z.preprocess(coerceStrictNumber, z.number().min(2).max(10000)).optional().default(10.0),
+      stdDevThreshold: z.preprocess(coerceStrictNumber, z.number()).optional(),
+      minCalls: z.preprocess(coerceStrictInt, z.number().int().min(1).max(100000)).optional().default(50),
+      minExecutions: z.preprocess(coerceStrictInt, z.number()).optional(),
       query: z.string().optional(),
       sql: z.string().optional(),
       table: z.string().optional(),
@@ -240,8 +241,8 @@ export const DetectBloatRiskSchema = z
       name: z.string().optional(),
       database: z.string().optional(),
       db: z.string().optional(),
-      minSizeMb: z.coerce.number().min(0).optional().default(10),
-      minSize: z.coerce.number().optional(),
+      minSizeMb: z.preprocess(coerceStrictNumber, z.number().min(0)).optional().default(10),
+      minSize: z.preprocess(coerceStrictNumber, z.number()).optional(),
       query: z.string().optional(),
       sql: z.string().optional(),
       limit: z.union([z.number(), z.string()]).optional(),
@@ -306,15 +307,15 @@ export const DetectConnectionSpikeSchema = z
       };
     },
     z.object({
-      warningPercent: z.coerce.number().min(0).max(100).optional().default(70),
-      windowMinutes: z.coerce.number().int().min(1).max(1440).optional().default(5),
-      warning_percent: z.coerce.number().optional(),
-      window_minutes: z.coerce.number().optional(),
-      window: z.coerce.number().optional(),
-      time: z.coerce.number().optional(),
-      duration: z.coerce.number().optional(),
-      thresholdPercent: z.coerce.number().optional(),
-      threshold: z.coerce.number().optional(),
+      warningPercent: z.preprocess(coerceStrictNumber, z.number().min(0).max(100)).optional().default(70),
+      windowMinutes: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1440)).optional().default(5),
+      warning_percent: z.preprocess(coerceStrictNumber, z.number()).optional(),
+      window_minutes: z.preprocess(coerceStrictInt, z.number()).optional(),
+      window: z.preprocess(coerceStrictInt, z.number()).optional(),
+      time: z.preprocess(coerceStrictInt, z.number()).optional(),
+      duration: z.preprocess(coerceStrictInt, z.number()).optional(),
+      thresholdPercent: z.preprocess(coerceStrictNumber, z.number()).optional(),
+      threshold: z.preprocess(coerceStrictNumber, z.number()).optional(),
       query: z.string().optional(),
       sql: z.string().optional(),
       table: z.string().optional(),
@@ -329,13 +330,13 @@ export const DetectConnectionSpikeSchema = z
       clientHost: z.string().optional(),
       ip: z.string().optional(),
       address: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass an address. This tool analyzes global connections."),
-      id: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass an id. This tool analyzes global connections."),
-      processId: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a processId. This tool analyzes global connections."),
-      threadId: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a threadId. This tool analyzes global connections."),
-      connectionId: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a connectionId. This tool analyzes global connections."),
-      connection_id: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a connection_id. This tool analyzes global connections."),
-      process_id: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a process_id. This tool analyzes global connections."),
-      thread_id: z.coerce.number().optional().describe("Anti-Hallucination Hint: Do NOT pass a thread_id. This tool analyzes global connections."),
+      id: z.preprocess(coerceStrictInt, z.number()).optional().describe("Anti-Hallucination Hint: Do NOT pass an id. This tool analyzes global connections."),
+      processId: z.preprocess(coerceStrictInt, z.number()).optional().describe("Anti-Hallucination Hint: Do NOT pass a processId. This tool analyzes global connections."),
+      threadId: z.preprocess(coerceStrictInt, z.number()).optional().describe("Anti-Hallucination Hint: Do NOT pass a threadId. This tool analyzes global connections."),
+      connectionId: z.preprocess(coerceStrictInt, z.number()).optional().describe("Anti-Hallucination Hint: Do NOT pass a connectionId. This tool analyzes global connections."),
+      connection_id: z.preprocess(coerceStrictInt, z.number()).optional().describe("Anti-Hallucination Hint: Do NOT pass a connection_id. This tool analyzes global connections."),
+      process_id: z.preprocess(coerceStrictInt, z.number()).optional().describe("Anti-Hallucination Hint: Do NOT pass a process_id. This tool analyzes global connections."),
+      thread_id: z.preprocess(coerceStrictInt, z.number()).optional().describe("Anti-Hallucination Hint: Do NOT pass a thread_id. This tool analyzes global connections."),
       client_host: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a client_host. This tool analyzes global connections."),
     }).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.database && !data.db && !data.schema && !data.user && !data.username && !data.host && !data.client && !data.clientHost && !data.client_host && !data.ip && !data.address && data.id === undefined && data.processId === undefined && data.threadId === undefined && data.connectionId === undefined && data.connection_id === undefined && data.process_id === undefined && data.thread_id === undefined, {
       message: "Anti-Hallucination Hint: mysql_detect_connection_spike analyzes global connection pool patterns. It does NOT accept a specific query, sql, table, database, schema, user, host, client, or connection id.",

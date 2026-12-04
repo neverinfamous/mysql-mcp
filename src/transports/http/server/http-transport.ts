@@ -229,7 +229,11 @@ export class HttpTransport {
     maxBodySize: number,
     authContext?: AuthenticatedContext,
   ): Promise<void> {
-    if (pathname === "/metrics" && this.config.metricsExport === "prometheus") {
+    if (
+      pathname === "/metrics" &&
+      (this.config.metricsExport === "prometheus" ||
+        this.config.metricsExport === true)
+    ) {
       res.writeHead(200, {
         "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
       });

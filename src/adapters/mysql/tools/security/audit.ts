@@ -6,6 +6,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -60,7 +61,7 @@ const AuditLogSchema = z.preprocess(
   },
   z
     .object({
-      limit: z.coerce.number().int().min(1).max(1000).default(5),
+      limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(5),
       user: z.string().optional(),
       eventType: z.string().optional(),
       startTime: z

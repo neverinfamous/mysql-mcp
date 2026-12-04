@@ -960,5 +960,22 @@ describe("Security Tools", () => {
       expect(grantsCall).toContain("`test_user`@`localhost`");
       expect(grantsCall).not.toContain("'test_user'@'localhost'");
     });
+
+    it("should reject boolean/hex limit coercion and prototype keys in masking", async () => {
+      const auditTool = tools.find((t) => t.name === "mysql_security_audit")!;
+      const auditRes = (await auditTool.handler(
+        { user: "root", limit: true },
+        mockContext,
+      )) as { success: boolean };
+      expect(auditRes.success).toBe(false);
+
+      const maskTool = tools.find((t) => t.name === "mysql_security_mask_data")!;
+      const maskRes = (await maskTool.handler(
+        { value: "secret", type: "constructor" },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(maskRes.success).toBe(false);
+      expect(maskRes.error).toBeDefined();
+    });
   });
 });
