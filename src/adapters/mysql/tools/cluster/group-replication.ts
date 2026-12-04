@@ -38,22 +38,25 @@ const EmptyArgsSchema = z.object({}).strict().describe("Takes no arguments.");
 // Tool Creation Functions
 // =============================================================================
 
+export async function isGroupReplicationActive(adapter: MySQLAdapter): Promise<boolean> {
+  const pluginResult = await adapter.executeReadQuery("/* readonly */ SHOW PLUGINS");
+  const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
+  return grPlugin?.["Status"] === "ACTIVE";
+}
+
 async function executeGRStatus(
   adapter: MySQLAdapter,
   params: unknown,
 ): Promise<unknown> {
   try {
     EmptyArgsSchema.parse(params);
-    // Check if GR is running
-    const pluginResult = await adapter.executeQuery("/* readonly */ SHOW PLUGINS");
-    const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
-    if (grPlugin?.["Status"] !== "ACTIVE") {
+    if (!(await isGroupReplicationActive(adapter))) {
       return formatHandlerErrorResponse(
         new ExtensionNotAvailableError("Group Replication")
       );
     }
 
-    const statusResult = await adapter.executeQuery(`/* readonly */
+    const statusResult = await adapter.executeReadQuery(`/* readonly */
                 SELECT 
                     @@group_replication_group_name as groupName,
                     @@group_replication_single_primary_mode as singlePrimaryMode,
@@ -65,7 +68,7 @@ async function executeGRStatus(
     const config = statusResult.rows?.[0];
 
     // Get member status from performance_schema
-    const memberResult = await adapter.executeQuery(`/* readonly */
+    const memberResult = await adapter.executeReadQuery(`/* readonly */
                 SELECT 
                     CHANNEL_NAME,
                     MEMBER_ID,
@@ -78,7 +81,7 @@ async function executeGRStatus(
             `);
 
     // Get local member info
-    const localResult = await adapter.executeQuery(`/* readonly */
+    const localResult = await adapter.executeReadQuery(`/* readonly */
                 SELECT @@server_uuid as serverUuid
             `);
 
@@ -149,10 +152,7 @@ export function createGRMembersTool(adapter: MySQLAdapter): ToolDefinition {
       try {
         const { memberId } = MemberSchema.parse(params);
 
-        // Check if GR is running
-        const pluginResult = await adapter.executeQuery("/* readonly */ SHOW PLUGINS");
-        const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
-        if (grPlugin?.["Status"] !== "ACTIVE") {
+        if (!(await isGroupReplicationActive(adapter))) {
           return formatHandlerErrorResponse(
             new ExtensionNotAvailableError("Group Replication")
           );
@@ -181,7 +181,7 @@ export function createGRMembersTool(adapter: MySQLAdapter): ToolDefinition {
           queryParams.push(memberId);
         }
 
-        const result = await adapter.executeQuery(`/* readonly */ ${query}`, queryParams);
+        const result = await adapter.executeReadQuery(`/* readonly */ ${query}`, queryParams);
         
         const rawMembers = result.rows ?? [];
         const members = rawMembers.map((m) => ({
@@ -226,16 +226,13 @@ export function createGRPrimaryTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         EmptyArgsSchema.parse(_params);
-        // Check if GR is running
-        const pluginResult = await adapter.executeQuery("/* readonly */ SHOW PLUGINS");
-        const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
-        if (grPlugin?.["Status"] !== "ACTIVE") {
+        if (!(await isGroupReplicationActive(adapter))) {
           return formatHandlerErrorResponse(
             new ExtensionNotAvailableError("Group Replication")
           );
         }
 
-        const modeResult = await adapter.executeQuery("/* readonly */ SELECT @@group_replication_single_primary_mode as singlePrimaryMode");
+        const modeResult = await adapter.executeReadQuery("/* readonly */ SELECT @@group_replication_single_primary_mode as singlePrimaryMode");
         if (Number(modeResult.rows?.[0]?.["singlePrimaryMode"]) !== 1) {
           return formatHandlerErrorResponse(
             new MySQLMcpError(
@@ -250,7 +247,7 @@ export function createGRPrimaryTool(adapter: MySQLAdapter): ToolDefinition {
           );
         }
 
-        const result = await adapter.executeQuery(`/* readonly */
+        const result = await adapter.executeReadQuery(`/* readonly */
                 SELECT 
                     MEMBER_ID as memberId,
                     MEMBER_HOST as host,
@@ -274,7 +271,7 @@ export function createGRPrimaryTool(adapter: MySQLAdapter): ToolDefinition {
         }
 
         // Check if we are the primary
-        const localResult = await adapter.executeQuery(
+        const localResult = await adapter.executeReadQuery(
           "/* readonly */ SELECT @@server_uuid as serverUuid",
         );
         const localUuidVal = localResult.rows?.[0]?.["serverUuid"];
@@ -312,17 +309,14 @@ export function createGRTransactionsTool(
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         EmptyArgsSchema.parse(_params);
-        // Check if GR is running
-        const pluginResult = await adapter.executeQuery("/* readonly */ SHOW PLUGINS");
-        const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
-        if (grPlugin?.["Status"] !== "ACTIVE") {
+        if (!(await isGroupReplicationActive(adapter))) {
           return formatHandlerErrorResponse(
             new ExtensionNotAvailableError("Group Replication")
           );
         }
 
         // Get transaction statistics
-        const statsResult = await adapter.executeQuery(`/* readonly */
+        const statsResult = await adapter.executeReadQuery(`/* readonly */
                 SELECT 
                     MEMBER_ID as memberId,
                     COUNT_TRANSACTIONS_IN_QUEUE as txInQueue,
@@ -337,7 +331,7 @@ export function createGRTransactionsTool(
             `);
 
         // Get GTID info
-        const gtidResult = await adapter.executeQuery(`/* readonly */
+        const gtidResult = await adapter.executeReadQuery(`/* readonly */
                 SELECT 
                     @@gtid_executed as gtidExecuted,
                     @@gtid_purged as gtidPurged
@@ -390,17 +384,14 @@ export function createGRFlowControlTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         EmptyArgsSchema.parse(_params);
-        // Check if GR is running
-        const pluginResult = await adapter.executeQuery("/* readonly */ SHOW PLUGINS");
-        const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
-        if (grPlugin?.["Status"] !== "ACTIVE") {
+        if (!(await isGroupReplicationActive(adapter))) {
           return formatHandlerErrorResponse(
             new ExtensionNotAvailableError("Group Replication")
           );
         }
 
         // Get flow control configuration
-        const configResult = await adapter.executeQuery(`/* readonly */
+        const configResult = await adapter.executeReadQuery(`/* readonly */
                 (SELECT 
                     @@group_replication_flow_control_mode as flowControlMode,
                     @@group_replication_flow_control_certifier_threshold as certifierThreshold,
@@ -413,7 +404,7 @@ export function createGRFlowControlTool(adapter: MySQLAdapter): ToolDefinition {
         const config = configResult.rows?.[0];
 
         // Get current queue depths
-        const queueResult = await adapter.executeQuery(`/* readonly */
+        const queueResult = await adapter.executeReadQuery(`/* readonly */
                 (SELECT 
                     MEMBER_ID as memberId,
                     COUNT_TRANSACTIONS_IN_QUEUE as certifyQueue,

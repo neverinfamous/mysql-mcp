@@ -21,6 +21,7 @@ import {
   stripJsCommentsAndLiterals,
   stripJsCommentsPreserveStrings,
 } from "./js-comment-stripper.js";
+import { validateAstOrError } from "./ast-validator.js";
 
 const SENSITIVE_KEY_PATTERN = /password|secret|token|key|auth|cred/i;
 const RESULT_SENSITIVE_KEY_PATTERN =
@@ -108,6 +109,13 @@ export class CodeModeSecurityManager {
       if (pattern.test(strippedCode)) {
         errors.push(`Blocked pattern detected: ${pattern.source}`);
         break;
+      }
+    }
+
+    if (errors.length === 0) {
+      const astErr = validateAstOrError(normalizedCode);
+      if (astErr !== null) {
+        errors.push(astErr.error ?? "AST validation failed");
       }
     }
 

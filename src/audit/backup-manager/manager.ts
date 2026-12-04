@@ -193,6 +193,14 @@ export class BackupManager {
     if (this.stderrMode) return null;
     try {
       const safe = basename(filename);
+      if (
+        safe === "" ||
+        safe === "." ||
+        safe === ".." ||
+        (!safe.endsWith(SNAPSHOT_EXT) && !safe.endsWith(SNAPSHOT_EXT_LEGACY))
+      ) {
+        return null;
+      }
       return await this.readSnapshotFile(safe);
     } catch (err) {
       logUnexpectedIoError("getSnapshot", err);

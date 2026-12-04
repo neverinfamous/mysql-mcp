@@ -84,7 +84,7 @@ export const StatsTopNSchema = z.preprocess(
     column: z.string().min(1, "column is required"),
     n: z.preprocess(coerceStrictInt, z.number().int().min(1).max(100)).default(10),
     direction: z.enum(["asc", "desc"]).default("desc"),
-    selectColumns: z.array(z.string()).optional(),
+    selectColumns: z.array(z.string()).max(100).optional(),
     where: z.string().optional(),
   })
 );
@@ -218,7 +218,7 @@ export const StatsSummarySchema = z.preprocess(
   z.object({
     database: z.string().optional(),
     table: z.string().min(1, "table is required"),
-    columns: z.array(z.string()).optional(),
+    columns: z.array(z.string()).max(100).optional(),
     where: z.string().optional(),
   })
 );

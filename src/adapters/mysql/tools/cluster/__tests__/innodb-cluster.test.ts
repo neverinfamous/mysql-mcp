@@ -31,7 +31,7 @@ describe("InnoDB Cluster Tools", () => {
 
   describe("createClusterStatusTool", () => {
     it("should return cluster status when InnoDB Cluster metadata exists", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(
           createMockQueryResult([
             { SCHEMA_NAME: "mysql_innodb_cluster_metadata" },
@@ -75,7 +75,7 @@ describe("InnoDB Cluster Tools", () => {
     });
 
     it("should return error when InnoDB Cluster metadata not found", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([])) // Schema check - empty
 
       const tool = createClusterStatusTool(
@@ -88,7 +88,7 @@ describe("InnoDB Cluster Tools", () => {
     });
 
     it("should return error when schema check returns undefined rows", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce({ rows: undefined }) // Schema check - undefined rows
 
       const tool = createClusterStatusTool(
@@ -101,7 +101,7 @@ describe("InnoDB Cluster Tools", () => {
     });
 
     it("should return error response when query fails", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("Connection refused"),
       );
 
@@ -114,7 +114,7 @@ describe("InnoDB Cluster Tools", () => {
     });
 
     it("should handle non-Error thrown values", async () => {
-      mockAdapter.executeQuery.mockRejectedValue("String error");
+      mockAdapter.executeReadQuery.mockRejectedValue("String error");
 
       const tool = createClusterStatusTool(
         mockAdapter,
@@ -127,7 +127,7 @@ describe("InnoDB Cluster Tools", () => {
 
   describe("createClusterInstancesTool", () => {
     it("should include primaryError when both queries fail", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockRejectedValueOnce(new Error("Metadata query failed")) // Primary fails
         .mockRejectedValueOnce(new Error("GR query also failed")); // Fallback fails
 
@@ -142,7 +142,7 @@ describe("InnoDB Cluster Tools", () => {
     });
 
     it("should fallback to GR members when InnoDB Cluster metadata query fails", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockRejectedValueOnce(new Error("Table not found")) // First query fails
         .mockResolvedValueOnce(
           createMockQueryResult([
@@ -167,7 +167,7 @@ describe("InnoDB Cluster Tools", () => {
 
   describe("createClusterRouterStatusTool", () => {
     it("should return unavailable message when router metadata query fails", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("Table does not exist"),
       );
 
@@ -181,7 +181,7 @@ describe("InnoDB Cluster Tools", () => {
     });
 
     it("should return routers when metadata exists", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { routerId: 1, routerName: "router1", address: "192.168.1.1" },
         ]),
@@ -197,7 +197,7 @@ describe("InnoDB Cluster Tools", () => {
     });
 
     it("should strip Configuration from attributes in full mode", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             routerId: 1,
@@ -228,7 +228,7 @@ describe("InnoDB Cluster Tools", () => {
 
     it("should flag stale routers when lastCheckIn is null or old", async () => {
       const recentTime = new Date().toISOString();
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             routerId: 1,
@@ -264,7 +264,7 @@ describe("InnoDB Cluster Tools", () => {
 
   describe("createClusterStatusTool - payload optimization", () => {
     it("should strip entire Configuration from router_options in full mode", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(
           createMockQueryResult([
             { SCHEMA_NAME: "mysql_innodb_cluster_metadata" },
@@ -319,7 +319,7 @@ describe("InnoDB Cluster Tools", () => {
 
   describe("createClusterInstancesTool - null state normalization", () => {
     it("should return OFFLINE/NONE for instances not in GR group", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           {
             instanceId: 1,
@@ -350,7 +350,7 @@ describe("InnoDB Cluster Tools", () => {
 
   describe("createClusterTopologyTool - metadata cross-reference", () => {
     it("should include metadata-only instances in offline list", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(
           createMockQueryResult([
             {
@@ -387,7 +387,7 @@ describe("InnoDB Cluster Tools", () => {
 
   describe("createClusterSwitchoverTool", () => {
     it("should warn when no online secondaries exist", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ Name: "group_replication", Status: "ACTIVE" }]))
         .mockResolvedValueOnce(
         createMockQueryResult([
@@ -418,7 +418,7 @@ describe("InnoDB Cluster Tools", () => {
     });
 
     it("should return currentPrimary as null when no primary exists", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ Name: "group_replication", Status: "ACTIVE" }]))
         .mockResolvedValueOnce(
         createMockQueryResult([
@@ -444,7 +444,7 @@ describe("InnoDB Cluster Tools", () => {
     });
 
     it("should recommend good switchover candidate", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ Name: "group_replication", Status: "ACTIVE" }]))
         .mockResolvedValueOnce(
         createMockQueryResult([
@@ -486,7 +486,7 @@ describe("InnoDB Cluster Tools", () => {
 
   describe("createClusterTopologyTool - error handling", () => {
     it("should return structured error when first query fails", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("Connection refused"),
       );
 
@@ -501,7 +501,7 @@ describe("InnoDB Cluster Tools", () => {
 
   describe("createClusterSwitchoverTool - error handling", () => {
     it("should return structured error when query fails", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = createClusterSwitchoverTool(
         mockAdapter,

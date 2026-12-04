@@ -309,6 +309,7 @@ async function runIsolateScriptWithTimeout(
     timeoutTimer = setTimeout(() => {
       reject(new Error("Script execution timed out."));
     }, wallTimeoutMs);
+    timeoutTimer.unref?.();
   });
 
   const scriptPromise = script.run(context, {

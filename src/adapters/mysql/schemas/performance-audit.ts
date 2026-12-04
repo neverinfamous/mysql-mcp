@@ -52,7 +52,7 @@ export const IndexRecommendationSchema = z
       db: z.string().optional(),
       query: z.string().optional(),
       sql: z.string().optional(),
-    }).refine((data) => !data.schema && !data.database && !data.db, {
+    }).strict().refine((data) => !data.schema && !data.database && !data.db, {
       message: "Anti-Hallucination Hint: mysql_index_recommendation executes against the current database. It does NOT accept a schema, database, or db string.",
     }).refine((data) => !data.query && !data.sql, {
       message: "Anti-Hallucination Hint: mysql_index_recommendation expects an array of queries in the `queries` field. It does NOT accept a single query or sql string.",
@@ -241,7 +241,7 @@ export const DetectBloatRiskSchema = z
       name: z.string().optional(),
       database: z.string().optional(),
       db: z.string().optional(),
-      minSizeMb: z.preprocess(coerceStrictNumber, z.number().min(0)).optional().default(10),
+      minSizeMb: z.preprocess(coerceStrictNumber, z.number().min(0).max(1_000_000)).optional().default(10),
       minSize: z.preprocess(coerceStrictNumber, z.number()).optional(),
       query: z.string().optional(),
       sql: z.string().optional(),

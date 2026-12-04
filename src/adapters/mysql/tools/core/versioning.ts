@@ -287,7 +287,7 @@ async function executeConditionalUpdate(
       success: true,
       data: {
         rowsAffected: result.rowsAffected,
-        currentVersion: (expectedVersion ?? 0) + 1,
+        currentVersion: typeof expectedVersion === "number" ? expectedVersion + 1 : 1,
       },
     });
   } catch (error: unknown) {

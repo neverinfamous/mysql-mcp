@@ -15,12 +15,11 @@ import {
   resolveWindowTable,
   selectList,
   validateWindowClauses,
+  validateWindowColumn,
   whereClause,
 } from "./helpers.js";
 import {
   escapeQualifiedTable,
-  parseQualifiedTable,
-  validateQualifiedIdentifier,
 } from "../../../../../utils/validators.js";
 
 // =============================================================================
@@ -48,16 +47,8 @@ export function createStatsMovingAvgTool(
           return tableRes.errorResponse;
         }
 
-        const cleanColumn = parseQualifiedTable(parsed.column);
-        const columnToValidate = cleanColumn.schema ? `${cleanColumn.schema}.${cleanColumn.table}` : cleanColumn.table;
-        try {
-          validateQualifiedIdentifier(columnToValidate, "column");
-        } catch (e: unknown) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: e instanceof Error ? e.message : "Invalid column name",
-          });
-        }
+        const colErr = validateWindowColumn(parsed.column);
+        if (colErr !== null) return colErr;
 
         validateWindowClauses(parsed.where, parsed.orderBy, parsed.partitionBy);
 

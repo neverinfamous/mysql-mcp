@@ -38,6 +38,38 @@ export function getNumber(
   return fallback;
 }
 
+/**
+ * Safely parse numeric MySQL scalar/aggregate values (`number | bigint | numeric string`) into a finite number,
+ * returning `null` for `null`, `undefined`, empty strings, objects, or non-finite values.
+ */
+export function toFiniteNumber(val: unknown): number | null {
+  if (typeof val === "number") return Number.isFinite(val) ? val : null;
+  if (typeof val === "bigint") {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "") return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/**
+ * Detect MySQL SQL syntax errors (`ER_PARSE_ERROR` / errno `1064`) for version-gated fallback queries.
+ */
+export function isMysqlSyntaxError(err: unknown): boolean {
+  if (!isRecord(err)) return false;
+  const msg = err["message"];
+  return (
+    err["code"] === "ER_PARSE_ERROR" ||
+    err["errno"] === 1064 ||
+    (typeof msg === "string" && msg.toLowerCase().includes("syntax"))
+  );
+}
+
 export function getOptionalDate(
   row: Record<string, unknown>,
   key: string,

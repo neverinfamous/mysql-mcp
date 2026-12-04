@@ -23,6 +23,7 @@ import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type { ToolDefinition, RequestContext } from "../../../../types/index.js";
 import { WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
 import { escapeIdentifier, escapeSqlStringLiteral, validateIdentifier } from "../../../../utils/validators.js";
+import { validateSqlSafety } from "../../../database-adapter/validation.js";
 
 const EVERY_SCHEDULE_PATTERN =
   /^EVERY\s+\d+\s+(?:SECOND|MINUTE|HOUR|DAY|WEEK|MONTH|QUARTER|YEAR|YEAR_MONTH|DAY_HOUR|DAY_MINUTE|DAY_SECOND|HOUR_MINUTE|HOUR_SECOND|MINUTE_SECOND)S?(?:\s+STARTS\s+(?:'[^';\\]*(?:\\.[^';\\]*)*'|CURRENT_TIMESTAMP(?:\(\d*\))?(?:\s*\+\s*INTERVAL\s+\d+\s+[A-Z_]+)?))?(?:\s+ENDS\s+(?:'[^';\\]*(?:\\.[^';\\]*)*'|CURRENT_TIMESTAMP(?:\(\d*\))?(?:\s*\+\s*INTERVAL\s+\d+\s+[A-Z_]+)?))?$/i;
@@ -67,6 +68,7 @@ export function createEventCreateTool(adapter: MySQLAdapter): ToolDefinition {
 
         validateIdentifier(name, "event");
         validateEventSchedule(schedule);
+        validateSqlSafety(body, false);
 
         if (ifNotExists) {
           const existsCheck = await adapter.executeQuery(
@@ -152,6 +154,7 @@ export function createEventAlterTool(adapter: MySQLAdapter): ToolDefinition {
           clauses.push(`COMMENT '${escapeSqlStringLiteral(comment)}'`);
         }
         if (body !== undefined && body !== "") {
+          validateSqlSafety(body, false);
           clauses.push(`DO ${body}`);
         }
         if (clauses.length === 0) {

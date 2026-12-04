@@ -5,18 +5,19 @@ import { preprocessExecuteCodeParams } from "../../schemas/preprocess-utils.js";
 export const ExecuteCodeSchemaBase = z.object({
   code: z
     .string()
+    .max(50 * 1024, "code cannot exceed 50KB")
     .optional()
     .describe(
       "TypeScript/JavaScript code to execute. Use mysql.{group}.{method}() for database operations. Note: Pass code, not script, javascript, or query.",
     ),
-  script: z.string().optional().describe("Alias for code"),
-  query: z.string().optional().describe("Alias for code"),
-  sql: z.string().optional().describe("Alias for code"),
-  javascript: z.string().optional().describe("Alias for code"),
-  js: z.string().optional().describe("Alias for code"),
-  command: z.string().optional().describe("Alias for code"),
-  execute: z.string().optional().describe("Alias for code"),
-  eval: z.string().optional().describe("Alias for code"),
+  script: z.string().max(50 * 1024).optional().describe("Alias for code"),
+  query: z.string().max(50 * 1024).optional().describe("Alias for code"),
+  sql: z.string().max(50 * 1024).optional().describe("Alias for code"),
+  javascript: z.string().max(50 * 1024).optional().describe("Alias for code"),
+  js: z.string().max(50 * 1024).optional().describe("Alias for code"),
+  command: z.string().max(50 * 1024).optional().describe("Alias for code"),
+  execute: z.string().max(50 * 1024).optional().describe("Alias for code"),
+  eval: z.string().max(50 * 1024).optional().describe("Alias for code"),
   timeout: z
     .number()
     .optional()
@@ -35,26 +36,26 @@ export const ExecuteCodeSchemaBase = z.object({
     .boolean()
     .optional()
     .describe("Compatibility alias for readonly"),
-});
+}).strict();
 
 export const ExecuteCodeSchema = z
   .preprocess(
     preprocessExecuteCodeParams,
     z.object({
-      code: z.string().optional(),
-      script: z.string().optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      javascript: z.string().optional(),
-      js: z.string().optional(),
-      command: z.string().optional(),
-      execute: z.string().optional(),
-      eval: z.string().optional(),
+      code: z.string().max(50 * 1024).optional(),
+      script: z.string().max(50 * 1024).optional(),
+      query: z.string().max(50 * 1024).optional(),
+      sql: z.string().max(50 * 1024).optional(),
+      javascript: z.string().max(50 * 1024).optional(),
+      js: z.string().max(50 * 1024).optional(),
+      command: z.string().max(50 * 1024).optional(),
+      execute: z.string().max(50 * 1024).optional(),
+      eval: z.string().max(50 * 1024).optional(),
       timeout: z.number().int().min(1).max(30000).optional(),
       readonly: z.boolean().optional(),
       readOnly: z.boolean().optional(),
       read_only: z.boolean().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     code: data.code ?? "",

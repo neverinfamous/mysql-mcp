@@ -5,7 +5,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
-import { coerceStrictInt } from "../../../../utils/validators.js";
+import { coerceStrictInt, escapeLikeParam } from "../../../../utils/validators.js";
 import { z } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -66,21 +66,20 @@ const SensitiveTablesSchema = z
       let schema: unknown = schemaRaw;
       if (Array.isArray(schema) && schema.length > 0) {
         schema = String(schema[0]);
-      } else if (typeof schema === "object" && schema !== null) {
-        schema = JSON.stringify(schema);
       }
       const patterns =
         typeof obj["patterns"] === "string" ? [obj["patterns"]] : obj["patterns"];
       return { ...obj, schema, patterns };
     },
     z.object({
-      schema: z.coerce.string().default(""),
-      database: z.coerce.string().default(""),
+      schema: z.string().max(64).default(""),
+      database: z.string().max(64).default(""),
       patterns: z
         .array(
-          z.coerce.string().min(2, "Pattern must be at least 2 characters long"),
+          z.string().min(2, "Pattern must be at least 2 characters long").max(128),
         )
         .min(1, "At least one pattern must be provided")
+        .max(50, "Cannot specify more than 50 patterns")
         .default([
           "password",
           "secret",
@@ -115,7 +114,7 @@ async function scanSensitiveColumns(
   limit: number,
 ): Promise<Record<string, unknown>> {
   const patternConditions = patterns.map(() => "COLUMN_NAME LIKE ?").join(" OR ");
-  const patternParams = patterns.map((p) => `%${p}%`);
+  const patternParams = patterns.map((p) => `%${escapeLikeParam(p)}%`);
   const query = `
     /* mcp-force-write */ SELECT
       TABLE_NAME AS tableName,

@@ -21,7 +21,7 @@ async function queryGrFallback(
   primaryError: unknown,
 ): Promise<unknown> {
   try {
-    const grResult = await adapter.executeQuery(
+    const grResult = await adapter.executeReadQuery(
       `SELECT 
                   MEMBER_ID as serverUuid,
                   CONCAT(MEMBER_HOST, ':', MEMBER_PORT) as address,
@@ -29,7 +29,8 @@ async function queryGrFallback(
                   MEMBER_ROLE as memberRole,
                   MEMBER_VERSION as version
               FROM performance_schema.replication_group_members
-              LIMIT ${limit}`,
+              LIMIT ?`,
+      [limit],
     );
 
     if ((grResult.rows?.length ?? 0) === 0) {
@@ -73,7 +74,7 @@ async function executeClusterInstances(
   }
 
   try {
-    const result = await adapter.executeQuery(
+    const result = await adapter.executeReadQuery(
       `SELECT 
                     i.instance_id as instanceId,
                     i.cluster_id as clusterId,
@@ -86,7 +87,8 @@ async function executeClusterInstances(
                 FROM mysql_innodb_cluster_metadata.instances i
                 LEFT JOIN performance_schema.replication_group_members m
                     ON i.mysql_server_uuid = m.MEMBER_ID
-                LIMIT ${limit}`,
+                LIMIT ?`,
+      [limit],
     );
 
     const data = {

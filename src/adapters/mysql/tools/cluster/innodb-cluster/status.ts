@@ -60,7 +60,7 @@ async function executeClusterStatus(
 ): Promise<unknown> {
   try {
     const { summary } = SummarySchemaBase.parse(params ?? {});
-    const schemaCheck = await adapter.executeQuery(`/* readonly */
+    const schemaCheck = await adapter.executeReadQuery(`/* readonly */
                 (SELECT SCHEMA_NAME
                 FROM information_schema.SCHEMATA
                 WHERE SCHEMA_NAME = 'mysql_innodb_cluster_metadata')
@@ -72,22 +72,22 @@ async function executeClusterStatus(
       );
     }
 
-    const clusterResult = await adapter.executeQuery(`/* readonly */
+    const clusterResult = await adapter.executeReadQuery(`/* readonly */
                 (SELECT cluster_id, cluster_name, description, cluster_type, primary_mode
                 FROM mysql_innodb_cluster_metadata.clusters
                 LIMIT 1)
             `);
     const clusterBasic = clusterResult.rows?.[0];
 
-    const instanceResult = await adapter.executeQuery(`/* readonly */
+    const instanceResult = await adapter.executeReadQuery(`/* readonly */
                 (SELECT COUNT(*) as count
                 FROM mysql_innodb_cluster_metadata.instances)
             `);
-    const routerResult = await adapter.executeQuery(`/* readonly */
+    const routerResult = await adapter.executeReadQuery(`/* readonly */
                 (SELECT COUNT(*) as count
                 FROM mysql_innodb_cluster_metadata.routers)
             `);
-    const grResult = await adapter.executeQuery(`/* readonly */
+    const grResult = await adapter.executeReadQuery(`/* readonly */
         (SELECT MEMBER_HOST as host, MEMBER_PORT as port, MEMBER_STATE as state, MEMBER_ROLE as role
         FROM performance_schema.replication_group_members)
     `);
@@ -111,7 +111,7 @@ async function executeClusterStatus(
       });
     }
 
-    const fullClusterResult = await adapter.executeQuery(`/* readonly */
+    const fullClusterResult = await adapter.executeReadQuery(`/* readonly */
                 SELECT *
                 FROM mysql_innodb_cluster_metadata.clusters
                 LIMIT 1

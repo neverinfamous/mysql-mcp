@@ -75,7 +75,7 @@ export const CollationConvertSchema = z
           return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
         }
         return v;
-      }, z.number().int().positive().optional()),
+      }, z.number().int().positive().max(1000).optional()),
     }),
   )
   .transform((data) => ({

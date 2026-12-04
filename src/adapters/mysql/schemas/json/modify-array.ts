@@ -65,12 +65,12 @@ export const JsonRemoveSchema = z
       col: z.string().optional(),
       paths: z
         .union([
-          z.array(z.string().regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG)),
+          z.array(z.string().regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG)).max(100),
           z.string().regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG),
         ])
         .optional(),
       path: z.string().regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG).optional(),
-      keys: z.union([z.array(validatedKeyPath), validatedKeyPath]).optional(),
+      keys: z.union([z.array(validatedKeyPath).max(100), validatedKeyPath]).optional(),
       key: validatedKeyPath.optional(),
       where: z.string().optional(),
       filter: z.string().optional(),

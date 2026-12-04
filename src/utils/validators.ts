@@ -342,6 +342,16 @@ export function escapeLikeLiteral(value: string): string {
 }
 
 /**
+ * Escape LIKE wildcards (`\`, `%`, `_`) for `?`-bound SQL LIKE parameters (without doubling `'`).
+ */
+export function escapeLikeParam(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/%/g, "\\%")
+    .replace(/_/g, "\\_");
+}
+
+/**
  * Escape a plain string value for single-quoted MySQL SQL string literals.
  */
 export function escapeSqlStringLiteral(val: string): string {

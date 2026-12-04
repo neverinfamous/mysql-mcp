@@ -106,14 +106,14 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
     column: coerceString(rawColumn),
     path: ensureJsonPath(toOptionalString(coerceString(rawPath))),
     paths: finalPaths,
-    where: coerceString(where, true, true),
+    where: coerceString(where, true, false),
     searchValue: coerceString(rawSearchValue, false, true),
   };
 
-  result["filter"] = undefined;
-  result["condition"] = undefined;
-  result["query"] = undefined;
-  result["sql"] = undefined;
+  Reflect.deleteProperty(result, "filter");
+  Reflect.deleteProperty(result, "condition");
+  Reflect.deleteProperty(result, "query");
+  Reflect.deleteProperty(result, "sql");
   return result;
 }
 
@@ -147,12 +147,16 @@ function coerceDocStringField(val: unknown): unknown {
 export function preprocessDocCollectionParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
   const result = { ...toRecord(input) };
-  result["name"] ??=
+  const resolvedName =
+    result["name"] ??
     result["collection"] ??
     result["collectionName"] ??
     result["table"] ??
     result["tableName"] ??
     result["tbl"];
+  if (resolvedName !== undefined) {
+    result["name"] = resolvedName;
+  }
   if (result["collection"] === undefined && result["name"] !== undefined) {
     result["collection"] = result["name"];
   }

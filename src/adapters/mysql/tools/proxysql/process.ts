@@ -79,6 +79,7 @@ export function createProxySQLGlobalVariablesTool(): ToolDefinition {
         const { prefix, like, limit } =
           ProxySQLVariableFilterSchema.parse(params);
         const conditions: string[] = [];
+        const queryParams: unknown[] = [];
 
         if (prefix === "mysql") {
           conditions.push("variable_name LIKE 'mysql-%'");
@@ -87,8 +88,8 @@ export function createProxySQLGlobalVariablesTool(): ToolDefinition {
         }
 
         if (like) {
-          const sanitizedLike = like.replace(/'/g, "''");
-          conditions.push(`variable_name LIKE '${sanitizedLike}'`);
+          conditions.push("variable_name LIKE ?");
+          queryParams.push(like);
         }
 
         const whereClause =
@@ -96,13 +97,17 @@ export function createProxySQLGlobalVariablesTool(): ToolDefinition {
 
         const countRows = await proxySQLQuery(
           `SELECT COUNT(*) AS cnt FROM global_variables${whereClause}`,
+          undefined,
+          queryParams,
         );
         const countRow = countRows[0] ?? { cnt: 0 };
         const totalVarsAvailable = Number(countRow["cnt"]);
 
         const maxRows = Math.max(0, Math.floor(limit ?? 10));
         const rows = await proxySQLQuery(
-          `SELECT * FROM global_variables${whereClause} LIMIT ${maxRows}`,
+          `SELECT * FROM global_variables${whereClause} LIMIT ?`,
+          undefined,
+          [...queryParams, maxRows],
         );
 
         const redactedRows = redactSensitiveVariables(rows);

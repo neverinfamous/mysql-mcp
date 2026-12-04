@@ -111,7 +111,13 @@ async function paginateRouteEndpoint(
 
   const effectiveLimit = limit ?? 50;
   const dataObj = (isRecord(result.data) ? result.data : {});
-  const rawItems = Array.isArray(dataObj["items"]) ? (dataObj["items"] as unknown[]) : [];
+  const itemsVal = dataObj["items"];
+  const rawItems: unknown[] = [];
+  if (Array.isArray(itemsVal)) {
+    for (const item of itemsVal) {
+      rawItems.push(item);
+    }
+  }
   const paginatedItems = rawItems.slice(0, effectiveLimit);
 
   return withTokenEstimate({

@@ -19,7 +19,7 @@ import type {
 } from "../../../../types/index.js";
 import { ValidationError } from "../../../../types/modules/errors.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { escapeIdentifier } from "../../../../utils/validators.js";
+import { escapeIdentifier, coerceStrictBoolean } from "../../../../utils/validators.js";
 import { format } from "mysql2";
 
 const UserPrivilegesSchemaBase = z.object({
@@ -52,8 +52,6 @@ const UserPrivilegesSchema = z.preprocess(
     }
     if (Array.isArray(user) && user.length > 0) {
       user = String(user[0]);
-    } else if (typeof user === "object" && user !== null) {
-      user = JSON.stringify(user);
     } else if (typeof user === "string" && user.includes("@")) {
       const parts = user.split("@");
       user = parts[0];
@@ -66,18 +64,13 @@ const UserPrivilegesSchema = z.preprocess(
     if (summary === undefined && "format" in obj) {
       summary = obj["format"] === "summary";
     }
-    let includeRoles = obj["includeRoles"];
-    if (typeof includeRoles === "string") {
-      includeRoles = includeRoles.toLowerCase() === "true";
-    }
-    if (typeof summary === "string") {
-      summary = summary.toLowerCase() === "true";
-    }
+    const includeRoles = coerceStrictBoolean(obj["includeRoles"]);
+    summary = coerceStrictBoolean(summary);
     return { ...obj, user, summary, includeRoles };
   },
   z.object({
-    user: z.coerce.string().default(""),
-    host: z.coerce.string().default("%"),
+    user: z.string().max(128).default(""),
+    host: z.string().max(255).default("%"),
     includeRoles: z.boolean().default(true),
     summary: z.boolean().default(false),
   }),

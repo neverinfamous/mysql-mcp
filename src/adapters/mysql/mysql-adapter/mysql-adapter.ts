@@ -25,7 +25,7 @@ import { ConnectionError } from "../../../types/index.js";
 import { logger } from "../../../utils/logger.js";
 import { VERSION } from "../../../version.js";
 import { metrics } from "../../../observability/metrics/index.js";
-import { execFileSync } from "node:child_process";
+import { resolveWslHostIp, invalidateWslHostIpCache } from "../../../utils/wsl-host.js";
 
 import { SchemaManager } from "../schema-manager.js";
 import { TransactionManager } from "./transactions.js";
@@ -85,8 +85,7 @@ export class MySQLAdapter extends DatabaseAdapter {
     }
 
     this.config = config;
-
-    const poolConfig = {
+    const poolConfig: ConstructorParameters<typeof ConnectionPool>[0] = {
       host: config.host ?? "localhost",
       port: config.port ?? 3306,
       user: config.username ?? "root",
@@ -100,67 +99,63 @@ export class MySQLAdapter extends DatabaseAdapter {
       connectTimeout: config.options?.connectTimeout ?? 30000,
     };
 
-    const attemptHosts = [poolConfig.host];
+    const attemptHosts = await this.buildAttemptHosts(poolConfig.host);
+    const result = await this.tryConnectHosts(poolConfig, attemptHosts, 0);
+    if (result.connected) return;
 
-    // Windows native WSL fallback: If host is localhost/127.0.0.1 and we are on Windows,
-    // we may encounter ECONNREFUSED due to WSL2 port forwarding issues.
+    throw new ConnectionError(`Failed to connect: ${String(result.lastError)}`);
+  }
+
+  private async buildAttemptHosts(primaryHost: string): Promise<string[]> {
+    const attemptHosts = [primaryHost];
     if (
       process.platform === "win32" &&
-      (poolConfig.host === "127.0.0.1" || poolConfig.host === "localhost")
+      (primaryHost === "127.0.0.1" || primaryHost === "localhost")
     ) {
-      try {
-        const output = execFileSync("wsl", ["hostname", "-I"], {
-          encoding: "utf8",
-          timeout: 3000,
-          windowsHide: true,
-          stdio: ["ignore", "pipe", "ignore"],
-        });
-        const ip = output.trim().split(/\s+/)[0];
-        if (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
-          attemptHosts.push(ip);
-          logger.debug(`Added WSL native fallback IP: ${ip}`);
-        }
-      } catch {
-        // Ignore error if wsl is not available
+      const wslIp = await resolveWslHostIp();
+      if (wslIp !== null) {
+        attemptHosts.push(wslIp);
+        logger.debug(`Added WSL native fallback IP: ${wslIp}`);
       }
     }
+    return attemptHosts;
+  }
 
-    let lastError: unknown;
-    const tryHost = async (index: number): Promise<boolean> => {
-      if (index >= attemptHosts.length) return false;
-      const host = attemptHosts[index];
-      if (host === undefined) return false;
-      this.pool = new ConnectionPool({ ...poolConfig, host });
-      try {
-        await this.pool.initialize();
-        const pool = this.pool;
-        metrics.setPoolStatsProvider(() => {
-          if (pool === null) return { total: 0, active: 0, idle: 0, waiting: 0, totalQueries: 0 };
-          return pool.getStats();
-        });
-        this.connected = true;
+  private async tryConnectHosts(
+    poolConfig: ConstructorParameters<typeof ConnectionPool>[0],
+    attemptHosts: string[],
+    index: number,
+  ): Promise<{ connected: boolean; lastError?: unknown }> {
+    if (index >= attemptHosts.length) return { connected: false };
+    const host = attemptHosts[index];
+    if (host === undefined) return { connected: false };
+    this.pool = new ConnectionPool({ ...poolConfig, host });
+    try {
+      await this.pool.initialize();
+      const pool = this.pool;
+      metrics.setPoolStatsProvider(() => {
+        if (pool === null) return { total: 0, active: 0, idle: 0, waiting: 0, totalQueries: 0 };
+        return pool.getStats();
+      });
+      this.connected = true;
 
-        logger.info("MySQL adapter connected", {
-          host: host,
-          originalHost: poolConfig.host !== host ? poolConfig.host : undefined,
-          port: poolConfig.port,
-          database: poolConfig.database,
-        });
-        return true;
-      } catch (error) {
-        lastError = error;
-        this.pool = null; // Reset for next attempt
-        const errMessage = String(error);
-        if (!errMessage.includes("ECONNREFUSED") && !errMessage.includes("connect ETIMEDOUT")) {
-          return false;
-        }
-        return tryHost(index + 1);
+      logger.info("MySQL adapter connected", {
+        host,
+        originalHost: poolConfig.host !== host ? poolConfig.host : undefined,
+        port: poolConfig.port,
+        database: poolConfig.database,
+      });
+      return { connected: true };
+    } catch (error) {
+      if (index > 0) invalidateWslHostIpCache();
+      this.pool = null;
+      const errMessage = String(error);
+      if (!errMessage.includes("ECONNREFUSED") && !errMessage.includes("connect ETIMEDOUT")) {
+        return { connected: false, lastError: error };
       }
-    };
-
-    if (await tryHost(0)) return;
-
-    throw new ConnectionError(`Failed to connect: ${String(lastError)}`);
+      const next = await this.tryConnectHosts(poolConfig, attemptHosts, index + 1);
+      return next.connected ? next : { connected: false, lastError: next.lastError ?? error };
+    }
   }
 
   private async waitForConnecting(remaining: number): Promise<void> {
@@ -209,7 +204,11 @@ export class MySQLAdapter extends DatabaseAdapter {
           );
         } finally {
           try {
-            conn.release();
+            if (typeof this.pool?.releaseConnection === "function") {
+              this.pool.releaseConnection(conn);
+            } else {
+              conn.release();
+            }
           } catch {
             // Ignore release errors
           }

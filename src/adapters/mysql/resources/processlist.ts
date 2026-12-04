@@ -22,7 +22,7 @@ export function createProcesslistResource(
     },
     handler: async (_uri: string, _context: RequestContext) => {
       const result = await adapter.executeReadQuery("SHOW FULL PROCESSLIST");
-      return { processes: result.rows };
+      return { processes: result.rows ?? [] };
     },
   };
 }

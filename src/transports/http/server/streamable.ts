@@ -6,6 +6,7 @@ import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import type { AuthenticatedContext } from "../../../auth/middleware.js";
 import { runWithAuthContext } from "../../../auth/auth-context.js";
 import { logger } from "../../../utils/logger.js";
+import { metrics } from "../../../observability/metrics/index.js";
 import { PayloadTooLargeError, readBody } from "../security.js";
 import { SESSION_ABSOLUTE_TTL_MS } from "../types.js";
 import type { SessionManager } from "../session-manager.js";
@@ -54,9 +55,11 @@ async function parseJsonBodyOrRespond(
     return { ok: true, body };
   } catch (err: unknown) {
     if (err instanceof PayloadTooLargeError) {
+      metrics.recordHttpError(413);
       writeJsonRpcError(res, 413, -32000, "Payload Too Large");
       return { ok: false };
     }
+    metrics.recordHttpError(400);
     writeJsonRpcError(res, 400, -32700, "Parse error: Invalid JSON");
     return { ok: false };
   }

@@ -4,15 +4,15 @@ import { coerceStrictInt } from "../../../../utils/validators.js";
 
 export const ShellRunScriptInputSchemaBase = z
   .object({
-    script: z.string().optional().describe("Script content to execute"),
-    sql: z.string().optional().describe("Alias for script"),
-    query: z.string().optional().describe("Alias for script"),
-    command: z.string().optional().describe("Alias for script"),
-    code: z.string().optional().describe("Alias for script"),
-    scriptPath: z.string().optional().describe("Path to script file to execute"),
-    path: z.string().optional().describe("Alias for scriptPath"),
-    file: z.string().optional().describe("Alias for scriptPath"),
-    filepath: z.string().optional().describe("Alias for scriptPath"),
+    script: z.string().max(500_000).optional().describe("Script content to execute"),
+    sql: z.string().max(500_000).optional().describe("Alias for script"),
+    query: z.string().max(500_000).optional().describe("Alias for script"),
+    command: z.string().max(500_000).optional().describe("Alias for script"),
+    code: z.string().max(500_000).optional().describe("Alias for script"),
+    scriptPath: z.string().max(1024).optional().describe("Path to script file to execute"),
+    path: z.string().max(1024).optional().describe("Alias for scriptPath"),
+    file: z.string().max(1024).optional().describe("Alias for scriptPath"),
+    filepath: z.string().max(1024).optional().describe("Alias for scriptPath"),
     language: z
       .enum(["js", "py", "sql", "javascript", "python"])
       .optional()

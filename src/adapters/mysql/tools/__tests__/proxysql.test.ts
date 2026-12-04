@@ -319,7 +319,8 @@ describe("Handler Execution", () => {
       const result = await tool.handler({ hostgroup_id: 1 }, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM mysql_servers WHERE hostgroup_id = 1",
+        "SELECT * FROM mysql_servers WHERE hostgroup_id = ?",
+        [1],
       );
       expect(result).toHaveProperty("data.count", 1);
     });
@@ -449,7 +450,8 @@ describe("Handler Execution", () => {
       await tool.handler({ hostgroup_id: 2 }, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM stats_mysql_connection_pool WHERE hostgroup = 2",
+        "SELECT * FROM stats_mysql_connection_pool WHERE hostgroup = ?",
+        [2],
       );
     });
 
@@ -514,7 +516,8 @@ describe("Handler Execution", () => {
         "SELECT COUNT(*) AS cnt FROM global_variables",
       );
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM global_variables LIMIT 10",
+        "SELECT * FROM global_variables LIMIT ?",
+        [10],
       );
       expect(result).toHaveProperty("data.variables", mockVars);
       expect(result).toHaveProperty("data.totalVarsAvailable", 1);
@@ -533,7 +536,8 @@ describe("Handler Execution", () => {
         "SELECT COUNT(*) AS cnt FROM global_variables WHERE variable_name LIKE 'mysql-%'",
       );
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM global_variables WHERE variable_name LIKE 'mysql-%' LIMIT 10",
+        "SELECT * FROM global_variables WHERE variable_name LIKE 'mysql-%' LIMIT ?",
+        [10],
       );
     });
 
@@ -550,7 +554,8 @@ describe("Handler Execution", () => {
         "SELECT COUNT(*) AS cnt FROM global_variables WHERE variable_name LIKE 'admin-%'",
       );
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM global_variables WHERE variable_name LIKE 'admin-%' LIMIT 10",
+        "SELECT * FROM global_variables WHERE variable_name LIKE 'admin-%' LIMIT ?",
+        [10],
       );
     });
 
@@ -564,7 +569,8 @@ describe("Handler Execution", () => {
       await tool.handler({ limit: 50 }, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM global_variables LIMIT 50",
+        "SELECT * FROM global_variables LIMIT ?",
+        [50],
       );
     });
 

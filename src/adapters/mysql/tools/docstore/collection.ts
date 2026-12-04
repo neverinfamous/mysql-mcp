@@ -1,4 +1,4 @@
-import { getString } from "../../../../utils/type-guards.js";
+import { getString, toFiniteNumber } from "../../../../utils/type-guards.js";
 import { escapeLikeLiteral } from "../../../../utils/validators.js";
 import {
   formatHandlerErrorResponse,
@@ -314,9 +314,9 @@ async function handleCollectionInfo(
     }
 
     const stats = tableStatus.rows[0];
-    const rowCount = stats && typeof stats === "object" && "Rows" in stats ? Number(stats["Rows"]) : 0;
-    const dataSize = stats && typeof stats === "object" && "Data_length" in stats ? Number(stats["Data_length"]) : 0;
-    const indexSize = stats && typeof stats === "object" && "Index_length" in stats ? Number(stats["Index_length"]) : 0;
+    const rowCount = stats && typeof stats === "object" && "Rows" in stats ? (toFiniteNumber(stats["Rows"]) ?? 0) : 0;
+    const dataSize = stats && typeof stats === "object" && "Data_length" in stats ? (toFiniteNumber(stats["Data_length"]) ?? 0) : 0;
+    const indexSize = stats && typeof stats === "object" && "Index_length" in stats ? (toFiniteNumber(stats["Index_length"]) ?? 0) : 0;
 
     const tableRef = escapeTableRef(collection, schema);
     const keysResult = await adapter.executeReadQuery(`SHOW KEYS FROM ${tableRef}`);

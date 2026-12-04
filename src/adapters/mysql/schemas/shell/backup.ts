@@ -6,7 +6,7 @@ import { coerceStrictInt } from "../../../../utils/validators.js";
 export const ShellDumpInstanceInputSchemaBase = z
   .object({
     outputDir: z
-      .string().optional()
+      .string().max(1024).optional()
       .describe("Output directory for dump (must be empty or non-existent)"),
     outputUrl: z.string().optional().describe("Alias for outputDir"),
     url: z.string().optional().describe("Alias for outputDir"),
@@ -26,15 +26,17 @@ export const ShellDumpInstanceInputSchemaBase = z
       .default(false)
       .describe("Simulate dump without writing files"),
     includeSchemas: z
-      .array(z.string())
+      .array(z.string().max(64))
+      .max(1000)
       .optional()
       .describe("Schemas to include (default: all non-system)"),
-    includeSchema: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for includeSchemas"),
+    includeSchema: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for includeSchemas"),
     excludeSchemas: z
-      .array(z.string())
+      .array(z.string().max(64))
+      .max(1000)
       .optional()
       .describe("Schemas to exclude"),
-    excludeSchema: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for excludeSchemas"),
+    excludeSchema: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for excludeSchemas"),
     consistent: booleanCoerce
       .optional()
       .default(true)
@@ -91,7 +93,7 @@ export const ShellDumpSchemasInputSchemaBase = z
     name: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for schemas"),
     database: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for schemas"),
     databases: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for schemas"),
-    outputDir: z.string().optional().describe("Output directory for dump"),
+    outputDir: z.string().max(1024).optional().describe("Output directory for dump"),
     outputUrl: z.string().optional().describe("Alias for outputDir"),
     url: z.string().optional().describe("Alias for outputDir"),
     path: z.string().optional().describe("Alias for outputDir"),
@@ -108,15 +110,17 @@ export const ShellDumpSchemasInputSchemaBase = z
       .default(false)
       .describe("Simulate dump without writing files"),
     includeTables: z
-      .array(z.string())
+      .array(z.string().max(129))
+      .max(1000)
       .optional()
       .describe("Tables to include (schema.table format)"),
-    includeTable: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for includeTables"),
+    includeTable: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for includeTables"),
     excludeTables: z
-      .array(z.string())
+      .array(z.string().max(129))
+      .max(1000)
       .optional()
       .describe("Tables to exclude (schema.table format)"),
-    excludeTable: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for excludeTables"),
+    excludeTable: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for excludeTables"),
     ddlOnly: booleanCoerce
       .optional()
       .default(false)
@@ -181,15 +185,15 @@ export const ShellDumpSchemasInputSchema = z.preprocess(
 
 export const ShellDumpTablesInputSchemaBase = z
   .object({
-    schema: z.string().optional().describe("Schema containing tables"),
-    schemaName: z.string().optional().describe("Alias for schema"),
-    database: z.string().optional().describe("Alias for schema"),
-    tables: z.union([z.string(), z.array(z.string())]).optional().describe("Table names to dump"),
+    schema: z.string().max(64).optional().describe("Schema containing tables"),
+    schemaName: z.string().max(64).optional().describe("Alias for schema"),
+    database: z.string().max(64).optional().describe("Alias for schema"),
+    tables: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Table names to dump"),
     tableNames: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for tables"),
     table: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for tables"),
     tableName: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for tables"),
     name: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for tables"),
-    outputDir: z.string().optional().describe("Output directory for dump"),
+    outputDir: z.string().max(1024).optional().describe("Output directory for dump"),
     outputUrl: z.string().optional().describe("Alias for outputDir"),
     url: z.string().optional().describe("Alias for outputDir"),
     path: z.string().optional().describe("Alias for outputDir"),

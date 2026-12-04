@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod";
-import { isRecord } from "../../../../utils/type-guards.js";
+import { isRecord, toFiniteNumber } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -254,9 +254,9 @@ async function detectZScoreOutliers(
     };
   }
 
-  const mean = Number(statsRow["mean"]);
-  const stdDev = Number(statsRow["stddev"]);
-  const totalRows = Number(statsRow["total_count"]);
+  const mean = toFiniteNumber(statsRow["mean"]) ?? 0;
+  const stdDev = toFiniteNumber(statsRow["stddev"]) ?? 0;
+  const totalRows = toFiniteNumber(statsRow["total_count"]) ?? 0;
   if (stdDev === 0) {
     return {
       success: false,
@@ -279,7 +279,7 @@ async function detectZScoreOutliers(
   `;
   const outlierResult = await adapter.executeReadQuery(outlierSql);
   const allOutliers = (outlierResult.rows ?? []).map((row) => ({
-    value: Number(isRecord(row) ? row["value"] : undefined),
+    value: toFiniteNumber(isRecord(row) ? row["value"] : undefined) ?? 0,
   }));
 
   return buildOutlierPayload(
@@ -375,7 +375,7 @@ async function detectIqrOutliers(
   `;
   const outlierResult = await adapter.executeReadQuery(outlierSql);
   const allOutliers = (outlierResult.rows ?? []).map((row) => ({
-    value: Number(isRecord(row) ? row["value"] : undefined),
+    value: toFiniteNumber(isRecord(row) ? row["value"] : undefined) ?? 0,
   }));
 
   const truncated = allOutliers.length > maxOutliers;

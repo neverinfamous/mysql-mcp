@@ -9,21 +9,10 @@ import type {
 } from "../../../../../types/index.js";
 import { assertNumericColumns } from "../numeric-column.js";
 import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 import { CorrelationOutputSchema } from "../../../schemas/stats.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { CorrelationSchemaBase, CorrelationSchema } from "./schemas.js";
-
-function toFiniteNumber(val: unknown): number | null {
-  if (typeof val === "number" && Number.isFinite(val)) return val;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (trimmed !== "") {
-      const parsed = Number(trimmed);
-      if (Number.isFinite(parsed)) return parsed;
-    }
-  }
-  return null;
-}
 
 function interpretCorrelation(correlation: number | null): string {
   if (correlation === null) return "N/A";

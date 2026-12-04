@@ -12,6 +12,7 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 const ListObjectsSchemaBase = z.object({
   schema: z
@@ -59,26 +60,8 @@ const ListObjectsSchema = z.preprocess(
     pattern: z.string().optional(),
     routine: z.unknown().optional(),
     table: z.unknown().optional(),
-    limit: z.preprocess((val) => {
-      if (typeof val === "string") {
-        const trimmed = val.trim();
-        if (/^[1-9]\d*$/.test(trimmed)) {
-          const parsed = Number(trimmed);
-          if (Number.isSafeInteger(parsed)) return parsed;
-        }
-      }
-      return val;
-    }, z.number().int().positive().max(1000).default(50)),
-    offset: z.preprocess((val) => {
-      if (typeof val === "string") {
-        const trimmed = val.trim();
-        if (/^\d+$/.test(trimmed)) {
-          const parsed = Number(trimmed);
-          if (Number.isSafeInteger(parsed)) return parsed;
-        }
-      }
-      return val;
-    }, z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0)),
+    limit: z.preprocess((val) => coerceStrictInt(val), z.number().int().positive().max(1000).default(50)),
+    offset: z.preprocess((val) => coerceStrictInt(val), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0)),
   })
 ).refine((data) => data.routine === undefined, {
   message: "🛠️ AUTONOMOUS HEALING: Do not pass 'name', 'procedure', or 'function' to list tools. To read data from a routine, use mysql_read_query. To list routines, you don't need to specify a routine name.",
@@ -100,6 +83,82 @@ const ListFunctionsOutputSchema = BaseOutputSchema.extend({
   }).optional()
 });
 
+async function handleListStoredProcedures(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsedParams = ListObjectsSchema.parse(params);
+    const targetSchema = parsedParams.schema;
+
+    if (targetSchema !== undefined && targetSchema !== "") {
+      const schemaCheck = await adapter.executeReadQuery(
+        "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+        [targetSchema],
+      );
+      if (schemaCheck.rows === undefined || schemaCheck.rows.length === 0) {
+        return formatHandlerErrorResponse(
+          new Error(`Schema '${targetSchema}' does not exist`),
+        );
+      }
+    }
+
+    let query = `
+            SELECT
+                r.ROUTINE_NAME as name,
+                r.ROUTINE_TYPE as type,
+                r.DEFINER as definer,
+                r.CREATED as created,
+                r.LAST_ALTERED as lastAltered,
+                r.SQL_DATA_ACCESS as dataAccess,
+                r.SECURITY_TYPE as securityType,
+                CASE 
+                    WHEN CHAR_LENGTH(r.ROUTINE_COMMENT) > 100 
+                    THEN CONCAT(LEFT(r.ROUTINE_COMMENT, 97), '...') 
+                    ELSE r.ROUTINE_COMMENT 
+                END as comment,
+                GROUP_CONCAT(
+                    CONCAT(p.PARAMETER_MODE, ' ', p.PARAMETER_NAME, ' ', p.DATA_TYPE)
+                    ORDER BY p.ORDINAL_POSITION
+                    SEPARATOR ', '
+                ) as parameters
+            FROM information_schema.ROUTINES r
+            LEFT JOIN information_schema.PARAMETERS p
+                ON r.ROUTINE_SCHEMA = p.SPECIFIC_SCHEMA
+                AND r.ROUTINE_NAME = p.SPECIFIC_NAME
+                AND p.ROUTINE_TYPE = r.ROUTINE_TYPE
+                AND p.PARAMETER_MODE IS NOT NULL
+            WHERE r.ROUTINE_SCHEMA = COALESCE(?, DATABASE())
+              AND r.ROUTINE_TYPE = 'PROCEDURE'
+        `;
+
+    const queryParams: unknown[] = [targetSchema ?? null];
+
+    if (parsedParams.pattern) {
+      query += " AND r.ROUTINE_NAME LIKE ?";
+      queryParams.push(parsedParams.pattern);
+    }
+
+    query += `
+            GROUP BY r.ROUTINE_NAME, r.ROUTINE_TYPE, r.DEFINER, r.CREATED,
+                     r.LAST_ALTERED, r.SQL_DATA_ACCESS, r.SECURITY_TYPE, r.ROUTINE_COMMENT
+            ORDER BY r.ROUTINE_NAME
+            LIMIT ${parsedParams.limit} OFFSET ${parsedParams.offset}
+        `;
+
+    const result = await adapter.executeReadQuery(query, queryParams);
+    return withTokenEstimate({
+      success: true,
+      data: {
+        procedures: result.rows ?? [],
+        count: result.rows?.length ?? 0,
+      },
+    });
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
+
 /**
  * List stored procedures
  */
@@ -115,79 +174,8 @@ export function createListStoredProceduresTool(
     outputSchema: ListStoredProceduresOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsedParams = ListObjectsSchema.parse(params);
-        const targetSchema = parsedParams.schema;
-
-        // P154: Schema existence check when explicitly provided
-        if (targetSchema !== undefined && targetSchema !== "") {
-          const schemaCheck = await adapter.executeReadQuery(
-            "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
-            [targetSchema],
-          );
-          if (schemaCheck.rows === undefined || schemaCheck.rows.length === 0) {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${targetSchema}' does not exist`),
-            );
-          }
-        }
-
-        let query = `
-                SELECT
-                    r.ROUTINE_NAME as name,
-                    r.ROUTINE_TYPE as type,
-                    r.DEFINER as definer,
-                    r.CREATED as created,
-                    r.LAST_ALTERED as lastAltered,
-                    r.SQL_DATA_ACCESS as dataAccess,
-                    r.SECURITY_TYPE as securityType,
-                    CASE 
-                        WHEN CHAR_LENGTH(r.ROUTINE_COMMENT) > 100 
-                        THEN CONCAT(LEFT(r.ROUTINE_COMMENT, 97), '...') 
-                        ELSE r.ROUTINE_COMMENT 
-                    END as comment,
-                    GROUP_CONCAT(
-                        CONCAT(p.PARAMETER_MODE, ' ', p.PARAMETER_NAME, ' ', p.DATA_TYPE)
-                        ORDER BY p.ORDINAL_POSITION
-                        SEPARATOR ', '
-                    ) as parameters
-                FROM information_schema.ROUTINES r
-                LEFT JOIN information_schema.PARAMETERS p
-                    ON r.ROUTINE_SCHEMA = p.SPECIFIC_SCHEMA
-                    AND r.ROUTINE_NAME = p.SPECIFIC_NAME
-                    AND p.ROUTINE_TYPE = r.ROUTINE_TYPE
-                    AND p.PARAMETER_MODE IS NOT NULL
-                WHERE r.ROUTINE_SCHEMA = COALESCE(?, DATABASE())
-                  AND r.ROUTINE_TYPE = 'PROCEDURE'
-            `;
-
-        const queryParams: unknown[] = [targetSchema ?? null];
-
-        if (parsedParams.pattern) {
-          query += " AND r.ROUTINE_NAME LIKE ?";
-          queryParams.push(parsedParams.pattern);
-        }
-
-        query += `
-                GROUP BY r.ROUTINE_NAME, r.ROUTINE_TYPE, r.DEFINER, r.CREATED,
-                         r.LAST_ALTERED, r.SQL_DATA_ACCESS, r.SECURITY_TYPE, r.ROUTINE_COMMENT
-                ORDER BY r.ROUTINE_NAME
-                LIMIT ${parsedParams.limit} OFFSET ${parsedParams.offset}
-            `;
-
-        const result = await adapter.executeReadQuery(query, queryParams);
-        return withTokenEstimate({
-          success: true,
-          data: {
-            procedures: result.rows ?? [],
-            count: result.rows?.length ?? 0,
-          },
-        });
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleListStoredProcedures(adapter, params),
   };
 }
 

@@ -60,7 +60,7 @@ function copyTemplateBody(
 }
 
 const REGEX_KEYWORD_BEFORE_PAREN_RE =
-  /(?:^|[^a-zA-Z0-9_$])(?:if|while|for|with|catch|switch)$/;
+  /(?:^|[^a-zA-Z0-9_$.])(?:if|while|for|with|catch|switch)$/;
 
 function isStatementParenEnd(trimmed: string): boolean {
   let depth = 0;

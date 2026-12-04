@@ -16,6 +16,7 @@ import {
 } from "../../../../types/index.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { logger } from "../../../../utils/logger.js";
 import { escapeIdentifier, parseQualifiedTable } from "../../../../utils/validators.js";
 import { progressFactory } from "../../../../progress/index.js";
 import {
@@ -163,7 +164,12 @@ async function executeRestoreStatements(
   const transactionId = await adapter.beginTransaction();
   const conn = adapter.getTransactionConnection(transactionId);
   if (!conn) {
-    await adapter.rollbackTransaction(transactionId).catch(() => undefined);
+    await adapter.rollbackTransaction(transactionId).catch((rollbackErr: unknown) => {
+      logger.warn("Failed to rollback transaction after connection acquisition failure", {
+        transactionId,
+        error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+      });
+    });
     throw new Error("Failed to acquire transaction connection for restore.");
   }
 
@@ -180,7 +186,12 @@ async function executeRestoreStatements(
     await adapter.commitTransaction(transactionId);
     reporter?.complete();
   } catch (restoreErr) {
-    await adapter.rollbackTransaction(transactionId).catch(() => undefined);
+    await adapter.rollbackTransaction(transactionId).catch((rollbackErr: unknown) => {
+      logger.warn("Failed to rollback transaction during audit restore cleanup", {
+        transactionId,
+        error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+      });
+    });
     throw restoreErr;
   }
 }

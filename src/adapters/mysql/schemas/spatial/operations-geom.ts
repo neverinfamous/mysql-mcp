@@ -159,9 +159,9 @@ export const PolygonSchema = z
         coords.length > 0 &&
         Array.isArray(coords[0])
       ) {
-        const firstElement = (coords as unknown[])[0];
+        const firstElement: unknown = coords[0];
         if (Array.isArray(firstElement) && firstElement.length > 0) {
-          const firstPoint = firstElement[0] as unknown;
+          const firstPoint: unknown = firstElement[0];
           if (
             typeof firstPoint === "number" ||
             typeof firstPoint === "string" ||

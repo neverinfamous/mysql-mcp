@@ -23,7 +23,7 @@ import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { READ_ONLY, WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
 import { escapeSqlStringLiteral } from "../../../../utils/validators.js";
 
-const VALID_ID_PATTERN = /^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/;
+const VALID_ID_PATTERN = /^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/;
 
 export function escapeId(id: string): string {
   return id
@@ -185,7 +185,7 @@ function buildColumnDefinition(col: {
   unique?: boolean | undefined;
   comment?: string | undefined;
 }): string {
-  if (!/^[a-zA-Z0-9_]+$/.test(col.name)) {
+  if (!/^[a-zA-Z0-9_]{1,64}$/.test(col.name)) {
     throw new MySQLMcpError(
       `Invalid column name: ${col.name}`,
       "VALIDATION_ERROR",

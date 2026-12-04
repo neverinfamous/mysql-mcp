@@ -61,6 +61,7 @@ export const ShowProcesslistSchemaBase = z
       .number()
       .int()
       .positive({ message: "limit must be a positive integer" })
+      .max(1000, { message: "limit cannot exceed 1000" })
       .optional()
       .describe(
         "Maximum number of processes to return (default: 10). Set higher to see all.",
@@ -114,6 +115,7 @@ export const ShowStatusSchemaBase = z
       .number()
       .int()
       .positive({ message: "limit must be a positive integer" })
+      .max(1000, { message: "limit cannot exceed 1000" })
       .optional()
       .describe(
         "Maximum number of variables to return (default: 10). Set higher to see all.",
@@ -174,6 +176,7 @@ export const ShowVariablesSchemaBase = z
       .number()
       .int()
       .positive({ message: "limit must be a positive integer" })
+      .max(1000, { message: "limit cannot exceed 1000" })
       .optional()
       .describe(
         "Maximum number of variables to return (default: 10). Set higher to see all.",

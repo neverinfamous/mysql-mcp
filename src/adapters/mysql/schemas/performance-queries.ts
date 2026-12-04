@@ -162,7 +162,7 @@ export const SlowQuerySchema = z.object({
   schema: z.string().optional(),
   database: z.string().optional(),
   db: z.string().optional(),
-}).refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
+}).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
   message: "Anti-Hallucination Hint: mysql_slow_queries returns overall server slow queries. It does NOT accept a specific query, sql, table, tableName, schema, or database string.",
 });
 
@@ -197,7 +197,7 @@ export const QueryStatsSchema = z.object({
   schema: z.string().optional(),
   database: z.string().optional(),
   db: z.string().optional(),
-}).refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
+}).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
   message: "Anti-Hallucination Hint: mysql_query_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, or database string. Use explain or explainAnalyze to analyze a specific query.",
 });
 

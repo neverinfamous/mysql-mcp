@@ -232,7 +232,7 @@ async function executeJsonSearch(
     return withTokenEstimate({
       success: true,
       data: {
-        rows: result.rows,
+        rows: result.rows ?? [],
         count: result.rows?.length ?? 0,
       },
     });

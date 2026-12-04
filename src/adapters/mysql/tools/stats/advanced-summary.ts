@@ -14,6 +14,7 @@ import {
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { validateWhereClause, parseQualifiedTable } from "../../../../utils/validators.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import {
   NUMERIC_TYPES,
   StatsSummarySchemaBase,
@@ -172,11 +173,11 @@ function buildColumnSummary(
   }
   return {
     column: col,
-    count: Number(row[`${col}_count`] ?? 0),
-    avg: row[`${col}_avg`] !== null ? Number(row[`${col}_avg`]) : null,
-    min: row[`${col}_min`] !== null ? Number(row[`${col}_min`]) : null,
-    max: row[`${col}_max`] !== null ? Number(row[`${col}_max`]) : null,
-    stddev: row[`${col}_stddev`] !== null ? Number(row[`${col}_stddev`]) : null,
+    count: toFiniteNumber(row[`${col}_count`]) ?? 0,
+    avg: toFiniteNumber(row[`${col}_avg`]),
+    min: toFiniteNumber(row[`${col}_min`]),
+    max: toFiniteNumber(row[`${col}_max`]),
+    stddev: toFiniteNumber(row[`${col}_stddev`]),
   };
 }
 

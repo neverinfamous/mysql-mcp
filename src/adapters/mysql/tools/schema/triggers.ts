@@ -16,6 +16,7 @@ import {
   parseQualifiedTable,
 } from "../../../../utils/validators.js";
 import { READ_ONLY, WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
+import { validateSqlSafety } from "../../../database-adapter/validation.js";
 import {
   ListTriggersSchemaBase,
   ListTriggersSchema,
@@ -150,8 +151,10 @@ export function createCreateTriggerTool(adapter: MySQLAdapter): ToolDefinition {
         if (targetSchema !== undefined && targetSchema !== "" && !name.includes(".")) {
           name = `${targetSchema}.${name}`;
         }
+        validateQualifiedIdentifier(parsedParams.table, "table");
         await assertTriggerTableExists(adapter, parsedParams.table, targetSchema);
         validateQualifiedIdentifier(name, "trigger");
+        validateSqlSafety(parsedParams.body, false);
 
         const fullTriggerName = escapeQualifiedTable(name);
         const fullTableName = escapeQualifiedTable(parsedParams.table);

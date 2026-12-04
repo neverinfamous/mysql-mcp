@@ -20,23 +20,14 @@ import {
   RestoreDumpOutputSchema,
 } from "../../schemas/index.js";
 import { READ_ONLY, IDEMPOTENT } from "../../../../utils/annotations.js";
+import { coerceStrictBoolean } from "../../../../utils/validators.js";
 
-function coerceToString(value: unknown): string {
+function coerceScalarToString(value: unknown): unknown {
   return typeof value === "number" ||
     typeof value === "boolean" ||
     typeof value === "bigint"
     ? String(value)
-    : JSON.stringify(value);
-}
-
-function coerceToBoolean(value: unknown): unknown {
-  if (typeof value === "string") {
-    return value.toLowerCase() === "true" || value === "1";
-  }
-  if (typeof value === "number") {
-    return value === 1;
-  }
-  return value;
+    : value;
 }
 
 function preprocessCreateDumpInput(input: unknown): unknown {
@@ -47,7 +38,7 @@ function preprocessCreateDumpInput(input: unknown): unknown {
       res["db"] ?? res["dbName"] ?? res["schema"] ?? res["schemaName"];
   }
   if (res["database"] !== undefined && typeof res["database"] !== "string") {
-    res["database"] = coerceToString(res["database"]);
+    res["database"] = coerceScalarToString(res["database"]);
   }
   const aliasVal = res["table"] ?? res["tableName"] ?? res["name"];
   if (res["tables"] === undefined && aliasVal !== undefined) {
@@ -68,8 +59,8 @@ function preprocessCreateDumpInput(input: unknown): unknown {
   if (res["singleTransaction"] === undefined) {
     res["singleTransaction"] = res["single_transaction"];
   }
-  res["noData"] = coerceToBoolean(res["noData"]);
-  res["singleTransaction"] = coerceToBoolean(res["singleTransaction"]);
+  res["noData"] = coerceStrictBoolean(res["noData"], true);
+  res["singleTransaction"] = coerceStrictBoolean(res["singleTransaction"], true);
   return res;
 }
 
@@ -81,7 +72,7 @@ function preprocessRestoreDumpInput(input: unknown): unknown {
       res["db"] ?? res["dbName"] ?? res["schema"] ?? res["schemaName"];
   }
   if (res["database"] !== undefined && typeof res["database"] !== "string") {
-    res["database"] = coerceToString(res["database"]);
+    res["database"] = coerceScalarToString(res["database"]);
   }
   if (res["filename"] === undefined) {
     res["filename"] =
@@ -92,7 +83,7 @@ function preprocessRestoreDumpInput(input: unknown): unknown {
       res["dump_file"];
   }
   if (res["filename"] !== undefined && typeof res["filename"] !== "string") {
-    res["filename"] = coerceToString(res["filename"]);
+    res["filename"] = coerceScalarToString(res["filename"]);
   }
   return res;
 }

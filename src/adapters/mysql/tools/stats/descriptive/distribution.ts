@@ -10,6 +10,7 @@ import type {
 import { assertNumericColumn } from "../numeric-column.js";
 import { ValidationError } from "../../../../../types/index.js";
 import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 import { DistributionOutputSchema } from "../../../schemas/stats.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { DistributionSchemaBase, DistributionSchema } from "./schemas.js";
@@ -78,9 +79,9 @@ async function handleDistribution(
       `SELECT MIN(\`${column}\`) as min_val, MAX(\`${column}\`) as max_val, COUNT(*) as total_count FROM ${escapeQualifiedTable(table)} ${whereClause}`,
     );
     const rangeRow = rangeResult.rows?.[0];
-    const minVal = Number(rangeRow?.["min_val"]) || 0;
-    const maxVal = Number(rangeRow?.["max_val"]) || 0;
-    const totalCount = Number(rangeRow?.["total_count"]) || 0;
+    const minVal = toFiniteNumber(rangeRow?.["min_val"]) ?? 0;
+    const maxVal = toFiniteNumber(rangeRow?.["max_val"]) ?? 0;
+    const totalCount = toFiniteNumber(rangeRow?.["total_count"]) ?? 0;
 
     if (totalCount === 0 || minVal === maxVal) {
       return buildEdgeDistribution(column, minVal, maxVal, totalCount);
@@ -100,12 +101,12 @@ async function handleDistribution(
     `;
     const result = await adapter.executeReadQuery(query);
     const distribution = (result.rows ?? []).map((row) => {
-      const bucketNum = Number(row["bucket"]) || 0;
+      const bucketNum = toFiniteNumber(row["bucket"]) ?? 0;
       return {
         bucket: bucketNum,
         rangeStart: minVal + bucketNum * bucketSize,
         rangeEnd: minVal + (bucketNum + 1) * bucketSize,
-        count: Number(row["count"]),
+        count: toFiniteNumber(row["count"]) ?? 0,
         bucketMin: row["bucket_min"],
         bucketMax: row["bucket_max"],
       };

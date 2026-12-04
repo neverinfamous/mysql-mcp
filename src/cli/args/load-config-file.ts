@@ -20,7 +20,7 @@ const DatabaseEntrySchema = z.object({
   connectionString: z.string().optional(),
   pool: z.record(z.string(), z.unknown()).optional(),
   options: z.record(z.string(), z.unknown()).optional(),
-}).loose();
+}).strict();
 
 const OAuthConfigSchema = z.object({
   enabled: z.boolean().optional(),
@@ -28,7 +28,7 @@ const OAuthConfigSchema = z.object({
   audience: z.string().optional(),
   jwksUri: z.string().optional(),
   clockTolerance: z.number().nonnegative().optional(),
-}).loose();
+}).strict();
 
 const AuditConfigSchema = z.object({
   enabled: z.boolean().optional(),
@@ -42,8 +42,8 @@ const AuditConfigSchema = z.object({
     maxAgeDays: z.number().positive().optional(),
     maxCount: z.number().int().positive().optional(),
     maxDataSizeBytes: z.number().int().min(0).optional(),
-  }).loose().optional(),
-}).loose().refine((val) => val.enabled !== true || (typeof val.logPath === "string" && val.logPath.length > 0), {
+  }).strict().optional(),
+}).strict().refine((val) => val.enabled !== true || (typeof val.logPath === "string" && val.logPath.length > 0), {
   message: "auditConfig.logPath must be a non-empty string when auditConfig.enabled is true",
 });
 
@@ -77,7 +77,7 @@ const ConfigFileSchema = z.object({
         ),
     )
     .optional(),
-}).loose();
+}).strict();
 
 type LoadedConfig = Partial<McpServerConfig> & {
   databases?: DatabaseConfig[];

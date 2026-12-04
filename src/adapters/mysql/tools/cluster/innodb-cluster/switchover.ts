@@ -11,6 +11,7 @@ import {
 } from "../../core/error-helpers.js";
 import { ClusterSwitchoverOutputSchema } from "../../../schemas/cluster.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { isGroupReplicationActive } from "../group-replication.js";
 
 const SwitchoverInputSchema = z
   .object({})
@@ -80,17 +81,13 @@ async function executeClusterSwitchover(
   }
 
   try {
-    const pluginResult = await adapter.executeQuery("SHOW PLUGINS");
-    const grPlugin = pluginResult.rows?.find(
-      (row) => row["Name"] === "group_replication",
-    );
-    if (grPlugin?.["Status"] !== "ACTIVE") {
+    if (!(await isGroupReplicationActive(adapter))) {
       return formatHandlerErrorResponse(
         new ExtensionNotAvailableError("Group Replication"),
       );
     }
 
-    const membersResult = await adapter.executeQuery(`
+    const membersResult = await adapter.executeReadQuery(`
             SELECT 
                 m.MEMBER_ID as memberId,
                 m.MEMBER_HOST as host,

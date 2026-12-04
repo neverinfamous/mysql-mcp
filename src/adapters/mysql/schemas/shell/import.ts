@@ -6,26 +6,27 @@ import { coerceStrictInt } from "../../../../utils/validators.js";
 export const ShellImportTableInputSchemaBase = z
   .object({
     inputPath: z
-      .string().optional()
+      .string().max(1024).optional()
       .describe("Input file path (absolute path)"),
-    inputUrl: z.string().optional().describe("Alias for inputPath"),
-    path: z.string().optional().describe("Alias for inputPath"),
-    file: z.string().optional().describe("Alias for inputPath"),
-    filepath: z.string().optional().describe("Alias for inputPath"),
-    url: z.string().optional().describe("Alias for inputPath"),
-    schema: z.string().optional().describe("Target schema (database) name"),
-    database: z.string().optional().describe("Alias for schema"),
-    table: z.string().optional().describe("Target table name"),
-    tableName: z.string().optional().describe("Alias for table"),
-    name: z.string().optional().describe("Alias for table"),
-    tbl: z.string().optional().describe("Alias for table"),
-    table_name: z.string().optional().describe("Alias for table"),
+    inputUrl: z.string().max(1024).optional().describe("Alias for inputPath"),
+    path: z.string().max(1024).optional().describe("Alias for inputPath"),
+    file: z.string().max(1024).optional().describe("Alias for inputPath"),
+    filepath: z.string().max(1024).optional().describe("Alias for inputPath"),
+    url: z.string().max(1024).optional().describe("Alias for inputPath"),
+    schema: z.string().max(64).optional().describe("Target schema (database) name"),
+    database: z.string().max(64).optional().describe("Alias for schema"),
+    table: z.string().max(129).optional().describe("Target table name"),
+    tableName: z.string().max(129).optional().describe("Alias for table"),
+    name: z.string().max(129).optional().describe("Alias for table"),
+    tbl: z.string().max(129).optional().describe("Alias for table"),
+    table_name: z.string().max(129).optional().describe("Alias for table"),
     threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
       .describe("Number of parallel threads"),
     skipRows: z.preprocess(coerceStrictInt, z.number().int().min(0).optional())
       .describe("Number of header rows to skip"),
     columns: z
-      .array(z.string())
+      .array(z.string().max(64))
+      .max(1000)
       .optional()
       .describe(
         "Column names to map input fields to, in order. Maps Nth field from file to Nth column name in this array",
@@ -87,16 +88,16 @@ export const ShellImportTableInputSchema = z.preprocess(
 
 export const ShellImportJSONInputSchemaBase = z
   .object({
-    inputPath: z.string().optional().describe("JSON file path (absolute path)"),
-    inputUrl: z.string().optional().describe("Alias for inputPath"),
-    path: z.string().optional().describe("Alias for inputPath"),
-    file: z.string().optional().describe("Alias for inputPath"),
-    filepath: z.string().optional().describe("Alias for inputPath"),
-    url: z.string().optional().describe("Alias for inputPath"),
-    schema: z.string().optional().describe("Target schema (database) name"),
-    database: z.string().optional().describe("Alias for schema"),
+    inputPath: z.string().max(1024).optional().describe("JSON file path (absolute path)"),
+    inputUrl: z.string().max(1024).optional().describe("Alias for inputPath"),
+    path: z.string().max(1024).optional().describe("Alias for inputPath"),
+    file: z.string().max(1024).optional().describe("Alias for inputPath"),
+    filepath: z.string().max(1024).optional().describe("Alias for inputPath"),
+    url: z.string().max(1024).optional().describe("Alias for inputPath"),
+    schema: z.string().max(64).optional().describe("Target schema (database) name"),
+    database: z.string().max(64).optional().describe("Alias for schema"),
     collection: z
-      .string().optional()
+      .string().max(129).optional()
       .describe("Target collection or table name"),
     collectionName: z.string().optional().describe("Alias for collection"),
     table: z.string().optional().describe("Alias for collection"),

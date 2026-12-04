@@ -3,25 +3,13 @@
  *
  * Replication status, lag monitoring, and GTID information.
  */
-import { getString, isRecord } from "../../../utils/type-guards.js";
+import { getString, isMysqlSyntaxError } from "../../../utils/type-guards.js";
 import { logger } from "../../../utils/logger.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
   RequestContext,
 } from "../../../types/index.js";
-
-function isMysqlSyntaxError(err: unknown): boolean {
-  if (!isRecord(err)) {
-    return false;
-  }
-  const msg = err["message"];
-  return (
-    err["code"] === "ER_PARSE_ERROR" ||
-    err["errno"] === 1064 ||
-    (typeof msg === "string" && msg.toLowerCase().includes("syntax"))
-  );
-}
 
 async function queryWithLegacyFallback(
   adapter: MySQLAdapter,

@@ -3,6 +3,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictBoolean, coerceStrictInt } from "../../../../utils/validators.js";
 import { z } from "zod";
 import { BaseOutputSchema } from "../../schemas/output-schemas.js";
 
@@ -27,18 +28,6 @@ const SCHEMA_ALIAS_KEYS = [
 ] as const;
 
 const VIEW_NAME_ALIAS_KEYS = ["name", "view", "viewName", "tableName"] as const;
-
-function parseStrictSafeInt(val: unknown): unknown {
-  if (typeof val === "number") return val;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (/^\d+$/.test(trimmed)) {
-      const n = Number(trimmed);
-      if (Number.isSafeInteger(n)) return n;
-    }
-  }
-  return val;
-}
 
 export const ListViewsSchemaBase = z.object({
   schema: z
@@ -72,8 +61,8 @@ export const ListViewsSchema = z
         return {
           ...obj,
           schema: firstNonEmptyString(obj, SCHEMA_ALIAS_KEYS),
-          limit: obj["limit"] !== undefined ? parseStrictSafeInt(obj["limit"]) : undefined,
-          offset: obj["offset"] !== undefined ? parseStrictSafeInt(obj["offset"]) : undefined,
+          limit: obj["limit"] !== undefined ? coerceStrictInt(obj["limit"]) : undefined,
+          offset: obj["offset"] !== undefined ? coerceStrictInt(obj["offset"]) : undefined,
           pattern: obj["pattern"] ?? obj["filter"] ?? obj["search"],
           view: obj["view"] ?? obj["name"] ?? obj["viewName"] ?? obj["tableName"],
         };
@@ -132,22 +121,18 @@ export const CreateViewSchemaBase = z.object({
   checkOption: z.string().default("NONE").describe("WITH CHECK OPTION"),
 });
 
-function parseBoolFlag(v: unknown): boolean {
-  if (typeof v === "boolean") return v;
-  return typeof v === "string" ? v.toLowerCase() === "true" : false;
-}
-
 export const CreateViewSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
       const obj = (isRecord(val) ? val : {});
+      const rawOrReplace = obj["orReplace"] !== undefined ? coerceStrictBoolean(obj["orReplace"]) : coerceStrictBoolean(obj["replace"]);
       return {
         ...obj,
         name: firstNonEmptyString(obj, VIEW_NAME_ALIAS_KEYS) ?? "",
         schema: firstNonEmptyString(obj, SCHEMA_ALIAS_KEYS),
         definition:
           firstNonEmptyString(obj, ["definition", "query", "sql"]) ?? "",
-        orReplace: parseBoolFlag(obj["orReplace"]) || parseBoolFlag(obj["replace"]),
+        orReplace: rawOrReplace ?? false,
         algorithm:
           typeof obj["algorithm"] === "string"
             ? obj["algorithm"].toUpperCase()
@@ -223,10 +208,7 @@ export const DropViewSchema = z.preprocess(
         ...obj,
         name: firstNonEmptyString(obj, VIEW_NAME_ALIAS_KEYS) ?? "",
         schema: firstNonEmptyString(obj, SCHEMA_ALIAS_KEYS),
-        ifExists:
-          typeof obj["ifExists"] === "string"
-            ? obj["ifExists"].toLowerCase() === "true"
-            : obj["ifExists"],
+        ifExists: coerceStrictBoolean(obj["ifExists"]),
       };
     }
     return val;

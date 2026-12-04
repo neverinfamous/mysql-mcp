@@ -25,4 +25,4 @@ export const ShellToolBaseSchema = z.object({
     .optional()
     .default("text")
     .describe("Output format"),
-});
+}).strict();

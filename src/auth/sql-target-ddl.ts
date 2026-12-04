@@ -115,6 +115,26 @@ function skipTableModifiers(tokens: SqlToken[], startIdx: number): number {
   return i;
 }
 
+const SUBQUERY_START_KW = new Set(["SELECT", "WITH", "VALUES", "SHOW", "TABLE"]);
+
+function scanParenTableGroup(
+  inner: SqlToken[],
+  targets: ResourceTarget[],
+  scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
+): void {
+  let k = 0;
+  while (k < inner.length && inner[k]?.kind === "lparen") k++;
+  const firstTok = inner[k];
+  if (firstTok?.kind === "word" && SUBQUERY_START_KW.has(firstTok.upper)) {
+    scanNested(inner, targets);
+    return;
+  }
+  const next = scanTableCommaList(inner, 0, targets, scanNested);
+  if (next < inner.length) {
+    scanNested(inner.slice(next), targets);
+  }
+}
+
 export function scanTableCommaList(
   tokens: SqlToken[],
   startIdx: number,
@@ -127,11 +147,13 @@ export function scanTableCommaList(
     const curTok = tokens[i];
     if (curTok?.kind === "lparen") {
       const end = skipParenGroup(tokens, i);
-      scanNested(tokens.slice(i + 1, end - 1), targets);
+      const sliceEnd = tokens[end - 1]?.kind === "rparen" ? end - 1 : end;
+      scanParenTableGroup(tokens.slice(i + 1, sliceEnd), targets, scanNested);
       i = end;
     } else if (isIdentToken(curTok) && tokens[i + 1]?.kind === "lparen") {
       const end = skipParenGroup(tokens, i + 1);
-      scanNested(tokens.slice(i + 2, end - 1), targets);
+      const sliceEnd = tokens[end - 1]?.kind === "rparen" ? end - 1 : end;
+      scanNested(tokens.slice(i + 2, sliceEnd), targets);
       i = end;
     } else {
       const parsed = parseQualifiedIdent(tokens, i);

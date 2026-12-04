@@ -78,6 +78,7 @@ export const ProxySQLUsersInputSchema = z.preprocess(
     .object({
       username: z
         .string()
+        .max(256, "username cannot exceed 256 characters")
         .optional()
         .describe(
           "Filter by username. Anti-Hallucination Hint: use 'username', not 'user'.",

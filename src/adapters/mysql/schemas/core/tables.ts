@@ -31,10 +31,17 @@ export const ListTablesSchemaBase = z.object({
   db: z.string().optional().describe("Alias for database"),
   schema: z.string().optional().describe("Alias for database"),
   limit: z
-    .union([z.number().int(), z.string().regex(/^-?\d+$/).transform(Number)])
+    .union([
+      z.number().int().positive("limit must be a positive integer").max(1000, "limit cannot exceed 1000"),
+      z
+        .string()
+        .regex(/^[1-9]\d*$/)
+        .transform(Number)
+        .refine((n) => n <= 1000, { message: "limit cannot exceed 1000" }),
+    ])
     .optional()
     .describe(
-      "Maximum number of tables to return (default: 50). Anti-Hallucination Hint: To get details for a specific table, use mysql_describe_table instead.",
+      "Maximum number of tables to return (default: 50, max: 1000). Anti-Hallucination Hint: To get details for a specific table, use mysql_describe_table instead.",
     ),
   table: z
     .unknown()
@@ -328,13 +335,19 @@ export const DropTableSchemaBase = z.object({
 });
 
 export const DropTableSchema = z
-  .preprocess(preprocessTableParams, DropTableSchemaBase)
+  .preprocess((val) => {
+    const res = preprocessTableParams(val);
+    if (typeof res === "object" && res !== null) {
+      const obj = toRecord(res);
+      if (obj["ifExists"] !== undefined) {
+        return { ...obj, ifExists: coerceStrictBoolean(obj["ifExists"]) };
+      }
+    }
+    return res;
+  }, DropTableSchemaBase.extend({ ifExists: z.boolean().optional().default(false) }))
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
-    ifExists:
-      typeof data.ifExists === "string"
-        ? data.ifExists.toLowerCase() === "true"
-        : data.ifExists,
+    ifExists: data.ifExists,
   }))
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",

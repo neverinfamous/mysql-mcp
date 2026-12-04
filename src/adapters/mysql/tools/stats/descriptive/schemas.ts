@@ -90,6 +90,7 @@ export const PercentilesSchema = z.preprocess(
     percentiles: z
       .array(z.preprocess(coerceStrictNumber, z.number().min(0).max(100)))
       .min(1, "At least one valid percentile must be specified")
+      .max(100, "Cannot specify more than 100 percentiles")
       .default([25, 50, 75, 90, 95, 99]),
     where: z.string().optional(),
   })
@@ -225,7 +226,7 @@ export const SamplingSchema = z.preprocess(
   z.object({
     table: z.string().min(1, "table is required"),
     sampleSize: z.preprocess(coerceStrictInt, z.number().int().min(0).max(1000)).default(10),
-    columns: z.array(z.string()).optional(),
+    columns: z.array(z.string()).max(100).optional(),
     seed: z.preprocess(coerceStrictInt, z.number().int()).optional(),
     where: z.string().optional(),
   })

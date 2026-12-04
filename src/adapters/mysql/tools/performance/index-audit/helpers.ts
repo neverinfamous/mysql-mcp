@@ -3,6 +3,7 @@ import { ValidationError } from "../../../../../types/modules/errors.js";
 import { logger } from "../../../../../utils/logger.js";
 import {
   escapeIdentifier,
+  escapeLikeParam,
   escapeQualifiedTable,
   parseQualifiedTable,
 } from "../../../../../utils/validators.js";
@@ -68,8 +69,9 @@ export async function getAllUserIndexes(
             type: i.type,
           })),
         );
-      } catch {
+      } catch (err) {
         // Ignore errors for individual tables (e.g. views)
+        logger.debug(`Skipping index lookup for table '${t}': ${err instanceof Error ? err.message : String(err)}`);
       }
     }),
   );
@@ -204,12 +206,7 @@ export async function detectUnindexedTables(
 
   if (targetTable) {
     query += " LIKE ?";
-    params.push(
-      targetTable
-        .replace(/\\/g, "\\\\")
-        .replace(/%/g, "\\%")
-        .replace(/_/g, "\\_"),
-    );
+    params.push(escapeLikeParam(targetTable));
   }
 
   try {

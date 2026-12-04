@@ -101,6 +101,26 @@ async function runProxyQueryOnHost(
   }
 }
 
+async function retryOnWslHost(
+  cfg: ProxySQLConfig,
+  sql: string,
+  params: unknown[] | undefined,
+  originalError: unknown,
+): Promise<Record<string, unknown>[]> {
+  const wslIp = await resolveWslHostIp();
+  if (!wslIp) {
+    throw originalError;
+  }
+  try {
+    return await runProxyQueryOnHost(wslIp, cfg, sql, params);
+  } catch (fallbackErr) {
+    if (isNetworkConnectionError(fallbackErr)) {
+      invalidateWslHostIpCache();
+    }
+    throw fallbackErr;
+  }
+}
+
 export async function proxySQLQuery(
   sql: string,
   config?: ProxySQLConfig,
@@ -118,19 +138,7 @@ export async function proxySQLQuery(
     if (!canTryWsl) {
       throw error;
     }
-
-    const wslIp = await resolveWslHostIp();
-    if (!wslIp) {
-      throw error;
-    }
-    try {
-      return await runProxyQueryOnHost(wslIp, cfg, sql, params);
-    } catch (fallbackErr) {
-      if (isNetworkConnectionError(fallbackErr)) {
-        invalidateWslHostIpCache();
-      }
-      throw fallbackErr;
-    }
+    return retryOnWslHost(cfg, sql, params, error);
   }
 }
 

@@ -236,6 +236,80 @@ export function createQueryRewriteTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
+async function handleForceIndex(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { table, query, indexName } = ForceIndexSchema.parse(params);
+    const tableInfo = await adapter.describeTable(table);
+    if (!tableInfo.columns || tableInfo.columns.length === 0) {
+      throw new ValidationError(`Table '${table}' does not exist`);
+    }
+
+    const indexes = await adapter.getTableIndexes(table);
+    if (!indexes.some((idx) => idx.name === indexName)) {
+      throw new ValidationError(
+        `Index '${indexName}' not found on table '${table}'`,
+      );
+    }
+
+    const escapeRegExp = (str: string): string =>
+      str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const tableParts = table.split(".");
+    const tableMatchExpr =
+      tableParts.length === 2 && tableParts[0] && tableParts[1]
+        ? `\`?${escapeRegExp(tableParts[0])}\`?\\.\`?${escapeRegExp(tableParts[1])}\`?`
+        : `(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapeRegExp(table)}\`?`;
+    const targetPattern = new RegExp(
+      `((?:FROM|JOIN|UPDATE|,)\\s+${tableMatchExpr}(?:\\s+(?:AS\\s+)?(?!(?:WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT)\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
+      "ig",
+    );
+    const maskRe = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\//g;
+    const segments: { start: number; end: number; code: boolean }[] = [];
+    let cursor = 0;
+    let m: RegExpExecArray | null;
+    while ((m = maskRe.exec(query)) !== null) {
+      if (m.index > cursor) segments.push({ start: cursor, end: m.index, code: true });
+      segments.push({ start: m.index, end: m.index + m[0].length, code: false });
+      cursor = m.index + m[0].length;
+    }
+    if (cursor < query.length) segments.push({ start: cursor, end: query.length, code: true });
+
+    const escapedIndexName = escapeIdentifier(indexName);
+    let matched = false;
+    const rewritten = segments
+      .map((seg) => {
+        const slice = query.slice(seg.start, seg.end);
+        if (!seg.code) return slice;
+        return slice.replace(targetPattern, (_, p1: string) => {
+          matched = true;
+          return `${p1} FORCE INDEX (\`${escapedIndexName}\`)`;
+        });
+      })
+      .join("");
+    if (!matched) {
+      throw new ValidationError(
+        `Table '${table}' not found in query FROM/JOIN/UPDATE clause`,
+        undefined,
+        {
+          suggestion: `Ensure the table '${table}' is referenced in the query's FROM, JOIN, or UPDATE clause.`,
+        },
+      );
+    }
+    return withTokenEstimate({
+      success: true,
+      data: {
+        originalQuery: query,
+        rewrittenQuery: rewritten,
+        hint: `FORCE INDEX (\`${escapedIndexName}\`)`,
+      },
+    });
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
+
 /**
  * Rewrite a SQL query to add a FORCE INDEX hint on the specified table.
  */
@@ -249,75 +323,7 @@ export function createForceIndexTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: ForceIndexOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, query, indexName } = ForceIndexSchema.parse(params);
-        const tableInfo = await adapter.describeTable(table);
-        if (!tableInfo.columns || tableInfo.columns.length === 0) {
-          throw new ValidationError(`Table '${table}' does not exist`);
-        }
-
-        const indexes = await adapter.getTableIndexes(table);
-        if (!indexes.some((idx) => idx.name === indexName)) {
-          throw new ValidationError(
-            `Index '${indexName}' not found on table '${table}'`,
-          );
-        }
-
-        const escapeRegExp = (str: string): string =>
-          str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const tableParts = table.split(".");
-        const tableMatchExpr =
-          tableParts.length === 2 && tableParts[0] && tableParts[1]
-            ? `\`?${escapeRegExp(tableParts[0])}\`?\\.\`?${escapeRegExp(tableParts[1])}\`?`
-            : `(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapeRegExp(table)}\`?`;
-        const targetPattern = new RegExp(
-          `((?:FROM|JOIN|UPDATE|,)\\s+${tableMatchExpr}(?:\\s+(?:AS\\s+)?(?!(?:WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT)\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
-          "ig",
-        );
-        const maskRe = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\//g;
-        const segments: { start: number; end: number; code: boolean }[] = [];
-        let cursor = 0;
-        let m: RegExpExecArray | null;
-        while ((m = maskRe.exec(query)) !== null) {
-          if (m.index > cursor) segments.push({ start: cursor, end: m.index, code: true });
-          segments.push({ start: m.index, end: m.index + m[0].length, code: false });
-          cursor = m.index + m[0].length;
-        }
-        if (cursor < query.length) segments.push({ start: cursor, end: query.length, code: true });
-
-        const escapedIndexName = escapeIdentifier(indexName);
-        let matched = false;
-        const rewritten = segments
-          .map((seg) => {
-            const slice = query.slice(seg.start, seg.end);
-            if (!seg.code) return slice;
-            return slice.replace(targetPattern, (_, p1: string) => {
-              matched = true;
-              return `${p1} FORCE INDEX (\`${escapedIndexName}\`)`;
-            });
-          })
-          .join("");
-        if (!matched) {
-          throw new ValidationError(
-            `Table '${table}' not found in query FROM/JOIN/UPDATE clause`,
-            undefined,
-            {
-              suggestion: `Ensure the table '${table}' is referenced in the query's FROM, JOIN, or UPDATE clause.`,
-            },
-          );
-        }
-        return withTokenEstimate({
-          success: true,
-          data: {
-            originalQuery: query,
-            rewrittenQuery: rewritten,
-            hint: `FORCE INDEX (\`${escapedIndexName}\`)`,
-          },
-        });
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleForceIndex(adapter, params),
   };
 }

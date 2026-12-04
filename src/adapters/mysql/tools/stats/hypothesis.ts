@@ -124,7 +124,7 @@ function validateHypothesisIdentifiers(
   if (database !== undefined) {
     validateIdentifier(database, "database");
   }
-  if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
+  if (!/^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/.test(table)) {
     return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name" });
   }
   if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {

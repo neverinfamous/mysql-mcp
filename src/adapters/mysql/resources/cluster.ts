@@ -2,6 +2,7 @@
  * MySQL Resource - Cluster
  */
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
+import { logger } from "../../../utils/logger.js";
 import type {
   ResourceDefinition,
   RequestContext,
@@ -67,7 +68,10 @@ export function createClusterResource(
             ? `${String(primaryRow["host"])}:${String(primaryRow["port"])}`
             : null,
         };
-      } catch {
+      } catch (err) {
+        logger.warn("Cluster resource query failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
         return {
           groupReplicationEnabled: false,
           message: "Unable to retrieve cluster information",

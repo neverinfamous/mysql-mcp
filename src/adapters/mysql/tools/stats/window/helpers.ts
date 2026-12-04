@@ -63,6 +63,27 @@ export function resolveWindowTable(
   return { ok: true, fullTableName };
 }
 
+export function validateWindowColumn(
+  column: string,
+): ReturnType<typeof withTokenEstimate> | null {
+  const cleanColumn = parseQualifiedTable(column);
+  const columnToValidate = cleanColumn.schema
+    ? `${cleanColumn.schema}.${cleanColumn.table}`
+    : cleanColumn.table;
+  try {
+    validateQualifiedIdentifier(columnToValidate, "column");
+    return null;
+  } catch (e: unknown) {
+    return withTokenEstimate({
+      success: false,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      recoverable: false,
+      error: e instanceof Error ? e.message : "Invalid column name",
+    });
+  }
+}
+
 export function validateWindowClauses(
   where: string | undefined,
   orderBy: string,

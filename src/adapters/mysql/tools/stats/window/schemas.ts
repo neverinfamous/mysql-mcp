@@ -71,6 +71,7 @@ const selectColumnsField = z
       message: "Invalid characters in selectColumns",
     }),
   )
+  .max(100)
   .optional();
 
 const whereField = z
@@ -196,7 +197,7 @@ export const StatsMovingAvgSchema = z.preprocess(
     table: z.string().min(1, "Table is required"),
     column: z.string().min(1, "Column is required"),
     orderBy: orderByField,
-    windowSize: z.preprocess(coerceStrictInt, z.number().int("windowSize must be an integer").min(1)).default(3),
+    windowSize: z.preprocess(coerceStrictInt, z.number().int("windowSize must be an integer").min(1).max(10000)).default(3),
     partitionBy: partitionByField,
     selectColumns: selectColumnsField,
     asColumn: makeAsColumnField("moving_avg"),
@@ -218,7 +219,7 @@ export const StatsNtileSchema = z.preprocess(
     database: z.string().optional(),
     table: z.string().min(1, "Table is required"),
     orderBy: orderByField,
-    buckets: z.preprocess(coerceStrictInt, z.number().int("buckets must be an integer").min(1)).default(4),
+    buckets: z.preprocess(coerceStrictInt, z.number().int("buckets must be an integer").min(1).max(10000)).default(4),
     partitionBy: partitionByField,
     selectColumns: selectColumnsField,
     where: whereField,

@@ -24,7 +24,11 @@ export class TransactionManager {
       this.adapter.origIsolationLevels.delete(transactionId);
     }
     try {
-      connection.release();
+      if (typeof this.adapter.pool?.releaseConnection === "function") {
+        this.adapter.pool.releaseConnection(connection);
+      } else {
+        connection.release();
+      }
     } catch {
       // Ignore release errors
     }

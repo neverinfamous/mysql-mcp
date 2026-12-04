@@ -67,7 +67,7 @@ async function executeClusterRouterStatus(
 
   try {
     if (summary) {
-      const result = await adapter.executeQuery(`
+      const result = await adapter.executeReadQuery(`
                   SELECT 
                       router_id as routerId,
                       router_name as routerName,
@@ -94,7 +94,7 @@ async function executeClusterRouterStatus(
     }
 
     // Full mode: include attributes but strip bulky Configuration blob
-    const result = await adapter.executeQuery(`
+    const result = await adapter.executeReadQuery(`
                 SELECT 
                     router_id as routerId,
                     router_name as routerName,

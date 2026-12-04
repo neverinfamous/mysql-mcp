@@ -140,6 +140,75 @@ export function createSecuritySSLStatusTool(
   };
 }
 
+async function handleEncryptionStatus(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    z.object({}).strict().parse(params);
+
+    const keyringResult = await adapter.executeReadQuery(`
+            /* admin */ SELECT PLUGIN_NAME, PLUGIN_STATUS
+            FROM information_schema.PLUGINS
+            WHERE PLUGIN_NAME LIKE 'keyring%' AND PLUGIN_STATUS = 'ACTIVE'
+        `);
+
+    let encryptedTablespaces: Record<string, unknown>[] = [];
+    let encryptedTablespaceCount = 0;
+    try {
+      const tablespaceResult = await adapter.executeReadQuery(`
+              /* admin */ SELECT
+                  NAME,
+                  ENCRYPTION
+              FROM information_schema.INNODB_TABLESPACES
+              WHERE ENCRYPTION = 'Y'
+              LIMIT 100
+          `);
+      encryptedTablespaces = tablespaceResult.rows ?? [];
+
+      const countResult = await adapter.executeReadQuery(`
+              /* admin */ SELECT COUNT(*) as cnt
+              FROM information_schema.INNODB_TABLESPACES
+              WHERE ENCRYPTION = 'Y'
+          `);
+      encryptedTablespaceCount = Number(countResult.rows?.[0]?.["cnt"] ?? encryptedTablespaces.length);
+    } catch (tablespaceErr: unknown) {
+      logger.warn("Encrypted tablespace lookup failed; omitting tablespace encryption details", {
+        error: tablespaceErr instanceof Error ? tablespaceErr.message : String(tablespaceErr),
+      });
+    }
+
+    const varsResult = await adapter.executeReadQuery(
+      "SHOW VARIABLES LIKE '%encrypt%'",
+    );
+
+    const variables: Record<string, unknown> = Object.fromEntries(
+      (varsResult.rows ?? []).map((r) => {
+        const record = r;
+        const varName =
+          typeof record["Variable_name"] === "string"
+            ? record["Variable_name"]
+            : "";
+        return [varName, record["Value"]];
+      }),
+    );
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        keyringPlugins: keyringResult.rows ?? [],
+        keyringInstalled: (keyringResult.rows?.length ?? 0) > 0,
+        encryptedTablespaces,
+        encryptedTablespaceCount,
+        encryptionSettings: variables,
+        tdeAvailable: (keyringResult.rows?.length ?? 0) > 0,
+      },
+    });
+  } catch (err) {
+    return formatHandlerErrorResponse(err, { module: "security", tool: "mysql_security_encryption_status" });
+  }
+}
+
 /**
  * Check encryption status
  */
@@ -155,78 +224,78 @@ export function createSecurityEncryptionStatusTool(
     outputSchema: SecurityEncryptionStatusOutputSchema,
     requiredScopes: ["admin"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        z.object({}).strict().parse(params);
-
-        // Check for keyring plugins
-        const keyringResult = await adapter.executeReadQuery(`
-                /* admin */ SELECT PLUGIN_NAME, PLUGIN_STATUS
-                FROM information_schema.PLUGINS
-                WHERE PLUGIN_NAME LIKE 'keyring%' AND PLUGIN_STATUS = 'ACTIVE'
-            `);
-
-        // Check encrypted tablespaces
-        // Handle potentially missing ENCRYPTION column or table in some MySQL/MariaDB versions
-        // and limit payload size
-        let encryptedTablespaces: Record<string, unknown>[] = [];
-        let encryptedTablespaceCount = 0;
-        try {
-          const tablespaceResult = await adapter.executeReadQuery(`
-                  /* admin */ SELECT
-                      NAME,
-                      ENCRYPTION
-                  FROM information_schema.INNODB_TABLESPACES
-                  WHERE ENCRYPTION = 'Y'
-                  LIMIT 100
-              `);
-          encryptedTablespaces = tablespaceResult.rows ?? [];
-
-          const countResult = await adapter.executeReadQuery(`
-                  /* admin */ SELECT COUNT(*) as cnt
-                  FROM information_schema.INNODB_TABLESPACES
-                  WHERE ENCRYPTION = 'Y'
-              `);
-          encryptedTablespaceCount = Number(countResult.rows?.[0]?.["cnt"] ?? encryptedTablespaces.length);
-        } catch (tablespaceErr: unknown) {
-          logger.warn("Encrypted tablespace lookup failed; omitting tablespace encryption details", {
-            error: tablespaceErr instanceof Error ? tablespaceErr.message : String(tablespaceErr),
-          });
-        }
-
-        // Check encryption variables
-        const varsResult = await adapter.executeReadQuery(
-          "SHOW VARIABLES LIKE '%encrypt%'",
-        );
-
-        const variables: Record<string, unknown> = Object.fromEntries(
-          (varsResult.rows ?? []).map((r) => {
-            const record = r;
-            const varName =
-              typeof record["Variable_name"] === "string"
-                ? record["Variable_name"]
-                : "";
-            return [varName, record["Value"]];
-          }),
-        );
-
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            keyringPlugins: keyringResult.rows ?? [],
-            keyringInstalled: (keyringResult.rows?.length ?? 0) > 0,
-            encryptedTablespaces,
-            encryptedTablespaceCount,
-            encryptionSettings: variables,
-            tdeAvailable: (keyringResult.rows?.length ?? 0) > 0,
-          },
-        });
-      } catch (err) {
-        return formatHandlerErrorResponse(err, { module: "security", tool: "mysql_security_encryption_status" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleEncryptionStatus(adapter, params),
   };
+}
+
+async function handlePasswordValidate(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { password } = PasswordValidateSchema.parse(params);
+
+    const policyResult = await adapter.executeReadQuery(
+      "SHOW VARIABLES LIKE 'validate_password%'",
+    );
+
+    const policy: Record<string, unknown> = Object.fromEntries(
+      (policyResult.rows ?? []).map((r) => {
+        const record = r;
+        const varName =
+          typeof record["Variable_name"] === "string"
+            ? record["Variable_name"]
+            : "";
+        return [varName, record["Value"]];
+      }),
+    );
+
+    if (Object.keys(policy).length === 0) {
+      return formatHandlerErrorResponse(
+        new ExtensionNotAvailableError("validate_password"),
+        { module: "security", tool: "mysql_security_password_validate" }
+      );
+    }
+
+    const result = await adapter.executeReadQuery(
+      "/* admin */ SELECT VALIDATE_PASSWORD_STRENGTH(?) AS strength",
+      [password],
+    );
+
+    const row = result.rows?.[0];
+    const strength = typeof row?.["strength"] === "number" ? row["strength"] : 0;
+
+    let interpretation: string;
+    if (strength >= 100) interpretation = "Very Strong";
+    else if (strength >= 75) interpretation = "Strong";
+    else if (strength >= 50) interpretation = "Medium";
+    else if (strength >= 25) interpretation = "Weak";
+    else interpretation = "Very Weak";
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        strength,
+        interpretation,
+        meetsPolicy: strength === 100, // MySQL returns 100 when policy is fully met
+        policy,
+      },
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const lower = message.toLowerCase();
+    if (
+      lower.includes("validate_password_strength") ||
+      lower.includes("function")
+    ) {
+      return formatHandlerErrorResponse(
+        new ExtensionNotAvailableError("validate_password"),
+        { module: "security", tool: "mysql_security_password_validate" }
+      );
+    }
+    return formatHandlerErrorResponse(error, { module: "security", tool: "mysql_security_password_validate" });
+  }
 }
 
 /**
@@ -245,75 +314,7 @@ export function createSecurityPasswordValidateTool(
     outputSchema: SecurityPasswordValidateOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-
-        const { password } = PasswordValidateSchema.parse(params);
-
-        // First check if validate_password component is installed
-        // by checking for its variables
-        const policyResult = await adapter.executeReadQuery(
-          "SHOW VARIABLES LIKE 'validate_password%'",
-        );
-
-        const policy: Record<string, unknown> = Object.fromEntries(
-          (policyResult.rows ?? []).map((r) => {
-            const record = r;
-            const varName =
-              typeof record["Variable_name"] === "string"
-                ? record["Variable_name"]
-                : "";
-            return [varName, record["Value"]];
-          }),
-        );
-
-        if (Object.keys(policy).length === 0) {
-          return formatHandlerErrorResponse(
-            new ExtensionNotAvailableError("validate_password"),
-            { module: "security", tool: "mysql_security_password_validate" }
-          );
-        }
-
-        // Use validate_password function
-        const result = await adapter.executeReadQuery(
-          "/* admin */ SELECT VALIDATE_PASSWORD_STRENGTH(?) AS strength",
-          [password],
-        );
-
-        const row = result.rows?.[0];
-        const strength = typeof row?.["strength"] === "number" ? row["strength"] : 0;
-
-        let interpretation: string;
-        if (strength >= 100) interpretation = "Very Strong";
-        else if (strength >= 75) interpretation = "Strong";
-        else if (strength >= 50) interpretation = "Medium";
-        else if (strength >= 25) interpretation = "Weak";
-        else interpretation = "Very Weak";
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            strength,
-            interpretation,
-            meetsPolicy: strength === 100, // MySQL returns 100 when policy is fully met
-            policy,
-          },
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        // Check for known component-not-installed errors
-        const lower = message.toLowerCase();
-        if (
-          lower.includes("validate_password_strength") ||
-          lower.includes("function")
-        ) {
-          return formatHandlerErrorResponse(
-            new ExtensionNotAvailableError("validate_password"),
-            { module: "security", tool: "mysql_security_password_validate" }
-          );
-        }
-        return formatHandlerErrorResponse(error, { module: "security", tool: "mysql_security_password_validate" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handlePasswordValidate(adapter, params),
   };
 }

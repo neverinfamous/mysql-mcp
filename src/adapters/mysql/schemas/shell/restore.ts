@@ -6,6 +6,7 @@ export const ShellLoadDumpInputSchemaBase = z
   .object({
     inputDir: z
       .string()
+      .max(1024)
       .optional()
       .describe("Directory containing MySQL Shell dump"),
     inputUrl: z.string().optional().describe("Alias for inputDir"),
@@ -27,22 +28,25 @@ export const ShellLoadDumpInputSchemaBase = z
       .default(false)
       .describe("Simulate load without executing"),
     includeSchemas: z
-      .array(z.string())
+      .array(z.string().max(64))
+      .max(1000)
       .optional()
       .describe("Schemas to include"),
-    includeSchema: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for includeSchemas"),
+    includeSchema: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for includeSchemas"),
     excludeSchemas: z
-      .array(z.string())
+      .array(z.string().max(64))
+      .max(1000)
       .optional()
       .describe("Schemas to exclude"),
-    excludeSchema: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for excludeSchemas"),
+    excludeSchema: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for excludeSchemas"),
     includeTables: z
-      .array(z.string())
+      .array(z.string().max(129))
+      .max(1000)
       .optional()
       .describe("Tables to include (schema.table format)"),
-    includeTable: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for includeTables"),
-    excludeTables: z.array(z.string()).optional().describe("Tables to exclude"),
-    excludeTable: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for excludeTables"),
+    includeTable: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for includeTables"),
+    excludeTables: z.array(z.string().max(129)).max(1000).optional().describe("Tables to exclude"),
+    excludeTable: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for excludeTables"),
     ignoreExistingObjects: booleanCoerce
       .optional()
       .default(false)

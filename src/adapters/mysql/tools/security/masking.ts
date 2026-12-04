@@ -82,10 +82,10 @@ const MaskDataSchema = z.preprocess(
     };
   },
   z.object({
-    value: z.union([z.string(), z.number()]).transform(String),
+    value: z.union([z.string().max(100_000), z.number()]).transform(String),
     type: z.enum(["email", "phone", "ssn", "credit_card", "partial"]),
-    keepFirst: z.preprocess(coerceStrictInt, z.number().int().min(0)).default(0),
-    keepLast: z.preprocess(coerceStrictInt, z.number().int().min(0)).default(0),
+    keepFirst: z.preprocess(coerceStrictInt, z.number().int().min(0).max(1000)).default(0),
+    keepLast: z.preprocess(coerceStrictInt, z.number().int().min(0).max(1000)).default(0),
     maskChar: z
       .string()
       .length(1, "maskChar must be a single character")

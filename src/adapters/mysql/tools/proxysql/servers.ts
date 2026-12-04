@@ -32,11 +32,13 @@ export function createProxySQLServersTool(): ToolDefinition {
       try {
         const { hostgroup_id } = ProxySQLHostgroupInputSchema.parse(params);
         let sql = "SELECT * FROM mysql_servers";
+        const queryParams: unknown[] = [];
         if (hostgroup_id !== undefined) {
           const safeId = Math.max(0, Math.floor(hostgroup_id));
-          sql += ` WHERE hostgroup_id = ${safeId}`;
+          sql += " WHERE hostgroup_id = ?";
+          queryParams.push(safeId);
         }
-        const rows = await proxySQLQuery(sql);
+        const rows = await proxySQLQuery(sql, undefined, queryParams);
         return withTokenEstimate({
           success: true,
           data: {
@@ -72,11 +74,13 @@ export function createProxySQLConnectionPoolTool(): ToolDefinition {
       try {
         const { hostgroup_id } = ProxySQLHostgroupInputSchema.parse(params);
         let sql = "SELECT * FROM stats_mysql_connection_pool";
+        const queryParams: unknown[] = [];
         if (hostgroup_id !== undefined) {
           const safeId = Math.max(0, Math.floor(hostgroup_id));
-          sql += ` WHERE hostgroup = ${safeId}`;
+          sql += " WHERE hostgroup = ?";
+          queryParams.push(safeId);
         }
-        const rows = await proxySQLQuery(sql);
+        const rows = await proxySQLQuery(sql, undefined, queryParams);
         return withTokenEstimate({
           success: true,
           data: {

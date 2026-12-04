@@ -6,6 +6,7 @@ export const LimitSchemaBase = z.object({
     .number()
     .int("Expected positive integer")
     .positive("Expected positive integer")
+    .max(1000, "limit cannot exceed 1000")
     .optional()
     .default(100),
 }).strict();

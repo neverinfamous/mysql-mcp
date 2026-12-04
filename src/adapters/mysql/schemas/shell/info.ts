@@ -8,7 +8,7 @@ export const ShellStatusSchemaBase = ShellToolBaseSchema.extend({
     .optional()
     .default(false)
     .describe("Return extended status information including global variables"),
-});
+}).strict();
 
 export const ShellStatusSchema = z.preprocess(
   (val: unknown) => {
@@ -25,7 +25,7 @@ export const ShellInfoSchemaBase = ShellToolBaseSchema.extend({
     .optional()
     .default(false)
     .describe("Return detailed environment information"),
-});
+}).strict();
 
 export const ShellInfoSchema = z.preprocess(
   (val: unknown) => {

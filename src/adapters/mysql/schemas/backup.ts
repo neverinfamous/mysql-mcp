@@ -65,7 +65,7 @@ export const ExportTableSchema = z
       query: z.string().optional(),
       condition: z.string().optional(),
       limit: z.preprocess(coerceStrictInt, z.number().int().positive("limit must be a positive integer").max(10000, "limit cannot exceed 10000")).default(5),
-      batch: z.preprocess(coerceStrictInt, z.number().int().positive("batch must be a positive integer")).default(50),
+      batch: z.preprocess(coerceStrictInt, z.number().int().positive("batch must be a positive integer").max(1000, "batch cannot exceed 1000")).default(50),
     }),
   )
   .refine(
@@ -94,11 +94,12 @@ export const ImportDataSchemaBase = z.object({
   path: z.string().optional().describe("FORBIDDEN: Do not pass a path. Tool accepts raw data arrays."),
   data: z
     .array(z.record(z.string(), z.unknown()))
+    .max(10000, "Cannot import more than 10000 rows per call")
     .optional()
     .describe("Array of row objects to insert. (Do NOT pass a filepath string. To import a .sql file, use shell.importTable)"),
-  rows: z.array(z.record(z.string(), z.unknown())).optional().describe("Alias for data"),
-  values: z.array(z.record(z.string(), z.unknown())).optional().describe("Alias for data"),
-  items: z.array(z.record(z.string(), z.unknown())).optional().describe("Alias for data"),
+  rows: z.array(z.record(z.string(), z.unknown())).max(10000).optional().describe("Alias for data"),
+  values: z.array(z.record(z.string(), z.unknown())).max(10000).optional().describe("Alias for data"),
+  items: z.array(z.record(z.string(), z.unknown())).max(10000).optional().describe("Alias for data"),
 });
 
 export const ImportDataSchema = z
@@ -126,10 +127,10 @@ export const ImportDataSchema = z
       filepath: z.unknown().optional(),
       file: z.unknown().optional(),
       path: z.unknown().optional(),
-      data: z.array(z.record(z.string(), z.unknown())).optional(),
-      rows: z.array(z.record(z.string(), z.unknown())).optional(),
-      values: z.array(z.record(z.string(), z.unknown())).optional(),
-      items: z.array(z.record(z.string(), z.unknown())).optional(),
+      data: z.array(z.record(z.string(), z.unknown())).max(10000).optional(),
+      rows: z.array(z.record(z.string(), z.unknown())).max(10000).optional(),
+      values: z.array(z.record(z.string(), z.unknown())).max(10000).optional(),
+      items: z.array(z.record(z.string(), z.unknown())).max(10000).optional(),
     }),
   )
   .refine(

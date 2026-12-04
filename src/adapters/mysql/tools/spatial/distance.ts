@@ -5,6 +5,7 @@
  */
 
 import { withTokenEstimate } from "../core/error-helpers.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -167,9 +168,10 @@ export function createSpatialDistanceTool(
           const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
           const query = `(SELECT ROUND(ST_Distance(ST_GeomFromText(?, ${String(srid)}${axisOrder}), ST_GeomFromText(?, ${String(srid)}${axisOrder})), 5) as distance)`;
           const result = await adapter.executeReadQuery(query, [geometry1, geometry2]);
+          const dist = toFiniteNumber(result.rows?.[0]?.["distance"]);
           return withTokenEstimate({
             success: true,
-            data: { distance: Number(result.rows?.[0]?.["distance"]) },
+            data: { ...(dist !== null ? { distance: dist } : {}) },
           });
         }
 
@@ -219,10 +221,11 @@ export function createSpatialDistanceSphereTool(
           const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
           const query = `(SELECT ROUND(ST_Distance_Sphere(ST_GeomFromText(?, ${String(srid)}${axisOrder}), ST_GeomFromText(?, ${String(srid)}${axisOrder})), 5) as distance_meters)`;
           const result = await adapter.executeReadQuery(query, [geometry1, geometry2]);
+          const dist = toFiniteNumber(result.rows?.[0]?.["distance_meters"]);
           return withTokenEstimate({
             success: true,
             data: {
-              distance: Number(result.rows?.[0]?.["distance_meters"]),
+              ...(dist !== null ? { distance: dist } : {}),
               unit: "meters",
             },
           });

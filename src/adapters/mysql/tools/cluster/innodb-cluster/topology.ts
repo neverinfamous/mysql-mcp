@@ -26,7 +26,7 @@ async function fetchMetadataOffline(
   grMemberIds: Set<string>,
 ): Promise<{ hasMetadata: boolean; metadataOffline: Record<string, unknown>[] }> {
   try {
-    const metaResult = await adapter.executeQuery(`
+    const metaResult = await adapter.executeReadQuery(`
             SELECT 
                 mysql_server_uuid as id,
                 SUBSTRING_INDEX(address, ':', 1) as host,
@@ -89,7 +89,7 @@ function renderTopologyAscii(topology: ClusterTopology): string {
 
 async function executeClusterTopology(adapter: MySQLAdapter): Promise<unknown> {
   try {
-    const membersResult = await adapter.executeQuery(`
+    const membersResult = await adapter.executeReadQuery(`
             SELECT 
                 MEMBER_ID as id,
                 MEMBER_HOST as host,

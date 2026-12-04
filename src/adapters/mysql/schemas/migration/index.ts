@@ -88,8 +88,8 @@ const MigrationRecordParseSchema = z.object({
     .string()
     .optional()
     .describe("Human-readable description of the migration"),
-  migrationSql: z.string().trim().min(1, "Migration SQL cannot be empty").describe("The DDL/SQL statements applied"),
-  rollbackSql: z.string().optional().describe("SQL to reverse this migration"),
+  migrationSql: z.string().trim().min(1, "Migration SQL cannot be empty").max(100_000, "Migration SQL cannot exceed 100000 characters").describe("The DDL/SQL statements applied"),
+  rollbackSql: z.string().max(100_000, "Rollback SQL cannot exceed 100000 characters").optional().describe("SQL to reverse this migration"),
   sourceSystem: z
     .string()
     .max(50, "Origin system cannot exceed 50 characters")
@@ -222,7 +222,7 @@ export const MigrationRollbackSchema = z.preprocess((input: unknown) => {
     .optional(),
   version: z.string().optional(),
   dryRun: z.boolean().optional(),
-  database: z.string().regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
+  database: z.string().max(64).regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
 }));
 
 /**
@@ -296,12 +296,12 @@ export const MigrationHistorySchema = z.preprocess((input: unknown) => {
     status: z.enum(["applied", "recorded", "rolled_back", "failed"]).optional(),
     sourceSystem: z.string().optional(),
     limit: z
-      .preprocess(coerceStrictInt, z.number().int().min(1).optional())
+      .preprocess(coerceStrictInt, z.number().int().min(1).max(1000).optional())
       .optional(),
     offset: z
-      .preprocess(coerceStrictInt, z.number().int().min(0).optional())
+      .preprocess(coerceStrictInt, z.number().int().min(0).max(1_000_000).optional())
       .optional(),
-    database: z.string().regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
+    database: z.string().max(64).regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
   })
   .default({}));
 
@@ -332,7 +332,7 @@ export const MigrationStatusSchema = z.preprocess((input: unknown) => {
   }
   return input;
 }, z.object({
-  database: z.string().regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional()
+  database: z.string().max(64).regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional()
 }).default({}));
 
 // Output Schemas

@@ -120,6 +120,7 @@ export const ProxySQLHostgroupInputSchema = z.preprocess(
         .number()
         .int()
         .nonnegative()
+        .max(2147483647, "hostgroup_id exceeds 32-bit integer limit")
         .optional()
         .describe(
           "Filter by hostgroup ID. Anti-Hallucination Hint: use 'hostgroup_id', not 'hostgroup'.",
@@ -218,6 +219,7 @@ export const ProxySQLVariableFilterSchema = z.preprocess(
         .describe("Variable prefix filter: mysql, admin, or all (default: all)"),
       like: z
         .string()
+        .max(256, "like pattern cannot exceed 256 characters")
         .regex(
           /^[a-zA-Z0-9_%\-. *]+$/,
           "Invalid like pattern — only alphanumeric, underscore, dash, dot, percent (%), and space characters are allowed",

@@ -4,6 +4,7 @@ import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-helpers.js";
 import { READ_ONLY, WRITE, ADMIN } from "../../../../utils/annotations.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import { MySQLMcpError } from "../../../../types/modules/errors.js";
 import {
   VectorInfoSchemaBase,
@@ -235,7 +236,7 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
 }
 
 function toNumericValue(val: unknown): number {
-  return Number(typeof val === "number" || typeof val === "string" ? val : 0);
+  return toFiniteNumber(val) ?? 0;
 }
 
 async function handleVectorStats(

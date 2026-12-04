@@ -66,6 +66,8 @@ function formatForMySQL(val: unknown): string {
   return "NULL";
 }
 
+const CSV_FORMULA_PREFIX_RE = /^(?:[=+@\t\r]|-(?!\d+(?:\.\d+)?$))/;
+
 /**
  * Format a value for CSV export.
  */
@@ -88,9 +90,10 @@ function formatForCSV(val: unknown): string {
     return `"${JSON.stringify(val).replace(/"/g, '""')}"`;
   }
 
-  // Handle strings - escape double quotes
+  // Handle strings - escape double quotes and neutralize formula triggers
   if (typeof val === "string") {
-    return `"${val.replace(/"/g, '""')}"`;
+    const safeVal = CSV_FORMULA_PREFIX_RE.test(val) ? `'${val}` : val;
+    return `"${safeVal.replace(/"/g, '""')}"`;
   }
 
   // Numbers and booleans

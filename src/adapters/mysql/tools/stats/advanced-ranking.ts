@@ -18,6 +18,7 @@ import {
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { validateWhereClause, parseQualifiedTable } from "../../../../utils/validators.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import {
   LONG_CONTENT_TYPES,
   StatsTopNSchemaBase,
@@ -41,7 +42,7 @@ function resolveRankingTable(
   database: string | undefined,
   column: string,
 ): RankingTableResult {
-  if (database && !/^[a-zA-Z0-9_]+$/.test(database)) {
+  if (database && !/^[a-zA-Z0-9_]{1,64}$/.test(database)) {
     return {
       ok: false,
       errorResponse: withTokenEstimate({
@@ -323,8 +324,8 @@ export function createStatsFrequencyTool(
         const result = await adapter.executeReadQuery(sql);
         const distribution = (result.rows ?? []).map((row) => ({
           value: row["value"],
-          frequency: Number(row["frequency"]),
-          percentage: Number(row["percentage"]),
+          frequency: toFiniteNumber(row["frequency"]) ?? 0,
+          percentage: toFiniteNumber(row["percentage"]) ?? 0,
         }));
 
         // Get total distinct count
@@ -334,7 +335,7 @@ export function createStatsFrequencyTool(
           ${whereClause}
         `;
         const countResult = await adapter.executeReadQuery(countSql);
-        const distinctValues = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
+        const distinctValues = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? 0;
 
         return withTokenEstimate({
           success: true,

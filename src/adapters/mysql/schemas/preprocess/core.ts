@@ -231,7 +231,7 @@ export function preprocessIndexParams(input: unknown): unknown {
   result["columns"] ??= result["column"];
   if (typeof result["columns"] === "object" && result["columns"] !== null && !Array.isArray(result["columns"])) {
     const obj = toRecord(result["columns"]);
-    result["columns"] = [obj["name"] ?? obj["column"] ?? obj["columnName"] ?? obj["field"] ?? JSON.stringify(obj)];
+    result["columns"] = [obj["name"] ?? obj["column"] ?? obj["columnName"] ?? obj["field"] ?? obj];
   }
   if (typeof result["columns"] === "string") {
     result["columns"] = result["columns"].includes(",")
@@ -244,7 +244,7 @@ export function preprocessIndexParams(input: unknown): unknown {
       result["columns"] = result["columns"].map((c: unknown) => {
         if (typeof c === "object" && c !== null) {
           const obj = toRecord(c);
-          return obj["name"] ?? obj["column"] ?? obj["columnName"] ?? obj["field"] ?? JSON.stringify(c);
+          return obj["name"] ?? obj["column"] ?? obj["columnName"] ?? obj["field"] ?? c;
         }
         return c;
       });

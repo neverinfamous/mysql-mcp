@@ -69,7 +69,7 @@ export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
             stored: true,
             table: validated.table,
             id: validated.id,
-            affectedRows: result.rowsAffected,
+            affectedRows: result.rowsAffected ?? 0,
           }
         });
       } catch (e) {
@@ -134,7 +134,7 @@ export function createVectorBatchStoreTool(adapter: MySQLAdapter): ToolDefinitio
             stored: true,
             table: validated.table,
             count: validated.items.length,
-            affectedRows: result.rowsAffected,
+            affectedRows: result.rowsAffected ?? 0,
           }
         });
       } catch (e) {
@@ -209,6 +209,79 @@ export function createVectorDeleteTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
+async function handleVectorGet(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const validated = VectorGetSchema.parse(params);
+    await ensureVectorSupport(adapter);
+
+    const table = sanitizeIdentifier(validated.table);
+    validateQualifiedIdentifier(table, "table");
+    const idCol = sanitizeIdentifier(validated.idColumn);
+    validateIdentifier(idCol, "column");
+
+    const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
+
+    const col = sanitizeIdentifier(targetColumn);
+    validateIdentifier(col, "column");
+
+    const tableInfo = await adapter.describeTable(table);
+    const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
+    if (!idColInfo) {
+      throw new ValidationError(`Column '${idCol}' does not exist in table '${table}'.`);
+    }
+    const actualIdCol = idColInfo.name;
+
+    const safeIdCol = escapeIdentifier(actualIdCol);
+    const safeCol = escapeIdentifier(col);
+    const query = `
+      SELECT \`${safeIdCol}\`, VECTOR_TO_STRING(\`${safeCol}\`) as vector_str
+      FROM ${escapeQualifiedTable(table)}
+      WHERE \`${safeIdCol}\` = ?
+    `;
+
+    const result = await adapter.executeReadQuery(query, [validated.id]);
+
+    if (!result.rows || result.rows.length === 0) {
+      return withTokenEstimate({
+        success: true,
+        data: {
+          exists: false,
+          table: validated.table,
+          id: validated.id
+        }
+      });
+    }
+
+    const row = result.rows[0];
+    if (!row) {
+      return withTokenEstimate({
+        success: true,
+        data: {
+          exists: false,
+          table: validated.table,
+          id: validated.id
+        }
+      });
+    }
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        exists: true,
+        table: validated.table,
+        column: targetColumn,
+        id: row[actualIdCol],
+        vector: typeof row['vector_str'] === 'string' && row['vector_str'] ? parseVector(row['vector_str']) : null
+      }
+    });
+  } catch (e) {
+    return formatHandlerErrorResponse(e);
+  }
+}
+
 export function createVectorGetTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_vector_get",
@@ -219,74 +292,6 @@ export function createVectorGetTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: VectorGetOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown) => {
-      try {
-        const validated = VectorGetSchema.parse(params);
-        await ensureVectorSupport(adapter);
-
-        const table = sanitizeIdentifier(validated.table);
-        validateQualifiedIdentifier(table, "table");
-        const idCol = sanitizeIdentifier(validated.idColumn);
-        validateIdentifier(idCol, "column");
-        
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        
-        const col = sanitizeIdentifier(targetColumn);
-        validateIdentifier(col, "column");
-
-        const tableInfo = await adapter.describeTable(table);
-        const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
-        if (!idColInfo) {
-          throw new ValidationError(`Column '${idCol}' does not exist in table '${table}'.`);
-        }
-        const actualIdCol = idColInfo.name;
-
-        const safeIdCol = escapeIdentifier(actualIdCol);
-        const safeCol = escapeIdentifier(col);
-        const query = `
-          SELECT \`${safeIdCol}\`, VECTOR_TO_STRING(\`${safeCol}\`) as vector_str
-          FROM ${escapeQualifiedTable(table)}
-          WHERE \`${safeIdCol}\` = ?
-        `;
-        
-        const result = await adapter.executeReadQuery(query, [validated.id]);
-
-        if (!result.rows || result.rows.length === 0) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              exists: false,
-              table: validated.table,
-              id: validated.id
-            }
-          });
-        }
-
-        const row = result.rows[0];
-        if (!row) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              exists: false,
-              table: validated.table,
-              id: validated.id
-            }
-          });
-        }
-        
-        return withTokenEstimate({
-          success: true,
-          data: {
-            exists: true,
-            table: validated.table,
-            column: targetColumn,
-            id: row[actualIdCol],
-            vector: typeof row['vector_str'] === 'string' && row['vector_str'] ? parseVector(row['vector_str']) : null
-          }
-        });
-      } catch (e) {
-        return formatHandlerErrorResponse(e);
-      }
-    },
+    handler: (params: unknown) => handleVectorGet(adapter, params),
   };
 }

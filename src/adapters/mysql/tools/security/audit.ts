@@ -6,7 +6,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
-import { coerceStrictInt, escapeLikeLiteral } from "../../../../utils/validators.js";
+import { coerceStrictInt, escapeLikeParam } from "../../../../utils/validators.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -105,11 +105,11 @@ async function queryPerformanceSchemaFallback(
   const filtersIgnored: string[] = [];
   if (user) {
     conditions.push("t.PROCESSLIST_USER LIKE ?");
-    params.push(`%${user.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_")}%`);
+    params.push(`%${escapeLikeParam(user)}%`);
   }
   if (eventType) {
     conditions.push("e.EVENT_NAME LIKE ?");
-    params.push(`%${eventType.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_")}%`);
+    params.push(`%${escapeLikeParam(eventType)}%`);
   }
   if (startTime) {
     filtersIgnored.push("startTime");
@@ -207,7 +207,7 @@ export function createSecurityAuditTool(adapter: MySQLAdapter): ToolDefinition {
         const queryParams: unknown[] = [];
         if (user) {
           conditions.push("user LIKE ?");
-          queryParams.push(`%${escapeLikeLiteral(user)}%`);
+          queryParams.push(`%${escapeLikeParam(user)}%`);
         }
         if (eventType) {
           conditions.push("event_type = ?");

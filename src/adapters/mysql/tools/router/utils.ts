@@ -201,6 +201,33 @@ function executeRouterRequest(
   });
 }
 
+async function retryOnWslHost(
+  parsedUrl: URL,
+  path: string,
+  cfg: RouterConfig,
+  originalError: unknown,
+): Promise<unknown> {
+  const wslIp = await resolveWslHostIp();
+  if (!wslIp) {
+    throw originalError;
+  }
+  parsedUrl.hostname = wslIp;
+  const fallbackUrl = parsedUrl.toString().replace(/\/$/, "");
+  try {
+    return await executeRouterRequest(fallbackUrl, path, cfg);
+  } catch (fallbackErr) {
+    if (
+      fallbackErr !== null &&
+      typeof fallbackErr === "object" &&
+      "isNetworkError" in fallbackErr &&
+      fallbackErr.isNetworkError === true
+    ) {
+      invalidateWslHostIpCache();
+    }
+    throw fallbackErr;
+  }
+}
+
 export async function routerFetch(
   path: string,
   config?: RouterConfig,
@@ -223,26 +250,7 @@ export async function routerFetch(
     if (!isNetwork || !isLocalhost) {
       throw error;
     }
-
-    const wslIp = await resolveWslHostIp();
-    if (!wslIp) {
-      throw error;
-    }
-    parsedUrl.hostname = wslIp;
-    const fallbackUrl = parsedUrl.toString().replace(/\/$/, "");
-    try {
-      return await executeRouterRequest(fallbackUrl, path, cfg);
-    } catch (fallbackErr) {
-      if (
-        fallbackErr !== null &&
-        typeof fallbackErr === "object" &&
-        "isNetworkError" in fallbackErr &&
-        fallbackErr.isNetworkError === true
-      ) {
-        invalidateWslHostIpCache();
-      }
-      throw fallbackErr;
-    }
+    return retryOnWslHost(parsedUrl, path, cfg, error);
   }
 }
 

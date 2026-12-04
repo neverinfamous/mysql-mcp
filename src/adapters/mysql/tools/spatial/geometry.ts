@@ -10,7 +10,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
-import { parseGeoJsonResult } from "./helpers.js";
+import { parseGeoJsonResult, validateSrid } from "./helpers.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -49,14 +49,11 @@ export function createSpatialPointTool(adapter: MySQLAdapter): ToolDefinition {
       try {
         const { longitude, latitude, srid } = PointSchema.parse(params);
 
-        const sridCheck = await adapter.executeReadQuery(
-          `WITH _proxy_bypass AS (SELECT 1) SELECT 1 FROM information_schema.ST_SPATIAL_REFERENCE_SYSTEMS WHERE SRS_ID = ?`,
-          [srid],
-        );
-        if (sridCheck.rows === undefined || sridCheck.rows.length === 0) {
+        const sridRes = await validateSrid(adapter, srid);
+        if (!sridRes.success) {
           return withTokenEstimate({
             success: false,
-            error: `There's no spatial reference system with SRID ${srid}.`,
+            error: sridRes.error ?? `There's no spatial reference system with SRID ${srid}.`,
             code: "VALIDATION_ERROR",
             category: "validation",
             recoverable: false,
@@ -127,14 +124,11 @@ export function createSpatialPolygonTool(
           });
         }
 
-        const sridCheck = await adapter.executeReadQuery(
-          `WITH _proxy_bypass AS (SELECT 1) SELECT 1 FROM information_schema.ST_SPATIAL_REFERENCE_SYSTEMS WHERE SRS_ID = ?`,
-          [srid],
-        );
-        if (sridCheck.rows === undefined || sridCheck.rows.length === 0) {
+        const sridRes = await validateSrid(adapter, srid);
+        if (!sridRes.success) {
           return withTokenEstimate({
             success: false,
-            error: `There's no spatial reference system with SRID ${srid}.`,
+            error: sridRes.error ?? `There's no spatial reference system with SRID ${srid}.`,
             code: "VALIDATION_ERROR",
             category: "validation",
             recoverable: false,

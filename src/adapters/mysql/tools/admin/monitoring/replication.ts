@@ -6,21 +6,7 @@ import type {
 import { ReplicationStatusSchema, ReplicationStatusSchemaBase, ReplicationStatusOutputSchema } from "../../../schemas/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
-import { isRecord } from "../../../../../utils/type-guards.js";
-
-function isMysqlSyntaxError(err: unknown): boolean {
-  if (!isRecord(err)) {
-    return false;
-  }
-  const code = err["code"];
-  const errno = err["errno"];
-  const message = err["message"];
-  return (
-    code === "ER_PARSE_ERROR" ||
-    errno === 1064 ||
-    (typeof message === "string" && message.toLowerCase().includes("syntax"))
-  );
-}
+import { isMysqlSyntaxError } from "../../../../../utils/type-guards.js";
 
 function buildReplicationResult(
   rows: Record<string, unknown>[] | undefined,

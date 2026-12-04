@@ -75,7 +75,7 @@ export function createJsonExtractTool(adapter: MySQLAdapter): ToolDefinition {
         const result = await adapter.executeReadQuery(sql);
         return withTokenEstimate({
           success: true,
-          data: { rows: result.rows, count: result.rows?.length ?? 0 },
+          data: { rows: result.rows ?? [], count: result.rows?.length ?? 0 },
         });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
@@ -121,7 +121,7 @@ export function createJsonContainsTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });

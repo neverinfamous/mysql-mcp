@@ -101,7 +101,7 @@ export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
     /(?:\?\s*)?\.\s*constructor\b/,
     /\bconstructor\s*\.\s*constructor/,
     /\[['"`]constructor['"`]\]/i,
-    /\[.*(?:constructor|proto).*\]/i,
+    /\[\s*['"`](?:__proto__|prototype)['"`]\s*\]/i,
     /\bWebAssembly\b/,
     /\bSharedArrayBuffer\b/,
     /\bReflect\s*(?:\?\s*)?(?:\.|\[)/i,
@@ -120,7 +120,6 @@ export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
     /\bObject(?:\?\s*)?\.\s*defineProperty/,
     /\bObject(?:\?\s*)?\.\s*defineProperties/,
     /\bObject(?:\?\s*)?\[\s*['"`](?:getPrototypeOf|setPrototypeOf|defineProperty|defineProperties)['"`]\s*\]/,
-    /\{[^}]*\b(?:getPrototypeOf|setPrototypeOf|defineProperty|defineProperties)\b[^}]*\}\s*=/,
     /\bJSON\s*\.\s*(?:parse|stringify)\s*=/,
   ],
 };

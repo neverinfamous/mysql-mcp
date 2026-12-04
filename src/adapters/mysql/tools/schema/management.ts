@@ -16,7 +16,7 @@ import {
   WRITE,
   DESTRUCTIVE,
 } from "../../../../utils/annotations.js";
-import { validateIdentifier, ValidationError } from "../../../../utils/validators.js";
+import { coerceStrictBoolean, validateIdentifier, ValidationError } from "../../../../utils/validators.js";
 
 const ListSchemasSchemaBase = z.object({
   pattern: z
@@ -102,7 +102,7 @@ const CreateSchemaSchema = z.preprocess(
       return {
         ...rest,
         name: obj['name'] ?? schema ?? database ?? schemaName ?? databaseName ?? schema_name ?? database_name,
-        ifNotExists: typeof obj['ifNotExists'] === 'string' ? obj['ifNotExists'].toLowerCase() === 'true' : obj['ifNotExists'],
+        ifNotExists: coerceStrictBoolean(obj['ifNotExists']),
         table: obj['table'] ?? tableName,
         columns: obj['columns'] ?? fields,
       };
@@ -169,7 +169,7 @@ const DropSchemaSchema = z.preprocess(
       return {
         ...rest,
         name: obj['name'] ?? schema ?? database ?? schemaName ?? databaseName ?? schema_name ?? database_name,
-        ifExists: typeof obj['ifExists'] === 'string' ? obj['ifExists'].toLowerCase() === 'true' : obj['ifExists'],
+        ifExists: coerceStrictBoolean(obj['ifExists']),
         table: obj['table'] ?? tableName,
       };
     }
@@ -341,6 +341,77 @@ export function createCreateSchemaTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
+async function handleDropSchema(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsedDrop = DropSchemaSchema.parse(params);
+    const name = parsedDrop.name ?? "";
+    const ifExists = parsedDrop.ifExists;
+
+    try {
+      validateIdentifier(name, "schema");
+    } catch (err: unknown) {
+      return formatHandlerErrorResponse(err);
+    }
+
+    const systemSchemas = [
+      "mysql",
+      "information_schema",
+      "performance_schema",
+      "sys",
+    ];
+    if (systemSchemas.includes(name.toLowerCase())) {
+      return formatHandlerErrorResponse(
+        new ValidationError("Cannot drop system schema", "name"),
+      );
+    }
+
+    // Pre-check: detect no-op when ifExists is true
+    const check = await adapter.executeQuery(
+      "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+      [name],
+    );
+    const schemaAbsent = check.rows === undefined || check.rows.length === 0;
+
+    if (schemaAbsent) {
+      if (ifExists) {
+        return withTokenEstimate({
+          success: true,
+          data: {
+            skipped: true,
+            reason: `Schema did not exist`,
+          },
+        });
+      }
+      return formatHandlerErrorResponse(
+        new Error(`Schema '${name}' does not exist`),
+      );
+    }
+
+    const ifExistsClause = ifExists ? "IF EXISTS " : "";
+    try {
+      await adapter.executeQuery(`DROP DATABASE ${ifExistsClause}\`${name}\``);
+
+      return withTokenEstimate({
+        success: true,
+        data: { schemaName: name },
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.toLowerCase().includes("database does not exist")) {
+        return formatHandlerErrorResponse(
+          new Error(`Schema '${name}' does not exist`),
+        );
+      }
+      return formatHandlerErrorResponse(err);
+    }
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
+
 /**
  * Drop a schema/database
  */
@@ -355,76 +426,7 @@ export function createDropSchemaTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: DropSchemaOutputSchema,
     requiredScopes: ["admin"],
     annotations: DESTRUCTIVE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsedDrop = DropSchemaSchema.parse(params);
-        const name = parsedDrop.name ?? "";
-        const ifExists = parsedDrop.ifExists;
-
-        try {
-          validateIdentifier(name, "schema");
-        } catch (err: unknown) {
-          return formatHandlerErrorResponse(err);
-        }
-
-        const systemSchemas = [
-          "mysql",
-          "information_schema",
-          "performance_schema",
-          "sys",
-        ];
-        if (systemSchemas.includes(name.toLowerCase())) {
-          return formatHandlerErrorResponse(
-            new ValidationError("Cannot drop system schema", "name"),
-          );
-        }
-
-        // Pre-check: detect no-op when ifExists is true
-        const check = await adapter.executeQuery(
-          "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
-          [name],
-        );
-        const schemaAbsent =
-          check.rows === undefined || check.rows.length === 0;
-
-        if (schemaAbsent) {
-          if (ifExists) {
-            return withTokenEstimate({
-              success: true,
-              data: {
-                skipped: true,
-                reason: `Schema did not exist`,
-              },
-            });
-          } else {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${name}' does not exist`),
-            );
-          }
-        }
-
-        const ifExistsClause = ifExists ? "IF EXISTS " : "";
-        try {
-          await adapter.executeQuery(
-            `DROP DATABASE ${ifExistsClause}\`${name}\``,
-          );
-
-          return withTokenEstimate({
-            success: true,
-            data: { schemaName: name },
-          });
-        } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : String(err);
-          if (message.toLowerCase().includes("database does not exist")) {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${name}' does not exist`),
-            );
-          }
-          return formatHandlerErrorResponse(err);
-        }
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleDropSchema(adapter, params),
   };
 }

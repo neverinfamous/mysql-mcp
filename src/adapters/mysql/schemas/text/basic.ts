@@ -7,7 +7,7 @@ const strictBoolDefaultFalse = z
   .optional()
   .default(false);
 const strictLimitOpt = z
-  .preprocess(coerceStrictInt, z.number().int().positive())
+  .preprocess(coerceStrictInt, z.number().int().positive().max(1000))
   .optional();
 const strictStringOrNumOpt = z
   .union([z.string(), z.number()])
@@ -357,9 +357,9 @@ export const ConcatSchema = z
       name: z.string().optional(),
       tbl: z.string().optional(),
       table_name: z.string().optional(),
-      columns: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).optional(),
-      cols: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).optional(),
-      column: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).optional(),
+      columns: z.union([z.array(z.string()).max(50), z.string()]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).pipe(z.array(z.string()).max(50)).optional(),
+      cols: z.union([z.array(z.string()).max(50), z.string()]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).pipe(z.array(z.string()).max(50)).optional(),
+      column: z.union([z.array(z.string()).max(50), z.string()]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).pipe(z.array(z.string()).max(50)).optional(),
       separator: z.string().optional().default(" "),
       alias: z.string().optional(),
       as: z.string().optional(),
