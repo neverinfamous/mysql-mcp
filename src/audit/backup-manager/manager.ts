@@ -1,14 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   writeFile,
-  readFile,
-  readdir,
   mkdir,
-  lstat,
   unlink,
   rename,
 } from "node:fs/promises";
-import { join, dirname, basename } from "node:path";
+import { join, dirname } from "node:path";
 import { gzip as gzipCb } from "node:zlib";
 import { promisify } from "node:util";
 
@@ -22,7 +19,6 @@ import type {
 import {
   SNAPSHOT_TOOL_ARGS,
   SNAPSHOT_EXT,
-  SNAPSHOT_EXT_LEGACY,
   type SnapshotTargetSpec,
 } from "./constants.js";
 import {
@@ -32,26 +28,19 @@ import {
   captureTableData,
   captureSchemaDropSnapshot,
 } from "./capture.js";
-import { decodeSnapshotBuffer, extractStringOrNested } from "./snapshot-io.js";
+import { extractStringOrNested } from "./snapshot-io.js";
+import {
+  listSnapshotsInDir,
+  getSnapshotInDir,
+  cleanupSnapshotsInDir,
+  getSnapshotStatsInDir,
+} from "./snapshot-store.js";
 import { logger } from "../../utils/logger.js";
 import {
   parseQualifiedTable,
   validateIdentifier,
   validateQualifiedIdentifier,
 } from "../../utils/validators.js";
-
-function logUnexpectedIoError(op: string, err: unknown): void {
-  const code =
-    err !== null && typeof err === "object" && "code" in err
-      ? err.code
-      : undefined;
-  if (code === "ENOENT") return;
-  logger.warn(`BackupManager ${op} failed`, {
-    module: "SERVER",
-    operation: op,
-    error: err instanceof Error ? err.message : String(err),
-  });
-}
 
 function pickStringArg(
   args: Record<string, unknown>,
@@ -162,120 +151,17 @@ export class BackupManager {
 
   async listSnapshots(): Promise<SnapshotMetadata[]> {
     if (this.stderrMode) return [];
-    try {
-      await this.ensureDirectory();
-      const files = await readdir(this.snapshotDir);
-      const matchingFiles = files.filter(
-        (file) => file.endsWith(SNAPSHOT_EXT) || file.endsWith(SNAPSHOT_EXT_LEGACY),
-      );
-      const loaded = await Promise.all(
-        matchingFiles.map(async (file): Promise<SnapshotMetadata | null> => {
-          try {
-            const parsed = await this.readSnapshotFile(file);
-            return parsed ? { ...parsed.metadata, filename: file } : null;
-          } catch {
-            // Skip corrupt or symlink entries
-            return null;
-          }
-        }),
-      );
-      const snapshots = loaded.filter((s): s is SnapshotMetadata => s !== null);
-
-      snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-      return snapshots;
-    } catch (err) {
-      logUnexpectedIoError("listSnapshots", err);
-      return [];
-    }
+    return listSnapshotsInDir(this.snapshotDir, () => this.ensureDirectory());
   }
 
   async getSnapshot(filename: string): Promise<SnapshotContent | null> {
     if (this.stderrMode) return null;
-    try {
-      const safe = basename(filename);
-      if (
-        safe === "" ||
-        safe === "." ||
-        safe === ".." ||
-        (!safe.endsWith(SNAPSHOT_EXT) && !safe.endsWith(SNAPSHOT_EXT_LEGACY))
-      ) {
-        return null;
-      }
-      return await this.readSnapshotFile(safe);
-    } catch (err) {
-      logUnexpectedIoError("getSnapshot", err);
-      return null;
-    }
+    return getSnapshotInDir(this.snapshotDir, filename);
   }
 
   async cleanup(): Promise<number> {
     if (!this.config.enabled || this.stderrMode) return 0;
-
-    try {
-      const files = await readdir(this.snapshotDir);
-      const snapshotFiles = files.filter(
-        (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
-      );
-
-      if (snapshotFiles.length === 0) return 0;
-
-      const statResults = await Promise.all(
-        snapshotFiles.map(async (file) => {
-          const filePath = join(this.snapshotDir, file);
-          try {
-            const stats = await lstat(filePath);
-            if (!stats.isSymbolicLink()) {
-              return { name: file, mtime: stats.mtime, path: filePath };
-            }
-          } catch {
-            // skip inaccessible
-          }
-          return null;
-        }),
-      );
-      const fileInfos = statResults.filter(
-        (info): info is { name: string; mtime: Date; path: string } => info !== null,
-      );
-
-      fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
-
-      const now = Date.now();
-      const maxAgeMs = this.config.maxAgeDays * 24 * 60 * 60 * 1000;
-      const toDelete: string[] = [];
-
-      for (const info of fileInfos) {
-        const age = now - info.mtime.getTime();
-        const overAge = age > maxAgeMs;
-        const overCount = fileInfos.length - toDelete.length > this.config.maxCount;
-        if (overAge || overCount) {
-          toDelete.push(info.path);
-        }
-      }
-
-      const deleteResults = await Promise.all(
-        toDelete.map(async (filePath) => {
-          try {
-            await unlink(filePath);
-            return 1;
-          } catch {
-            // skip undeletable
-            return 0;
-          }
-        }),
-      );
-      const deleted = deleteResults.reduce<number>((sum, n) => sum + n, 0);
-
-      if (deleted > 0) {
-        process.stderr.write(
-          `[AUDIT-BACKUP] Cleaned up ${String(deleted)} snapshot(s)\n`,
-        );
-      }
-
-      return deleted;
-    } catch (err) {
-      logUnexpectedIoError("cleanup", err);
-      return 0;
-    }
+    return cleanupSnapshotsInDir(this.snapshotDir, this.config);
   }
 
   async flush(): Promise<void> {
@@ -290,44 +176,7 @@ export class BackupManager {
     totalSizeKB: number;
   }> {
     if (this.stderrMode) return { count: 0, totalSizeKB: 0 };
-    try {
-      const files = await readdir(this.snapshotDir);
-      const snapshotFiles = files.filter(
-        (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
-      );
-      let totalSize = 0;
-      let oldestMtime: Date | undefined;
-
-      const statEntries = await Promise.all(
-        snapshotFiles.map(async (file) => {
-          try {
-            return await lstat(join(this.snapshotDir, file));
-          } catch {
-            return null;
-          }
-        }),
-      );
-      let validCount = 0;
-      for (const stats of statEntries) {
-        if (stats === null || stats.isSymbolicLink() || !stats.isFile()) {
-          continue;
-        }
-        validCount++;
-        totalSize += stats.size;
-        if (!oldestMtime || stats.mtime < oldestMtime) {
-          oldestMtime = stats.mtime;
-        }
-      }
-
-      return {
-        count: validCount,
-        ...(oldestMtime && { oldestAge: oldestMtime.toISOString() }),
-        totalSizeKB: Math.round(totalSize / 1024),
-      };
-    } catch (err) {
-      logUnexpectedIoError("getStats", err);
-      return { count: 0, totalSizeKB: 0 };
-    }
+    return getSnapshotStatsInDir(this.snapshotDir);
   }
 
   private async captureObjectSnapshot(
@@ -445,18 +294,6 @@ export class BackupManager {
     }
 
     return filename;
-  }
-
-  private async readSnapshotFile(
-    filename: string,
-  ): Promise<SnapshotContent | null> {
-    const filePath = join(this.snapshotDir, filename);
-    const stats = await lstat(filePath);
-    if (stats.isSymbolicLink()) {
-      return null;
-    }
-    const raw = await readFile(filePath);
-    return decodeSnapshotBuffer(raw);
   }
 
   private async ensureDirectory(): Promise<void> {

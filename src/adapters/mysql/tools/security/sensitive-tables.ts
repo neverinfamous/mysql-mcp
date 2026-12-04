@@ -50,13 +50,13 @@ const SensitiveTablesSchemaBase = z.object({
     .describe(
       "Maximum number of tables to return (default: 20). Set higher for full scan.",
     ),
-});
+}).strict();
 
 const SensitiveTablesSchema = z
   .preprocess(
     (val: unknown) => {
       if (typeof val !== "object" || val === null) return val;
-      const obj = isRecord(val) ? val : {};
+      const obj = { ...(isRecord(val) ? val : {}) };
       const schemaRaw =
         obj["schema"] ??
         obj["database"] ??
@@ -69,11 +69,17 @@ const SensitiveTablesSchema = z
       }
       const patterns =
         typeof obj["patterns"] === "string" ? [obj["patterns"]] : obj["patterns"];
-      return { ...obj, schema, patterns };
+      for (const alias of ["database", "db", "table", "tableName"]) {
+        Reflect.deleteProperty(obj, alias);
+      }
+      if (schema !== undefined) obj["schema"] = schema;
+      else Reflect.deleteProperty(obj, "schema");
+      if (patterns !== undefined) obj["patterns"] = patterns;
+      else Reflect.deleteProperty(obj, "patterns");
+      return obj;
     },
     z.object({
       schema: z.string().max(64).default(""),
-      database: z.string().max(64).default(""),
       patterns: z
         .array(
           z.string().min(2, "Pattern must be at least 2 characters long").max(128),
@@ -99,10 +105,10 @@ const SensitiveTablesSchema = z
         .preprocess(coerceStrictInt, z.number().int().positive().max(100))
         .optional()
         .default(20),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
-    schema: data.schema ?? data.database,
+    schema: data.schema,
     patterns: data.patterns,
     limit: data.limit,
   }));

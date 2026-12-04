@@ -50,14 +50,14 @@ export const CreateCollectionSchemaStrict = z.object({
   validation: z
     .object({
       schema: z
-        .record(z.string(), z.unknown())
+        .record(z.string().max(256), z.unknown())
         .optional()
         .describe("JSON schema"),
       level: z
         .enum(["OFF", "STRICT", "MODERATE"])
         .optional()
         .describe("Validation level"),
-    })
+    }).strict()
     .optional()
     .describe("Validation config"),
   collection: z.unknown().optional(),
@@ -125,13 +125,14 @@ export const FindSchemaStrict = z.object({
   schema: z.string().max(64).optional(),
   filter: z
     .string()
+    .max(10_000)
     .optional()
     .describe(
       "Filter: JSON path for existence ($.name) OR _id value for specific document. Hint: Use 'filter' instead of 'query' or 'sql'.",
     ),
   fields: z.array(z.string().max(256)).max(100).optional(),
   limit: z.number().int().nonnegative().max(1000).default(100),
-  offset: z.number().int().nonnegative().default(0),
+  offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0),
 }).strict();
 
 export const FindSchema = z.preprocess(
@@ -208,12 +209,25 @@ export const ModifyDocSchemaStrict = z.object({
   filter: z
     .string()
     .min(1)
+    .max(10_000)
     .describe(
       "Filter: JSON path for existence ($.name) OR _id value for specific document. Hint: Use 'filter' instead of 'query' or 'sql'.",
     ),
-  set: z.record(z.string(), z.unknown()).optional().describe("Fields to set. Hint: Use 'set' instead of 'patch' or 'update'."),
+  set: z
+    .record(
+      z.string().max(256),
+      z.unknown().refine((v) => v !== undefined, "Property value cannot be undefined"),
+    )
+    .optional()
+    .describe("Fields to set. Hint: Use 'set' instead of 'patch' or 'update'."),
   unset: z.array(z.string().max(256)).max(100).optional(),
-  arrayAppend: z.record(z.string(), z.unknown()).optional().describe("Values to append to array fields."),
+  arrayAppend: z
+    .record(
+      z.string().max(256),
+      z.unknown().refine((v) => v !== undefined, "Property value cannot be undefined"),
+    )
+    .optional()
+    .describe("Values to append to array fields."),
   name: z.unknown().optional(),
 }).strict();
 
@@ -252,6 +266,7 @@ export const RemoveDocSchemaStrict = z.object({
   filter: z
     .string()
     .min(1)
+    .max(10_000)
     .describe(
       "Filter: JSON path for existence ($.name) OR _id value for specific document. Hint: Use 'filter' instead of 'query' or 'sql'.",
     ),
@@ -304,10 +319,10 @@ export const CreateDocIndexSchemaStrict = z.object({
   name: z.string().max(64).describe("Index name. Hint: Use 'name' instead of 'indexName' or 'index'."),
   fields: z.array(
     z.object({
-      path: z.string().min(1).refine(isValidJsonPathSyntax, "Invalid JSON path syntax"),
-      type: z.string().default("TEXT"),
+      path: z.string().min(1).max(256).refine(isValidJsonPathSyntax, "Invalid JSON path syntax"),
+      type: z.string().max(64).default("TEXT"),
       required: z.boolean().default(false),
-    }),
+    }).strict(),
   ).min(1).max(64),
   unique: z.boolean().default(false),
 }).strict();
@@ -329,8 +344,8 @@ export const CollectionInfoSchemaBase = z.object({
 });
 
 export const CollectionInfoSchemaStrict = z.object({
-  collection: z.string().describe("Collection name. Hint: Use 'collection' instead of 'table' or 'tableName'."),
-  schema: z.string().optional(),
+  collection: z.string().max(64).describe("Collection name. Hint: Use 'collection' instead of 'table' or 'tableName'."),
+  schema: z.string().max(64).optional(),
   name: z.unknown().optional(),
 }).strict();
 

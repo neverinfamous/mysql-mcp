@@ -143,7 +143,7 @@ describe("Vector Tools", () => {
   describe("mysql_vector_create_index", () => {
     it("should create index", async () => {
       const tool = createVectorCreateIndexTool(adapter);
-      const result = await tool.handler({ table: "my_table", column: "vec", indexName: "idx_vec" }, context) as Record<string, unknown>;
+      const result = await tool.handler({ table: "my_table", column: "vec" }, context) as Record<string, unknown>;
       if (!result.success) console.error("create index error:", result.error);
       expect(result.success).toBe(true);
     });

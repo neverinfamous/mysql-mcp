@@ -30,10 +30,14 @@ export function getNumber(
   fallback = 0,
 ): number {
   const v = row[key];
-  if (typeof v === "number") return v;
-  if (typeof v === "bigint") return Number(v);
-  if (typeof v === "string" && v.trim() !== "" && !Number.isNaN(Number(v))) {
-    return Number(v);
+  if (typeof v === "number") return Number.isFinite(v) ? v : fallback;
+  if (typeof v === "bigint") {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
   }
   return fallback;
 }

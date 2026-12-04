@@ -6,6 +6,7 @@
  */
 
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
+import { logger } from "../../../utils/logger.js";
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import {
   TransactionError,
@@ -353,8 +354,8 @@ async function executeTransactionBatch(
     try {
       await adapter.rollbackTransaction(transactionId);
       rolledBack = true;
-    } catch {
-      // Rollback failed; surface accurate rolledBack status below
+    } catch (rollbackErr) {
+      logger.warn("Best-effort transaction rollback failed", { transactionId, error: String(rollbackErr) });
     }
     return formatTransactionBatchFailure(error, rolledBack);
   }

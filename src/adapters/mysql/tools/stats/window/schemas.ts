@@ -12,9 +12,18 @@ export {
   StatsNtileSchemaBase,
 } from "./schemas-base.js";
 
+const WINDOW_BASE_ALIASES = [
+  "tableName", "name", "tbl", "table_name",
+  "col", "valueColumn", "columnName", "fieldName", "c",
+  "order_by", "sort", "sortBy",
+  "partition_by", "groupBy", "group_by",
+  "as_column", "alias",
+  "filter", "condition", "sql", "query",
+] as const;
+
 function normalizeWindowBase(val: unknown): Record<string, unknown> {
   const processed = preprocessTableParams(val);
-  const v: Record<string, unknown> = isRecord(processed) ? processed : {};
+  const v: Record<string, unknown> = isRecord(processed) ? { ...processed } : {};
 
   let ob = v["orderBy"] ?? v["order_by"] ?? v["sort"] ?? v["sortBy"];
   if (Array.isArray(ob)) ob = ob.join(", ");
@@ -27,26 +36,32 @@ function normalizeWindowBase(val: unknown): Record<string, unknown> {
     sc = sc.includes(",") ? sc.split(",").map((s) => s.trim()) : [sc];
   }
 
-  return {
-    ...v,
-    column:
-      v["column"] ??
-      v["col"] ??
-      v["valueColumn"] ??
-      v["columnName"] ??
-      v["fieldName"] ??
-      v["c"],
-    orderBy: ob,
-    partitionBy: pb,
-    selectColumns: sc,
-    asColumn: v["asColumn"] ?? v["as_column"] ?? v["alias"],
-    where: v["where"] ?? v["filter"] ?? v["condition"] ?? v["sql"] ?? v["query"],
-  };
+  const colVal =
+    v["column"] ??
+    v["col"] ??
+    v["valueColumn"] ??
+    v["columnName"] ??
+    v["fieldName"] ??
+    v["c"];
+  const asColVal = v["asColumn"] ?? v["as_column"] ?? v["alias"];
+  const whereVal = v["where"] ?? v["filter"] ?? v["condition"] ?? v["sql"] ?? v["query"];
+
+  for (const k of WINDOW_BASE_ALIASES) {
+    Reflect.deleteProperty(v, k);
+  }
+  if (colVal !== undefined) v["column"] = colVal;
+  if (ob !== undefined) v["orderBy"] = ob;
+  if (pb !== undefined) v["partitionBy"] = pb;
+  if (sc !== undefined) v["selectColumns"] = sc;
+  if (asColVal !== undefined) v["asColumn"] = asColVal;
+  if (whereVal !== undefined) v["where"] = whereVal;
+  return v;
 }
 
 const orderByField = z
   .string()
   .min(1, "orderBy is required")
+  .max(500)
   .refine((val) => !/^\s*SELECT\s/i.test(val), {
     message: "Do not pass a full SELECT query. Pass only the order condition.",
   })
@@ -56,6 +71,7 @@ const orderByField = z
 
 const partitionByField = z
   .string()
+  .max(500)
   .optional()
   .refine((val) => !val || !/^\s*SELECT\s/i.test(val), {
     message:
@@ -67,7 +83,7 @@ const partitionByField = z
 
 const selectColumnsField = z
   .array(
-    z.string().refine((val) => !val.includes(";"), {
+    z.string().max(64).refine((val) => !val.includes(";"), {
       message: "Invalid characters in selectColumns",
     }),
   )
@@ -76,6 +92,7 @@ const selectColumnsField = z
 
 const whereField = z
   .string()
+  .max(10_000)
   .optional()
   .refine((val) => !val || !/^\s*SELECT\s/i.test(val), {
     message:
@@ -86,12 +103,13 @@ const whereField = z
   });
 
 const limitField = z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(10);
-const offsetField = z.preprocess(coerceStrictInt, z.number().int().min(0)).default(0);
+const offsetField = z.preprocess(coerceStrictInt, z.number().int().min(0).max(100_000)).default(0);
 
 function makeAsColumnField(defaultAlias: string): z.ZodDefault<z.ZodString> {
   return z
     .string()
     .min(1, "asColumn cannot be empty")
+    .max(64)
     .refine((val) => !val.includes(";") && !val.includes("`"), {
       message: "Invalid characters in asColumn",
     })
@@ -101,8 +119,8 @@ function makeAsColumnField(defaultAlias: string): z.ZodDefault<z.ZodString> {
 export const StatsRowNumberSchema = z.preprocess(
   normalizeWindowBase,
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "Table is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "Table is required").max(130),
     orderBy: orderByField,
     partitionBy: partitionByField,
     selectColumns: selectColumnsField,
@@ -110,20 +128,20 @@ export const StatsRowNumberSchema = z.preprocess(
     where: whereField,
     limit: limitField,
     offset: offsetField,
-  }),
+  }).strict(),
 );
 
 export const StatsRankSchema = z.preprocess(
   (val: unknown) => {
     const v = normalizeWindowBase(val);
-    return {
-      ...v,
-      method: v["method"] ?? v["rankType"] ?? v["rank_type"] ?? v["type"],
-    };
+    const methodVal = v["method"] ?? v["rankType"] ?? v["rank_type"] ?? v["type"];
+    for (const k of ["rankType", "rank_type", "type"]) Reflect.deleteProperty(v, k);
+    if (methodVal !== undefined) v["method"] = methodVal;
+    return v;
   },
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "Table is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "Table is required").max(130),
     orderBy: orderByField,
     partitionBy: partitionByField,
     selectColumns: selectColumnsField,
@@ -132,15 +150,15 @@ export const StatsRankSchema = z.preprocess(
     where: whereField,
     limit: limitField,
     offset: offsetField,
-  }),
+  }).strict(),
 );
 
 export const StatsLagLeadSchema = z.preprocess(
   normalizeWindowBase,
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "Table is required"),
-    column: z.string().min(1, "Column is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "Table is required").max(130),
+    column: z.string().min(1, "Column is required").max(64),
     orderBy: orderByField,
     direction: z
       .preprocess(
@@ -148,9 +166,9 @@ export const StatsLagLeadSchema = z.preprocess(
         z.enum(["lag", "lead"]),
       )
       .default("lag"),
-    offset: z.preprocess(coerceStrictInt, z.number().int("offset must be an integer").min(1)).default(1),
+    offset: z.preprocess(coerceStrictInt, z.number().int("offset must be an integer").min(1).max(10000)).default(1),
     defaultValue: z
-      .union([z.string(), z.number(), z.boolean()])
+      .union([z.string().max(500), z.number(), z.boolean()])
       .transform((v) => String(v))
       .optional(),
     partitionBy: partitionByField,
@@ -161,19 +179,20 @@ export const StatsLagLeadSchema = z.preprocess(
     asColumn: z
       .string()
       .min(1, "asColumn cannot be empty")
+      .max(64)
       .refine((val) => !val.includes(";") && !val.includes("`"), {
         message: "Invalid characters in asColumn",
       })
       .optional(),
-  }),
+  }).strict(),
 );
 
 export const StatsRunningTotalSchema = z.preprocess(
   normalizeWindowBase,
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "Table is required"),
-    column: z.string().min(1, "Column is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "Table is required").max(130),
+    column: z.string().min(1, "Column is required").max(64),
     orderBy: orderByField,
     partitionBy: partitionByField,
     selectColumns: selectColumnsField,
@@ -181,21 +200,21 @@ export const StatsRunningTotalSchema = z.preprocess(
     where: whereField,
     limit: limitField,
     offset: offsetField,
-  }),
+  }).strict(),
 );
 
 export const StatsMovingAvgSchema = z.preprocess(
   (val: unknown) => {
     const v = normalizeWindowBase(val);
-    return {
-      ...v,
-      windowSize: v["windowSize"] ?? v["window_size"] ?? v["size"] ?? v["period"],
-    };
+    const windowSizeVal = v["windowSize"] ?? v["window_size"] ?? v["size"] ?? v["period"];
+    for (const k of ["window_size", "size", "period"]) Reflect.deleteProperty(v, k);
+    if (windowSizeVal !== undefined) v["windowSize"] = windowSizeVal;
+    return v;
   },
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "Table is required"),
-    column: z.string().min(1, "Column is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "Table is required").max(130),
+    column: z.string().min(1, "Column is required").max(64),
     orderBy: orderByField,
     windowSize: z.preprocess(coerceStrictInt, z.number().int("windowSize must be an integer").min(1).max(10000)).default(3),
     partitionBy: partitionByField,
@@ -204,20 +223,20 @@ export const StatsMovingAvgSchema = z.preprocess(
     where: whereField,
     limit: limitField,
     offset: offsetField,
-  }),
+  }).strict(),
 );
 
 export const StatsNtileSchema = z.preprocess(
   (val: unknown) => {
     const v = normalizeWindowBase(val);
-    return {
-      ...v,
-      buckets: v["buckets"] ?? v["quantiles"] ?? v["n"],
-    };
+    const bucketsVal = v["buckets"] ?? v["quantiles"] ?? v["n"];
+    for (const k of ["quantiles", "n"]) Reflect.deleteProperty(v, k);
+    if (bucketsVal !== undefined) v["buckets"] = bucketsVal;
+    return v;
   },
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "Table is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "Table is required").max(130),
     orderBy: orderByField,
     buckets: z.preprocess(coerceStrictInt, z.number().int("buckets must be an integer").min(1).max(10000)).default(4),
     partitionBy: partitionByField,
@@ -226,5 +245,5 @@ export const StatsNtileSchema = z.preprocess(
     limit: limitField,
     offset: offsetField,
     asColumn: makeAsColumnField("ntile"),
-  }),
+  }).strict(),
 );

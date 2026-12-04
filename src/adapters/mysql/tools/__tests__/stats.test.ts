@@ -1211,8 +1211,9 @@ describe("Stats Zod Validation Guards", () => {
         {
           database: "db_a",
           table: "db_b.orders",
-          column: "total",
-          orderBy: "total",
+          ...(toolName === "mysql_stats_row_number"
+            ? { orderBy: "total" }
+            : { column: "total" }),
         },
         mockContext,
       )) as { success: boolean; error?: string };

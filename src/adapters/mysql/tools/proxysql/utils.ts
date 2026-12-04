@@ -142,7 +142,14 @@ export async function proxySQLQuery(
   }
 }
 
-const SENSITIVE_VARIABLE_PATTERNS = [/password/i, /credentials/i];
+const SENSITIVE_VARIABLE_PATTERNS = [
+  /password/i,
+  /credentials/i,
+  /secret/i,
+  /token/i,
+  /passphrase/i,
+  /_key$/i,
+];
 
 export function redactSensitiveVariables(
   rows: Record<string, unknown>[],

@@ -149,7 +149,9 @@ export function createProxySQLProcessListTool(): ToolDefinition {
         const { limit } = ProxySQLLimitInputSchema.parse(params);
         const maxRows = Math.max(0, Math.floor(limit ?? 20));
         const rows = await proxySQLQuery(
-          `SELECT * FROM stats_mysql_processlist LIMIT ${maxRows}`,
+          `SELECT * FROM stats_mysql_processlist LIMIT ?`,
+          undefined,
+          [maxRows],
         );
         return withTokenEstimate({
           success: true,

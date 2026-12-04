@@ -9,12 +9,12 @@ export const ShellLoadDumpInputSchemaBase = z
       .max(1024)
       .optional()
       .describe("Directory containing MySQL Shell dump"),
-    inputUrl: z.string().optional().describe("Alias for inputDir"),
-    dumpDir: z.string().optional().describe("Alias for inputDir"),
-    url: z.string().optional().describe("Alias for inputDir"),
-    path: z.string().optional().describe("Alias for inputDir"),
-    file: z.string().optional().describe("Alias for inputDir"),
-    filepath: z.string().optional().describe("Alias for inputDir"),
+    inputUrl: z.string().max(1024).optional().describe("Alias for inputDir"),
+    dumpDir: z.string().max(1024).optional().describe("Alias for inputDir"),
+    url: z.string().max(1024).optional().describe("Alias for inputDir"),
+    path: z.string().max(1024).optional().describe("Alias for inputDir"),
+    file: z.string().max(1024).optional().describe("Alias for inputDir"),
+    filepath: z.string().max(1024).optional().describe("Alias for inputDir"),
     threads: z
       .number()
       .int()

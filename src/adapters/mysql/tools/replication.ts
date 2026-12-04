@@ -140,7 +140,10 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
         return formatHandlerErrorResponse(e);
       }
       
-      const channelClause = channel ? ` FOR CHANNEL '${escapeSqlStringLiteral(channel)}'` : "";
+      const channelClause =
+        channel !== undefined && channel !== ""
+          ? ` FOR CHANNEL '${escapeSqlStringLiteral(channel)}'`
+          : "";
 
       // Try new syntax first
       try {
@@ -164,7 +167,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
             const e2 = describeDbError(error2);
             return formatHandlerErrorResponse(
               new MySQLMcpError(
-                `Failed to retrieve slave status: ${stripErrorPrefix(e2.message || String(error2))}`,
+                `Failed to retrieve slave status: ${stripErrorPrefix(e2.message ?? String(error2))}`,
                 "QUERY_ERROR",
                 ErrorCategory.QUERY
               )
@@ -173,7 +176,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
         } else {
           return formatHandlerErrorResponse(
             new MySQLMcpError(
-              `Failed to retrieve replica status: ${stripErrorPrefix(e.message || String(error))}`,
+              `Failed to retrieve replica status: ${stripErrorPrefix(e.message ?? String(error))}`,
               "QUERY_ERROR",
               ErrorCategory.QUERY
             )

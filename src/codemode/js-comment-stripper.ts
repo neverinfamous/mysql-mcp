@@ -189,7 +189,7 @@ function advanceTemplateBrace(
   return {
     text: preserveLiterals ? ch + res.text : "} ",
     nextPos: res.nextPos,
-    structuralToken: res.openedExpr ? " ` (" : " ` ",
+    structuralToken: res.openedExpr ? ") ` (" : ") ` ",
   };
 }
 

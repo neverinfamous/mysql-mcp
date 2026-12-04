@@ -102,8 +102,8 @@ function normalizeStatementEntry(s: unknown): unknown {
   let params = obj["params"] ?? obj["parameters"] ?? obj["values"];
   if (typeof params === "string" && params.trim().startsWith("[")) {
     try {
-      const parsed = JSON.parse(params) as unknown;
-      if (Array.isArray(parsed)) params = parsed;
+      const parsed: unknown = JSON.parse(params);
+      if (Array.isArray(parsed)) params = Array.from<unknown>(parsed);
     } catch {
       // Ignore
     }
@@ -131,8 +131,10 @@ export function preprocessTransactionExecuteParams(input: unknown): unknown {
   if (typeof result["statements"] === "string") {
     if (result["statements"].trim().startsWith("[")) {
       try {
-        const parsed = JSON.parse(result["statements"]) as unknown;
-        result["statements"] = Array.isArray(parsed) ? parsed : [result["statements"]];
+        const parsed: unknown = JSON.parse(result["statements"]);
+        result["statements"] = Array.isArray(parsed)
+          ? Array.from<unknown>(parsed)
+          : [result["statements"]];
       } catch {
         result["statements"] = [result["statements"]];
       }

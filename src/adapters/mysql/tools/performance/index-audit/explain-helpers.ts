@@ -1,6 +1,7 @@
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import { progressFactory, type ProgressToken } from "../../../../../progress/index.js";
 import type { IndexFinding } from "./types.js";
+import { isRecord } from "../../../../../utils/type-guards.js";
 import {
   escapeIdentifier,
   escapeQualifiedTable,
@@ -16,10 +17,6 @@ interface TableAccess {
 interface FilterColumn {
   table: string;
   col: string;
-}
-
-function isRecord(val: unknown): val is Record<string, unknown> {
-  return typeof val === "object" && val !== null && !Array.isArray(val);
 }
 
 function collectConditionFilters(
@@ -96,12 +93,13 @@ function walkExplainNode(
   }
 
   for (const key in n) {
-    if (Array.isArray(n[key])) {
-      for (const item of n[key] as unknown[]) {
+    const child: unknown = n[key];
+    if (Array.isArray(child)) {
+      for (const item of child) {
         walkExplainNode(item, tableAccesses, filterColumns);
       }
-    } else if (isRecord(n[key])) {
-      walkExplainNode(n[key], tableAccesses, filterColumns);
+    } else if (isRecord(child)) {
+      walkExplainNode(child, tableAccesses, filterColumns);
     }
   }
 }

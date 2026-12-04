@@ -40,7 +40,7 @@ const UserPrivilegesSchemaBase = z.object({
     .unknown()
     .optional()
     .describe("Alias for summary: 'summary' or 'full'"),
-});
+}).strict();
 
 const UserPrivilegesSchema = z.preprocess(
   (val: unknown) => {
@@ -66,14 +66,23 @@ const UserPrivilegesSchema = z.preprocess(
     }
     const includeRoles = coerceStrictBoolean(obj["includeRoles"]);
     summary = coerceStrictBoolean(summary);
-    return { ...obj, user, summary, includeRoles };
+    for (const alias of ["userName", "username", "name", "format"]) {
+      Reflect.deleteProperty(obj, alias);
+    }
+    if (user !== undefined) obj["user"] = user;
+    else Reflect.deleteProperty(obj, "user");
+    if (summary !== undefined) obj["summary"] = summary;
+    else Reflect.deleteProperty(obj, "summary");
+    if (includeRoles !== undefined) obj["includeRoles"] = includeRoles;
+    else Reflect.deleteProperty(obj, "includeRoles");
+    return obj;
   },
   z.object({
     user: z.string().max(128).default(""),
     host: z.string().max(255).default("%"),
     includeRoles: z.boolean().default(true),
     summary: z.boolean().default(false),
-  }),
+  }).strict(),
 );
 
 async function fetchRoleMap(

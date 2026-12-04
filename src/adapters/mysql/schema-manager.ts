@@ -6,8 +6,13 @@ import type {
   ColumnInfo,
 } from "../../types/index.js";
 import { metrics } from "../../observability/metrics/index.js";
-import { ValidationError } from "../../types/index.js";
-import { escapeLikeLiteral } from "../../utils/validators.js";
+import {
+  escapeIdentifier,
+  escapeLikeLiteral,
+  escapeQualifiedTable,
+  parseQualifiedTable,
+  validateQualifiedIdentifier,
+} from "../../utils/validators.js";
 import {
   getOptionalDate,
   getOptionalString,
@@ -322,30 +327,18 @@ export class SchemaManager {
   }
 
   async describeTable(tableName: string): Promise<TableInfo> {
-    // Validate table name (allow schema.table format)
-    if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(tableName)) {
-      throw new ValidationError("Invalid table name");
-    }
+    validateQualifiedIdentifier(tableName, "table");
 
     const cacheKey = `describe:${tableName.includes(".") ? tableName : `${this.getDbNamespace()}.${tableName}`}`;
     const cached = this.getCached(cacheKey);
     if (isTableInfo(cached)) return cached;
 
-    const [part1, part2] = tableName.split(".");
-    let schemaName: string | undefined;
-    let shortTableName: string;
-
-    if (part2) {
-      schemaName = part1;
-      shortTableName = part2;
-    } else {
-      shortTableName = tableName;
-    }
-
-    // Performance optimization: run column and table queries in parallel
-    const escapedSchema = schemaName ? `\`${schemaName.replace(/`/g, "``")}\`` : undefined;
-    const escapedTable = `\`${shortTableName.replace(/`/g, "``")}\``;
-    const qualifiedTable = escapedSchema ? `${escapedSchema}.${escapedTable}` : escapedTable;
+    const { schema: schemaName, table: shortTableName } = parseQualifiedTable(tableName);
+    const escapedSchema =
+      schemaName !== undefined && schemaName !== ""
+        ? `\`${escapeIdentifier(schemaName)}\``
+        : undefined;
+    const qualifiedTable = escapeQualifiedTable(tableName);
 
     const [columnsResult, tableResult] = await Promise.all([
       this.executor.executeQuery(`SHOW FULL COLUMNS FROM ${qualifiedTable}`),
@@ -412,25 +405,8 @@ export class SchemaManager {
    * Get indexes for a table
    */
   async getTableIndexes(tableName: string): Promise<IndexInfo[]> {
-    // Validate table name (allow schema.table format)
-    if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(tableName)) {
-      throw new ValidationError("Invalid table name");
-    }
-
-    const [part1, part2] = tableName.split(".");
-    let schemaName: string | undefined;
-    let shortTableName: string;
-
-    if (part2) {
-      schemaName = part1;
-      shortTableName = part2;
-    } else {
-      shortTableName = tableName;
-    }
-
-    const targetTable = schemaName 
-      ? `\`${schemaName}\`.\`${shortTableName}\`` 
-      : `\`${shortTableName}\``;
+    validateQualifiedIdentifier(tableName, "table");
+    const targetTable = escapeQualifiedTable(tableName);
 
     const result = await this.executor.executeQuery(`SHOW KEYS FROM ${targetTable}`);
 

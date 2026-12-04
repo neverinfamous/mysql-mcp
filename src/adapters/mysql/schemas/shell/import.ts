@@ -33,15 +33,17 @@ export const ShellImportTableInputSchemaBase = z
       ),
     fieldsTerminatedBy: z
       .string()
+      .max(32)
       .optional()
       .describe(
         'Field delimiter. For CSV files, explicitly set to "," as delimiter is not auto-detected',
       ),
     fieldsEnclosedBy: z
       .string()
+      .max(16)
       .optional()
       .describe('Character used to enclose fields, e.g. \'"\' for standard CSV'),
-    linesTerminatedBy: z.string().optional().describe("Line delimiter"),
+    linesTerminatedBy: z.string().max(32).optional().describe("Line delimiter"),
     updateServerSettings: booleanCoerce
       .optional()
       .default(false)
@@ -99,15 +101,16 @@ export const ShellImportJSONInputSchemaBase = z
     collection: z
       .string().max(129).optional()
       .describe("Target collection or table name"),
-    collectionName: z.string().optional().describe("Alias for collection"),
-    table: z.string().optional().describe("Alias for collection"),
-    tableName: z.string().optional().describe("Alias for collection"),
-    name: z.string().optional().describe("Alias for collection"),
-    coll: z.string().optional().describe("Alias for collection"),
-    tbl: z.string().optional().describe("Alias for collection"),
-    table_name: z.string().optional().describe("Alias for collection"),
+    collectionName: z.string().max(129).optional().describe("Alias for collection"),
+    table: z.string().max(129).optional().describe("Alias for collection"),
+    tableName: z.string().max(129).optional().describe("Alias for collection"),
+    name: z.string().max(129).optional().describe("Alias for collection"),
+    coll: z.string().max(129).optional().describe("Alias for collection"),
+    tbl: z.string().max(129).optional().describe("Alias for collection"),
+    table_name: z.string().max(129).optional().describe("Alias for collection"),
     tableColumn: z
       .string()
+      .max(64)
       .optional()
       .describe("Column name for JSON data when importing to table"),
     convertBsonTypes: booleanCoerce

@@ -19,39 +19,43 @@ import {
 } from "../../../../utils/validators.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 
+function nonEmptyRoleStr(val: string | undefined): string | undefined {
+  return val !== undefined && val !== "" ? val : undefined;
+}
+
 export const RoleAssignSchemaBase = z.object({
-  role: z.string().optional().describe("Role name"),
-  name: z.string().optional().describe("Alias for role"),
-  roleName: z.string().optional().describe("Alias for role"),
-  user: z.string().optional().describe("User name"),
-  toUser: z.string().optional().describe("Alias for user"),
-  userName: z.string().optional().describe("Alias for user"),
-  username: z.string().optional().describe("Alias for user"),
-  host: z.string().default("%").describe("Host name"),
+  role: z.string().max(128).optional().describe("Role name"),
+  name: z.string().max(128).optional().describe("Alias for role"),
+  roleName: z.string().max(128).optional().describe("Alias for role"),
+  user: z.string().max(128).optional().describe("User name"),
+  toUser: z.string().max(128).optional().describe("Alias for user"),
+  userName: z.string().max(128).optional().describe("Alias for user"),
+  username: z.string().max(128).optional().describe("Alias for user"),
+  host: z.string().max(255).default("%").describe("Host name"),
   withAdminOption: z.boolean().default(false).describe("Grant with admin option"),
 }).strict();
 
-export const RoleAssignSchema = RoleAssignSchemaBase.refine((val) => val.role || val.name || val.roleName, {
+export const RoleAssignSchema = RoleAssignSchemaBase.refine((val) => Boolean(nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName)), {
   message: "Must provide 'role', 'name', or 'roleName'",
 })
-  .refine((val) => val.user || val.toUser || val.userName || val.username, {
+  .refine((val) => Boolean(nonEmptyRoleStr(val.user) ?? nonEmptyRoleStr(val.toUser) ?? nonEmptyRoleStr(val.userName) ?? nonEmptyRoleStr(val.username)), {
     message: "Must provide 'user', 'toUser', 'userName', or 'username'",
   })
   .transform((val) => {
-    let role = val.role || val.name || val.roleName || "";
+    let role = nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName) ?? "";
     let roleHost = "%";
-    if (role?.includes("@")) {
+    if (role.includes("@")) {
       const parts = role.split("@");
-      role = parts[0] || "";
+      role = parts[0] ?? "";
       if (parts.length > 1) {
         roleHost = parts.slice(1).join("@");
       }
     }
-    let user = val.user || val.toUser || val.userName || val.username || "";
+    let user = nonEmptyRoleStr(val.user) ?? nonEmptyRoleStr(val.toUser) ?? nonEmptyRoleStr(val.userName) ?? nonEmptyRoleStr(val.username) ?? "";
     let host = val.host;
-    if (user?.includes("@")) {
+    if (user.includes("@")) {
       const parts = user.split("@");
-      user = parts[0] || "";
+      user = parts[0] ?? "";
       if (parts.length > 1) {
         host = parts.slice(1).join("@");
       }
@@ -60,26 +64,26 @@ export const RoleAssignSchema = RoleAssignSchemaBase.refine((val) => val.role ||
   });
 
 export const RoleRevokeSchemaBase = z.object({
-  role: z.string().optional().describe("Role name"),
-  name: z.string().optional().describe("Alias for role"),
-  roleName: z.string().optional().describe("Alias for role"),
-  user: z.string().optional().describe("User name"),
-  fromUser: z.string().optional().describe("Alias for user"),
-  userName: z.string().optional().describe("Alias for user"),
-  username: z.string().optional().describe("Alias for user"),
-  host: z.string().default("%").describe("Host name"),
-  privileges: z.union([z.string(), z.array(z.string())]).optional().describe("Privileges to revoke"),
-  privilege: z.string().optional().describe("Single privilege to revoke"),
-  database: z.string().default("*").describe("Database name or '*'"),
-  schema: z.string().optional().describe("Alias for database"),
-  db: z.string().optional().describe("Alias for database"),
-  table: z.string().default("*").describe("Table name or '*'"),
-  tableName: z.string().optional().describe("Alias for table"),
-  on: z.string().optional().describe("Target object (e.g. 'db.table')"),
-  object: z.string().optional().describe("Alias for on"),
+  role: z.string().max(128).optional().describe("Role name"),
+  name: z.string().max(128).optional().describe("Alias for role"),
+  roleName: z.string().max(128).optional().describe("Alias for role"),
+  user: z.string().max(128).optional().describe("User name"),
+  fromUser: z.string().max(128).optional().describe("Alias for user"),
+  userName: z.string().max(128).optional().describe("Alias for user"),
+  username: z.string().max(128).optional().describe("Alias for user"),
+  host: z.string().max(255).default("%").describe("Host name"),
+  privileges: z.union([z.string().max(64), z.array(z.string().max(64)).max(50)]).optional().describe("Privileges to revoke"),
+  privilege: z.string().max(64).optional().describe("Single privilege to revoke"),
+  database: z.string().max(64).default("*").describe("Database name or '*'"),
+  schema: z.string().max(64).optional().describe("Alias for database"),
+  db: z.string().max(64).optional().describe("Alias for database"),
+  table: z.string().max(130).default("*").describe("Table name or '*'"),
+  tableName: z.string().max(130).optional().describe("Alias for table"),
+  on: z.string().max(130).optional().describe("Target object (e.g. 'db.table')"),
+  object: z.string().max(130).optional().describe("Alias for on"),
 }).strict();
 
-export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => val.role || val.name || val.roleName, {
+export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => Boolean(nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName)), {
   message: "Must provide 'role', 'name', or 'roleName'",
 })
   .refine(
@@ -107,7 +111,7 @@ export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => val.role ||
   .refine(
     (val) => {
       const targetOn = val.on ?? val.object;
-      if (targetOn && targetOn.split(".").length > 2) return false;
+      if (targetOn !== undefined && targetOn !== "" && targetOn.split(".").length > 2) return false;
       return true;
     },
     {
@@ -115,36 +119,36 @@ export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => val.role ||
     }
   )
   .transform((val) => {
-    let role = val.role || val.name || val.roleName || "";
+    let role = nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName) ?? "";
     let roleHost = "%";
-    if (role?.includes("@")) {
+    if (role.includes("@")) {
       const parts = role.split("@");
-      role = parts[0] || "";
+      role = parts[0] ?? "";
       if (parts.length > 1) {
         roleHost = parts.slice(1).join("@");
       }
     }
-    let user = val.user || val.fromUser || val.userName || val.username || "";
+    let user = nonEmptyRoleStr(val.user) ?? nonEmptyRoleStr(val.fromUser) ?? nonEmptyRoleStr(val.userName) ?? nonEmptyRoleStr(val.username) ?? "";
     let host = val.host;
-    if (user?.includes("@")) {
+    if (user.includes("@")) {
       const parts = user.split("@");
-      user = parts[0] || "";
+      user = parts[0] ?? "";
       if (parts.length > 1) {
         host = parts.slice(1).join("@");
       }
     }
-    const privsRaw = val.privileges ?? (val.privilege ? [val.privilege] : []);
+    const privsRaw = val.privileges ?? (val.privilege !== undefined && val.privilege !== "" ? [val.privilege] : []);
     const privileges = Array.isArray(privsRaw) ? privsRaw : [privsRaw];
     let database = val.db ?? val.schema ?? val.database;
     let table = val.tableName ?? val.table;
 
     const targetOn = val.on ?? val.object;
 
-    if (targetOn) {
+    if (targetOn !== undefined && targetOn !== "") {
       if (targetOn.includes(".")) {
         const [db, tbl] = targetOn.split(".");
-        database = db || "*";
-        table = tbl || "*";
+        database = db !== undefined && db !== "" ? db : "*";
+        table = tbl !== undefined && tbl !== "" ? tbl : "*";
       } else {
         database = targetOn;
       }
@@ -162,24 +166,24 @@ export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => val.role ||
   });
 
 export const UserRolesSchemaBase = z.object({
-  user: z.string().optional().describe("User name"),
-  targetUser: z.string().optional().describe("Alias for user"),
-  userName: z.string().optional().describe("Alias for user"),
-  username: z.string().optional().describe("Alias for user"),
-  host: z.string().default("%").describe("Host name"),
+  user: z.string().max(128).optional().describe("User name"),
+  targetUser: z.string().max(128).optional().describe("Alias for user"),
+  userName: z.string().max(128).optional().describe("Alias for user"),
+  username: z.string().max(128).optional().describe("Alias for user"),
+  host: z.string().max(255).default("%").describe("Host name"),
 }).strict();
 
 export const UserRolesSchema = UserRolesSchemaBase.refine(
-  (val) => val.user || val.targetUser || val.userName || val.username,
+  (val) => Boolean(nonEmptyRoleStr(val.user) ?? nonEmptyRoleStr(val.targetUser) ?? nonEmptyRoleStr(val.userName) ?? nonEmptyRoleStr(val.username)),
   {
     message: "Must provide 'user', 'targetUser', 'userName', or 'username'",
   },
 ).transform((val) => {
-  let user = val.user || val.targetUser || val.userName || val.username || "";
+  let user = nonEmptyRoleStr(val.user) ?? nonEmptyRoleStr(val.targetUser) ?? nonEmptyRoleStr(val.userName) ?? nonEmptyRoleStr(val.username) ?? "";
   let host = val.host;
-  if (user?.includes("@")) {
+  if (user.includes("@")) {
     const parts = user.split("@");
-    user = parts[0] || "";
+    user = parts[0] ?? "";
     if (parts.length > 1) {
       host = parts.slice(1).join("@");
     }

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 
-function serializePrimitiveOrJson(val: unknown): string {
+function serializePrimitiveOnly(val: unknown): unknown {
   if (
     typeof val === "number" ||
     typeof val === "boolean" ||
@@ -10,7 +10,7 @@ function serializePrimitiveOrJson(val: unknown): string {
   ) {
     return String(val);
   }
-  return JSON.stringify(val);
+  return val;
 }
 
 function parseStrictBoolInput(raw: unknown): unknown {
@@ -81,7 +81,7 @@ export const ServerConfigSchema = z
       if (typeof settingVal === "string") settingVal = settingVal.trim();
       if (typeof valueVal === "string") valueVal = valueVal.trim();
       if (valueVal !== undefined && typeof valueVal !== "string") {
-        valueVal = serializePrimitiveOrJson(valueVal);
+        valueVal = serializePrimitiveOnly(valueVal);
       }
 
       if (
@@ -94,7 +94,7 @@ export const ServerConfigSchema = z
         if (firstKey !== undefined) {
           settingVal = firstKey;
           const firstVal = toRecord(configVal)[firstKey];
-          valueVal = serializePrimitiveOrJson(firstVal);
+          valueVal = serializePrimitiveOnly(firstVal);
         }
       }
 
@@ -102,6 +102,10 @@ export const ServerConfigSchema = z
         actionVal =
           valueVal !== undefined || configVal !== undefined ? "set" : "get";
       }
+
+      Reflect.deleteProperty(result, "key");
+      Reflect.deleteProperty(result, "val");
+      Reflect.deleteProperty(result, "config");
 
       return {
         ...result,
@@ -113,8 +117,8 @@ export const ServerConfigSchema = z
     z.object({
       action: z.enum(["get", "set"]),
       setting: z.enum(["logLevel"]).optional(),
-      value: z.string().optional(),
-    }),
+      value: z.string().max(64).optional(),
+    }).strict(),
   )
   .refine(
     (data) =>
@@ -263,12 +267,15 @@ export const AppendInsightSchema = z
         insightVal !== null &&
         typeof insightVal !== "string"
       ) {
-        insightVal = serializePrimitiveOrJson(insightVal);
+        insightVal = serializePrimitiveOnly(insightVal);
       }
       if (typeof insightVal === "string") insightVal = insightVal.trim();
-      return { ...data, insight: insightVal };
+      for (const alias of ["text", "message", "query", "sql", "name", "table"]) {
+        Reflect.deleteProperty(data, alias);
+      }
+      return { ...data, ...(insightVal !== undefined ? { insight: insightVal } : {}) };
     },
-    z.object({ insight: z.string().optional() }),
+    z.object({ insight: z.string().max(4096).optional() }).strict(),
   )
   .transform((data) => ({ insight: data.insight ?? "" }))
   .refine((data) => data.insight !== "", {
@@ -297,14 +304,21 @@ export const AuditListBackupsSchema = z
       let target =
         data["target"] ?? data["name"] ?? data["tableName"] ?? data["table"];
       if (target !== undefined && target !== null && typeof target !== "string") {
-        target = serializePrimitiveOrJson(target);
+        target = serializePrimitiveOnly(target);
       }
-      return { ...data, target, limit: parsedLimit };
+      for (const alias of ["name", "tableName", "table"]) {
+        Reflect.deleteProperty(data, alias);
+      }
+      return {
+        ...data,
+        ...(target !== undefined ? { target } : {}),
+        ...(parsedLimit !== undefined ? { limit: parsedLimit } : {}),
+      };
     },
     z.object({
       limit: z.number().int().min(1).max(100).default(5),
-      target: z.string().optional(),
-    }),
+      target: z.string().max(130).optional(),
+    }).strict(),
   )
   .transform((data) => ({ limit: data.limit, target: data.target }));
 
@@ -361,11 +375,18 @@ export const AuditRestoreBackupSchema = z
         filename !== null &&
         typeof filename !== "string"
       ) {
-        filename = serializePrimitiveOrJson(filename);
+        filename = serializePrimitiveOnly(filename);
+      }
+      for (const alias of [
+        "file", "fileUrl", "id", "backupId", "backup",
+        "table", "tableName", "target", "sql", "query",
+        "withData", "data",
+      ]) {
+        Reflect.deleteProperty(data, alias);
       }
       return {
         ...data,
-        filename,
+        ...(filename !== undefined ? { filename } : {}),
         ...(rawIncludeData !== undefined && {
           includeData: parseStrictBoolInput(rawIncludeData),
         }),
@@ -373,10 +394,10 @@ export const AuditRestoreBackupSchema = z
       };
     },
     z.object({
-      filename: z.string().optional(),
+      filename: z.string().max(255).optional(),
       includeData: z.boolean().default(false),
       dryRun: z.boolean().default(false),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     filename: data.filename ?? "",
@@ -433,9 +454,15 @@ export const AuditDiffBackupSchema = z
       if (typeof filename === "number" || typeof filename === "boolean") {
         filename = String(filename);
       }
-      return { ...data, filename };
+      for (const alias of [
+        "file", "fileUrl", "id", "backupId", "backup",
+        "table", "tableName", "target", "sql", "query", "name",
+      ]) {
+        Reflect.deleteProperty(data, alias);
+      }
+      return { ...data, ...(filename !== undefined ? { filename } : {}) };
     },
-    z.object({ filename: z.string().optional() }),
+    z.object({ filename: z.string().max(255).optional() }).strict(),
   )
   .transform((data) => ({ filename: data.filename ?? "" }))
   .refine((data) => data.filename !== "", {

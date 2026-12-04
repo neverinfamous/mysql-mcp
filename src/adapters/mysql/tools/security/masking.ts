@@ -38,7 +38,7 @@ const MaskDataSchemaBase = z.object({
     .boolean()
     .optional()
     .describe("Include original unmasked value in response (default: false)"),
-});
+}).strict();
 
 const MASK_TYPE_ALIASES = new Map<string, string>([
   ["cc", "credit_card"],
@@ -67,19 +67,25 @@ function parseBoolFlag(val: unknown): unknown {
 const MaskDataSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val !== "object" || val === null) return val;
-    const raw = (isRecord(val) ? val : {});
+    const raw = { ...(isRecord(val) ? val : {}) };
+    const valueVal = raw["value"] ?? raw["data"] ?? raw["text"] ?? raw["input"];
     const rawType = raw["type"] ?? raw["maskType"];
     let mappedType = rawType;
     if (typeof rawType === "string") {
       const normalized = rawType.toLowerCase().replace(/[\s-_]/g, "");
       mappedType = MASK_TYPE_ALIASES.get(normalized) ?? rawType.toLowerCase();
     }
-    return {
-      ...raw,
-      value: raw["value"] ?? raw["data"] ?? raw["text"] ?? raw["input"],
-      type: mappedType,
-      includeOriginal: parseBoolFlag(raw["includeOriginal"]),
-    };
+    const includeOriginalVal = parseBoolFlag(raw["includeOriginal"]);
+    for (const alias of ["data", "text", "input", "maskType"]) {
+      Reflect.deleteProperty(raw, alias);
+    }
+    if (valueVal !== undefined) raw["value"] = valueVal;
+    else Reflect.deleteProperty(raw, "value");
+    if (mappedType !== undefined) raw["type"] = mappedType;
+    else Reflect.deleteProperty(raw, "type");
+    if (includeOriginalVal !== undefined) raw["includeOriginal"] = includeOriginalVal;
+    else Reflect.deleteProperty(raw, "includeOriginal");
+    return raw;
   },
   z.object({
     value: z.union([z.string().max(100_000), z.number()]).transform(String),
@@ -91,7 +97,7 @@ const MaskDataSchema = z.preprocess(
       .length(1, "maskChar must be a single character")
       .default("*"),
     includeOriginal: z.boolean().default(false),
-  }),
+  }).strict(),
 );
 
 function maskDigitsPreservingPrefix(

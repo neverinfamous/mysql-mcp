@@ -13,8 +13,9 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { validateWhereClause, parseQualifiedTable } from "../../../../utils/validators.js";
+import { validateWhereClause, escapeIdentifier } from "../../../../utils/validators.js";
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
+import { resolveStatsTableAndColumns } from "./numeric-column.js";
 import {
   NUMERIC_TYPES,
   StatsSummarySchemaBase,
@@ -56,48 +57,6 @@ async function resolveNumericColumns(
     .map((row) => row.COLUMN_NAME);
 }
 
-function validateSummaryIdentifiers(
-  database: string | undefined,
-  table: string,
-  columns: string[] | undefined,
-): { ok: true } | { ok: false; response: unknown } {
-  if (database && !/^[a-zA-Z0-9_]{1,64}$/.test(database)) {
-    return {
-      ok: false,
-      response: withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
-      }),
-    };
-  }
-  if (!/^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/.test(table)) {
-    return {
-      ok: false,
-      response: withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
-      }),
-    };
-  }
-  if (columns !== undefined) {
-    if (columns.length === 0) {
-      return { ok: false, response: withTokenEstimate({ success: true, data: { table, summaries: [] } }) };
-    }
-    for (const c of columns) {
-      if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(c)) {
-        return {
-          ok: false,
-          response: withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: `Invalid column name in columns: ${c}`,
-          }),
-        };
-      }
-    }
-  }
-  return { ok: true };
-}
-
 async function handleStatsSummary(
   adapter: MySQLAdapter,
   params: unknown,
@@ -108,30 +67,18 @@ async function handleStatsSummary(
     validateWhereClause(where);
     const whereClause = where ? `WHERE (${where})` : "";
 
-    const idCheck = validateSummaryIdentifiers(database, table, parsed.columns);
-    if (!idCheck.ok) {
-      return idCheck.response;
+    if (parsed.columns?.length === 0) {
+      return withTokenEstimate({ success: true, data: { table, summaries: [] } });
     }
-
-    const parsedTable = parseQualifiedTable(table);
-    if (
-      database !== undefined &&
-      database !== "" &&
-      parsedTable.schema !== undefined &&
-      parsedTable.schema !== database
-    ) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
-      });
+    const resolved = resolveStatsTableAndColumns(
+      table,
+      database,
+      (parsed.columns ?? []).map((c) => ({ value: c })),
+    );
+    if (!resolved.ok) {
+      return resolved.errorResponse;
     }
-    const dbPart =
-      database !== undefined && database !== "" ? database : parsedTable.schema;
-    const tblPart = parsedTable.table;
-    const fullTableName = dbPart !== undefined && dbPart !== ""
-      ? `\`${dbPart}\`.\`${tblPart}\``
-      : `\`${tblPart}\``;
+    const { dbPart, tblPart, fullTableName } = resolved;
 
     await adapter.executeReadQuery(`SELECT 1 FROM ${fullTableName} LIMIT 1`);
     const targetColumns = await resolveNumericColumns(
@@ -144,13 +91,16 @@ async function handleStatsSummary(
       return withTokenEstimate({ success: true, data: { table, summaries: [] } });
     }
 
-    const selectParts = targetColumns.flatMap((col) => [
-      `COUNT(\`${col}\`) AS \`${col}_count\``,
-      `AVG(\`${col}\`) AS \`${col}_avg\``,
-      `MIN(\`${col}\`) AS \`${col}_min\``,
-      `MAX(\`${col}\`) AS \`${col}_max\``,
-      `STDDEV_SAMP(\`${col}\`) AS \`${col}_stddev\``,
-    ]);
+    const selectParts = targetColumns.flatMap((col) => {
+      const safeCol = escapeIdentifier(col);
+      return [
+        `COUNT(\`${safeCol}\`) AS \`${safeCol}_count\``,
+        `AVG(\`${safeCol}\`) AS \`${safeCol}_avg\``,
+        `MIN(\`${safeCol}\`) AS \`${safeCol}_min\``,
+        `MAX(\`${safeCol}\`) AS \`${safeCol}_max\``,
+        `STDDEV_SAMP(\`${safeCol}\`) AS \`${safeCol}_stddev\``,
+      ];
+    });
 
     const result = await adapter.executeReadQuery(
       `SELECT ${selectParts.join(",\n            ")} FROM ${fullTableName} ${whereClause}`,

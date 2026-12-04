@@ -348,7 +348,8 @@ describe("Handler Execution", () => {
       const result = await tool.handler({}, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM mysql_query_rules LIMIT 20",
+        "SELECT * FROM mysql_query_rules LIMIT ?",
+        [20],
       );
       expect(result).toHaveProperty("data.queryRules", mockRules);
     });
@@ -361,7 +362,8 @@ describe("Handler Execution", () => {
       await tool.handler({ limit: 10 }, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM mysql_query_rules LIMIT 10",
+        "SELECT * FROM mysql_query_rules LIMIT ?",
+        [10],
       );
     });
 
@@ -398,6 +400,7 @@ describe("Handler Execution", () => {
 
       expect(mockQuery).toHaveBeenCalledWith(
         expect.stringContaining("ORDER BY count_star DESC"),
+        [20],
       );
       expect(result).toHaveProperty("data.queryDigests", mockDigests);
     });
@@ -410,7 +413,8 @@ describe("Handler Execution", () => {
       await tool.handler({ limit: 25 }, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        expect.stringContaining("LIMIT 25"),
+        expect.stringContaining("LIMIT ?"),
+        [25],
       );
     });
 
@@ -702,7 +706,8 @@ describe("Handler Execution", () => {
       const result = await tool.handler({}, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM stats_mysql_processlist LIMIT 20",
+        "SELECT * FROM stats_mysql_processlist LIMIT ?",
+        [20],
       );
       expect(result).toEqual({
         success: true,

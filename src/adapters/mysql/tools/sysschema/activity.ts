@@ -40,10 +40,10 @@ const UserSummarySchemaBase = z.object({
   userName: z.string().optional().describe("Alias for user"),
   user_name: z.string().optional().describe("Alias for user"),
   account: z.string().optional().describe("Alias for user"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const UserSummarySchema = z.preprocess(
   (val: unknown) => {
@@ -59,8 +59,8 @@ const UserSummarySchema = z.preprocess(
     };
   },
   z.object({
-    user: z.string().optional(),
-    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
+    user: z.string().max(128).optional(),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
     username: z.unknown().optional(),
     userName: z.unknown().optional(),
     user_name: z.unknown().optional(),
@@ -71,16 +71,16 @@ const UserSummarySchema = z.preprocess(
 );
 
 const HostSummarySchemaBase = z.object({
-  host: z.string().optional().describe("Filter by specific host. Anti-Hallucination: Pass 'host', not 'hostName' or 'ip'."),
-  hostname: z.string().optional().describe("Alias for host"),
-  hostName: z.string().optional().describe("Alias for host"),
-  host_name: z.string().optional().describe("Alias for host"),
-  ip: z.string().optional().describe("Alias for host"),
-  address: z.string().optional().describe("Alias for host"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  host: z.string().max(255).optional().describe("Filter by specific host. Anti-Hallucination: Pass 'host', not 'hostName' or 'ip'."),
+  hostname: z.string().max(255).optional().describe("Alias for host"),
+  hostName: z.string().max(255).optional().describe("Alias for host"),
+  host_name: z.string().max(255).optional().describe("Alias for host"),
+  ip: z.string().max(255).optional().describe("Alias for host"),
+  address: z.string().max(255).optional().describe("Alias for host"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const HostSummarySchema = z.preprocess(
   (val: unknown) => {
@@ -96,8 +96,8 @@ const HostSummarySchema = z.preprocess(
     };
   },
   z.object({
-    host: z.string().optional(),
-    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
+    host: z.string().max(255).optional(),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
     hostname: z.unknown().optional(),
     hostName: z.unknown().optional(),
     host_name: z.unknown().optional(),

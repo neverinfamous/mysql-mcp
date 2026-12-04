@@ -44,16 +44,16 @@ const VALID_ORDER_BY: readonly string[] = [
 ];
 
 const StatementSummarySchemaBase = z.object({
-  orderBy: z.string().optional().describe("Order results by. Anti-Hallucination: Pass 'orderBy', not 'sort' or 'order'."),
-  order: z.string().optional().describe("Alias for orderBy"),
-  sort: z.string().optional().describe("Alias for orderBy"),
-  sortBy: z.string().optional().describe("Alias for orderBy"),
-  sort_by: z.string().optional().describe("Alias for orderBy"),
-  order_by: z.string().optional().describe("Alias for orderBy"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  orderBy: z.string().max(64).optional().describe("Order results by. Anti-Hallucination: Pass 'orderBy', not 'sort' or 'order'."),
+  order: z.string().max(64).optional().describe("Alias for orderBy"),
+  sort: z.string().max(64).optional().describe("Alias for orderBy"),
+  sortBy: z.string().max(64).optional().describe("Alias for orderBy"),
+  sort_by: z.string().max(64).optional().describe("Alias for orderBy"),
+  order_by: z.string().max(64).optional().describe("Alias for orderBy"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const StatementSummarySchema = z.preprocess(
   (val: unknown) => {
@@ -68,8 +68,8 @@ const StatementSummarySchema = z.preprocess(
     };
   },
   z.object({
-    orderBy: z.string().toLowerCase().default("total_latency"),
-    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
+    orderBy: z.string().max(64).toLowerCase().default("total_latency"),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
     order: z.unknown().optional(),
     sort: z.unknown().optional(),
     sortBy: z.unknown().optional(),
@@ -88,13 +88,13 @@ const VALID_WAIT_TYPES: readonly string[] = [
 ];
 
 const WaitSummarySchemaBase = z.object({
-  type: z.string().optional().describe("Type of wait summary. Anti-Hallucination: Valid values are 'global', 'by_host', 'by_user', 'by_instance'."),
-  waitType: z.string().optional().describe("Alias for type"),
-  wait_type: z.string().optional().describe("Alias for type"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  type: z.string().max(64).optional().describe("Type of wait summary. Anti-Hallucination: Valid values are 'global', 'by_host', 'by_user', 'by_instance'."),
+  waitType: z.string().max(64).optional().describe("Alias for type"),
+  wait_type: z.string().max(64).optional().describe("Alias for type"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const WaitSummarySchema = z.preprocess(
   (val: unknown) => {
@@ -109,8 +109,8 @@ const WaitSummarySchema = z.preprocess(
     };
   },
   z.object({
-    type: z.string().toLowerCase().default("global"),
-    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
+    type: z.string().max(64).toLowerCase().default("global"),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
     waitType: z.unknown().optional(),
     wait_type: z.unknown().optional(),
     max: z.unknown().optional(),
@@ -121,13 +121,13 @@ const WaitSummarySchema = z.preprocess(
 const VALID_IO_TYPES: readonly string[] = ["file", "table", "global"];
 
 const IOSummarySchemaBase = z.object({
-  type: z.string().optional().describe("Type of I/O summary. Anti-Hallucination: Valid values are 'file', 'table', 'global'."),
-  ioType: z.string().optional().describe("Alias for type"),
-  io_type: z.string().optional().describe("Alias for type"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  type: z.string().max(64).optional().describe("Type of I/O summary. Anti-Hallucination: Valid values are 'file', 'table', 'global'."),
+  ioType: z.string().max(64).optional().describe("Alias for type"),
+  io_type: z.string().max(64).optional().describe("Alias for type"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const IOSummarySchema = z.preprocess(
   (val: unknown) => {
@@ -142,8 +142,8 @@ const IOSummarySchema = z.preprocess(
     };
   },
   z.object({
-    type: z.string().toLowerCase().default("table"),
-    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
+    type: z.string().max(64).toLowerCase().default("table"),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
     ioType: z.unknown().optional(),
     io_type: z.unknown().optional(),
     max: z.unknown().optional(),

@@ -29,24 +29,24 @@ export const JsonContainsSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
       value: z.unknown().optional(),
       contains: z.unknown().optional(),
       candidate: z.unknown().optional(),
       target: z.unknown().optional(),
-      path: z.string().regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\]))*$/, "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported for JSON_CONTAINS)").optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
+      path: z.string().max(512).regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\]))*$/, "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported for JSON_CONTAINS)").optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional(),
-      sql: z.string().optional(),
-      query: z.string().optional(),
-      condition: z.string().optional(),
-      columnName: z.string().optional(),
-    }),
+      sql: z.string().max(10_000).optional(),
+      query: z.string().max(10_000).optional(),
+      condition: z.string().max(10_000).optional(),
+      columnName: z.string().max(64).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -105,25 +105,26 @@ export const JsonSearchSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      searchValue: z.string().optional(),
-      searchString: z.union([z.string(), z.number()]).transform(String).optional(),
-      searchStr: z.union([z.string(), z.number()]).transform(String).optional(),
-      value: z.union([z.string(), z.number()]).transform(String).optional(),
-      val: z.union([z.string(), z.number()]).transform(String).optional(),
-      search: z.union([z.string(), z.number()]).transform(String).optional(),
-      text: z.union([z.string(), z.number()]).transform(String).optional(),
-      content: z.union([z.string(), z.number()]).transform(String).optional(),
-      keyword: z.union([z.string(), z.number()]).transform(String).optional(),
-      mode: z.string().optional(),
-      searchMode: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      searchValue: z.string().max(10_000).optional(),
+      searchString: z.union([z.string().max(10_000), z.number()]).transform(String).optional(),
+      searchStr: z.union([z.string().max(10_000), z.number()]).transform(String).optional(),
+      value: z.union([z.string().max(10_000), z.number()]).transform(String).optional(),
+      val: z.union([z.string().max(10_000), z.number()]).transform(String).optional(),
+      search: z.union([z.string().max(10_000), z.number()]).transform(String).optional(),
+      text: z.union([z.string().max(10_000), z.number()]).transform(String).optional(),
+      content: z.union([z.string().max(10_000), z.number()]).transform(String).optional(),
+      keyword: z.union([z.string().max(10_000), z.number()]).transform(String).optional(),
+      mode: z.string().max(32).optional(),
+      searchMode: z.string().max(32).optional(),
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional(),
       path: z
         .string()
+        .max(512)
         .regex(
           /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
           "Invalid JSON path expression (must start with $ and use valid path legs)",
@@ -132,6 +133,7 @@ export const JsonSearchSchema = z
         .optional(),
       jsonPath: z
         .string()
+        .max(512)
         .regex(
           /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
           "Invalid JSON path expression (must start with $ and use valid path legs)",
@@ -140,6 +142,7 @@ export const JsonSearchSchema = z
         .optional(),
       json_path: z
         .string()
+        .max(512)
         .regex(
           /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
           "Invalid JSON path expression (must start with $ and use valid path legs)",
@@ -148,21 +151,22 @@ export const JsonSearchSchema = z
         .optional(),
       key: z
         .string()
+        .max(512)
         .regex(
           /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
           "Invalid JSON path expression (must start with $ and use valid path legs)",
         )
         .refine(isValidJsonPathSyntax, "Invalid JSON path syntax")
         .optional(),
-      escapeChar: z.string().optional(),
-      select: z.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      sql: z.string().optional(),
-      query: z.string().optional(),
-      condition: z.string().optional(),
-      columnName: z.string().optional(),
-    }),
+      escapeChar: z.string().max(1).optional(),
+      select: z.string().max(1000).optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      sql: z.string().max(10_000).optional(),
+      query: z.string().max(10_000).optional(),
+      condition: z.string().max(10_000).optional(),
+      columnName: z.string().max(64).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",

@@ -32,23 +32,21 @@ import { logger } from "../../../../utils/logger.js";
 // =============================================================================
 
 const PasswordValidateSchemaBase = z.object({
-  password: z.union([z.string(), z.number()]).optional().describe("Password to validate"),
-  pass: z.union([z.string(), z.number()]).optional().describe("Alias for password"),
-  pwd: z.union([z.string(), z.number()]).optional().describe("Alias for password"),
+  password: z.union([z.string().max(1024), z.number()]).optional().describe("Password to validate"),
+  pass: z.union([z.string().max(1024), z.number()]).optional().describe("Alias for password"),
+  pwd: z.union([z.string().max(1024), z.number()]).optional().describe("Alias for password"),
 }).strict();
 
 const PasswordValidateSchema = z.object({
-  password: z.union([z.string(), z.number()]).describe("Password to validate").optional(),
-  pass: z.union([z.string(), z.number()]).optional().describe("Alias for password"),
-  pwd: z.union([z.string(), z.number()]).optional().describe("Alias for password"),
+  password: z.union([z.string().max(1024), z.number()]).describe("Password to validate").optional(),
+  pass: z.union([z.string().max(1024), z.number()]).optional().describe("Alias for password"),
+  pwd: z.union([z.string().max(1024), z.number()]).optional().describe("Alias for password"),
 }).strict().transform((obj) => {
   const password = obj.password ?? obj.pass ?? obj.pwd;
   return { password: password !== undefined && password !== null ? String(password) : "" };
-
-
 }).pipe(
   z.object({
-    password: z.string().min(1, "Password cannot be empty")
+    password: z.string().min(1, "Password cannot be empty").max(1024)
   })
 );
 

@@ -17,12 +17,10 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
-import { verifyNumericColumnOrResponse } from "./numeric-column.js";
+import { verifyNumericColumnOrResponse, resolveStatsTableAndColumns } from "./numeric-column.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import {
-  validateIdentifier,
   validateWhereClause,
-  parseQualifiedTable,
   coerceStrictInt,
   coerceStrictNumber,
 } from "../../../../utils/validators.js";
@@ -74,28 +72,43 @@ export const StatsOutliersSchemaBase = z.object({
 export const StatsOutliersSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = isRecord(val) ? val : {};
-    return {
-      ...obj,
-      table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
-      column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      where: obj["where"] ?? obj["filter"] ?? obj["condition"] ?? obj["sql"] ?? obj["query"],
-      method: typeof (obj["method"] ?? obj["type"]) === "string" ? String(obj["method"] ?? obj["type"]).replace(/[-_]/g, "") : (obj["method"] ?? obj["type"]),
-      threshold: coerceStrictNumber(obj["threshold"] ?? obj["multiplier"]),
-      limit: coerceStrictInt(obj["limit"] ?? obj["maxRows"] ?? obj["max_rows"]),
-      maxOutliers: coerceStrictInt(obj["maxOutliers"] ?? obj["max_outliers"]),
-    };
+    const obj: Record<string, unknown> = isRecord(val) ? { ...val } : {};
+    const tableVal = obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"];
+    const columnVal = obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"];
+    const whereVal = obj["where"] ?? obj["filter"] ?? obj["condition"] ?? obj["sql"] ?? obj["query"];
+    const methodVal = typeof (obj["method"] ?? obj["type"]) === "string"
+      ? String(obj["method"] ?? obj["type"]).replace(/[-_]/g, "")
+      : (obj["method"] ?? obj["type"]);
+    const thresholdVal = coerceStrictNumber(obj["threshold"] ?? obj["multiplier"]);
+    const limitVal = coerceStrictInt(obj["limit"] ?? obj["maxRows"] ?? obj["max_rows"]);
+    const maxOutliersVal = coerceStrictInt(obj["maxOutliers"] ?? obj["max_outliers"]);
+    for (const k of [
+      "tableName", "name", "tbl", "table_name",
+      "col", "columnName", "fieldName", "c",
+      "filter", "condition", "sql", "query",
+      "type", "multiplier", "maxRows", "max_rows", "max_outliers",
+    ]) {
+      Reflect.deleteProperty(obj, k);
+    }
+    if (tableVal !== undefined) obj["table"] = tableVal;
+    if (columnVal !== undefined) obj["column"] = columnVal;
+    if (whereVal !== undefined) obj["where"] = whereVal;
+    if (methodVal !== undefined) obj["method"] = methodVal;
+    if (thresholdVal !== undefined) obj["threshold"] = thresholdVal;
+    if (limitVal !== undefined) obj["limit"] = limitVal;
+    if (maxOutliersVal !== undefined) obj["maxOutliers"] = maxOutliersVal;
+    return obj;
   },
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "table is required"),
-    column: z.string().min(1, "column is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "table is required").max(130),
+    column: z.string().min(1, "column is required").max(64),
     method: z.enum(["iqr", "zscore"]).default("iqr"),
-    threshold: z.number().min(0).optional(),
-    where: z.string().optional().refine(val => !val || !/^\s*SELECT\s/i.test(val), { message: "Do not pass a full SELECT query. Pass only the filter condition." }),
+    threshold: z.number().min(0).max(1000).optional(),
+    where: z.string().max(10_000).optional().refine(val => !val || !/^\s*SELECT\s/i.test(val), { message: "Do not pass a full SELECT query. Pass only the filter condition." }),
     limit: z.number().int().min(0).max(100000).default(10000),
     maxOutliers: z.number().int().min(0).max(1000).default(50),
-  })
+  }).strict()
 );
 
 // =============================================================================
@@ -109,42 +122,20 @@ async function handleStatsOutliers(
   try {
     const parsed = StatsOutliersSchema.parse(params);
     const { database, table, column, method, limit, maxOutliers, where } = parsed;
-    if (database !== undefined) {
-      validateIdentifier(database, "database");
-    }
     validateWhereClause(where);
 
-    if (!/^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/.test(table)) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
-      });
+    const resolved = resolveStatsTableAndColumns(table, database, [{ value: column }]);
+    if (!resolved.ok) {
+      return resolved.errorResponse;
     }
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name",
-      });
-    }
+    const { dbPart, tblPart, fullTableName } = resolved;
 
-    const parsedTable = parseQualifiedTable(table);
-    if (database !== undefined && parsedTable.schema !== undefined && parsedTable.schema !== database) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
-      });
-    }
-    const dbPart = database ?? parsedTable.schema ?? null;
-    const tblPart = parsedTable.table;
-    const fullTableName = dbPart !== null ? `\`${dbPart}\`.\`${tblPart}\`` : `\`${tblPart}\``;
-
-    const colErr = await verifyNumericColumnOrResponse(adapter, tblPart, dbPart, column);
+    const colErr = await verifyNumericColumnOrResponse(adapter, tblPart, dbPart ?? null, column);
     if (colErr) return colErr;
 
     const whereClause = where ? `WHERE (${where})` : "";
     const countRes = await adapter.executeReadQuery(`SELECT COUNT(\`${column}\`) AS cnt FROM ${fullTableName} ${whereClause}`);
-    const totalRows = Number(countRes.rows?.[0]?.["cnt"] ?? 0);
+    const totalRows = toFiniteNumber(countRes.rows?.[0]?.["cnt"]) ?? 0;
     if (totalRows < 3) {
       return withTokenEstimate({
         success: false,
@@ -313,7 +304,7 @@ async function fetchPercentileValue(
     LIMIT 1 OFFSET ${String(offset)}
   `;
   const result = await adapter.executeReadQuery(query);
-  return Number(result.rows?.[0]?.["value"] ?? 0);
+  return toFiniteNumber(result.rows?.[0]?.["value"]) ?? 0;
 }
 
 async function detectIqrOutliers(
@@ -332,7 +323,7 @@ async function detectIqrOutliers(
     `SELECT COUNT(\`${column}\`) AS total_count FROM ${table} ${iqrWhereClause}`,
   );
   const countRow: unknown = countResult.rows?.[0];
-  const totalRows = Number((isRecord(countRow) ? countRow["total_count"] : undefined) ?? 0);
+  const totalRows = toFiniteNumber(isRecord(countRow) ? countRow["total_count"] : undefined) ?? 0;
 
   if (totalRows === 0) {
     return {

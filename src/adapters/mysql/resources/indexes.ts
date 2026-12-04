@@ -4,6 +4,7 @@
  * Index usage statistics and recommendations.
  */
 import { getString } from "../../../utils/type-guards.js";
+import { logger } from "../../../utils/logger.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -72,8 +73,8 @@ async function handleIndexesResource(
   try {
     const unusedResult = await adapter.executeReadQuery(UNUSED_INDEXES_SQL, [database]);
     unusedIndexes = unusedResult.rows ?? [];
-  } catch {
-    // Performance schema may not be available on older MySQL versions
+  } catch (err) {
+    logger.debug("Performance schema unused indexes query failed", { error: String(err) });
     unusedIndexes = [];
   }
 
@@ -81,8 +82,8 @@ async function handleIndexesResource(
   try {
     const dupResult = await adapter.executeReadQuery(DUPLICATE_INDEXES_SQL, [database]);
     duplicateIndexes = dupResult.rows ?? [];
-  } catch {
-    // Best-effort duplicate index check
+  } catch (err) {
+    logger.debug("Best-effort duplicate index check failed", { error: String(err) });
     duplicateIndexes = [];
   }
 

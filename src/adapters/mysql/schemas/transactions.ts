@@ -44,10 +44,10 @@ import {
 
 // Base schema for MCP visibility
 export const TransactionBeginSchemaBase = z.object({
-  isolationLevel: z.string().optional().describe("Transaction isolation level"),
-  isolation_level: z.string().optional().describe("Alias for isolationLevel"),
-  level: z.string().optional().describe("Alias for isolationLevel"),
-});
+  isolationLevel: z.string().max(32).optional().describe("Transaction isolation level"),
+  isolation_level: z.string().max(32).optional().describe("Alias for isolationLevel"),
+  level: z.string().max(32).optional().describe("Alias for isolationLevel"),
+}).strict();
 
 // Transformed schema for handler parsing
 export const TransactionBeginSchema = z.preprocess(
@@ -62,7 +62,7 @@ export const TransactionBeginSchema = z.preprocess(
       ])
       .optional()
       .describe("Transaction isolation level"),
-  }),
+  }).strict(),
 );
 
 export const TransactionBeginOutputSchema = BaseOutputSchema.extend({
@@ -79,12 +79,13 @@ export const TransactionBeginOutputSchema = BaseOutputSchema.extend({
 export const TransactionIdSchemaBase = z.object({
   transactionId: z
     .string()
+    .max(128)
     .optional()
     .describe("Transaction ID from begin operation"),
-  txId: z.string().optional().describe("Alias for transactionId"),
-  tx: z.string().optional().describe("Alias for transactionId"),
-  transaction_id: z.string().optional().describe("Alias for transactionId"),
-});
+  txId: z.string().max(128).optional().describe("Alias for transactionId"),
+  tx: z.string().max(128).optional().describe("Alias for transactionId"),
+  transaction_id: z.string().max(128).optional().describe("Alias for transactionId"),
+}).strict();
 
 // Transformed schema for handler parsing
 export const TransactionIdSchema = z
@@ -108,16 +109,16 @@ export const TransactionIdOutputSchema = BaseOutputSchema.extend({
 
 // Base schema for MCP visibility
 export const TransactionSavepointSchemaBase = z.object({
-  transactionId: z.string().optional().describe("Transaction ID"),
-  txId: z.string().optional().describe("Alias for transactionId"),
-  tx: z.string().optional().describe("Alias for transactionId"),
-  transaction_id: z.string().optional().describe("Alias for transactionId"),
-  savepoint: z.string().optional().describe("Savepoint name (must start with letter/underscore and contain only alphanumeric/underscores)"),
-  name: z.string().optional().describe("Alias for savepoint"),
-  savepointName: z.string().optional().describe("Alias for savepoint"),
-  id: z.string().optional().describe("Alias for savepoint"),
-  savepoint_name: z.string().optional().describe("Alias for savepoint"),
-});
+  transactionId: z.string().max(128).optional().describe("Transaction ID"),
+  txId: z.string().max(128).optional().describe("Alias for transactionId"),
+  tx: z.string().max(128).optional().describe("Alias for transactionId"),
+  transaction_id: z.string().max(128).optional().describe("Alias for transactionId"),
+  savepoint: z.string().max(64).optional().describe("Savepoint name (must start with letter/underscore and contain only alphanumeric/underscores)"),
+  name: z.string().max(64).optional().describe("Alias for savepoint"),
+  savepointName: z.string().max(64).optional().describe("Alias for savepoint"),
+  id: z.string().max(64).optional().describe("Alias for savepoint"),
+  savepoint_name: z.string().max(64).optional().describe("Alias for savepoint"),
+}).strict();
 
 // Transformed schema for handler parsing
 export const TransactionSavepointSchema = z
@@ -159,13 +160,21 @@ export const TransactionExecuteSchemaBase = z.object({
   query: z.union([z.string().max(100_000), z.record(z.string(), z.unknown()), z.array(z.union([z.string().max(100_000), z.record(z.string(), z.unknown())])).max(100)]).optional().describe("Alias for statements"),
   sqls: z.union([z.string().max(100_000), z.record(z.string(), z.unknown()), z.array(z.union([z.string().max(100_000), z.record(z.string(), z.unknown())])).max(100)]).optional().describe("Alias for statements"),
   sql: z.union([z.string().max(100_000), z.record(z.string(), z.unknown()), z.array(z.union([z.string().max(100_000), z.record(z.string(), z.unknown())])).max(100)]).optional().describe("Alias for statements"),
-  isolationLevel: z.string().optional().describe("Transaction isolation level. Expected one of: READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ, SERIALIZABLE"),
-  isolation_level: z.string().optional().describe("Alias for isolationLevel"),
-  level: z.string().optional().describe("Alias for isolationLevel"),
-});
+  isolationLevel: z.string().max(32).optional().describe("Transaction isolation level. Expected one of: READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ, SERIALIZABLE"),
+  isolation_level: z.string().max(32).optional().describe("Alias for isolationLevel"),
+  level: z.string().max(32).optional().describe("Alias for isolationLevel"),
+}).strict();
 
 export const TransactionExecuteSchema = z
-  .preprocess(preprocessTransactionExecuteParams, TransactionExecuteSchemaBase)
+  .preprocess((val) => {
+    const res = preprocessTransactionExecuteParams(val);
+    if (typeof res === "object" && res !== null) {
+      for (const alias of ["query", "sql", "isolation_level", "level"]) {
+        Reflect.deleteProperty(res, alias);
+      }
+    }
+    return res;
+  }, TransactionExecuteSchemaBase)
   .superRefine((data, ctx) => {
     const rawStatements = toStatementList(data.statements ?? data.queries);
     if (rawStatements.length === 0) {

@@ -5,6 +5,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
+import { logger } from "../../../../utils/logger.js";
 
 const MAX_TRACE_DEPTH = 20;
 const MAX_TRACE_BYTES = 256 * 1024;
@@ -300,7 +301,7 @@ export function parseTraceRows(rows: unknown[]): unknown[] {
     const rawTrace = traceRow["TRACE"];
     if (typeof rawTrace !== "string") return r;
     try {
-      const parsed = JSON.parse(rawTrace) as unknown;
+      const parsed: unknown = JSON.parse(rawTrace);
       const newRow: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(r)) {
         if (k === "TRACE") {
@@ -316,7 +317,8 @@ export function parseTraceRows(rows: unknown[]): unknown[] {
         }
       }
       return newRow;
-    } catch {
+    } catch (err) {
+      logger.debug("Failed to parse optimizer trace JSON row", { error: String(err) });
       return r;
     }
   });

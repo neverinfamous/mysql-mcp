@@ -11,12 +11,12 @@ import { coerceStrictInt } from "../../../../utils/validators.js";
  */
 export const MigrationInitSchemaBase = z.object({
   database: z
-    .union([z.string(), z.boolean(), z.number()])
+    .union([z.string().max(64), z.boolean(), z.number()])
     .optional()
     .describe("Database to create the tracking table in (default: active database)"),
-  db: z.union([z.string(), z.boolean(), z.number()]).optional().describe("Alias for database"),
-  schema: z.union([z.string(), z.boolean(), z.number()]).optional().describe("Alias for database"),
-});
+  db: z.union([z.string().max(64), z.boolean(), z.number()]).optional().describe("Alias for database"),
+  schema: z.union([z.string().max(64), z.boolean(), z.number()]).optional().describe("Alias for database"),
+}).strict();
 
 export const MigrationInitSchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
@@ -31,12 +31,14 @@ export const MigrationInitSchema = z.preprocess((input: unknown) => {
     
     if (out["db"] !== undefined && out["database"] === undefined) out["database"] = out["db"];
     if (out["schema"] !== undefined && out["database"] === undefined) out["database"] = out["schema"];
+    Reflect.deleteProperty(out, "db");
+    Reflect.deleteProperty(out, "schema");
     return out;
   }
   return input;
 }, z.object({
   database: z.string().regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").max(64, "Database name cannot exceed 64 characters").optional()
-}).default({}));
+}).strict().default({}));
 
 /**
  * mysql_migration_record input
@@ -86,6 +88,7 @@ const MigrationRecordParseSchema = z.object({
     .describe("Version identifier (e.g., '1.0.0', '2024-01-15-add-users')"),
   description: z
     .string()
+    .max(2048)
     .optional()
     .describe("Human-readable description of the migration"),
   migrationSql: z.string().trim().min(1, "Migration SQL cannot be empty").max(100_000, "Migration SQL cannot exceed 100000 characters").describe("The DDL/SQL statements applied"),
@@ -134,10 +137,13 @@ export const MigrationRecordSchema = z.preprocess((input: unknown) => {
     }
     if (out["db"] !== undefined && out["database"] === undefined) out["database"] = out["db"];
     if (out["schema"] !== undefined && out["database"] === undefined) out["database"] = out["schema"];
+    for (const alias of ["migrationName", "migration", "name", "sql", "query", "db", "schema"]) {
+      Reflect.deleteProperty(out, alias);
+    }
     return out;
   }
   return input;
-}, MigrationRecordParseSchema);
+}, MigrationRecordParseSchema.strict());
 
 /**
  * mysql_migration_apply input
@@ -205,6 +211,9 @@ export const MigrationRollbackSchema = z.preprocess((input: unknown) => {
         delete out["id"];
       }
     }
+    for (const alias of ["migrationId", "transactionId", "migrationVersion", "migration", "name", "db", "schema"]) {
+      Reflect.deleteProperty(out, alias);
+    }
     return out;
   }
   return input;
@@ -220,10 +229,10 @@ export const MigrationRollbackSchema = z.preprocess((input: unknown) => {
       return val;
     }, z.number().int().positive().optional())
     .optional(),
-  version: z.string().optional(),
+  version: z.string().max(50).optional(),
   dryRun: z.boolean().optional(),
   database: z.string().max(64).regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
-}));
+}).strict());
 
 /**
  * mysql_migration_history input
@@ -288,13 +297,16 @@ export const MigrationHistorySchema = z.preprocess((input: unknown) => {
         delete out["limit"];
       }
     }
+    for (const alias of ["state", "filter", "source", "system", "count", "max", "take", "skip", "db", "schema"]) {
+      Reflect.deleteProperty(out, alias);
+    }
 
     return out;
   }
   return input;
 }, z.object({
     status: z.enum(["applied", "recorded", "rolled_back", "failed"]).optional(),
-    sourceSystem: z.string().optional(),
+    sourceSystem: z.string().max(50).optional(),
     limit: z
       .preprocess(coerceStrictInt, z.number().int().min(1).max(1000).optional())
       .optional(),
@@ -302,7 +314,7 @@ export const MigrationHistorySchema = z.preprocess((input: unknown) => {
       .preprocess(coerceStrictInt, z.number().int().min(0).max(1_000_000).optional())
       .optional(),
     database: z.string().max(64).regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
-  })
+  }).strict()
   .default({}));
 
 /**
@@ -328,12 +340,14 @@ export const MigrationStatusSchema = z.preprocess((input: unknown) => {
     }
     if (out["db"] !== undefined && out["database"] === undefined) out["database"] = out["db"];
     if (out["schema"] !== undefined && out["database"] === undefined) out["database"] = out["schema"];
+    Reflect.deleteProperty(out, "db");
+    Reflect.deleteProperty(out, "schema");
     return out;
   }
   return input;
 }, z.object({
   database: z.string().max(64).regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional()
-}).default({}));
+}).strict().default({}));
 
 // Output Schemas
 // =============================================================================

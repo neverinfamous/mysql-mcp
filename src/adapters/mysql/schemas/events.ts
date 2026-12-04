@@ -7,14 +7,14 @@ import { coerceStrictInt } from "../../../utils/validators.js";
 // =============================================================================
 
 export const EventCreateSchemaBase = z.object({
-  name: z.string().optional().describe("Event name. Note: Do not use eventName."),
-  eventName: z.string().optional().describe("Alias for name"),
-  event: z.string().optional().describe("Alias for name"),
-  schedule: z.string().optional().describe("Event schedule string (e.g., 'EVERY 1 DAY'). Note: Can also use interval."),
-  interval: z.string().optional().describe("Alias for schedule"),
-  body: z.string().optional().describe("SQL statement(s) to execute. Note: Can also use sql or query."),
-  sql: z.string().optional().describe("Alias for body"),
-  query: z.string().optional().describe("Alias for body"),
+  name: z.string().max(64).optional().describe("Event name. Note: Do not use eventName."),
+  eventName: z.string().max(64).optional().describe("Alias for name"),
+  event: z.string().max(64).optional().describe("Alias for name"),
+  schedule: z.string().max(256).optional().describe("Event schedule string (e.g., 'EVERY 1 DAY'). Note: Can also use interval."),
+  interval: z.string().max(256).optional().describe("Alias for schedule"),
+  body: z.string().max(100_000).optional().describe("SQL statement(s) to execute. Note: Can also use sql or query."),
+  sql: z.string().max(100_000).optional().describe("Alias for body"),
+  query: z.string().max(100_000).optional().describe("Alias for body"),
   onCompletion: z
     .enum(["PRESERVE", "NOT PRESERVE"])
     .optional()
@@ -25,24 +25,24 @@ export const EventCreateSchemaBase = z.object({
     .optional()
     .default("ENABLE")
     .describe("Event status"),
-  comment: z.string().optional().describe("Event comment"),
+  comment: z.string().max(2048).optional().describe("Event comment"),
   ifNotExists: z.boolean().optional().default(false).describe("Add IF NOT EXISTS clause"),
-});
+}).strict();
 
 export const EventCreateSchema = z.object({
-  name: z.string().optional(),
-  eventName: z.string().optional(),
-  event: z.string().optional(),
-  schedule: z.string().optional(),
-  interval: z.string().optional(),
-  body: z.string().optional(),
-  sql: z.string().optional(),
-  query: z.string().optional(),
+  name: z.string().max(64).optional(),
+  eventName: z.string().max(64).optional(),
+  event: z.string().max(64).optional(),
+  schedule: z.string().max(256).optional(),
+  interval: z.string().max(256).optional(),
+  body: z.string().max(100_000).optional(),
+  sql: z.string().max(100_000).optional(),
+  query: z.string().max(100_000).optional(),
   onCompletion: z.enum(["PRESERVE", "NOT PRESERVE"]).default("NOT PRESERVE"),
   status: z.enum(["ENABLE", "DISABLE", "DISABLE ON SLAVE"]).default("ENABLE"),
-  comment: z.string().optional(),
+  comment: z.string().max(2048).optional(),
   ifNotExists: z.boolean().default(false),
-}).transform(data => ({
+}).strict().transform(data => ({
   name: data.name ?? data.eventName ?? data.event ?? "",
   schedule: data.schedule ?? data.interval ?? "",
   body: data.body ?? data.sql ?? data.query ?? "",
@@ -56,37 +56,37 @@ export const EventCreateSchema = z.object({
 
 
 export const EventAlterSchemaBase = z.object({
-  name: z.string().optional().describe("Event name. Note: Do not use eventName."),
-  eventName: z.string().optional().describe("Alias for name"),
-  event: z.string().optional().describe("Alias for name"),
-  newName: z.string().optional().describe("New event name (for rename)"),
-  schedule: z.string().optional().describe("New schedule configuration. Note: Can also use interval."),
-  interval: z.string().optional().describe("Alias for schedule"),
-  body: z.string().optional().describe("New SQL statement(s). Note: Can also use sql or query."),
-  sql: z.string().optional().describe("Alias for body"),
-  query: z.string().optional().describe("Alias for body"),
+  name: z.string().max(64).optional().describe("Event name. Note: Do not use eventName."),
+  eventName: z.string().max(64).optional().describe("Alias for name"),
+  event: z.string().max(64).optional().describe("Alias for name"),
+  newName: z.string().max(64).optional().describe("New event name (for rename)"),
+  schedule: z.string().max(256).optional().describe("New schedule configuration. Note: Can also use interval."),
+  interval: z.string().max(256).optional().describe("Alias for schedule"),
+  body: z.string().max(100_000).optional().describe("New SQL statement(s). Note: Can also use sql or query."),
+  sql: z.string().max(100_000).optional().describe("Alias for body"),
+  query: z.string().max(100_000).optional().describe("Alias for body"),
   onCompletion: z.enum(["PRESERVE", "NOT PRESERVE"]).optional(),
   status: z
     .enum(["ENABLE", "DISABLE", "DISABLE ON SLAVE"])
     .optional()
     .describe("Event status"),
-  comment: z.string().optional(),
-});
+  comment: z.string().max(2048).optional(),
+}).strict();
 
 export const EventAlterSchema = z.object({
-  name: z.string().optional(),
-  eventName: z.string().optional(),
-  event: z.string().optional(),
-  newName: z.string().optional(),
-  schedule: z.string().optional(),
-  interval: z.string().optional(),
-  body: z.string().optional(),
-  sql: z.string().optional(),
-  query: z.string().optional(),
+  name: z.string().max(64).optional(),
+  eventName: z.string().max(64).optional(),
+  event: z.string().max(64).optional(),
+  newName: z.string().max(64).optional(),
+  schedule: z.string().max(256).optional(),
+  interval: z.string().max(256).optional(),
+  body: z.string().max(100_000).optional(),
+  sql: z.string().max(100_000).optional(),
+  query: z.string().max(100_000).optional(),
   onCompletion: z.enum(["PRESERVE", "NOT PRESERVE"]).optional(),
   status: z.enum(["ENABLE", "DISABLE", "DISABLE ON SLAVE"]).optional(),
-  comment: z.string().optional(),
-}).transform(data => ({
+  comment: z.string().max(2048).optional(),
+}).strict().transform(data => ({
   name: data.name ?? data.eventName ?? data.event ?? "",
   newName: data.newName,
   schedule: data.schedule ?? data.interval,
@@ -98,24 +98,24 @@ export const EventAlterSchema = z.object({
 
 
 export const EventDropSchemaBase = z.object({
-  name: z.string().optional().describe("Event name to drop. Note: Do not use eventName."),
-  eventName: z.string().optional().describe("Alias for name"),
-  event: z.string().optional().describe("Alias for name"),
-  schema: z.string().optional().describe("Schema name (defaults to current database)"),
-  schemaName: z.string().optional().describe("Alias for schema"),
-  database: z.string().optional().describe("Alias for schema"),
+  name: z.string().max(64).optional().describe("Event name to drop. Note: Do not use eventName."),
+  eventName: z.string().max(64).optional().describe("Alias for name"),
+  event: z.string().max(64).optional().describe("Alias for name"),
+  schema: z.string().max(64).optional().describe("Schema name (defaults to current database)"),
+  schemaName: z.string().max(64).optional().describe("Alias for schema"),
+  database: z.string().max(64).optional().describe("Alias for schema"),
   ifExists: z.boolean().optional().default(false).describe("Add IF EXISTS clause"),
-});
+}).strict();
 
 export const EventDropSchema = z.object({
-  name: z.string().optional(),
-  eventName: z.string().optional(),
-  event: z.string().optional(),
-  schema: z.string().optional(),
-  schemaName: z.string().optional(),
-  database: z.string().optional(),
+  name: z.string().max(64).optional(),
+  eventName: z.string().max(64).optional(),
+  event: z.string().max(64).optional(),
+  schema: z.string().max(64).optional(),
+  schemaName: z.string().max(64).optional(),
+  database: z.string().max(64).optional(),
   ifExists: z.boolean().default(false),
-}).transform(data => ({
+}).strict().transform(data => ({
   name: data.name ?? data.eventName ?? data.event ?? "",
   schema: (data.schema ?? data.schemaName ?? data.database) === "" ? undefined : (data.schema ?? data.schemaName ?? data.database),
   ifExists: data.ifExists,
@@ -125,14 +125,15 @@ export const EventDropSchema = z.object({
 export const EventListSchemaBase = z.object({
   schema: z
     .string()
+    .max(64)
     .optional()
     .describe("Schema name (defaults to current database)"),
-  schemaName: z.string().optional().describe("Alias for schema"),
-  database: z.string().optional().describe("Alias for schema"),
-  pattern: z.string().optional().describe("Pattern to filter event names by (LIKE). Note: Can also use name."),
-  name: z.string().optional().describe("Alias for pattern"),
-  eventName: z.string().optional().describe("Alias for pattern"),
-  event: z.string().optional().describe("Alias for pattern"),
+  schemaName: z.string().max(64).optional().describe("Alias for schema"),
+  database: z.string().max(64).optional().describe("Alias for schema"),
+  pattern: z.string().max(256).optional().describe("Pattern to filter event names by (LIKE). Note: Can also use name."),
+  name: z.string().max(256).optional().describe("Alias for pattern"),
+  eventName: z.string().max(256).optional().describe("Alias for pattern"),
+  event: z.string().max(256).optional().describe("Alias for pattern"),
   status: z
     .enum(["ENABLED", "DISABLED", "SLAVESIDE_DISABLED", "REPLICA_SIDE_DISABLED"])
     .optional()
@@ -145,23 +146,23 @@ export const EventListSchemaBase = z.object({
     coerceStrictInt,
     z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   ).describe("Number of results to skip"),
-});
+}).strict();
 
 export const EventListSchema = z.object({
-  schema: z.string().optional(),
-  schemaName: z.string().optional(),
-  database: z.string().optional(),
-  pattern: z.string().optional(),
-  name: z.string().optional(),
-  eventName: z.string().optional(),
-  event: z.string().optional(),
+  schema: z.string().max(64).optional(),
+  schemaName: z.string().max(64).optional(),
+  database: z.string().max(64).optional(),
+  pattern: z.string().max(256).optional(),
+  name: z.string().max(256).optional(),
+  eventName: z.string().max(256).optional(),
+  event: z.string().max(256).optional(),
   status: z.enum(["ENABLED", "DISABLED", "SLAVESIDE_DISABLED", "REPLICA_SIDE_DISABLED"]).optional(),
   limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000).default(50)),
   offset: z.preprocess(
     coerceStrictInt,
     z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   ),
-}).transform(data => ({
+}).strict().transform(data => ({
   schema: (data.schema ?? data.schemaName ?? data.database) === "" ? undefined : (data.schema ?? data.schemaName ?? data.database),
   pattern: data.pattern ?? data.name ?? data.eventName ?? data.event,
   status: data.status,
@@ -171,33 +172,34 @@ export const EventListSchema = z.object({
 
 
 export const EventStatusSchemaBase = z.object({
-  name: z.string().optional().describe("Event name. Note: Do not use eventName."),
-  eventName: z.string().optional().describe("Alias for name"),
-  event: z.string().optional().describe("Alias for name"),
+  name: z.string().max(64).optional().describe("Event name. Note: Do not use eventName."),
+  eventName: z.string().max(64).optional().describe("Alias for name"),
+  event: z.string().max(64).optional().describe("Alias for name"),
   schema: z
     .string()
+    .max(64)
     .optional()
     .describe("Schema name (defaults to current database)"),
-  schemaName: z.string().optional().describe("Alias for schema"),
-  database: z.string().optional().describe("Alias for schema"),
-});
+  schemaName: z.string().max(64).optional().describe("Alias for schema"),
+  database: z.string().max(64).optional().describe("Alias for schema"),
+}).strict();
 
 export const EventStatusSchema = z.object({
-  name: z.string().optional(),
-  eventName: z.string().optional(),
-  event: z.string().optional(),
-  schema: z.string().optional(),
-  schemaName: z.string().optional(),
-  database: z.string().optional(),
-}).transform(data => ({
+  name: z.string().max(64).optional(),
+  eventName: z.string().max(64).optional(),
+  event: z.string().max(64).optional(),
+  schema: z.string().max(64).optional(),
+  schemaName: z.string().max(64).optional(),
+  database: z.string().max(64).optional(),
+}).strict().transform(data => ({
   name: data.name ?? data.eventName ?? data.event ?? "",
   schema: (data.schema ?? data.schemaName ?? data.database) === "" ? undefined : (data.schema ?? data.schemaName ?? data.database),
 })).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
 
 
-export const SchedulerStatusSchemaBase = z.object({});
+export const SchedulerStatusSchemaBase = z.object({}).strict();
 
-export const SchedulerStatusSchema = z.object({}).transform(() => ({}));
+export const SchedulerStatusSchema = z.object({}).strict().transform(() => ({}));
 
 // =============================================================================
 // Output Schemas

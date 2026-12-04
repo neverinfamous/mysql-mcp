@@ -17,6 +17,7 @@ import {
 } from "../../../../../utils/validators.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { logger } from "../../../../../utils/logger.js";
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 
 async function fetchTopJsonKeys(
   adapter: MySQLAdapter,
@@ -38,7 +39,7 @@ async function fetchTopJsonKeys(
     return {
       keys: (topKeysResult.rows ?? []).map((r) => ({
         key: String(r["key_name"]),
-        count: Number(r["count"]),
+        count: toFiniteNumber(r["count"]) ?? 0,
       })),
     };
   } catch (err: unknown) {
@@ -97,21 +98,21 @@ async function executeJsonStats(
     return withTokenEstimate({
       success: true,
       data: {
-        totalSampled: Number(row?.["total_rows"] ?? 0),
-        nullCount: Number(row?.["null_count"] ?? 0),
-        invalidCount: Number(row?.["invalid_count"] ?? 0),
+        totalSampled: toFiniteNumber(row?.["total_rows"]) ?? 0,
+        nullCount: toFiniteNumber(row?.["null_count"]) ?? 0,
+        invalidCount: toFiniteNumber(row?.["invalid_count"]) ?? 0,
         length: {
-          avg: Number(row?.["avg_length"] ?? 0),
-          max: Number(row?.["max_length"] ?? 0),
-          min: Number(row?.["min_length"] ?? 0),
+          avg: toFiniteNumber(row?.["avg_length"]) ?? 0,
+          max: toFiniteNumber(row?.["max_length"]) ?? 0,
+          min: toFiniteNumber(row?.["min_length"]) ?? 0,
         },
         depth: {
-          avg: Number(row?.["avg_depth"] ?? 0),
-          max: Number(row?.["max_depth"] ?? 0),
+          avg: toFiniteNumber(row?.["avg_depth"]) ?? 0,
+          max: toFiniteNumber(row?.["max_depth"]) ?? 0,
         },
         sizeBytes: {
-          avg: Number(row?.["avg_size_bytes"] ?? 0),
-          max: Number(row?.["max_size_bytes"] ?? 0),
+          avg: toFiniteNumber(row?.["avg_size_bytes"]) ?? 0,
+          max: toFiniteNumber(row?.["max_size_bytes"]) ?? 0,
         },
         sampleSize,
         topKeys: topKeysResult.keys,

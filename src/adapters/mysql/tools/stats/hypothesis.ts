@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { isRecord } from "../../../../utils/type-guards.js";
+import { isRecord, toFiniteNumber } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -15,15 +15,13 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
-import { verifyNumericColumnOrResponse } from "./numeric-column.js";
+import { verifyNumericColumnOrResponse, resolveStatsTableAndColumns } from "./numeric-column.js";
 import { calculateTTestPValue, calculateZTestPValue } from "./math-utils.js";
 import { TTestOutputSchema } from "../../schemas/stats.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import {
-  validateIdentifier,
   validateWhereClause,
   coerceStrictNumber,
-  parseQualifiedTable,
 } from "../../../../utils/validators.js";
 
 // =============================================================================
@@ -31,17 +29,17 @@ import {
 // =============================================================================
 
 export const StatsHypothesisSchemaBase = z.object({
-  database: z.string().optional().describe("Database name"),
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Alias for table"),
-  name: z.string().optional().describe("Alias for table"),
-  tbl: z.string().optional().describe("Alias for table"),
-  table_name: z.string().optional().describe("Alias for table"),
-  column: z.string().optional().describe("Numeric column to test"),
-  col: z.string().optional().describe("Alias for column"),
-  columnName: z.string().optional().describe("Alias for column"),
-  fieldName: z.string().optional().describe("Alias for column"),
-  c: z.string().optional().describe("Alias for column"),
+  database: z.string().max(64).optional().describe("Database name"),
+  table: z.string().max(130).optional().describe("Table name"),
+  tableName: z.string().max(130).optional().describe("Alias for table"),
+  name: z.string().max(130).optional().describe("Alias for table"),
+  tbl: z.string().max(130).optional().describe("Alias for table"),
+  table_name: z.string().max(130).optional().describe("Alias for table"),
+  column: z.string().max(64).optional().describe("Numeric column to test"),
+  col: z.string().max(64).optional().describe("Alias for column"),
+  columnName: z.string().max(64).optional().describe("Alias for column"),
+  fieldName: z.string().max(64).optional().describe("Alias for column"),
+  c: z.string().max(64).optional().describe("Alias for column"),
   testType: z.unknown().optional().describe("Type of test to perform"),
   test_type: z.unknown().optional().describe("Alias for testType"),
   type: z.unknown().optional().describe("Alias for testType"),
@@ -51,54 +49,84 @@ export const StatsHypothesisSchemaBase = z.object({
   populationStdDev: z.unknown().optional().describe("Known population standard deviation (for z-test)"),
   population_stddev: z.unknown().optional().describe("Alias for populationStdDev"),
   stddev: z.unknown().optional().describe("Alias for populationStdDev"),
-  groupBy: z.string().optional().describe("Column to group results by (for multiple one-sample tests)"),
-  group_by: z.string().optional().describe("Alias for groupBy"),
-  groupColumn: z.string().optional().describe("Column containing the two groups (for two-sample test)"),
-  group_column: z.string().optional().describe("Alias for groupColumn"),
+  groupBy: z.string().max(64).optional().describe("Column to group results by (for multiple one-sample tests)"),
+  group_by: z.string().max(64).optional().describe("Alias for groupBy"),
+  groupColumn: z.string().max(64).optional().describe("Column containing the two groups (for two-sample test)"),
+  group_column: z.string().max(64).optional().describe("Alias for groupColumn"),
   group1: z.unknown().optional().describe("First group value"),
   group_1: z.unknown().optional().describe("Alias for group1"),
   group2: z.unknown().optional().describe("Second group value"),
   group_2: z.unknown().optional().describe("Alias for group2"),
-  where: z.string().optional().describe("Filter condition. Anti-Hallucination Hint: Pass only the condition (e.g. 'amount > 100'), NOT a full SELECT query."),
-  filter: z.string().optional().describe("Alias for where"),
-  condition: z.string().optional().describe("Alias for where"),
-  sql: z.string().optional().describe("Alias for where"),
-  query: z.string().optional().describe("Alias for where"),
-});
+  where: z.string().max(10_000).optional().describe("Filter condition. Anti-Hallucination Hint: Pass only the condition (e.g. 'amount > 100'), NOT a full SELECT query."),
+  filter: z.string().max(10_000).optional().describe("Alias for where"),
+  condition: z.string().max(10_000).optional().describe("Alias for where"),
+  sql: z.string().max(10_000).optional().describe("Alias for where"),
+  query: z.string().max(10_000).optional().describe("Alias for where"),
+}).strict();
 
 export const StatsHypothesisSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = isRecord(val) ? val : {};
-    return {
-      ...obj,
-      table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
-      column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      where: obj["where"] ?? obj["filter"] ?? obj["condition"] ?? obj["sql"] ?? obj["query"],
-      testType: typeof (obj["testType"] ?? obj["test_type"] ?? obj["type"]) === "string" ? String(obj["testType"] ?? obj["test_type"] ?? obj["type"]).replace(/-/g, "_") : (obj["testType"] ?? obj["test_type"] ?? obj["type"]),
-      hypothesizedMean: obj["hypothesizedMean"] ?? obj["hypothesized_mean"] ?? obj["mean"],
-      populationStdDev: obj["populationStdDev"] ?? obj["population_stddev"] ?? obj["stddev"],
-      groupBy: obj["groupBy"] ?? obj["group_by"],
-      groupColumn: obj["groupColumn"] ?? obj["group_column"],
-      group1: obj["group1"] ?? obj["group_1"],
-      group2: obj["group2"] ?? obj["group_2"],
-    };
+    const obj = { ...(isRecord(val) ? val : {}) };
+    const table = obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"];
+    const column = obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"];
+    const where = obj["where"] ?? obj["filter"] ?? obj["condition"] ?? obj["sql"] ?? obj["query"];
+    const rawTestType = obj["testType"] ?? obj["test_type"] ?? obj["type"];
+    const testType = typeof rawTestType === "string" ? rawTestType.replace(/-/g, "_") : rawTestType;
+    const hypothesizedMean = obj["hypothesizedMean"] ?? obj["hypothesized_mean"] ?? obj["mean"];
+    const populationStdDev = obj["populationStdDev"] ?? obj["population_stddev"] ?? obj["stddev"];
+    const groupBy = obj["groupBy"] ?? obj["group_by"];
+    const groupColumn = obj["groupColumn"] ?? obj["group_column"];
+    const group1 = obj["group1"] ?? obj["group_1"];
+    const group2 = obj["group2"] ?? obj["group_2"];
+    for (const alias of [
+      "tableName", "name", "tbl", "table_name",
+      "col", "columnName", "fieldName", "c",
+      "filter", "condition", "sql", "query",
+      "test_type", "type",
+      "hypothesized_mean", "mean",
+      "population_stddev", "stddev",
+      "group_by", "group_column", "group_1", "group_2",
+    ]) {
+      Reflect.deleteProperty(obj, alias);
+    }
+    if (table !== undefined) obj["table"] = table;
+    else Reflect.deleteProperty(obj, "table");
+    if (column !== undefined) obj["column"] = column;
+    else Reflect.deleteProperty(obj, "column");
+    if (where !== undefined) obj["where"] = where;
+    else Reflect.deleteProperty(obj, "where");
+    if (testType !== undefined) obj["testType"] = testType;
+    else Reflect.deleteProperty(obj, "testType");
+    if (hypothesizedMean !== undefined) obj["hypothesizedMean"] = hypothesizedMean;
+    else Reflect.deleteProperty(obj, "hypothesizedMean");
+    if (populationStdDev !== undefined) obj["populationStdDev"] = populationStdDev;
+    else Reflect.deleteProperty(obj, "populationStdDev");
+    if (groupBy !== undefined) obj["groupBy"] = groupBy;
+    else Reflect.deleteProperty(obj, "groupBy");
+    if (groupColumn !== undefined) obj["groupColumn"] = groupColumn;
+    else Reflect.deleteProperty(obj, "groupColumn");
+    if (group1 !== undefined) obj["group1"] = group1;
+    else Reflect.deleteProperty(obj, "group1");
+    if (group2 !== undefined) obj["group2"] = group2;
+    else Reflect.deleteProperty(obj, "group2");
+    return obj;
   },
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "table is required"),
-    column: z.string().min(1, "column is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "table is required").max(130),
+    column: z.string().min(1, "column is required").max(64),
     testType: z.enum(["t_test", "z_test"]).default("t_test"),
     hypothesizedMean: z.preprocess(coerceStrictNumber, z.number()).default(0),
     populationStdDev: z
       .preprocess(coerceStrictNumber, z.number().gt(0, "populationStdDev must be greater than 0"))
       .optional(),
-    groupBy: z.string().optional(),
-    groupColumn: z.string().optional(),
-    group1: z.union([z.string(), z.number()]).optional(),
-    group2: z.union([z.string(), z.number()]).optional(),
-    where: z.string().optional().refine(val => !val || !/^\s*SELECT\s/i.test(val), { message: "Do not pass a full SELECT query. Pass only the filter condition." }),
-  })
+    groupBy: z.string().max(64).optional(),
+    groupColumn: z.string().max(64).optional(),
+    group1: z.union([z.string().max(256), z.number()]).optional(),
+    group2: z.union([z.string().max(256), z.number()]).optional(),
+    where: z.string().max(10_000).optional().refine(val => !val || !/^\s*SELECT\s/i.test(val), { message: "Do not pass a full SELECT query. Pass only the filter condition." }),
+  }).strict()
 );
 
 // =============================================================================
@@ -111,33 +139,6 @@ function formatPValueInterpretation(pValueRounded: number): string {
   if (pValueRounded < 0.05) return "Significant (p < 0.05): Evidence against the null hypothesis at α=0.05 level";
   if (pValueRounded < 0.1) return "Marginally significant (p < 0.1): Weak evidence against the null hypothesis";
   return "Not significant (p >= 0.1): Insufficient evidence to reject the null hypothesis";
-}
-
-function validateHypothesisIdentifiers(
-  database: string | undefined,
-  table: string,
-  column: string,
-  groupBy: string | undefined,
-  groupColumn: string | undefined,
-  where: string | undefined,
-): ReturnType<typeof withTokenEstimate> | null {
-  if (database !== undefined) {
-    validateIdentifier(database, "database");
-  }
-  if (!/^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/.test(table)) {
-    return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name" });
-  }
-  if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
-    return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name" });
-  }
-  if (groupBy !== undefined && !/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(groupBy)) {
-    return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid groupBy column name" });
-  }
-  if (groupColumn !== undefined && !/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(groupColumn)) {
-    return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid groupColumn name" });
-  }
-  validateWhereClause(where);
-  return null;
 }
 
 async function executeTwoSampleHypothesisTest(
@@ -169,14 +170,22 @@ async function executeTwoSampleHypothesisTest(
     return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Could not find data for both groups" });
   }
 
-  const n1 = Number(row1["n"] ?? 0);
-  const mean1 = Number(row1["mean"] ?? 0);
-  const stddev1 = Number(row1["stddev"] ?? 0);
-  const n2 = Number(row2["n"] ?? 0);
-  const mean2 = Number(row2["mean"] ?? 0);
-  const stddev2 = Number(row2["stddev"] ?? 0);
+  const n1 = toFiniteNumber(row1["n"]) ?? 0;
+  const mean1 = toFiniteNumber(row1["mean"]) ?? 0;
+  const stddev1 = toFiniteNumber(row1["stddev"]) ?? 0;
+  const n2 = toFiniteNumber(row2["n"]) ?? 0;
+  const mean2 = toFiniteNumber(row2["mean"]) ?? 0;
+  const stddev2 = toFiniteNumber(row2["stddev"]) ?? 0;
 
-  if (n1 < 2 || n2 < 2 || isNaN(stddev1) || isNaN(stddev2) || (stddev1 === 0 && stddev2 === 0)) {
+  if (
+    !Number.isFinite(n1) ||
+    !Number.isFinite(n2) ||
+    n1 < 2 ||
+    n2 < 2 ||
+    !Number.isFinite(stddev1) ||
+    !Number.isFinite(stddev2) ||
+    (stddev1 === 0 && stddev2 === 0)
+  ) {
     return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Insufficient data or zero variance in groups" });
   }
 
@@ -222,7 +231,13 @@ function calculateOneSampleTestResults(
   testType: "t_test" | "z_test",
   populationStdDev: number | undefined,
 ): Record<string, unknown> {
-  if (n < 2 || isNaN(sampleStdDev) || sampleStdDev === 0) {
+  if (
+    !Number.isFinite(n) ||
+    n < 2 ||
+    !Number.isFinite(sampleMean) ||
+    !Number.isFinite(sampleStdDev) ||
+    sampleStdDev === 0
+  ) {
     return { error: "Insufficient data or zero variance", sampleSize: n };
   }
   const stddevUsed =
@@ -269,9 +284,9 @@ async function executeOneSampleHypothesisTest(
     return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "No data found" });
   }
   const resultObj = calculateOneSampleTestResults(
-    Number(row["n"] ?? 0),
-    Number(row["mean"] ?? 0),
-    Number(row["stddev"] ?? 0),
+    toFiniteNumber(row["n"]) ?? 0,
+    toFiniteNumber(row["mean"]) ?? 0,
+    toFiniteNumber(row["stddev"]) ?? 0,
     hypothesizedMean,
     testType,
     populationStdDev,
@@ -302,22 +317,17 @@ async function handleStatsHypothesis(
       group2,
     } = StatsHypothesisSchema.parse(params);
 
-    const idErr = validateHypothesisIdentifiers(database, table, column, groupBy, groupColumn, where);
-    if (idErr) return idErr;
+    const colsToValidate: { value: string | undefined; label?: string }[] = [
+      { value: column, label: "column" },
+      ...(groupBy !== undefined ? [{ value: groupBy, label: "groupBy column" }] : []),
+      ...(groupColumn !== undefined ? [{ value: groupColumn, label: "groupColumn" }] : []),
+    ];
+    const resolved = resolveStatsTableAndColumns(table, database, colsToValidate);
+    if (!resolved.ok) return resolved.errorResponse;
+    validateWhereClause(where);
+    const { dbPart, tblPart, fullTableName } = resolved;
 
-    const parsedTable = parseQualifiedTable(table);
-    if (database !== undefined && parsedTable.schema !== undefined && parsedTable.schema !== database) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
-      });
-    }
-    const dbPart = database ?? parsedTable.schema ?? null;
-    const tblPart = parsedTable.table;
-    const fullTableName = dbPart !== null ? `\`${dbPart}\`.\`${tblPart}\`` : `\`${tblPart}\``;
-
-    const targetErr = await verifyNumericColumnOrResponse(adapter, tblPart, dbPart, column);
+    const targetErr = await verifyNumericColumnOrResponse(adapter, tblPart, dbPart ?? null, column);
     if (targetErr) return targetErr;
 
     const whereClause = where ? `WHERE (${where})` : "";
@@ -357,9 +367,9 @@ async function executeGroupedHypothesisTest(
   const groups = (result.rows ?? []).map((row) => ({
     groupKey: row["group_key"],
     results: calculateOneSampleTestResults(
-      Number(row["n"]),
-      Number(row["mean"]),
-      Number(row["stddev"]),
+      toFiniteNumber(row["n"]) ?? 0,
+      toFiniteNumber(row["mean"]) ?? 0,
+      toFiniteNumber(row["stddev"]) ?? 0,
       hypothesizedMean,
       testType,
       populationStdDev,

@@ -32,17 +32,18 @@ export const ProxySQLCommandInputSchemaBase = z
   .object({
     command: z
       .string()
+      .max(256)
       .optional()
       .describe(
         "ProxySQL admin command to execute. Valid commands: LOAD/SAVE <item> TO RUNTIME/DISK, LOAD <item> FROM DISK/CONFIG (where <item> is MYSQL USERS, MYSQL SERVERS, MYSQL QUERY RULES, MYSQL VARIABLES, ADMIN VARIABLES), PROXYSQL FLUSH QUERY CACHE, PROXYSQL FLUSH LOGS. Anti-Hallucination Hint: use 'command', not 'query' or 'sql'.",
       ),
-    sql: z.string().optional().describe("Alias for command"),
-    query: z.string().optional().describe("Alias for command"),
-    statement: z.string().optional().describe("Alias for command"),
-    action: z.string().optional().describe("Alias for command"),
-    cmd: z.string().optional().describe("Alias for command"),
+    sql: z.string().max(256).optional().describe("Alias for command"),
+    query: z.string().max(256).optional().describe("Alias for command"),
+    statement: z.string().max(256).optional().describe("Alias for command"),
+    action: z.string().max(256).optional().describe("Alias for command"),
+    cmd: z.string().max(256).optional().describe("Alias for command"),
   })
-  .loose();
+  .strict();
 
 const COMMAND_NOISE_KEYS = [
   "sql", "query", "statement", "action", "cmd",

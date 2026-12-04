@@ -6,7 +6,13 @@ import { createHash } from "node:crypto";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { MySQLMcpError } from "../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
-import { validateIdentifier } from "../../../../utils/validators.js";
+import {
+  escapeIdentifier,
+  escapeQualifiedTable,
+  parseQualifiedTable,
+  validateIdentifier,
+  validateQualifiedIdentifier,
+} from "../../../../utils/validators.js";
 
 function appendVersioningCondition(
   cond: { column: string; operator?: string | undefined; value: unknown },
@@ -14,8 +20,8 @@ function appendVersioningCondition(
   params: unknown[],
 ): void {
   validateIdentifier(cond.column, "column");
-  const col = `\`${cond.column.replace(/`/g, "")}\``;
-  const op = cond.operator || "=";
+  const col = `\`${escapeIdentifier(cond.column)}\``;
+  const op = cond.operator ?? "=";
   const upperOp = op.toUpperCase();
 
   if (upperOp === "IS NULL" || upperOp === "IS NOT NULL") {
@@ -23,7 +29,7 @@ function appendVersioningCondition(
     return;
   }
   if (upperOp === "IN" || upperOp === "NOT IN") {
-    const vals = Array.isArray(cond.value) ? (cond.value as unknown[]) : [cond.value];
+    const vals = Array.isArray(cond.value) ? Array.from<unknown>(cond.value) : [cond.value];
     if (vals.length === 0) {
       clauses.push("1=0");
       return;
@@ -58,12 +64,10 @@ export function buildVersioningWhereClause(
   return { sql: clauses.join(" AND "), params };
 }
 
-/** Escape table/schema identifiers safely. */
+/** Validate and escape table/schema identifiers safely. */
 export function escapeVersioningId(id: string): string {
-  return id
-    .split(".")
-    .map((part) => `\`${part.replace(/`/g, "")}\``)
-    .join(".");
+  validateQualifiedIdentifier(id, "table");
+  return escapeQualifiedTable(id);
 }
 
 export interface VersioningTargets {
@@ -85,10 +89,10 @@ export function resolveVersioningTargets(
   table: string,
   action: "enable" | "disable",
 ): VersioningTargets {
-  const safeTable = escapeVersioningId(table);
-  const parts = table.split(".");
-  const schemaName = parts.length > 1 ? (parts[0] ?? null) : null;
-  const baseName = parts.length > 1 ? (parts[1] ?? table) : table;
+  validateQualifiedIdentifier(table, "table");
+  const safeTable = escapeQualifiedTable(table);
+  const { schema: parsedSchema, table: baseName } = parseQualifiedTable(table);
+  const schemaName = parsedSchema !== undefined && parsedSchema !== "" ? parsedSchema : null;
 
   if (schemaName && SYSTEM_SCHEMAS.has(schemaName.toLowerCase())) {
     throw new MySQLMcpError(
@@ -104,7 +108,7 @@ export function resolveVersioningTargets(
   const oldTriggerName = `_mcp_version_${safeBaseOld}`;
   const triggerName = `_mcp_ver_${safeBaseNew}_${hash}`;
 
-  const schemaPrefix = schemaName ? `\`${schemaName.replace(/`/g, "")}\`.` : "";
+  const schemaPrefix = schemaName !== null ? `\`${escapeIdentifier(schemaName)}\`.` : "";
   return {
     safeTable,
     schemaName,

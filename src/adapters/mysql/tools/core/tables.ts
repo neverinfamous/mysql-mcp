@@ -22,6 +22,7 @@ import { MySQLMcpError } from "../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { READ_ONLY, WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
 import { escapeSqlStringLiteral } from "../../../../utils/validators.js";
+import { isValidColumnType } from "../../schemas/core/tables.js";
 
 const VALID_ID_PATTERN = /^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/;
 
@@ -163,14 +164,20 @@ export function createDescribeTableTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
-const SQL_DEFAULT_FUNCTIONS = [
+const SQL_DEFAULT_FUNCTIONS = new Set([
   "CURRENT_TIMESTAMP",
   "CURRENT_DATE",
   "CURRENT_TIME",
   "NOW()",
   "UUID()",
+  "UUID_SHORT()",
+  "LOCALTIME",
+  "LOCALTIMESTAMP",
   "NULL",
-];
+]);
+
+const SQL_TIMESTAMP_DEFAULT_RE =
+  /^(CURRENT_TIMESTAMP|NOW|LOCALTIME|LOCALTIMESTAMP)\([0-6]?\)$/;
 
 function escapeSqlStr(s: string): string {
   return escapeSqlStringLiteral(s);
@@ -192,7 +199,14 @@ function buildColumnDefinition(col: {
       ErrorCategory.VALIDATION,
     );
   }
-  let def = `\`${col.name.replace(/`/g, "``")}\` ${col.type}`;
+  if (!isValidColumnType(col.type)) {
+    throw new MySQLMcpError(
+      `Invalid column type: ${col.type}`,
+      "VALIDATION_ERROR",
+      ErrorCategory.VALIDATION,
+    );
+  }
+  let def = `\`${col.name.replace(/`/g, "``")}\` ${col.type.trim()}`;
 
   if (!col.nullable) {
     def += " NOT NULL";
@@ -202,20 +216,24 @@ function buildColumnDefinition(col: {
   }
   if (col.default !== undefined) {
     const rawDefault: unknown = col.default;
-    let defaultVal: string | number | boolean | null =
-      typeof rawDefault === "string" ||
-      typeof rawDefault === "number" ||
-      typeof rawDefault === "boolean" ||
-      rawDefault === null
-        ? rawDefault
-        : (JSON.stringify(rawDefault) ?? "");
-    if (typeof defaultVal === "boolean") {
-      defaultVal = defaultVal ? 1 : 0;
+    if (
+      typeof rawDefault !== "string" &&
+      typeof rawDefault !== "number" &&
+      typeof rawDefault !== "boolean" &&
+      rawDefault !== null
+    ) {
+      throw new MySQLMcpError(
+        `Invalid default value for column '${col.name}': expected scalar primitive`,
+        "VALIDATION_ERROR",
+        ErrorCategory.VALIDATION,
+      );
     }
+    const defaultVal: string | number | null =
+      typeof rawDefault === "boolean" ? (rawDefault ? 1 : 0) : rawDefault;
     const defaultValue = String(defaultVal).toUpperCase().trim();
     const isSqlFunction =
-      SQL_DEFAULT_FUNCTIONS.includes(defaultValue) ||
-      /^[A-Z_]+\([0-9]*\)$/.test(defaultValue);
+      SQL_DEFAULT_FUNCTIONS.has(defaultValue) ||
+      SQL_TIMESTAMP_DEFAULT_RE.test(defaultValue);
 
     if (isSqlFunction) {
       def += ` DEFAULT ${defaultValue}`;

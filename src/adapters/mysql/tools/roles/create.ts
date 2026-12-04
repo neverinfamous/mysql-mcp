@@ -12,10 +12,14 @@ import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { validateMySQLUserHost } from "../../../../utils/validators.js";
 import { WRITE } from "../../../../utils/annotations.js";
 
+function nonEmptyRoleStr(val: string | undefined): string | undefined {
+  return val !== undefined && val !== "" ? val : undefined;
+}
+
 export const RoleCreateSchemaBase = z.object({
-  name: z.string().optional().describe("Role name"),
-  role: z.string().optional().describe("Alias for name"),
-  roleName: z.string().optional().describe("Alias for name"),
+  name: z.string().max(128).optional().describe("Role name"),
+  role: z.string().max(128).optional().describe("Alias for name"),
+  roleName: z.string().max(128).optional().describe("Alias for name"),
   ifNotExists: z.preprocess((val) => {
     if (typeof val === 'boolean') return val;
     if (val === 'true') return true;
@@ -25,17 +29,17 @@ export const RoleCreateSchemaBase = z.object({
 }).strict();
 
 export const RoleCreateSchema = RoleCreateSchemaBase.refine(
-  (val) => val.name || val.role || val.roleName,
+  (val) => Boolean(nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.roleName)),
   {
     message: "Must provide 'name', 'role', or 'roleName'",
   },
 ).transform((val) => {
-  const rawName = val.name || val.role || val.roleName || "";
+  const rawName = nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.roleName) ?? "";
   let name = rawName;
   let roleHost = "%";
   if (name.includes("@")) {
     const parts = name.split("@");
-    name = parts[0] || "";
+    name = parts[0] ?? "";
     if (parts.length > 1) {
       roleHost = parts.slice(1).join("@");
     }

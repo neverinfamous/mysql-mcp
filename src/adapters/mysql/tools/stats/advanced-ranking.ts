@@ -17,8 +17,9 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
-import { validateWhereClause, parseQualifiedTable } from "../../../../utils/validators.js";
+import { validateWhereClause, escapeIdentifier } from "../../../../utils/validators.js";
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
+import { resolveStatsTableAndColumns } from "./numeric-column.js";
 import {
   LONG_CONTENT_TYPES,
   StatsTopNSchemaBase,
@@ -33,59 +34,6 @@ import {
 // TOP N
 // =============================================================================
 
-type RankingTableResult =
-  | { ok: true; dbPart: string | undefined; tblPart: string; fullTableName: string }
-  | { ok: false; errorResponse: unknown };
-
-function resolveRankingTable(
-  table: string,
-  database: string | undefined,
-  column: string,
-): RankingTableResult {
-  if (database && !/^[a-zA-Z0-9_]{1,64}$/.test(database)) {
-    return {
-      ok: false,
-      errorResponse: withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
-      }),
-    };
-  }
-  if (!/^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/.test(table)) {
-    return {
-      ok: false,
-      errorResponse: withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
-      }),
-    };
-  }
-  if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
-    return {
-      ok: false,
-      errorResponse: withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name",
-      }),
-    };
-  }
-  const parsedTable = parseQualifiedTable(table);
-  if (database !== undefined && database !== "" && parsedTable.schema !== undefined && parsedTable.schema !== database) {
-    return {
-      ok: false,
-      errorResponse: withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
-      }),
-    };
-  }
-  const dbPart = database !== undefined && database !== "" ? database : parsedTable.schema;
-  const tblPart = parsedTable.table;
-  const fullTableName = dbPart !== undefined && dbPart !== "" ? `\`${dbPart}\`.\`${tblPart}\`` : `\`${tblPart}\``;
-  return { ok: true, dbPart, tblPart, fullTableName };
-}
-
 async function resolveTopNColumnList(
   adapter: MySQLAdapter,
   database: string | undefined,
@@ -94,7 +42,7 @@ async function resolveTopNColumnList(
 ): Promise<{ columnList: string; hint: string | undefined }> {
   if (selectColumns && selectColumns.length > 0) {
     return {
-      columnList: selectColumns.map((c) => `\`${c}\``).join(", "),
+      columnList: selectColumns.map((c) => `\`${escapeIdentifier(c)}\``).join(", "),
       hint: undefined,
     };
   }
@@ -133,7 +81,7 @@ async function resolveTopNColumnList(
   }
 
   const columnList =
-    included.length > 0 ? included.map((c) => `\`${c}\``).join(", ") : "*";
+    included.length > 0 ? included.map((c) => `\`${escapeIdentifier(c)}\``).join(", ") : "*";
   return { columnList, hint };
 }
 
@@ -147,7 +95,7 @@ async function handleStatsTopN(
     validateWhereClause(where);
     const whereClause = where ? `WHERE (${where})` : "";
 
-    const resolved = resolveRankingTable(table, database, column);
+    const resolved = resolveStatsTableAndColumns(table, database, [{ value: column }]);
     if (!resolved.ok) {
       return resolved.errorResponse;
     }
@@ -235,7 +183,7 @@ export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
         validateWhereClause(where);
         const whereClause = where ? `WHERE (${where})` : "";
 
-        const resolved = resolveRankingTable(table, database, column);
+        const resolved = resolveStatsTableAndColumns(table, database, [{ value: column }]);
         if (!resolved.ok) {
           return resolved.errorResponse;
         }
@@ -261,7 +209,7 @@ export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
           ) t
         `;
         const countResult = await adapter.executeReadQuery(countSql);
-        const distinctCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
+        const distinctCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? 0;
 
         return withTokenEstimate({
           success: true,
@@ -303,7 +251,7 @@ export function createStatsFrequencyTool(
         validateWhereClause(where);
         const whereClause = where ? `WHERE (${where})` : "";
 
-        const resolved = resolveRankingTable(table, database, column);
+        const resolved = resolveStatsTableAndColumns(table, database, [{ value: column }]);
         if (!resolved.ok) {
           return resolved.errorResponse;
         }

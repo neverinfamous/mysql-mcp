@@ -48,11 +48,11 @@ export const SchemaSnapshotSchemaBase = z.object({
 
 export const SchemaSnapshotSchema = z
   .object({
-    schema: z.string().optional(),
-    database: z.string().optional(),
-    db: z.string().optional(),
-    table: z.string().optional(),
-    tableName: z.string().optional(),
+    schema: z.string().max(64).optional(),
+    database: z.string().max(64).optional(),
+    db: z.string().max(64).optional(),
+    table: z.string().max(130).optional(),
+    tableName: z.string().max(130).optional(),
     includeSystem: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional()),
     sections: z.preprocess(
       (val) => {
@@ -70,6 +70,7 @@ export const SchemaSnapshotSchema = z
             "triggers",
           ]),
         )
+        .max(6)
         .optional(),
     ),
     compact: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional().default(true)),
@@ -78,6 +79,7 @@ export const SchemaSnapshotSchema = z
       z.number().int().min(1).max(500).optional().default(100),
     ),
   })
+  .strict()
   .transform((val) => {
     if (val.database && !val.schema) val.schema = val.database;
     if (val.db && !val.schema) val.schema = val.db;
@@ -121,19 +123,20 @@ export const ConstraintAnalysisSchemaBase = z.object({
 });
 
 const ConstraintAnalysisInnerSchema = z.object({
-  schema: z.string().optional(),
-  database: z.string().optional(),
-  db: z.string().optional(),
-  table: z.string().optional(),
-  tables: z.union([z.string(), z.array(z.string())]).optional(),
-  tableName: z.string().optional(),
-  name: z.string().optional(),
+  schema: z.string().max(64).optional(),
+  database: z.string().max(64).optional(),
+  db: z.string().max(64).optional(),
+  table: z.string().max(130).optional(),
+  tables: z.union([z.string().max(130), z.array(z.string().max(130)).max(20)]).optional(),
+  tableName: z.string().max(130).optional(),
+  name: z.string().max(130).optional(),
   checks: z
     .array(
       z.enum(["missing_not_null", "missing_pk", "circular_dependency"]),
     )
+    .max(3)
     .optional(),
-});
+}).strict();
 
 export const ConstraintAnalysisSchema = z
   .preprocess((input: unknown) => {
@@ -217,10 +220,11 @@ export const MigrationRisksSchema = z
     query: DDL_INPUT_CAP.optional(),
     queries: DDL_INPUT_CAP.optional(),
     ddlQuery: DDL_INPUT_CAP.optional(),
-    schema: z.string().optional(),
-    database: z.string().optional(),
-    db: z.string().optional(),
+    schema: z.string().max(64).optional(),
+    database: z.string().max(64).optional(),
+    db: z.string().max(64).optional(),
   })
+  .strict()
   .transform((val) => {
     if (val.database && !val.schema) val.schema = val.database;
     if (val.db && !val.schema) val.schema = val.db;

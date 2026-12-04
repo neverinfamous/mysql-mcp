@@ -29,6 +29,10 @@ function isStandardLike(val: unknown): val is StandardLike {
 }
 
 function stripAdditionalProperties(obj: unknown): void {
+  if (Array.isArray(obj)) {
+    obj.forEach(stripAdditionalProperties);
+    return;
+  }
   if (!isRecord(obj)) return;
   const rec = obj;
   if (rec["type"] === "object" && rec["additionalProperties"] === false) {

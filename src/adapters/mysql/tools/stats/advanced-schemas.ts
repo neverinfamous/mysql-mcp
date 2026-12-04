@@ -62,31 +62,45 @@ export const StatsTopNSchemaBase = z.object({
   query: z.string().optional().describe("Alias for where"),
 });
 
+function omitStatsAliases(obj: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const copy = { ...obj };
+  for (const k of keys) Reflect.deleteProperty(copy, k);
+  return copy;
+}
+
+const TOP_N_ALIASES = ["tableName", "name", "tbl", "table_name", "col", "columnName", "fieldName", "c", "limit", "sql", "query"] as const;
+const DISTINCT_FREQ_ALIASES = ["tableName", "name", "tbl", "table_name", "col", "columnName", "fieldName", "c", "n", "sql", "query"] as const;
+const SUMMARY_ALIASES = ["tableName", "name", "tbl", "table_name", "collection", "coll", "column", "col", "sql", "query"] as const;
+
 export const StatsTopNSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = isRecord(val) ? val : {};
-    const rawN = obj["n"] ?? obj["limit"];
-    const rawSelectCols = obj["selectColumns"];
-    return {
-      ...obj,
-      table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
-      column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      n: rawN,
-      direction: typeof obj["direction"] === "string" ? obj["direction"].toLowerCase() : obj["direction"],
-      selectColumns: typeof rawSelectCols === "string" ? rawSelectCols.split(",").map(s => s.trim()) : rawSelectCols,
-      where: obj["where"] ?? obj["sql"] ?? obj["query"],
-    };
+    const raw = isRecord(val) ? val : {};
+    const tableVal = raw["table"] ?? raw["tableName"] ?? raw["name"] ?? raw["tbl"] ?? raw["table_name"];
+    const columnVal = raw["column"] ?? raw["col"] ?? raw["columnName"] ?? raw["fieldName"] ?? raw["c"];
+    const rawN = raw["n"] ?? raw["limit"];
+    const rawSelectCols = raw["selectColumns"];
+    const selectColsVal = typeof rawSelectCols === "string" ? rawSelectCols.split(",").map(s => s.trim()) : rawSelectCols;
+    const whereVal = raw["where"] ?? raw["sql"] ?? raw["query"];
+    const dirVal = typeof raw["direction"] === "string" ? raw["direction"].toLowerCase() : raw["direction"];
+    const obj = omitStatsAliases(raw, TOP_N_ALIASES);
+    if (tableVal !== undefined) obj["table"] = tableVal;
+    if (columnVal !== undefined) obj["column"] = columnVal;
+    if (rawN !== undefined) obj["n"] = rawN;
+    if (dirVal !== undefined) obj["direction"] = dirVal;
+    if (selectColsVal !== undefined) obj["selectColumns"] = selectColsVal;
+    if (whereVal !== undefined) obj["where"] = whereVal;
+    return obj;
   },
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "table is required"),
-    column: z.string().min(1, "column is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "table is required").max(130),
+    column: z.string().min(1, "column is required").max(64),
     n: z.preprocess(coerceStrictInt, z.number().int().min(1).max(100)).default(10),
     direction: z.enum(["asc", "desc"]).default("desc"),
-    selectColumns: z.array(z.string()).max(100).optional(),
-    where: z.string().optional(),
-  })
+    selectColumns: z.array(z.string().max(64)).max(100).optional(),
+    where: z.string().max(10_000).optional(),
+  }).strict()
 );
 
 export const StatsDistinctSchemaBase = z.object({
@@ -114,23 +128,25 @@ export const StatsDistinctSchemaBase = z.object({
 export const StatsDistinctSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = isRecord(val) ? val : {};
-    const rawLimit = obj["limit"] ?? obj["n"];
-    return {
-      ...obj,
-      table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
-      column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      limit: rawLimit !== undefined ? coerceStrictInt(rawLimit) : undefined,
-      where: obj["where"] ?? obj["sql"] ?? obj["query"],
-    };
+    const raw = isRecord(val) ? val : {};
+    const tableVal = raw["table"] ?? raw["tableName"] ?? raw["name"] ?? raw["tbl"] ?? raw["table_name"];
+    const columnVal = raw["column"] ?? raw["col"] ?? raw["columnName"] ?? raw["fieldName"] ?? raw["c"];
+    const rawLimit = raw["limit"] ?? raw["n"];
+    const whereVal = raw["where"] ?? raw["sql"] ?? raw["query"];
+    const obj = omitStatsAliases(raw, DISTINCT_FREQ_ALIASES);
+    if (tableVal !== undefined) obj["table"] = tableVal;
+    if (columnVal !== undefined) obj["column"] = columnVal;
+    if (rawLimit !== undefined) obj["limit"] = coerceStrictInt(rawLimit);
+    if (whereVal !== undefined) obj["where"] = whereVal;
+    return obj;
   },
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "table is required"),
-    column: z.string().min(1, "column is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "table is required").max(130),
+    column: z.string().min(1, "column is required").max(64),
     limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(100),
-    where: z.string().optional(),
-  })
+    where: z.string().max(10_000).optional(),
+  }).strict()
 );
 
 export const StatsFrequencySchemaBase = z.object({
@@ -161,23 +177,25 @@ export const StatsFrequencySchemaBase = z.object({
 export const StatsFrequencySchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = isRecord(val) ? val : {};
-    const rawLimit = obj["limit"] ?? obj["n"];
-    return {
-      ...obj,
-      table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
-      column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      limit: rawLimit !== undefined ? coerceStrictInt(rawLimit) : undefined,
-      where: obj["where"] ?? obj["sql"] ?? obj["query"],
-    };
+    const raw = isRecord(val) ? val : {};
+    const tableVal = raw["table"] ?? raw["tableName"] ?? raw["name"] ?? raw["tbl"] ?? raw["table_name"];
+    const columnVal = raw["column"] ?? raw["col"] ?? raw["columnName"] ?? raw["fieldName"] ?? raw["c"];
+    const rawLimit = raw["limit"] ?? raw["n"];
+    const whereVal = raw["where"] ?? raw["sql"] ?? raw["query"];
+    const obj = omitStatsAliases(raw, DISTINCT_FREQ_ALIASES);
+    if (tableVal !== undefined) obj["table"] = tableVal;
+    if (columnVal !== undefined) obj["column"] = columnVal;
+    if (rawLimit !== undefined) obj["limit"] = coerceStrictInt(rawLimit);
+    if (whereVal !== undefined) obj["where"] = whereVal;
+    return obj;
   },
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "table is required"),
-    column: z.string().min(1, "column is required"),
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "table is required").max(130),
+    column: z.string().min(1, "column is required").max(64),
     limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(20),
-    where: z.string().optional(),
-  })
+    where: z.string().max(10_000).optional(),
+  }).strict()
 );
 
 export const StatsSummarySchemaBase = z.object({
@@ -205,20 +223,22 @@ export const StatsSummarySchemaBase = z.object({
 export const StatsSummarySchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = isRecord(val) ? val : {};
-    return {
-      ...obj,
-      table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"] ?? obj["collection"] ?? obj["coll"],
-      columns: typeof obj["columns"] === "string" 
-        ? obj["columns"].split(",").map((s: string) => s.trim()) 
-        : (obj["columns"] ?? (typeof obj["column"] === "string" ? obj["column"].split(",").map((s: string) => s.trim()) : obj["column"]) ?? (typeof obj["col"] === "string" ? obj["col"].split(",").map((s: string) => s.trim()) : obj["col"])),
-      where: obj["where"] ?? obj["sql"] ?? obj["query"],
-    };
+    const raw = isRecord(val) ? val : {};
+    const tableVal = raw["table"] ?? raw["tableName"] ?? raw["name"] ?? raw["tbl"] ?? raw["table_name"] ?? raw["collection"] ?? raw["coll"];
+    const columnsVal = typeof raw["columns"] === "string"
+      ? raw["columns"].split(",").map((s: string) => s.trim())
+      : (raw["columns"] ?? (typeof raw["column"] === "string" ? raw["column"].split(",").map((s: string) => s.trim()) : raw["column"]) ?? (typeof raw["col"] === "string" ? raw["col"].split(",").map((s: string) => s.trim()) : raw["col"]));
+    const whereVal = raw["where"] ?? raw["sql"] ?? raw["query"];
+    const obj = omitStatsAliases(raw, SUMMARY_ALIASES);
+    if (tableVal !== undefined) obj["table"] = tableVal;
+    if (columnsVal !== undefined) obj["columns"] = columnsVal;
+    if (whereVal !== undefined) obj["where"] = whereVal;
+    return obj;
   },
   z.object({
-    database: z.string().optional(),
-    table: z.string().min(1, "table is required"),
-    columns: z.array(z.string()).max(100).optional(),
-    where: z.string().optional(),
-  })
+    database: z.string().max(64).optional(),
+    table: z.string().min(1, "table is required").max(130),
+    columns: z.array(z.string().max(64)).max(100).optional(),
+    where: z.string().max(10_000).optional(),
+  }).strict()
 );

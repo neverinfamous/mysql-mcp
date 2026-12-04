@@ -11,6 +11,7 @@ import { DescriptiveStatsOutputSchema } from "../../../schemas/stats.js";
 import { assertNumericColumn } from "../numeric-column.js";
 import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 import { DescriptiveStatsSchemaBase, DescriptiveStatsSchema } from "./schemas.js";
 
 function buildEmptyDescriptiveStats(column: string): unknown {
@@ -94,15 +95,15 @@ async function handleDescriptiveStats(
       success: true,
       data: {
         column,
-        count: Number(stats?.["count"] ?? 0),
-        mean: stats?.["mean"] != null ? Number(stats?.["mean"]) : null,
-        median: medianRow?.["median"] != null ? Number(medianRow?.["median"]) : null,
-        stddev: stats?.["stddev"] != null ? Number(stats?.["stddev"]) : null,
-        variance: stats?.["variance"] != null ? Number(stats?.["variance"]) : null,
-        min: stats?.["min"] != null ? Number(stats?.["min"]) : null,
-        max: stats?.["max"] != null ? Number(stats?.["max"]) : null,
-        range: stats?.["range"] != null ? Number(stats?.["range"]) : null,
-        sum: stats?.["sum"] != null ? Number(stats?.["sum"]) : null,
+        count: toFiniteNumber(stats?.["count"]) ?? 0,
+        mean: toFiniteNumber(stats?.["mean"]),
+        median: toFiniteNumber(medianRow?.["median"]),
+        stddev: toFiniteNumber(stats?.["stddev"]),
+        variance: toFiniteNumber(stats?.["variance"]),
+        min: toFiniteNumber(stats?.["min"]),
+        max: toFiniteNumber(stats?.["max"]),
+        range: toFiniteNumber(stats?.["range"]),
+        sum: toFiniteNumber(stats?.["sum"]),
       },
     });
   } catch (error) {

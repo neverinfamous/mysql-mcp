@@ -28,24 +28,54 @@ export const CorrelationSchemaBase = z.object({
   query: z.string().optional().describe("Alias for where"),
 });
 
+function omitComparativeAliases(obj: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const copy = { ...obj };
+  for (const k of keys) Reflect.deleteProperty(copy, k);
+  return copy;
+}
+
+const CORRELATION_ALIASES = [
+  "tableName", "name", "tbl", "table_name",
+  "columnA", "col1", "columnX", "colX", "x", "c1",
+  "columnB", "col2", "columnY", "colY", "y", "c2",
+  "filter", "condition", "query", "sql",
+] as const;
+
+const REGRESSION_ALIASES = [
+  "tableName", "name", "tbl", "table_name",
+  "x_column", "columnX", "column1", "colX", "x", "c1",
+  "y_column", "columnY", "column2", "colY", "y", "c2",
+  "filter", "condition", "query", "sql",
+] as const;
+
+const HISTOGRAM_ALIASES = [
+  "tableName", "name", "tbl", "table_name",
+  "col", "columnName", "fieldName", "c",
+  "bucket", "num_buckets", "bucket_count", "numBuckets",
+  "force", "refresh", "create",
+] as const;
+
 export const CorrelationSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = isRecord(val) ? val : {};
-    return {
-      ...obj,
-      table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
-      column1: obj["column1"] ?? obj["columnA"] ?? obj["col1"] ?? obj["columnX"] ?? obj["colX"] ?? obj["x"] ?? obj["c1"],
-      column2: obj["column2"] ?? obj["columnB"] ?? obj["col2"] ?? obj["columnY"] ?? obj["colY"] ?? obj["y"] ?? obj["c2"],
-      where: obj["where"] ?? obj["filter"] ?? obj["condition"] ?? obj["query"] ?? obj["sql"],
-    };
+    const raw = isRecord(val) ? val : {};
+    const tableVal = raw["table"] ?? raw["tableName"] ?? raw["name"] ?? raw["tbl"] ?? raw["table_name"];
+    const c1Val = raw["column1"] ?? raw["columnA"] ?? raw["col1"] ?? raw["columnX"] ?? raw["colX"] ?? raw["x"] ?? raw["c1"];
+    const c2Val = raw["column2"] ?? raw["columnB"] ?? raw["col2"] ?? raw["columnY"] ?? raw["colY"] ?? raw["y"] ?? raw["c2"];
+    const whereVal = raw["where"] ?? raw["filter"] ?? raw["condition"] ?? raw["query"] ?? raw["sql"];
+    const obj = omitComparativeAliases(raw, CORRELATION_ALIASES);
+    if (tableVal !== undefined) obj["table"] = tableVal;
+    if (c1Val !== undefined) obj["column1"] = c1Val;
+    if (c2Val !== undefined) obj["column2"] = c2Val;
+    if (whereVal !== undefined) obj["where"] = whereVal;
+    return obj;
   },
   z.object({
-    table: z.string().min(1, "table is required"),
-    column1: z.string().min(1, "column1 is required"),
-    column2: z.string().min(1, "column2 is required"),
-    where: z.string().optional(),
-  })
+    table: z.string().min(1, "table is required").max(130),
+    column1: z.string().min(1, "column1 is required").max(64),
+    column2: z.string().min(1, "column2 is required").max(64),
+    where: z.string().max(10_000).optional(),
+  }).strict()
 );
 
 export const RegressionSchemaBase = z.object({
@@ -78,21 +108,24 @@ export const RegressionSchemaBase = z.object({
 export const RegressionSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = isRecord(val) ? val : {};
-    return {
-      ...obj,
-      table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
-      xColumn: obj["xColumn"] ?? obj["x_column"] ?? obj["columnX"] ?? obj["column1"] ?? obj["colX"] ?? obj["x"] ?? obj["c1"],
-      yColumn: obj["yColumn"] ?? obj["y_column"] ?? obj["columnY"] ?? obj["column2"] ?? obj["colY"] ?? obj["y"] ?? obj["c2"],
-      where: obj["where"] ?? obj["filter"] ?? obj["condition"] ?? obj["query"] ?? obj["sql"],
-    };
+    const raw = isRecord(val) ? val : {};
+    const tableVal = raw["table"] ?? raw["tableName"] ?? raw["name"] ?? raw["tbl"] ?? raw["table_name"];
+    const xVal = raw["xColumn"] ?? raw["x_column"] ?? raw["columnX"] ?? raw["column1"] ?? raw["colX"] ?? raw["x"] ?? raw["c1"];
+    const yVal = raw["yColumn"] ?? raw["y_column"] ?? raw["columnY"] ?? raw["column2"] ?? raw["colY"] ?? raw["y"] ?? raw["c2"];
+    const whereVal = raw["where"] ?? raw["filter"] ?? raw["condition"] ?? raw["query"] ?? raw["sql"];
+    const obj = omitComparativeAliases(raw, REGRESSION_ALIASES);
+    if (tableVal !== undefined) obj["table"] = tableVal;
+    if (xVal !== undefined) obj["xColumn"] = xVal;
+    if (yVal !== undefined) obj["yColumn"] = yVal;
+    if (whereVal !== undefined) obj["where"] = whereVal;
+    return obj;
   },
   z.object({
-    table: z.string().min(1, "table is required"),
-    xColumn: z.string().min(1, "xColumn is required"),
-    yColumn: z.string().min(1, "yColumn is required"),
-    where: z.string().optional(),
-  })
+    table: z.string().min(1, "table is required").max(130),
+    xColumn: z.string().min(1, "xColumn is required").max(64),
+    yColumn: z.string().min(1, "yColumn is required").max(64),
+    where: z.string().max(10_000).optional(),
+  }).strict()
 );
 
 export const HistogramSchemaBase = z.object({
@@ -126,8 +159,10 @@ export const HistogramSchemaBase = z.object({
 export const HistogramSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = isRecord(val) ? val : {};
-    let updateVal = obj["update"] ?? obj["force"] ?? obj["refresh"] ?? obj["create"];
+    const raw = isRecord(val) ? val : {};
+    const tableVal = raw["table"] ?? raw["tableName"] ?? raw["name"] ?? raw["tbl"] ?? raw["table_name"];
+    const columnVal = raw["column"] ?? raw["col"] ?? raw["columnName"] ?? raw["fieldName"] ?? raw["c"];
+    let updateVal = raw["update"] ?? raw["force"] ?? raw["refresh"] ?? raw["create"];
     if (typeof updateVal === "string") {
       const normalized = updateVal.trim().toLowerCase();
       if (normalized === "true" || normalized === "1") updateVal = true;
@@ -135,11 +170,11 @@ export const HistogramSchema = z.preprocess(
     }
 
     let bucketsVal =
-      obj["buckets"] ??
-      obj["bucket"] ??
-      obj["num_buckets"] ??
-      obj["bucket_count"] ??
-      obj["numBuckets"];
+      raw["buckets"] ??
+      raw["bucket"] ??
+      raw["num_buckets"] ??
+      raw["bucket_count"] ??
+      raw["numBuckets"];
     if (typeof bucketsVal === "string") {
       const trimmed = bucketsVal.trim();
       if (/^[1-9]\d*$/.test(trimmed)) {
@@ -148,18 +183,17 @@ export const HistogramSchema = z.preprocess(
       }
     }
 
-    return {
-      ...obj,
-      table: obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"],
-      column: obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"],
-      buckets: bucketsVal,
-      update: updateVal,
-    };
+    const obj = omitComparativeAliases(raw, HISTOGRAM_ALIASES);
+    if (tableVal !== undefined) obj["table"] = tableVal;
+    if (columnVal !== undefined) obj["column"] = columnVal;
+    if (bucketsVal !== undefined) obj["buckets"] = bucketsVal;
+    if (updateVal !== undefined) obj["update"] = updateVal;
+    return obj;
   },
   z.object({
-    table: z.string().min(1, "table is required"),
-    column: z.string().min(1, "column is required"),
-    buckets: z.number().int().min(1).default(16),
+    table: z.string().min(1, "table is required").max(130),
+    column: z.string().min(1, "column is required").max(64),
+    buckets: z.number().int().min(1).max(100_000).default(16),
     update: z.boolean().default(false),
-  })
+  }).strict()
 );

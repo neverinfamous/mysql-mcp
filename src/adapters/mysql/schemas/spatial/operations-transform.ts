@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { preprocessSpatialParams } from "../preprocess-utils.js";
 import {
   hasValidWgs84WktCoords,
   isValidSrid,
   isValidWKT,
   parseSpatialNumber,
+  preprocessSpatialFor,
 } from "./setup.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
@@ -27,18 +27,18 @@ export const BufferSchemaBase = z.object({
 
 export const BufferSchema = z
   .preprocess(
-    preprocessSpatialParams,
+    preprocessSpatialFor(["geometry", "distance", "dist", "srid", "segments"]),
     z
       .object({
-        geometry: z.string().optional(),
-        wkt: z.string().optional(),
+        geometry: z.string().max(100_000).optional(),
         distance: z.unknown().optional(),
         dist: z.unknown().optional(),
         srid: z.unknown().optional(),
         segments: z.unknown().optional(),
       })
+      .strict()
       .transform((data) => ({
-        geometry: data.geometry ?? data.wkt ?? "",
+        geometry: data.geometry ?? "",
         distance: parseSpatialNumber(data.distance ?? data.dist),
         srid: data.srid !== undefined ? parseSpatialNumber(data.srid) : 4326,
         segments:
@@ -114,16 +114,16 @@ export const TransformSchemaBase = z.object({
 
 export const TransformSchema = z
   .preprocess(
-    preprocessSpatialParams,
+    preprocessSpatialFor(["geometry", "fromSrid", "toSrid"]),
     z
       .object({
-        geometry: z.string().optional(),
-        wkt: z.string().optional(),
+        geometry: z.string().max(100_000).optional(),
         fromSrid: z.unknown().optional(),
         toSrid: z.unknown().optional(),
       })
+      .strict()
       .transform((data) => ({
-        geometry: data.geometry ?? data.wkt ?? "",
+        geometry: data.geometry ?? "",
         fromSrid:
           data.fromSrid !== undefined ? parseSpatialNumber(data.fromSrid) : 4326,
         toSrid: parseSpatialNumber(data.toSrid),
@@ -165,18 +165,18 @@ export const GeoJSONSchemaBase = z.object({
 
 export const GeoJSONSchemaStrict = z
   .preprocess(
-    preprocessSpatialParams,
+    preprocessSpatialFor(["geometry", "geoJson", "srid"]),
     z
       .object({
-        geometry: z.string().optional(),
-        wkt: z.string().optional(),
+        geometry: z.string().max(100_000).optional(),
         geoJson: z
-          .union([z.string(), z.record(z.string(), z.unknown())])
+          .union([z.string().max(100_000), z.record(z.string(), z.unknown())])
           .optional(),
         srid: z.unknown().optional(),
       })
+      .strict()
       .transform((data) => ({
-        geometry: data.geometry ?? data.wkt,
+        geometry: data.geometry,
         geoJson:
           typeof data.geoJson === "object" && data.geoJson !== null
             ? JSON.stringify(data.geoJson)

@@ -38,21 +38,22 @@ export const DependencyGraphSchemaBase = z.object({
 
 export const DependencyGraphSchema = z
   .object({
-    schema: z.string().default(""),
-    database: z.string().optional(),
-    db: z.string().optional(),
-    table: z.string().optional(),
-    tables: z.union([z.string(), z.array(z.string())]).optional(),
-    tableName: z.string().optional(),
-    name: z.string().optional(),
+    schema: z.string().max(64).default(""),
+    database: z.string().max(64).optional(),
+    db: z.string().max(64).optional(),
+    table: z.string().max(130).optional(),
+    tables: z.union([z.string().max(130), z.array(z.string().max(130)).max(20)]).optional(),
+    tableName: z.string().max(130).optional(),
+    name: z.string().max(130).optional(),
     includeRowCounts: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional()),
     compact: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional()),
     limit: z.preprocess(
       coerceStrictInt,
       z.number().int().min(1).max(500).optional().default(100),
     ),
-    maxDepth: z.preprocess(coerceStrictInt, z.number().int().min(0).optional()),
+    maxDepth: z.preprocess(coerceStrictInt, z.number().int().min(0).max(100).optional()),
   })
+  .strict()
   .transform((val) => {
     if (val.database && !val.schema) val.schema = val.database;
     if (val.db && !val.schema) val.schema = val.db;
@@ -115,9 +116,9 @@ export const TopologicalSortSchemaBase = z.object({
 
 export const TopologicalSortSchema = z
   .object({
-    schema: z.string().optional(),
-    database: z.string().optional(),
-    db: z.string().optional(),
+    schema: z.string().max(64).optional(),
+    database: z.string().max(64).optional(),
+    db: z.string().max(64).optional(),
     direction: z.preprocess((val) => {
       if (typeof val === "string") return val.toLowerCase();
       return val;
@@ -125,6 +126,7 @@ export const TopologicalSortSchema = z
     table: z.unknown().optional(),
     tables: z.unknown().optional(),
   })
+  .strict()
   .transform((val) => {
     if (val.database && !val.schema) val.schema = val.database;
     if (val.db && !val.schema) val.schema = val.db;
@@ -173,12 +175,12 @@ export const CascadeSimulatorSchemaBase = z.object({
 });
 
 const CascadeSimulatorInnerSchema = z.object({
-  table: z.string().default(""),
-  tableName: z.string().optional(),
-  name: z.string().optional(),
-  schema: z.string().optional(),
-  database: z.string().optional(),
-  db: z.string().optional(),
+  table: z.string().max(130).default(""),
+  tableName: z.string().max(130).optional(),
+  name: z.string().max(130).optional(),
+  schema: z.string().max(64).optional(),
+  database: z.string().max(64).optional(),
+  db: z.string().max(64).optional(),
   operation: z.preprocess((val) => {
     if (typeof val === "string") return val.toUpperCase();
     return val;
@@ -189,7 +191,7 @@ const CascadeSimulatorInnerSchema = z.object({
   }, z.enum(["DELETE", "DROP", "TRUNCATE"]).optional()),
   where: z.unknown().optional(),
   condition: z.unknown().optional(),
-});
+}).strict();
 
 export const CascadeSimulatorSchema = z
   .preprocess((input: unknown) => {

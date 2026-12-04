@@ -37,6 +37,7 @@ import {
   resolveMigrationTarget,
 } from "./helpers.js";
 import { WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
+import { logger } from "../../../../utils/logger.js";
 
 async function recordFailedApply(
   adapter: MySQLAdapter,
@@ -68,8 +69,11 @@ async function recordFailedApply(
         message,
       ],
     );
-  } catch {
+  } catch (err) {
     // Best-effort: if we can't record the failure, still return the error
+    logger.warn("Best-effort recording of failed migration threw an error", {
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 

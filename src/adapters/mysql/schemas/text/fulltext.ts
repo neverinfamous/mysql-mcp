@@ -37,6 +37,9 @@ function preprocessFulltextParams(val: unknown): unknown {
     if (Array.isArray(v["query"])) v["query"] = v["query"].join(" ");
     if (Array.isArray(v["sql"])) v["sql"] = v["sql"].join(" ");
     if (Array.isArray(v["search"])) v["search"] = v["search"].join(" ");
+    Reflect.deleteProperty(v, "tbl");
+    Reflect.deleteProperty(v, "table_name");
+    if (v["query"] === undefined) Reflect.deleteProperty(v, "query");
     
     return v;
   }
@@ -75,16 +78,16 @@ export const FulltextCreateSchema = z
   .preprocess(
     preprocessFulltextCreateParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      columns: z.array(z.string()).max(64).optional(),
-      col: z.array(z.string()).max(64).optional(),
-      column: z.array(z.string()).max(64).optional(),
-      indexName: z.string().optional(),
-      index_name: z.string().optional(),
-      index: z.string().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      columns: z.array(z.string().max(64)).max(64).optional(),
+      col: z.array(z.string().max(64)).max(64).optional(),
+      column: z.array(z.string().max(64)).max(64).optional(),
+      indexName: z.string().max(64).optional(),
+      index_name: z.string().max(64).optional(),
+      index: z.string().max(64).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? "",
@@ -137,24 +140,24 @@ export const FulltextSearchSchema = z
   .preprocess(
     preprocessFulltextParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      columns: z.array(z.string()).max(64).optional(),
-      col: z.array(z.string()).max(64).optional(),
-      column: z.array(z.string()).max(64).optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      search: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      columns: z.array(z.string().max(64)).max(64).optional(),
+      col: z.array(z.string().max(64)).max(64).optional(),
+      column: z.array(z.string().max(64)).max(64).optional(),
+      query: z.string().max(1000).optional(),
+      sql: z.string().max(1000).optional(),
+      search: z.string().max(1000).optional(),
       mode: z.preprocess(
         (val) => (typeof val === "string" ? val.toUpperCase() : val),
         z.enum(["NATURAL", "BOOLEAN", "EXPANSION"]).optional().default("NATURAL")
       ),
-      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
+      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive().max(100_000)).optional(),
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).optional(),
       includeFacets: z.boolean().optional().default(false),
-      cursor: z.string().optional(),
-    }),
+      cursor: z.string().max(512).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -201,13 +204,13 @@ export const FulltextDropSchema = z
   .preprocess(
     (val) => defaultToEmpty(val),
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      indexName: z.string().optional(),
-      index_name: z.string().optional(),
-      index: z.string().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      indexName: z.string().max(64).optional(),
+      index_name: z.string().max(64).optional(),
+      index: z.string().max(64).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? "",
@@ -258,20 +261,20 @@ export const FulltextBooleanSchema = z
   .preprocess(
     preprocessFulltextParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      columns: z.array(z.string()).max(64).optional(),
-      col: z.array(z.string()).max(64).optional(),
-      column: z.array(z.string()).max(64).optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      search: z.string().optional(),
-      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      columns: z.array(z.string().max(64)).max(64).optional(),
+      col: z.array(z.string().max(64)).max(64).optional(),
+      column: z.array(z.string().max(64)).max(64).optional(),
+      query: z.string().max(1000).optional(),
+      sql: z.string().max(1000).optional(),
+      search: z.string().max(1000).optional(),
+      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive().max(100_000)).optional(),
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).optional(),
       includeFacets: z.boolean().optional().default(false),
-      cursor: z.string().optional(),
-    }),
+      cursor: z.string().max(512).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -335,20 +338,20 @@ export const FulltextExpandSchema = z
   .preprocess(
     preprocessFulltextParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      columns: z.array(z.string()).max(64).optional(),
-      col: z.array(z.string()).max(64).optional(),
-      column: z.array(z.string()).max(64).optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      search: z.string().optional(),
-      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive()).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      columns: z.array(z.string().max(64)).max(64).optional(),
+      col: z.array(z.string().max(64)).max(64).optional(),
+      column: z.array(z.string().max(64)).max(64).optional(),
+      query: z.string().max(1000).optional(),
+      sql: z.string().max(1000).optional(),
+      search: z.string().max(1000).optional(),
+      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive().max(100_000)).optional(),
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).optional(),
       includeFacets: z.boolean().optional().default(false),
-      cursor: z.string().optional(),
-    }),
+      cursor: z.string().max(512).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",

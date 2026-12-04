@@ -12,6 +12,7 @@ import { ResourceMetric } from "../models.js";
 import type { CacheMetric } from "../models.js";
 import type { JsonlState } from "../types.js";
 import type { LiveCategoryRow, LiveMetricRow } from "./sqlite-loader.js";
+import { scanCliFlag } from "../../../cli/args/cli-options.js";
 
 function processResourceEntry(
   entry: Record<string, unknown>,
@@ -252,18 +253,7 @@ function applyJsonlResourceStats(
  * Populate live tool/category/resource stats from the JSONL fallback file when SQLite is empty.
  */
 function resolveAuditLogCliPath(): string | undefined {
-  for (let i = 0; i < process.argv.length; i++) {
-    const arg = process.argv[i];
-    if (arg === undefined) continue;
-    if (arg === "--") break;
-    if (arg === "--audit-log") {
-      return process.argv[i + 1];
-    }
-    if (arg.startsWith("--audit-log=")) {
-      return arg.slice("--audit-log=".length);
-    }
-  }
-  return undefined;
+  return scanCliFlag(process.argv.slice(2), "--audit-log").value;
 }
 
 export function loadJsonlFallback(

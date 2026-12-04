@@ -79,6 +79,31 @@ function resolveArrayJoinCall(
   return parts.join(sep);
 }
 
+function resolveTemplateLiteralExpr(
+  node: Record<string, unknown>,
+  env?: ReadonlyMap<string, string>,
+): string | null {
+  const quasis = node["quasis"];
+  const exprs = node["expressions"];
+  if (!Array.isArray(quasis) || !Array.isArray(exprs) || quasis.length !== exprs.length + 1) {
+    return null;
+  }
+  let acc = "";
+  for (let i = 0; i < quasis.length; i++) {
+    const q: unknown = quasis[i];
+    const qValue = isRecord(q) ? q["value"] : undefined;
+    const cooked = isRecord(qValue) ? qValue["cooked"] : undefined;
+    if (typeof cooked !== "string") return null;
+    acc += cooked;
+    if (i < exprs.length) {
+      const resolvedExpr = resolveStaticStringExpr(exprs[i], env);
+      if (resolvedExpr === null) return null;
+      acc += resolvedExpr;
+    }
+  }
+  return acc;
+}
+
 function resolveStaticStringExpr(
   node: unknown,
   env?: ReadonlyMap<string, string>,
@@ -94,19 +119,7 @@ function resolveStaticStringExpr(
     return resolveArrayJoinCall(node, env);
   }
   if (node["type"] === "TemplateLiteral") {
-    const quasis = node["quasis"];
-    const exprs = node["expressions"];
-    if (
-      Array.isArray(exprs) &&
-      exprs.length === 0 &&
-      Array.isArray(quasis) &&
-      quasis.length === 1
-    ) {
-      const q: unknown = quasis[0];
-      const qValue = isRecord(q) ? q["value"] : undefined;
-      const cooked = isRecord(qValue) ? qValue["cooked"] : undefined;
-      return typeof cooked === "string" ? cooked : null;
-    }
+    return resolveTemplateLiteralExpr(node, env);
   }
   if (node["type"] === "BinaryExpression" && node["operator"] === "+") {
     const left = resolveStaticStringExpr(node["left"], env);
@@ -168,18 +181,43 @@ function checkMemberProperty(
   }
 }
 
-function recordConstBinding(
+function recordVarBinding(
   node: Record<string, unknown>,
   env: Map<string, string>,
 ): void {
   const declarations = node["declarations"];
-  if (node["kind"] !== "const" || !Array.isArray(declarations)) return;
+  const kind = node["kind"];
+  if ((kind !== "const" && kind !== "let" && kind !== "var") || !Array.isArray(declarations)) {
+    return;
+  }
   for (const decl of declarations) {
     if (!isRecord(decl) || decl["type"] !== "VariableDeclarator") continue;
     const id = decl["id"];
     if (!isRecord(id) || id["type"] !== "Identifier" || typeof id["name"] !== "string") continue;
     const val = resolveStaticStringExpr(decl["init"], env);
     if (val !== null) env.set(id["name"], val);
+    else env.delete(id["name"]);
+  }
+}
+
+function recordAssignmentBinding(
+  node: Record<string, unknown>,
+  env: Map<string, string>,
+): void {
+  const left = node["left"];
+  if (!isRecord(left) || left["type"] !== "Identifier" || typeof left["name"] !== "string") {
+    return;
+  }
+  const op = node["operator"];
+  if (op === "=") {
+    const val = resolveStaticStringExpr(node["right"], env);
+    if (val !== null) env.set(left["name"], val);
+    else env.delete(left["name"]);
+  } else if (op === "+=") {
+    const prev = env.get(left["name"]);
+    const rhs = resolveStaticStringExpr(node["right"], env);
+    if (prev !== undefined && rhs !== null) env.set(left["name"], prev + rhs);
+    else env.delete(left["name"]);
   }
 }
 
@@ -210,7 +248,9 @@ function validateAstNode(
   }
 
   if (nodeType === "VariableDeclaration") {
-    recordConstBinding(node, env);
+    recordVarBinding(node, env);
+  } else if (nodeType === "AssignmentExpression") {
+    recordAssignmentBinding(node, env);
   } else if (nodeType === "MemberExpression") {
     checkMemberProperty(node, env);
   } else if (nodeType === "ObjectPattern") {

@@ -36,10 +36,10 @@ import { coerceStrictInt } from "../../../../utils/validators.js";
 // =============================================================================
 
 const LimitSchemaBase = z.object({
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results to return"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results to return"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const LimitSchema = z.preprocess(
   (val: unknown) => {
@@ -52,7 +52,7 @@ const LimitSchema = z.preprocess(
     };
   },
   z.object({
-    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
     max: z.unknown().optional(),
     count: z.unknown().optional(),
   }).strict()
@@ -61,15 +61,16 @@ const LimitSchema = z.preprocess(
 const SchemaStatsSchemaBase = z.object({
   schema: z
     .string()
+    .max(64)
     .optional()
     .describe("Schema name (defaults to current database)"),
-  database: z.string().optional().describe("Alias for schema"),
-  db: z.string().optional().describe("Alias for schema"),
-  schemaName: z.string().optional().describe("Alias for schema"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  database: z.string().max(64).optional().describe("Alias for schema"),
+  db: z.string().max(64).optional().describe("Alias for schema"),
+  schemaName: z.string().max(64).optional().describe("Alias for schema"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const SchemaStatsSchema = z.preprocess(
   (val: unknown) => {
@@ -84,8 +85,8 @@ const SchemaStatsSchema = z.preprocess(
     };
   },
   z.object({
-    schema: z.string().optional(),
-    limit: z.preprocess(coerceStrictInt, z.number().int().positive()).default(5),
+    schema: z.string().max(64).optional(),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
     database: z.unknown().optional(),
     db: z.unknown().optional(),
     schemaName: z.unknown().optional(),

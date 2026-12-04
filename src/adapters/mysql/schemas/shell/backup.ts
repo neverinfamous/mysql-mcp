@@ -8,12 +8,12 @@ export const ShellDumpInstanceInputSchemaBase = z
     outputDir: z
       .string().max(1024).optional()
       .describe("Output directory for dump (must be empty or non-existent)"),
-    outputUrl: z.string().optional().describe("Alias for outputDir"),
-    url: z.string().optional().describe("Alias for outputDir"),
-    path: z.string().optional().describe("Alias for outputDir"),
-    filepath: z.string().optional().describe("Alias for outputDir"),
-    dir: z.string().optional().describe("Alias for outputDir"),
-    directory: z.string().optional().describe("Alias for outputDir"),
+    outputUrl: z.string().max(1024).optional().describe("Alias for outputDir"),
+    url: z.string().max(1024).optional().describe("Alias for outputDir"),
+    path: z.string().max(1024).optional().describe("Alias for outputDir"),
+    filepath: z.string().max(1024).optional().describe("Alias for outputDir"),
+    dir: z.string().max(1024).optional().describe("Alias for outputDir"),
+    directory: z.string().max(1024).optional().describe("Alias for outputDir"),
     threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
       .describe("Number of parallel threads"),
     compression: z
@@ -87,17 +87,17 @@ export const ShellDumpInstanceInputSchema = z.preprocess(
 
 export const ShellDumpSchemasInputSchemaBase = z
   .object({
-    schemas: z.union([z.string(), z.array(z.string())]).optional().describe("Schema names to dump"),
-    schema: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for schemas"),
-    schemaNames: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for schemas"),
-    name: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for schemas"),
-    database: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for schemas"),
-    databases: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for schemas"),
+    schemas: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Schema names to dump"),
+    schema: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for schemas"),
+    schemaNames: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for schemas"),
+    name: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for schemas"),
+    database: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for schemas"),
+    databases: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for schemas"),
     outputDir: z.string().max(1024).optional().describe("Output directory for dump"),
-    outputUrl: z.string().optional().describe("Alias for outputDir"),
-    url: z.string().optional().describe("Alias for outputDir"),
-    path: z.string().optional().describe("Alias for outputDir"),
-    filepath: z.string().optional().describe("Alias for outputDir"),
+    outputUrl: z.string().max(1024).optional().describe("Alias for outputDir"),
+    url: z.string().max(1024).optional().describe("Alias for outputDir"),
+    path: z.string().max(1024).optional().describe("Alias for outputDir"),
+    filepath: z.string().max(1024).optional().describe("Alias for outputDir"),
     threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
       .describe("Number of parallel threads"),
     compression: z
@@ -189,15 +189,15 @@ export const ShellDumpTablesInputSchemaBase = z
     schemaName: z.string().max(64).optional().describe("Alias for schema"),
     database: z.string().max(64).optional().describe("Alias for schema"),
     tables: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Table names to dump"),
-    tableNames: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for tables"),
-    table: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for tables"),
-    tableName: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for tables"),
-    name: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for tables"),
+    tableNames: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for tables"),
+    table: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for tables"),
+    tableName: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for tables"),
+    name: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for tables"),
     outputDir: z.string().max(1024).optional().describe("Output directory for dump"),
-    outputUrl: z.string().optional().describe("Alias for outputDir"),
-    url: z.string().optional().describe("Alias for outputDir"),
-    path: z.string().optional().describe("Alias for outputDir"),
-    filepath: z.string().optional().describe("Alias for outputDir"),
+    outputUrl: z.string().max(1024).optional().describe("Alias for outputDir"),
+    url: z.string().max(1024).optional().describe("Alias for outputDir"),
+    path: z.string().max(1024).optional().describe("Alias for outputDir"),
+    filepath: z.string().max(1024).optional().describe("Alias for outputDir"),
     threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
       .describe("Number of parallel threads"),
     compression: z
@@ -206,11 +206,11 @@ export const ShellDumpTablesInputSchemaBase = z
       .default("zstd")
       .describe("Compression method"),
     where: z
-      .union([z.string(), z.record(z.string(), z.string())])
+      .union([z.string().max(10_000), z.record(z.string().max(129), z.string().max(10_000))])
       .optional()
       .describe('WHERE clauses per table ({tableName: "condition"})'),
     filter: z
-      .union([z.string(), z.record(z.string(), z.string())])
+      .union([z.string().max(10_000), z.record(z.string().max(129), z.string().max(10_000))])
       .optional()
       .describe("Alias for where"),
     dryRun: booleanCoerce

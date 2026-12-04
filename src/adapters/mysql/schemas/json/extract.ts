@@ -27,27 +27,28 @@ export const JsonExtractSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      columnName: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      columnName: z.string().max(64).optional(),
       path: z
         .string()
+        .max(512)
         .regex(
           /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
           "Invalid JSON path expression (must start with $ and use valid path legs)",
         )
         .refine(isValidJsonPathSyntax, "Invalid JSON path syntax")
         .optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      query: z.string().max(10_000).optional(),
+      sql: z.string().max(10_000).optional(),
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional(),
       id: z.unknown().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -90,26 +91,27 @@ export const JsonGetSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      columnName: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      columnName: z.string().max(64).optional(),
       path: z
         .string()
+        .max(512)
         .regex(
           /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\])|(?:\.\*)|(?:\[\s*\*\s*\])|(?:\*\*))*$/,
           "Invalid JSON path expression (must start with $ and use valid path legs)",
         )
         .refine(isValidJsonPathSyntax, "Invalid JSON path syntax")
         .optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      query: z.string().max(10_000).optional(),
+      sql: z.string().max(10_000).optional(),
       id: z.unknown().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -154,21 +156,21 @@ export const JsonKeysSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      columnName: z.string().optional(),
-      path: z.string().regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\]))*$/, "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported)").optional(),
-      key: z.string().optional(),
-      keys: z.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      columnName: z.string().max(64).optional(),
+      path: z.string().max(512).regex(/^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\]))*$/, "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported)").optional(),
+      key: z.string().max(512).optional(),
+      keys: z.string().max(512).optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      query: z.string().max(10_000).optional(),
+      sql: z.string().max(10_000).optional(),
       id: z.unknown().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",

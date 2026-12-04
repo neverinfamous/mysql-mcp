@@ -19,13 +19,13 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 import { parseQualifiedTable } from "../../../../utils/validators.js";
 
 const ListConstraintsSchemaBase = z.object({
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Alias for table name"),
-  name: z.string().optional().describe("Alias for table name"),
-  schema: z.string().optional().describe("Schema name (defaults to current database)"),
-  database: z.string().optional().describe("Alias for schema"),
-  type: z.string().optional().describe("Filter by constraint type"),
-});
+  table: z.string().max(130).optional().describe("Table name"),
+  tableName: z.string().max(130).optional().describe("Alias for table name"),
+  name: z.string().max(130).optional().describe("Alias for table name"),
+  schema: z.string().max(64).optional().describe("Schema name (defaults to current database)"),
+  database: z.string().max(64).optional().describe("Alias for schema"),
+  type: z.string().max(32).optional().describe("Filter by constraint type"),
+}).strict();
 
 const extractNestedString = (v: unknown): string | undefined => {
   if (typeof v === "string") return v === "" ? undefined : v;
@@ -40,23 +40,28 @@ const extractNestedString = (v: unknown): string | undefined => {
 const ListConstraintsSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = (isRecord(val) ? val : {});
-      return {
-        ...obj,
-        table: extractNestedString(obj['table']) ?? extractNestedString(obj['tableName']) ?? extractNestedString(obj['name']),
-        schema: extractNestedString(obj['schema']) ?? extractNestedString(obj['database']),
-      };
+      const obj = { ...(isRecord(val) ? val : {}) };
+      const table = extractNestedString(obj['table']) ?? extractNestedString(obj['tableName']) ?? extractNestedString(obj['name']);
+      const schema = extractNestedString(obj['schema']) ?? extractNestedString(obj['database']);
+      for (const alias of ['tableName', 'name', 'database']) {
+        Reflect.deleteProperty(obj, alias);
+      }
+      if (table !== undefined) obj['table'] = table;
+      else Reflect.deleteProperty(obj, 'table');
+      if (schema !== undefined) obj['schema'] = schema;
+      else Reflect.deleteProperty(obj, 'schema');
+      return obj;
     }
     return val;
   },
   z.object({
-    table: z.string().default("").describe("Table name"),
-    schema: z.string().optional(),
+    table: z.string().max(130).default("").describe("Table name"),
+    schema: z.string().max(64).optional(),
     type: z
       .enum(["PRIMARY KEY", "FOREIGN KEY", "UNIQUE", "CHECK"])
       .optional()
       .describe("Filter by constraint type"),
-  })
+  }).strict()
 ).refine((data) => data.table !== "", {
   message: "table (or tableName/name alias) is required",
 });

@@ -35,7 +35,7 @@ const FirewallRulesSchemaBase = z
     username: z.unknown().optional().describe("Alias for user"),
     mode: z.unknown().optional().describe("Filter by mode"),
   })
-  .loose();
+  .strict();
 
 const MODE_ALIAS_MAP: Record<string, string> = {
   BLOCK: "PROTECTING",
@@ -53,26 +53,32 @@ const MODE_ALIAS_MAP: Record<string, string> = {
 const FirewallRulesSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val !== "object" || val === null) return val;
-    const raw = (isRecord(val) ? val : {});
+    const raw = { ...(isRecord(val) ? val : {}) };
     const rawMode = raw["mode"];
     const mappedMode =
       typeof rawMode === "string"
         ? (MODE_ALIAS_MAP[rawMode.toUpperCase()] ?? rawMode.toUpperCase())
         : rawMode;
-    return {
-      ...raw,
-      limit: raw["limit"] ?? raw["count"],
-      user: raw["user"] ?? raw["username"] ?? raw["userName"],
-      mode: mappedMode,
-    };
+    const limit = raw["limit"] ?? raw["count"];
+    const user = raw["user"] ?? raw["username"] ?? raw["userName"];
+    for (const alias of ["count", "username", "userName"]) {
+      Reflect.deleteProperty(raw, alias);
+    }
+    if (limit !== undefined) raw["limit"] = limit;
+    else Reflect.deleteProperty(raw, "limit");
+    if (user !== undefined) raw["user"] = user;
+    else Reflect.deleteProperty(raw, "user");
+    if (mappedMode !== undefined) raw["mode"] = mappedMode;
+    else Reflect.deleteProperty(raw, "mode");
+    return raw;
   },
   z
     .object({
       limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(50),
-      user: z.string().optional(),
+      user: z.string().max(128).optional(),
       mode: z.enum(["RECORDING", "PROTECTING", "DETECTING", "OFF"]).optional(),
     })
-    .strip(),
+    .strict(),
 );
 
 function mapFirewallError(
@@ -140,13 +146,13 @@ export function createSecurityFirewallStatusTool(
     title: "MySQL Firewall Status",
     description: "Get MySQL Enterprise Firewall plugin status.",
     group: "security",
-    inputSchema: z.object({}).loose(),
+    inputSchema: z.object({}).strict(),
     outputSchema: SecurityFirewallStatusOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        z.object({}).strip().parse(params);
+        z.object({}).strict().parse(params);
         const { rawRows, plugins } = await queryFirewallPluginRows(adapter);
 
         if (plugins.length === 0) {

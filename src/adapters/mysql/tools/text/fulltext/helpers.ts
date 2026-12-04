@@ -1,9 +1,10 @@
 import { ValidationError } from "../../../../../types/index.js";
 import { isRecord } from "../../../../../utils/type-guards.js";
-import { escapeIdentifier, escapeQualifiedTable } from "../../../../../utils/validators.js";
+import { escapeIdentifier, escapeQualifiedTable, validateIdentifier, validateQualifiedIdentifier } from "../../../../../utils/validators.js";
 import { logger } from "../../../../../utils/logger.js";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
+import { sanitizeFulltextQuery } from "../fulltext-helpers.js";
 
 /**
  * Check if an error is a MySQL duplicate key name error (ER_DUP_KEYNAME, code 1061)
@@ -177,4 +178,89 @@ export function formatFulltextSearchError(
     return formatHandlerErrorResponse(new ValidationError(`Invalid search syntax: ${query}`));
   }
   return formatHandlerErrorResponse(error);
+}
+
+/** Shared execution pipeline for FULLTEXT natural, boolean, and expansion searches. */
+export async function executeFulltextQuery(
+  adapter: MySQLAdapter,
+  options: {
+    table: string;
+    columns: string[];
+    query: string;
+    matchModeModifier: string;
+    maxLength: number | undefined;
+    limit: number | undefined;
+    defaultLimit: number;
+    includeFacets: boolean;
+    cursor: string | undefined;
+    omitEmptyFacets?: boolean;
+  },
+): Promise<unknown> {
+  const {
+    table,
+    columns,
+    query,
+    matchModeModifier,
+    maxLength,
+    limit,
+    defaultLimit,
+    includeFacets,
+    cursor,
+    omitEmptyFacets = false,
+  } = options;
+
+  validateQualifiedIdentifier(table, "table");
+  for (const col of columns) {
+    validateIdentifier(col, "column");
+  }
+
+  const sanitizedQuery = sanitizeFulltextQuery(query);
+  if (!sanitizedQuery) {
+    return withTokenEstimate({ success: true, data: { rows: [], count: 0 } });
+  }
+
+  const offset = parseFulltextCursor(cursor);
+  const columnList = columns.map((c) => `\`${escapeIdentifier(c)}\``).join(", ");
+  const matchClause = `MATCH(${columnList}) AGAINST(? ${matchModeModifier})`;
+
+  let sql = `WITH cte AS (SELECT *, ${matchClause} as relevance FROM ${escapeQualifiedTable(table)} WHERE ${matchClause}) SELECT * FROM cte ORDER BY relevance DESC`;
+  const finalLimit = limit !== undefined && limit > 0 ? limit : defaultLimit;
+  sql += ` LIMIT ${Math.floor(finalLimit)}`;
+  if (offset > 0) sql += ` OFFSET ${offset}`;
+
+  try {
+    const result = await adapter.executeReadQuery(sql, [sanitizedQuery, sanitizedQuery]);
+    const data = truncateRowValues(result.rows ?? [], columns, maxLength ?? 250);
+    const nextCursor =
+      data.length === finalLimit
+        ? Buffer.from(JSON.stringify({ offset: offset + finalLimit })).toString("base64")
+        : undefined;
+
+    const facetInfo =
+      includeFacets && data.length > 0
+        ? await collectFulltextFacets(
+            adapter,
+            table,
+            columns,
+            matchClause,
+            matchModeModifier,
+            sanitizedQuery,
+            data.length,
+            omitEmptyFacets,
+          )
+        : { totalCount: data.length };
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        rows: data,
+        count: includeFacets ? facetInfo.totalCount : data.length,
+        ...(nextCursor ? { nextCursor } : {}),
+        ...(facetInfo.facets ? { facets: facetInfo.facets } : {}),
+        ...(facetInfo.warnings ? { warnings: facetInfo.warnings } : {}),
+      },
+    });
+  } catch (error) {
+    return formatFulltextSearchError(error, table, query);
+  }
 }

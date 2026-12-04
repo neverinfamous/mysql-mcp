@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { preprocessSpatialParams } from "../preprocess-utils.js";
 import {
   hasValidWgs84WktCoords,
   isValidSrid,
   isValidWKT,
   parseSpatialNumber,
+  preprocessSpatialFor,
 } from "./setup.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
@@ -46,12 +46,12 @@ export const DistanceSchemaBase = z.object({
 export const DistanceSchema = z
   .object({
     table: z.unknown().optional(),
-    tableName: z.string().optional(),
-    name: z.string().optional(),
-    spatialColumn: z.string().optional(),
-    geometryColumn: z.string().optional(),
-    column: z.string().optional(),
-    col: z.string().optional(),
+    tableName: z.string().max(130).optional(),
+    name: z.string().max(130).optional(),
+    spatialColumn: z.string().max(64).optional(),
+    geometryColumn: z.string().max(64).optional(),
+    column: z.string().max(64).optional(),
+    col: z.string().max(64).optional(),
     point: z.unknown().optional(),
     point1: z.unknown().optional(),
     point2: z.unknown().optional(),
@@ -63,6 +63,7 @@ export const DistanceSchema = z
     limit: z.unknown().optional(),
     srid: z.unknown().optional(),
   })
+  .strict()
   .transform((data) => {
     let table =
       typeof data.table === "string"
@@ -228,36 +229,20 @@ export const ContainsSchemaBase = z.object({
 
 export const ContainsSchema = z
   .preprocess(
-    preprocessSpatialParams,
+    preprocessSpatialFor(["table", "spatialColumn", "polygon", "limit", "srid"]),
     z
       .object({
-        table: z.string().optional(),
-        tableName: z.string().optional(),
-        name: z.string().optional(),
-        spatialColumn: z.string().optional(),
-        geometryColumn: z.string().optional(),
-        column: z.string().optional(),
-        col: z.string().optional(),
-        polygon: z.string().optional(),
-        wkt: z.string().optional(),
-        geometry: z.string().optional(),
-        value: z.string().optional(),
+        table: z.string().max(1000).optional(),
+        spatialColumn: z.string().max(64).optional(),
+        polygon: z.string().max(100_000).optional(),
         limit: z.unknown().optional(),
         srid: z.unknown().optional(),
       })
+      .strict()
       .transform((data) => {
-        let table =
-          typeof data.table === "string"
-            ? data.table
-            : (data.tableName ?? data.name ?? "");
-        let spatialColumn =
-          data.spatialColumn ??
-          data.geometryColumn ??
-          data.column ??
-          data.col ??
-          "";
-        let polygon =
-          data.polygon ?? data.wkt ?? data.geometry ?? data.value ?? "";
+        let table = data.table ?? "";
+        let spatialColumn = data.spatialColumn ?? "";
+        let polygon = data.polygon ?? "";
         const upperTable = table.trim().toUpperCase();
         if (
           isValidWKT(table) &&
@@ -340,36 +325,20 @@ export const WithinSchemaBase = z.object({
 
 export const WithinSchema = z
   .preprocess(
-    preprocessSpatialParams,
+    preprocessSpatialFor(["table", "spatialColumn", "geometry", "limit", "srid"]),
     z
       .object({
-        table: z.string().optional(),
-        tableName: z.string().optional(),
-        name: z.string().optional(),
-        spatialColumn: z.string().optional(),
-        geometryColumn: z.string().optional(),
-        column: z.string().optional(),
-        col: z.string().optional(),
-        geometry: z.string().optional(),
-        polygon: z.string().optional(),
-        wkt: z.string().optional(),
-        value: z.string().optional(),
+        table: z.string().max(1000).optional(),
+        spatialColumn: z.string().max(64).optional(),
+        geometry: z.string().max(100_000).optional(),
         limit: z.unknown().optional(),
         srid: z.unknown().optional(),
       })
+      .strict()
       .transform((data) => {
-        let table =
-          typeof data.table === "string"
-            ? data.table
-            : (data.tableName ?? data.name ?? "");
-        let spatialColumn =
-          data.spatialColumn ??
-          data.geometryColumn ??
-          data.column ??
-          data.col ??
-          "";
-        let geometry =
-          data.geometry ?? data.polygon ?? data.wkt ?? data.value ?? "";
+        let table = data.table ?? "";
+        let spatialColumn = data.spatialColumn ?? "";
+        let geometry = data.geometry ?? "";
         if (isValidWKT(table)) {
           const actualGeometry = table;
           table = spatialColumn;

@@ -4,7 +4,7 @@
 
 import { escapeIdentifier } from "../../../../utils/validators.js";
 import { coerceBooleanFlag, ensureJsonPath } from "./core.js";
-import { toRecord, toOptionalString } from "../../../../utils/type-guards.js";
+import { isRecord, toRecord, toOptionalString } from "../../../../utils/type-guards.js";
 
 const COLUMN_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 
@@ -85,11 +85,8 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
     v["searchValue"] ??
     v["searchString"] ??
     v["searchStr"] ??
-    v["value"] ??
-    v["val"] ??
     v["search"] ??
     v["text"] ??
-    v["content"] ??
     v["keyword"];
 
   const rawPaths = v["paths"] ?? v["keys"];
@@ -100,20 +97,49 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
       : ensureJsonPath(toOptionalString(coerceString(rawPaths)) ?? "");
   }
 
-  const result: Record<string, unknown> = {
-    ...v,
-    table: coerceString(rawTable),
-    column: coerceString(rawColumn),
-    path: ensureJsonPath(toOptionalString(coerceString(rawPath))),
-    paths: finalPaths,
-    where: coerceString(where, true, false),
-    searchValue: coerceString(rawSearchValue, false, true),
-  };
+  const result: Record<string, unknown> = { ...v };
+  for (const alias of [
+    "tableName",
+    "name",
+    "tbl",
+    "table_name",
+    "col",
+    "columnName",
+    "valueColumn",
+    "fieldName",
+    "c",
+    "json_path",
+    "jsonPath",
+    "key",
+    "keys",
+    "idColumn",
+    "rowId",
+    "filter",
+    "condition",
+    "query",
+    "sql",
+    "searchString",
+    "searchStr",
+    "search",
+    "text",
+    "keyword",
+  ]) {
+    Reflect.deleteProperty(result, alias);
+  }
 
-  Reflect.deleteProperty(result, "filter");
-  Reflect.deleteProperty(result, "condition");
-  Reflect.deleteProperty(result, "query");
-  Reflect.deleteProperty(result, "sql");
+  const tableVal = coerceString(rawTable);
+  const columnVal = coerceString(rawColumn);
+  const pathVal = ensureJsonPath(toOptionalString(coerceString(rawPath)));
+  const whereVal = coerceString(where, true, false);
+  const searchVal = coerceString(rawSearchValue, false, false);
+
+  if (tableVal !== undefined) result["table"] = tableVal;
+  if (columnVal !== undefined) result["column"] = columnVal;
+  if (pathVal !== undefined) result["path"] = pathVal;
+  if (finalPaths !== undefined) result["paths"] = finalPaths;
+  if (whereVal !== undefined) result["where"] = whereVal;
+  if (searchVal !== undefined) result["searchValue"] = searchVal;
+
   return result;
 }
 
@@ -198,12 +224,12 @@ function extractFilterAlias(result: Record<string, unknown>): unknown {
     const docId = result["documentId"];
     if (typeof docId === "string") return docId;
     if (typeof docId === "number" || typeof docId === "boolean") return String(docId);
-    return JSON.stringify(docId);
+    return docId;
   }
   for (const key of ["criteria", "condition", "query", "sql", "where", "search"] as const) {
     const val = result[key];
     if (val !== undefined) {
-      return typeof val === "object" && val !== null ? JSON.stringify(val) : val;
+      return isRecord(val) ? JSON.stringify(val) : val;
     }
   }
   return undefined;
@@ -249,11 +275,11 @@ export function preprocessDocFilterParams(val: unknown): unknown {
   }
 
   if (result["filter"] !== undefined) {
-    if (typeof result["filter"] !== "string") {
+    if (isRecord(result["filter"])) {
       result["filter"] = JSON.stringify(result["filter"]);
     }
-    if (["{}", "[]", '""', ""].includes(String(result["filter"]))) {
-      result["filter"] = undefined;
+    if (typeof result["filter"] === "string" && ["{}", "[]", '""', ""].includes(result["filter"])) {
+      Reflect.deleteProperty(result, "filter");
     }
   }
   if (typeof result["arrayAppend"] === "string") {

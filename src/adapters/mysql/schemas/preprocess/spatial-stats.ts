@@ -25,13 +25,21 @@ function normalizeVectorItem(item: unknown): unknown {
   if (typeof item !== "object" || item === null) return item;
   const orig = toRecord(item);
   const itemObj = { ...orig };
-  itemObj["id"] ??= itemObj["rowId"] ?? itemObj["recordId"];
-  itemObj["vector"] ??=
-    itemObj["queryVector"] ?? itemObj["query"] ?? itemObj["sql"] ?? itemObj["search"];
+  const resolvedId = orig["id"] ?? orig["rowId"] ?? orig["recordId"];
+  const rawVec =
+    orig["vector"] ?? orig["queryVector"] ?? orig["query"] ?? orig["sql"] ?? orig["search"];
+  for (const alias of ["rowId", "recordId", "queryVector", "query", "sql", "search"]) {
+    Reflect.deleteProperty(itemObj, alias);
+  }
+  if (resolvedId !== undefined) itemObj["id"] = resolvedId;
 
-  const vecRes = parseJsonArrayOrDropAlias(itemObj["vector"], orig["vector"] !== undefined);
-  if (vecRes.keep) itemObj["vector"] = vecRes.value;
-  else delete itemObj["vector"];
+  if (rawVec !== undefined) {
+    const vecRes = parseJsonArrayOrDropAlias(rawVec, orig["vector"] !== undefined);
+    if (vecRes.keep) itemObj["vector"] = vecRes.value;
+    else Reflect.deleteProperty(itemObj, "vector");
+  } else {
+    Reflect.deleteProperty(itemObj, "vector");
+  }
   return itemObj;
 }
 

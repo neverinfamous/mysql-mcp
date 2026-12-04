@@ -45,7 +45,7 @@ export class MySQLAdapter extends DatabaseAdapter {
   public origIsolationLevels = new Map<string, string>();
 
   private config: DatabaseConfig | null = null;
-  private isConnecting = false;
+  private connectPromise: Promise<void> | null = null;
 
   private schemaManager = new SchemaManager(this, () =>
     this.getDefaultDatabase(),
@@ -85,6 +85,18 @@ export class MySQLAdapter extends DatabaseAdapter {
     }
 
     this.config = config;
+    if (this.connectPromise !== null) {
+      await this.connectPromise;
+      return;
+    }
+
+    this.connectPromise = this.performConnect(config).finally(() => {
+      this.connectPromise = null;
+    });
+    await this.connectPromise;
+  }
+
+  private async performConnect(config: DatabaseConfig): Promise<void> {
     const poolConfig: ConstructorParameters<typeof ConnectionPool>[0] = {
       host: config.host ?? "localhost",
       port: config.port ?? 3306,
@@ -158,12 +170,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     }
   }
 
-  private async waitForConnecting(remaining: number): Promise<void> {
-    if (!this.isConnecting || remaining <= 0) return;
-    await new Promise((r) => setTimeout(r, 100));
-    return this.waitForConnecting(remaining - 1);
-  }
-
   /**
    * Lazily ensure the connection is established for resilient query execution.
    */
@@ -171,20 +177,13 @@ export class MySQLAdapter extends DatabaseAdapter {
     if (this.pool && this.connected) return;
     if (!this.config) throw new ConnectionError("No configuration available for reconnection");
 
-    if (this.isConnecting) {
-      await this.waitForConnecting(50);
-      if (this.pool && this.connected) return;
-      throw new ConnectionError("Reconnection failed");
-    }
-
-    this.isConnecting = true;
     try {
       await this.connect(this.config);
+      if (this.pool && this.connected) return;
+      throw new ConnectionError("Reconnection failed");
     } catch (err) {
       logger.error("Lazy reconnection failed", { error: String(err) });
       throw err;
-    } finally {
-      this.isConnecting = false;
     }
   }
 

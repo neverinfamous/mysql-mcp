@@ -204,7 +204,12 @@ export const SANDBOX_SETUP_CLOSURE = `
       return v;
     });
   };
-  globalThis.__safe_stringify = safeStringify;
+  nativeDefineProperty(globalThis, "__safe_stringify", {
+    value: safeStringify,
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  });
 
   const utf8ByteLength = function(str) {
     let bytes = 0;
@@ -226,7 +231,12 @@ export const SANDBOX_SETUP_CLOSURE = `
     }
     return bytes;
   };
-  globalThis.__utf8_byte_length = utf8ByteLength;
+  nativeDefineProperty(globalThis, "__utf8_byte_length", {
+    value: utf8ByteLength,
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  });
 
   const finalizeResult = function(value, maxSize) {
     const rawStr = safeStringify(value, false);
@@ -291,7 +301,12 @@ export const SANDBOX_SETUP_CLOSURE = `
     }
     return revived;
   };
-  globalThis.__revive_sandbox_buffers = reviveSandboxBuffers;
+  nativeDefineProperty(globalThis, "__revive_sandbox_buffers", {
+    value: reviveSandboxBuffers,
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  });
 
   const MAX_LOG_ENTRIES = 1000;
   const MAX_LOG_LINE_LENGTH = 4096;
@@ -336,16 +351,21 @@ export const SANDBOX_SETUP_CLOSURE = `
     logRef.applyIgnored(undefined, [level, msg], { arguments: { copy: true } });
   };
 
-  globalThis.console = {
-    log: (...args) => emitLog("LOG", args),
-    error: (...args) => emitLog("ERROR", args),
-    warn: (...args) => emitLog("WARN", args),
-    info: (...args) => emitLog("INFO", args),
-    debug: (...args) => emitLog("DEBUG", args),
-  };
+  nativeDefineProperty(globalThis, "console", {
+    value: Object.freeze({
+      log: (...args) => emitLog("LOG", args),
+      error: (...args) => emitLog("ERROR", args),
+      warn: (...args) => emitLog("WARN", args),
+      info: (...args) => emitLog("INFO", args),
+      debug: (...args) => emitLog("DEBUG", args),
+    }),
+    writable: false,
+    configurable: false,
+    enumerable: true,
+  });
 
   const NativeProxy = globalThis.Proxy;
-  globalThis.wrapResult = function(result) {
+  const wrapResultFn = function(result) {
     if (result !== null && result !== undefined && typeof result === "object") {
       const isFailed = "success" in result && result.success === false;
       if (isFailed) {
@@ -402,8 +422,9 @@ export const SANDBOX_SETUP_CLOSURE = `
     }
     return result;
   };
+  nativeDefineProperty(globalThis, "wrapResult", { value: wrapResultFn, writable: false, configurable: false, enumerable: false });
 
-  globalThis.wrapPromise = function(promise, methodName) {
+  const wrapPromiseFn = function(promise, methodName) {
     return new NativeProxy(promise, {
       get(target, prop) {
         if (prop === "then") return target.then.bind(target);
@@ -416,6 +437,7 @@ export const SANDBOX_SETUP_CLOSURE = `
       }
     });
   };
+  nativeDefineProperty(globalThis, "wrapPromise", { value: wrapPromiseFn, writable: false, configurable: false, enumerable: false });
 
   globalThis.mysql = {};
   globalThis.__finalizeMysqlSurface = function() {
@@ -428,12 +450,14 @@ export const SANDBOX_SETUP_CLOSURE = `
         return Reflect.get(target, prop, receiver);
       }
     };
-    globalThis.mysql = new NativeProxy(globalThis.mysql, proxyHandler);
-    for (const key of Object.keys(globalThis.mysql)) {
-      if (typeof globalThis.mysql[key] === "object" && globalThis.mysql[key] !== null) {
-        globalThis.mysql[key] = new NativeProxy(globalThis.mysql[key], proxyHandler);
+    const rawMysql = globalThis.mysql;
+    for (const key of nativeObjectKeys(rawMysql)) {
+      if (typeof rawMysql[key] === "object" && rawMysql[key] !== null) {
+        rawMysql[key] = Object.freeze(new NativeProxy(rawMysql[key], proxyHandler));
       }
     }
+    const proxiedMysql = Object.freeze(new NativeProxy(rawMysql, proxyHandler));
+    nativeDefineProperty(globalThis, "mysql", { value: proxiedMysql, writable: false, configurable: false, enumerable: true });
     delete globalThis.__finalizeMysqlSurface;
     globalThis.Proxy = undefined;
   };

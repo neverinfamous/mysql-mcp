@@ -373,7 +373,6 @@ export async function executeMysqlIsolate(
     isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb });
     context = isolate.createContextSync();
     jail = context.global;
-    jail.setSync("global", jail.derefInto());
 
     logRef = createSanitizedLogReference(ivmLib, logs);
     context.evalClosureSync(SANDBOX_SETUP_CLOSURE, [logRef]);

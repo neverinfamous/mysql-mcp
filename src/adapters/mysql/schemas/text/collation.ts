@@ -49,23 +49,23 @@ export const CollationConvertSchema = z
       return v1;
     },
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
-      column: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
-      cols: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
-      columns: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
-      col: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
-      charset: z.string().optional(),
-      targetCharset: z.string().optional(),
-      collation: z.string().optional(),
-      targetCollation: z.string().optional(),
-      alias: z.string().optional(),
-      as: z.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
+      column: z.union([z.array(z.string().max(64)).max(10), z.string().max(1000)]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
+      cols: z.union([z.array(z.string().max(64)).max(10), z.string().max(1000)]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
+      columns: z.union([z.array(z.string().max(64)).max(10), z.string().max(1000)]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
+      col: z.union([z.array(z.string().max(64)).max(10), z.string().max(1000)]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
+      charset: z.string().max(64).optional(),
+      targetCharset: z.string().max(64).optional(),
+      collation: z.string().max(64).optional(),
+      targetCollation: z.string().max(64).optional(),
+      alias: z.string().max(64).optional(),
+      as: z.string().max(64).optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
       includeSourceColumn: z.preprocess(coerceBooleanFlag, z.boolean()).optional().default(false),
       limit: z.preprocess((v) => {
         if (v === undefined) return undefined;
@@ -76,7 +76,7 @@ export const CollationConvertSchema = z
         }
         return v;
       }, z.number().int().positive().max(1000).optional()),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? data.table_name ?? "",

@@ -20,15 +20,15 @@ export const JsonNormalizeSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).default(100),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -63,17 +63,17 @@ export const JsonStatsSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      query: z.string().max(10_000).optional(),
+      sql: z.string().max(10_000).optional(),
       sampleSize: z.preprocess(coerceStrictInt, z.number().int().positive().max(10000)).default(1000),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -102,13 +102,13 @@ export const JsonIndexSuggestSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
       sampleSize: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(100),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -133,16 +133,24 @@ export const JsonValidateSchemaBase = z.object({
   text: z.unknown().optional().describe("Alias for value"),
 });
 
+const boundedJsonInput = z
+  .unknown()
+  .refine(
+    (v) => typeof v !== "string" || v.length <= 1_000_000,
+    "JSON payload string exceeds maximum length of 1,000,000 characters",
+  );
+
 export const JsonValidateSchema = z
   .object({
-    value: z.unknown().optional(),
-    json: z.unknown().optional(),
-    data: z.unknown().optional(),
-    document: z.unknown().optional(),
-    jsonString: z.unknown().optional(),
-    content: z.unknown().optional(),
-    text: z.unknown().optional(),
+    value: boundedJsonInput.optional(),
+    json: boundedJsonInput.optional(),
+    data: boundedJsonInput.optional(),
+    document: boundedJsonInput.optional(),
+    jsonString: boundedJsonInput.optional(),
+    content: boundedJsonInput.optional(),
+    text: boundedJsonInput.optional(),
   })
+  .strict()
   .transform((data) => ({
     value: data.value !== undefined ? data.value : 
            data.json !== undefined ? data.json : 
@@ -180,18 +188,19 @@ export const JsonDiffSchemaBase = z.object({
 
 export const JsonMergeSchema = z
   .object({
-    json1: z.unknown().optional().describe("First JSON document"),
-    doc1: z.unknown().optional().describe("Alias for json1"),
-    target: z.unknown().optional().describe("Alias for json1"),
-    json2: z.unknown().optional().describe("Second JSON document"),
-    doc2: z.unknown().optional().describe("Alias for json2"),
-    source: z.unknown().optional().describe("Alias for json2"),
-    patch: z.unknown().optional().describe("Alias for json2"),
+    json1: boundedJsonInput.optional().describe("First JSON document"),
+    doc1: boundedJsonInput.optional().describe("Alias for json1"),
+    target: boundedJsonInput.optional().describe("Alias for json1"),
+    json2: boundedJsonInput.optional().describe("Second JSON document"),
+    doc2: boundedJsonInput.optional().describe("Alias for json2"),
+    source: boundedJsonInput.optional().describe("Alias for json2"),
+    patch: boundedJsonInput.optional().describe("Alias for json2"),
     mode: z
       .enum(["patch", "preserve"])
       .default("patch")
       .describe("Merge mode: patch (RFC 7396) or preserve (array merge)"),
   })
+  .strict()
   .transform((data) => {
     const val1 = data.json1 !== undefined ? data.json1 : data.doc1 !== undefined ? data.doc1 : data.target;
     const val2 = data.json2 !== undefined ? data.json2 : data.doc2 !== undefined ? data.doc2 : data.source !== undefined ? data.source : data.patch;
@@ -224,13 +233,14 @@ export const JsonMergeSchema = z
 
 export const JsonDiffSchema = z
   .object({
-    json1: z.unknown().optional().describe("First JSON document"),
-    doc1: z.unknown().optional().describe("Alias for json1"),
-    target: z.unknown().optional().describe("Alias for json1"),
-    json2: z.unknown().optional().describe("Second JSON document"),
-    doc2: z.unknown().optional().describe("Alias for json2"),
-    source: z.unknown().optional().describe("Alias for json2"),
+    json1: boundedJsonInput.optional().describe("First JSON document"),
+    doc1: boundedJsonInput.optional().describe("Alias for json1"),
+    target: boundedJsonInput.optional().describe("Alias for json1"),
+    json2: boundedJsonInput.optional().describe("Second JSON document"),
+    doc2: boundedJsonInput.optional().describe("Alias for json2"),
+    source: boundedJsonInput.optional().describe("Alias for json2"),
   })
+  .strict()
   .transform((data) => {
     const val1 = data.json1 !== undefined ? data.json1 : data.doc1 !== undefined ? data.doc1 : data.target;
     const val2 = data.json2 !== undefined ? data.json2 : data.doc2 !== undefined ? data.doc2 : data.source;

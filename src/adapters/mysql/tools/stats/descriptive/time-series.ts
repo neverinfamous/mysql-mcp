@@ -98,7 +98,9 @@ async function handleTimeSeriesStats(
       );
     }
 
-    const whereClause = where ? `WHERE (${where})` : "";
+    const whereClause = where
+      ? `WHERE (${where}) AND \`${timeColumn}\` IS NOT NULL`
+      : `WHERE \`${timeColumn}\` IS NOT NULL`;
     const aggFunc = normalizedAggregation.toUpperCase();
     const query = `
       SELECT

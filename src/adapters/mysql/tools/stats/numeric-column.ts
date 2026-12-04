@@ -164,3 +164,79 @@ export async function verifyNumericColumnOrResponse(
   }
   return null;
 }
+
+export type ResolvedStatsTable =
+  | { ok: true; dbPart: string | undefined; tblPart: string; fullTableName: string }
+  | { ok: false; errorResponse: unknown };
+
+/**
+ * Validate `database`, `table`, and optional column names, check schema consistency,
+ * and return escaped qualified table components or a structured error response.
+ */
+export function resolveStatsTableAndColumns(
+  table: string,
+  database: string | undefined,
+  columns: readonly { value: string | undefined; label?: string }[] = [],
+): ResolvedStatsTable {
+  if (database !== undefined && database !== "" && !/^[a-zA-Z0-9_]{1,64}$/.test(database)) {
+    return {
+      ok: false,
+      errorResponse: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+        error: "Invalid database name",
+      }),
+    };
+  }
+  if (!/^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/.test(table)) {
+    return {
+      ok: false,
+      errorResponse: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+        error: "Invalid table name",
+      }),
+    };
+  }
+  for (const col of columns) {
+    if (col.value !== undefined && !/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(col.value)) {
+      return {
+        ok: false,
+        errorResponse: withTokenEstimate({
+          success: false,
+          code: "VALIDATION_ERROR",
+          category: "validation",
+          recoverable: false,
+          error: `Invalid ${col.label ?? "column"} name`,
+        }),
+      };
+    }
+  }
+  const parsedTable = parseQualifiedTable(table);
+  if (
+    database !== undefined &&
+    database !== "" &&
+    parsedTable.schema !== undefined &&
+    parsedTable.schema !== database
+  ) {
+    return {
+      ok: false,
+      errorResponse: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
+      }),
+    };
+  }
+  const dbPart = database !== undefined && database !== "" ? database : parsedTable.schema;
+  const tblPart = parsedTable.table;
+  const fullTableName =
+    dbPart !== undefined && dbPart !== "" ? `\`${dbPart}\`.\`${tblPart}\`` : `\`${tblPart}\``;
+  return { ok: true, dbPart, tblPart, fullTableName };
+}

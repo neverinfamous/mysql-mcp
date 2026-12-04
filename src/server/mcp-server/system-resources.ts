@@ -21,8 +21,7 @@ import type { BackupManager } from "../../audit/backup-manager/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { hasScope, SCOPES } from "../../auth/scopes.js";
 import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
-
-const VALID_TABLE_NAME_RE = /^(?:[a-zA-Z0-9_$]+\.)?[a-zA-Z0-9_$]+$/;
+import { ValidationError, validateQualifiedIdentifier } from "../../utils/validators.js";
 
 /**
  * Register mysql://table/{name} dynamic template resource.
@@ -47,11 +46,16 @@ export function registerDynamicTableResource(
     async (uri: URL, variables: Variables) => {
       const rawName = variables["name"];
       const tableName = typeof rawName === "string" ? rawName.trim() : "";
-      if (!VALID_TABLE_NAME_RE.test(tableName)) {
-        throw new ProtocolError(
-          ProtocolErrorCode.InvalidParams,
-          "Invalid table identifier",
-        );
+      try {
+        validateQualifiedIdentifier(tableName, "table");
+      } catch (err) {
+        if (err instanceof ValidationError) {
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            "Invalid table identifier",
+          );
+        }
+        throw err;
       }
 
       const adapter = server.getAdapters().values().next().value;

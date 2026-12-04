@@ -10,21 +10,29 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 
 export const RoleListSchemaBase = z.object({
-  pattern: z.string().optional().describe("Filter pattern (LIKE syntax)"),
-  name: z.string().optional().describe("Alias for pattern"),
-  role: z.string().optional().describe("Alias for pattern"),
-  roleName: z.string().optional().describe("Alias for pattern"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Max results (default: 50, max: 100)"),
+  pattern: z.string().max(128).optional().describe("Filter pattern (LIKE syntax)"),
+  name: z.string().max(128).optional().describe("Alias for pattern"),
+  role: z.string().max(128).optional().describe("Alias for pattern"),
+  roleName: z.string().max(128).optional().describe("Alias for pattern"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Max results (default: 50, max: 100)"),
 }).strict();
 
+function nonEmptyOrUndef(val: string | undefined): string | undefined {
+  return val !== undefined && val !== "" ? val : undefined;
+}
+
 export const RoleListSchema = z.object({
-  pattern: z.string().optional(),
-  name: z.string().optional(),
-  role: z.string().optional(),
-  roleName: z.string().optional(),
+  pattern: z.string().max(128).optional(),
+  name: z.string().max(128).optional(),
+  role: z.string().max(128).optional(),
+  roleName: z.string().max(128).optional(),
   limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(100)).default(50),
 }).strict().transform((val) => {
-  const pattern = val.pattern || val.name || val.role || val.roleName;
+  const pattern =
+    nonEmptyOrUndef(val.pattern) ??
+    nonEmptyOrUndef(val.name) ??
+    nonEmptyOrUndef(val.role) ??
+    nonEmptyOrUndef(val.roleName);
   return { ...val, pattern };
 });
 
@@ -44,7 +52,7 @@ export function getRoleListTool(adapter: MySQLAdapter): ToolDefinition {
         let query = `WITH _dummy AS (SELECT 1) SELECT u.User as roleName, u.Host FROM mysql.user u
                     WHERE u.account_locked='Y' AND u.password_expired='Y' AND (u.authentication_string='' OR u.authentication_string IS NULL)`;
         const args: unknown[] = [];
-        if (pattern) {
+        if (pattern !== undefined && pattern !== "") {
           query += ` AND u.User LIKE ?`;
           args.push(pattern);
         }

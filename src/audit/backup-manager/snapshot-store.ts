@@ -1,0 +1,206 @@
+import { readFile, readdir, lstat, unlink } from "node:fs/promises";
+import { join, basename } from "node:path";
+import type {
+  BackupConfig,
+  SnapshotMetadata,
+  SnapshotContent,
+} from "../types.js";
+import { SNAPSHOT_EXT, SNAPSHOT_EXT_LEGACY } from "./constants.js";
+import { decodeSnapshotBuffer } from "./snapshot-io.js";
+import { logger } from "../../utils/logger.js";
+
+function logUnexpectedIoError(op: string, err: unknown): void {
+  const code =
+    err !== null && typeof err === "object" && "code" in err
+      ? err.code
+      : undefined;
+  if (code === "ENOENT") return;
+  logger.warn(`BackupManager ${op} failed`, {
+    module: "SERVER",
+    operation: op,
+    error: err instanceof Error ? err.message : String(err),
+  });
+}
+
+/** Read and decode a single snapshot file (rejecting symlinks). */
+export async function readSnapshotFile(
+  snapshotDir: string,
+  filename: string,
+): Promise<SnapshotContent | null> {
+  const filePath = join(snapshotDir, filename);
+  const stats = await lstat(filePath);
+  if (stats.isSymbolicLink()) {
+    return null;
+  }
+  const raw = await readFile(filePath);
+  return decodeSnapshotBuffer(raw);
+}
+
+/** List snapshot metadata sorted newest-first. */
+export async function listSnapshotsInDir(
+  snapshotDir: string,
+  ensureDirectory: () => Promise<void>,
+): Promise<SnapshotMetadata[]> {
+  try {
+    await ensureDirectory();
+    const files = await readdir(snapshotDir);
+    const matchingFiles = files.filter(
+      (file) => file.endsWith(SNAPSHOT_EXT) || file.endsWith(SNAPSHOT_EXT_LEGACY),
+    );
+    const loaded = await Promise.all(
+      matchingFiles.map(async (file): Promise<SnapshotMetadata | null> => {
+        try {
+          const parsed = await readSnapshotFile(snapshotDir, file);
+          return parsed ? { ...parsed.metadata, filename: file } : null;
+        } catch {
+          // Skip corrupt or symlink entries
+          return null;
+        }
+      }),
+    );
+    const snapshots = loaded.filter((s): s is SnapshotMetadata => s !== null);
+    snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    return snapshots;
+  } catch (err) {
+    logUnexpectedIoError("listSnapshots", err);
+    return [];
+  }
+}
+
+/** Load a specific snapshot by filename (rejecting traversal/non-snapshot names). */
+export async function getSnapshotInDir(
+  snapshotDir: string,
+  filename: string,
+): Promise<SnapshotContent | null> {
+  try {
+    const safe = basename(filename);
+    if (
+      safe === "" ||
+      safe === "." ||
+      safe === ".." ||
+      (!safe.endsWith(SNAPSHOT_EXT) && !safe.endsWith(SNAPSHOT_EXT_LEGACY))
+    ) {
+      return null;
+    }
+    return await readSnapshotFile(snapshotDir, safe);
+  } catch (err) {
+    logUnexpectedIoError("getSnapshot", err);
+    return null;
+  }
+}
+
+/** Delete expired or excess snapshots according to retention policy. */
+export async function cleanupSnapshotsInDir(
+  snapshotDir: string,
+  config: BackupConfig,
+): Promise<number> {
+  try {
+    const files = await readdir(snapshotDir);
+    const snapshotFiles = files.filter(
+      (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
+    );
+    if (snapshotFiles.length === 0) return 0;
+
+    const statResults = await Promise.all(
+      snapshotFiles.map(async (file) => {
+        const filePath = join(snapshotDir, file);
+        try {
+          const stats = await lstat(filePath);
+          if (!stats.isSymbolicLink()) {
+            return { name: file, mtime: stats.mtime, path: filePath };
+          }
+        } catch {
+          // skip inaccessible
+        }
+        return null;
+      }),
+    );
+    const fileInfos = statResults.filter(
+      (info): info is { name: string; mtime: Date; path: string } => info !== null,
+    );
+    fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
+
+    const now = Date.now();
+    const maxAgeMs = config.maxAgeDays * 24 * 60 * 60 * 1000;
+    const toDelete: string[] = [];
+
+    for (const info of fileInfos) {
+      const age = now - info.mtime.getTime();
+      const overAge = age > maxAgeMs;
+      const overCount = fileInfos.length - toDelete.length > config.maxCount;
+      if (overAge || overCount) {
+        toDelete.push(info.path);
+      }
+    }
+
+    const deleteResults = await Promise.all(
+      toDelete.map(async (filePath) => {
+        try {
+          await unlink(filePath);
+          return 1;
+        } catch {
+          // skip undeletable
+          return 0;
+        }
+      }),
+    );
+    const deleted = deleteResults.reduce<number>((sum, n) => sum + n, 0);
+
+    if (deleted > 0) {
+      process.stderr.write(
+        `[AUDIT-BACKUP] Cleaned up ${String(deleted)} snapshot(s)\n`,
+      );
+    }
+
+    return deleted;
+  } catch (err) {
+    logUnexpectedIoError("cleanup", err);
+    return 0;
+  }
+}
+
+/** Return count, oldest age ISO timestamp, and total size in KB for snapshot files. */
+export async function getSnapshotStatsInDir(snapshotDir: string): Promise<{
+  count: number;
+  oldestAge?: string;
+  totalSizeKB: number;
+}> {
+  try {
+    const files = await readdir(snapshotDir);
+    const snapshotFiles = files.filter(
+      (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
+    );
+    let totalSize = 0;
+    let oldestMtime: Date | undefined;
+
+    const statEntries = await Promise.all(
+      snapshotFiles.map(async (file) => {
+        try {
+          return await lstat(join(snapshotDir, file));
+        } catch {
+          return null;
+        }
+      }),
+    );
+    let validCount = 0;
+    for (const stats of statEntries) {
+      if (stats === null || stats.isSymbolicLink() || !stats.isFile()) {
+        continue;
+      }
+      validCount++;
+      totalSize += stats.size;
+      if (!oldestMtime || stats.mtime < oldestMtime) {
+        oldestMtime = stats.mtime;
+      }
+    }
+
+    return {
+      count: validCount,
+      ...(oldestMtime && { oldestAge: oldestMtime.toISOString() }),
+      totalSizeKB: Math.round(totalSize / 1024),
+    };
+  } catch (err) {
+    logUnexpectedIoError("getStats", err);
+    return { count: 0, totalSizeKB: 0 };
+  }
+}

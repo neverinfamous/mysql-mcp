@@ -37,6 +37,8 @@ export const JsonReplaceOutputSchema = BaseOutputSchema.extend({
 export const JsonRemoveOutputSchema = BaseOutputSchema.extend({
   data: z.object({
     rowsAffected: z.number(),
+    changed: z.boolean().optional(),
+    suggestion: z.string().optional(),
   }).optional(),
 });
 

@@ -29,15 +29,15 @@ export const ShellRunScriptInputSchemaBase = z
 
 export const ShellRunScriptInputSchema = z
   .object({
-    script: z.unknown().optional(),
-    sql: z.unknown().optional(),
-    query: z.unknown().optional(),
-    command: z.unknown().optional(),
-    code: z.unknown().optional(),
-    scriptPath: z.string().optional(),
-    path: z.string().optional(), // alias
-    file: z.string().optional(), // alias
-    filepath: z.string().optional(), // alias
+    script: z.string().max(500_000).optional(),
+    sql: z.string().max(500_000).optional(),
+    query: z.string().max(500_000).optional(),
+    command: z.string().max(500_000).optional(),
+    code: z.string().max(500_000).optional(),
+    scriptPath: z.string().max(1024).optional(),
+    path: z.string().max(1024).optional(), // alias
+    file: z.string().max(1024).optional(), // alias
+    filepath: z.string().max(1024).optional(), // alias
     language: z
       .enum(["js", "py", "sql", "javascript", "python"])
       .optional()

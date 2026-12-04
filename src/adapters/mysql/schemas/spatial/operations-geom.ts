@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { preprocessSpatialParams } from "../preprocess-utils.js";
 import {
   hasValidWgs84WktCoords,
   isValidSrid,
   isValidWKT,
   parseSpatialNumber,
+  preprocessSpatialFor,
 } from "./setup.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
@@ -90,13 +90,18 @@ export const PointSchema = z
         lon = Number(coords[0]);
         lat = Number(coords[1]);
       }
-      return { ...data, longitude: lon, latitude: lat };
+      for (const alias of ["lon", "lng", "lat", "point", "wkt", "coordinates"]) {
+        Reflect.deleteProperty(data, alias);
+      }
+      if (lon !== undefined) data["longitude"] = lon;
+      if (lat !== undefined) data["latitude"] = lat;
+      return data;
     },
     z.object({
       longitude: z.unknown().optional(),
       latitude: z.unknown().optional(),
       srid: z.unknown().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     longitude: parseSpatialNumber(data.longitude),
@@ -181,18 +186,27 @@ export const PolygonSchema = z
             : ring,
         );
       }
-      return { ...data, coordinates: coords, polygon: poly };
+      const out = { ...data };
+      for (const alias of ["wkt", "geometry", "coords", "points", "table"]) {
+        Reflect.deleteProperty(out, alias);
+      }
+      if (coords !== undefined) out["coordinates"] = coords;
+      if (poly !== undefined) out["polygon"] = poly;
+      return out;
     },
     z.object({
       coordinates: z
-        .union([z.array(z.array(z.array(z.number()).min(2).max(2))), z.string()])
+        .union([
+          z.array(z.array(z.array(z.number()).min(2).max(2)).max(10_000)).max(100),
+          z.string().max(100_000),
+        ])
         .optional(),
-      polygon: z.string().optional(),
+      polygon: z.string().max(100_000).optional(),
       srid: z
         .unknown()
         .optional()
         .transform((v) => (v !== undefined ? parseSpatialNumber(v) : 4326)),
-    }),
+    }).strict(),
   )
   .transform((data) => {
     let polygonWkt = data.polygon;
@@ -273,13 +287,14 @@ export const IntersectionSchemaBase = z.object({
 
 export const IntersectionSchema = z
   .preprocess(
-    preprocessSpatialParams,
+    preprocessSpatialFor(["geometry1", "geometry2", "srid"]),
     z
       .object({
-        geometry1: z.string(),
-        geometry2: z.string(),
+        geometry1: z.string().max(100_000),
+        geometry2: z.string().max(100_000),
         srid: z.unknown().optional(),
       })
+      .strict()
       .transform((data) => ({
         geometry1: data.geometry1,
         geometry2: data.geometry2,

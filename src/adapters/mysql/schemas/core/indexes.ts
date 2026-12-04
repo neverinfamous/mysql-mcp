@@ -14,45 +14,45 @@ import {
 
 export const CreateIndexSchemaBase = z.object({
   name: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(64), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Index name"),
   indexName: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(64), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for name"),
   index_name: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(64), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for name"),
   table: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Table name"),
   tableName: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for table"),
   tbl: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for table"),
   table_name: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for table"),
   columns: z
-    .union([z.array(z.unknown()), z.string(), z.record(z.string(), z.unknown())])
+    .union([z.array(z.unknown()).max(64), z.string().max(512), z.record(z.string(), z.unknown())])
     .optional()
     .describe(
       "Columns to index. Anti-Hallucination Hint: Must be an array of strings (e.g. ['id', 'status']), not a single string or an array of objects.",
     ),
   column: z
-    .union([z.array(z.unknown()), z.string(), z.record(z.string(), z.unknown())])
+    .union([z.array(z.unknown()).max(64), z.string().max(512), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for columns"),
   unique: z
-    .union([z.boolean(), z.string()])
+    .union([z.boolean(), z.string().max(16)])
     .optional()
     .default(false)
     .describe("Create unique index"),
@@ -71,11 +71,11 @@ export const CreateIndexSchemaBase = z.object({
     .optional()
     .describe("Alias for type"),
   ifNotExists: z
-    .union([z.boolean(), z.string()])
+    .union([z.boolean(), z.string().max(16)])
     .optional()
     .default(false)
     .describe("Add IF NOT EXISTS clause"),
-});
+}).strict();
 
 export const CreateIndexSchema = z
   .preprocess(preprocessIndexParams, CreateIndexSchemaBase)
@@ -144,26 +144,26 @@ export const CreateIndexOutputSchema = BaseOutputSchema.extend({
 
 export const GetIndexesSchemaBase = z.object({
   table: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Table name"),
   tableName: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for table"),
   name: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for table"),
   tbl: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for table"),
   table_name: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for table"),
-});
+}).strict();
 
 export const GetIndexesSchema = z
   .preprocess(preprocessTableParams, GetIndexesSchemaBase)

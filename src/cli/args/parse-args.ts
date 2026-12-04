@@ -6,7 +6,7 @@
  */
 import { parseArgs as nodeParseArgs } from "node:util";
 
-import { PARSE_ARGS_CONFIG, CLI_OPTIONS } from "./cli-options.js";
+import { CLI_OPTIONS, PARSE_ARGS_CONFIG, scanCliFlag } from "./cli-options.js";
 import { validateCliArgs } from "./cli-schema.js";
 import {
   parseMySQLConnectionString,
@@ -31,33 +31,8 @@ import {
 import { printHelp } from "./print-help.js";
 import { cliVersion } from "../output.js";
 
-const LONG_OPTION_TYPES = new Map(
-  Object.values(CLI_OPTIONS).map((opt) => [opt.long, opt.type] as const),
-);
-const SHORT_OPTION_TYPES = new Map(
-  Object.values(CLI_OPTIONS)
-    .filter((opt): opt is typeof opt & { short: string } => opt.short !== undefined)
-    .map((opt) => [opt.short, opt.type] as const),
-);
-
 function hasTopLevelFlag(argv: string[], flag: string, shortFlag?: string): boolean {
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === undefined || arg === "--") break;
-    if (arg === flag || (shortFlag !== undefined && arg === shortFlag)) {
-      return true;
-    }
-    if (arg.startsWith("--")) {
-      if (!arg.includes("=") && LONG_OPTION_TYPES.get(arg.slice(2)) === "string") {
-        i++;
-      }
-    } else if (arg.startsWith("-") && arg.length === 2) {
-      if (SHORT_OPTION_TYPES.get(arg.slice(1)) === "string") {
-        i++;
-      }
-    }
-  }
-  return false;
+  return scanCliFlag(argv, flag, shortFlag).present;
 }
 
 function parseRawCliArgs(

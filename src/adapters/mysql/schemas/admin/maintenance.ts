@@ -11,7 +11,9 @@ function coerceBoolFields(
   if (typeof data !== "object" || data === null) return data;
   const record = toRecord(data);
   for (const field of fields) {
-    record[field] = coerceStrictBoolean(record[field], true);
+    if (record[field] !== undefined) {
+      record[field] = coerceStrictBoolean(record[field], true);
+    }
   }
   return record;
 }
@@ -24,19 +26,19 @@ export const OptimizeTableSchemaBase = z.object({
   name: z.unknown().optional().describe("Alias for table"),
   local: z.unknown().optional().describe("Write to binlog using LOCAL"),
   no_write_to_binlog: z.unknown().optional().describe("Alias for local"),
-});
+}).strict();
 
 export const OptimizeTableSchema = z
   .preprocess(
     (obj) => coerceBoolFields(obj, ["local", "no_write_to_binlog"]),
     z.object({
-      tables: z.array(z.string()).optional(),
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
+      tables: z.array(z.string().max(130)).max(200).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
       local: z.boolean().optional(),
       no_write_to_binlog: z.boolean().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     tables: (data.tables ?? []).filter((t) => t.trim().length > 0),
@@ -58,7 +60,7 @@ export const AnalyzeTableSchemaBase = z.object({
     .unknown()
     .optional()
     .describe("Update histograms instead of index statistics"),
-});
+}).strict();
 
 export const AnalyzeTableSchema = z
   .preprocess(
@@ -69,14 +71,14 @@ export const AnalyzeTableSchema = z
         "update_histograms",
       ]),
     z.object({
-      tables: z.array(z.string()).optional(),
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
+      tables: z.array(z.string().max(130)).max(200).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
       local: z.boolean().optional(),
       no_write_to_binlog: z.boolean().optional(),
       update_histograms: z.boolean().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     tables: (data.tables ?? []).filter((t) => t.trim().length > 0),
@@ -97,7 +99,7 @@ export const CheckTableSchemaBase = z.object({
     .unknown()
     .optional()
     .describe("Check option (e.g. QUICK, FAST, MEDIUM, EXTENDED, CHANGED)"),
-});
+}).strict();
 
 export const CheckTableSchema = z
   .preprocess(
@@ -112,14 +114,14 @@ export const CheckTableSchema = z
       return data;
     },
     z.object({
-      tables: z.array(z.string()).optional(),
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
+      tables: z.array(z.string().max(130)).max(200).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
       option: z
         .enum(["QUICK", "FAST", "MEDIUM", "EXTENDED", "CHANGED"])
         .optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     tables: (data.tables ?? []).filter((t) => t.trim().length > 0),
@@ -136,18 +138,18 @@ export const RepairTableSchemaBase = z.object({
   tableName: z.unknown().optional().describe("Alias for table"),
   name: z.unknown().optional().describe("Alias for table"),
   quick: z.unknown().optional().describe("Quick repair (MyISAM only)"),
-});
+}).strict();
 
 export const RepairTableSchema = z
   .preprocess(
     (obj) => coerceBoolFields(obj, ["quick"]),
     z.object({
-      tables: z.array(z.string()).optional(),
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
+      tables: z.array(z.string().max(130)).max(200).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
       quick: z.boolean().optional().default(false),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     tables: (data.tables ?? []).filter((t) => t.trim().length > 0),
@@ -174,19 +176,19 @@ export const FlushTablesSchemaBase = z.object({
     .unknown()
     .optional()
     .describe("Flush for export (FOR EXPORT)"),
-});
+}).strict();
 
 export const FlushTablesSchema = z
   .preprocess(
     (obj) => coerceBoolFields(obj, ["withReadLock", "forExport"]),
     z.object({
-      tables: z.array(z.string()).optional(),
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
+      tables: z.array(z.string().max(130)).max(200).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
       withReadLock: z.boolean().optional(),
       forExport: z.boolean().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     tables: data.tables
@@ -214,14 +216,16 @@ export const KillQuerySchemaBase = z.object({
     .unknown()
     .optional()
     .describe("Kill connection instead of query"),
-});
+}).strict();
 
 export const KillQuerySchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
       const data = { ...toRecord(obj) };
-      data["connection"] = coerceStrictBoolean(data["connection"], true);
+      if (data["connection"] !== undefined) {
+        data["connection"] = coerceStrictBoolean(data["connection"], true);
+      }
       return data;
     },
     z.object({
@@ -229,7 +233,7 @@ export const KillQuerySchema = z
       id: z.unknown().optional(),
       connectionId: z.unknown().optional(),
       connection: z.boolean().optional().default(false),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     processId: data.processId ?? data.id ?? data.connectionId,

@@ -267,3 +267,47 @@ export const PARSE_ARGS_CONFIG: Record<
     return [key, entry];
   }),
 );
+
+const LONG_OPTION_TYPES: ReadonlyMap<string, "string" | "boolean"> = new Map(
+  Object.values(CLI_OPTIONS).map((opt) => [opt.long, opt.type] as const),
+);
+const SHORT_OPTION_TYPES: ReadonlyMap<string, "string" | "boolean"> = new Map(
+  Object.values(CLI_OPTIONS)
+    .filter((opt): opt is typeof opt & { short: string } => opt.short !== undefined)
+    .map((opt) => [opt.short, opt.type] as const),
+);
+
+/**
+ * Scan top-level CLI arguments (before `--`) with option-arity awareness so
+ * values passed to preceding string flags are never misidentified as flags.
+ */
+export function scanCliFlag(
+  argv: readonly string[],
+  longFlag: string,
+  shortFlag?: string,
+): { present: boolean; value?: string } {
+  const bareLong = longFlag.startsWith("--") ? longFlag.slice(2) : longFlag;
+  const bareShort =
+    shortFlag?.startsWith("-") ? shortFlag.slice(1) : shortFlag;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === undefined || arg === "--") break;
+    if (arg === `--${bareLong}` || (bareShort !== undefined && arg === `-${bareShort}`)) {
+      const value = LONG_OPTION_TYPES.get(bareLong) === "string" ? argv[i + 1] : undefined;
+      return value !== undefined ? { present: true, value } : { present: true };
+    }
+    if (arg.startsWith(`--${bareLong}=`)) {
+      return { present: true, value: arg.slice(bareLong.length + 3) };
+    }
+    if (arg.startsWith("--")) {
+      if (!arg.includes("=") && LONG_OPTION_TYPES.get(arg.slice(2)) === "string") {
+        i++;
+      }
+    } else if (arg.startsWith("-") && arg.length === 2) {
+      if (SHORT_OPTION_TYPES.get(arg.slice(1)) === "string") {
+        i++;
+      }
+    }
+  }
+  return { present: false };
+}

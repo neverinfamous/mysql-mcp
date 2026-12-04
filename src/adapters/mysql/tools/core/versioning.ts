@@ -4,7 +4,7 @@ import { MySQLMcpError, ConflictError } from "../../../../types/modules/errors.j
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { DESTRUCTIVE, READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 import { logger } from "../../../../utils/logger.js";
-import { validateIdentifier } from "../../../../utils/validators.js";
+import { escapeIdentifier, validateIdentifier } from "../../../../utils/validators.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "./error-helpers.js";
 import {
   EnableVersioningSchema,
@@ -184,7 +184,7 @@ export function createCheckVersionTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, idColumn = "id", rowId } = CheckVersionSchema.parse(params);
         validateIdentifier(idColumn, "column");
         const safeTable = escapeVersioningId(table);
-        const safeIdCol = `\`${idColumn.replace(/`/g, "")}\``;
+        const safeIdCol = `\`${escapeIdentifier(idColumn)}\``;
         await validateVersionableTable(adapter, table, "check version");
 
         const result = await adapter.executeReadQuery(
@@ -247,7 +247,7 @@ async function executeConditionalUpdate(
     for (const c of columns) {
       validateIdentifier(c, "column");
     }
-    const setClauses = columns.map((c) => `\`${c.replace(/`/g, "")}\` = ?`).join(", ");
+    const setClauses = columns.map((c) => `\`${escapeIdentifier(c)}\` = ?`).join(", ");
     const { sql: whereSql, params: whereParams } = buildVersioningWhereClause(conditions);
     const updateSql = `UPDATE ${safeTable} SET ${setClauses} WHERE (${whereSql}) AND _version = ?`;
     const result = await adapter.executeWriteQuery(updateSql, [
@@ -286,7 +286,7 @@ async function executeConditionalUpdate(
     return withTokenEstimate({
       success: true,
       data: {
-        rowsAffected: result.rowsAffected,
+        rowsAffected: result.rowsAffected ?? 0,
         currentVersion: typeof expectedVersion === "number" ? expectedVersion + 1 : 1,
       },
     });

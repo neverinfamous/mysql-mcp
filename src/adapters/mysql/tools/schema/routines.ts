@@ -17,15 +17,16 @@ import { coerceStrictInt } from "../../../../utils/validators.js";
 const ListObjectsSchemaBase = z.object({
   schema: z
     .string()
+    .max(64)
     .optional()
     .describe("Schema name (defaults to current database)"),
-  database: z.string().optional().describe("Alias for schema"),
-  dbName: z.string().optional().describe("Alias for schema"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results to return (default: 50)"),
-  offset: z.union([z.number(), z.string()]).optional().describe("Number of results to skip (default: 0)"),
-  pattern: z.string().optional().describe("Filter pattern for routine name (LIKE syntax, e.g. 'get_%')"),
-  filter: z.string().optional().describe("Alias for pattern"),
-  search: z.string().optional().describe("Alias for pattern"),
+  database: z.string().max(64).optional().describe("Alias for schema"),
+  dbName: z.string().max(64).optional().describe("Alias for schema"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results to return (default: 50)"),
+  offset: z.union([z.number(), z.string().max(16)]).optional().describe("Number of results to skip (default: 0)"),
+  pattern: z.string().max(256).optional().describe("Filter pattern for routine name (LIKE syntax, e.g. 'get_%')"),
+  filter: z.string().max(256).optional().describe("Alias for pattern"),
+  search: z.string().max(256).optional().describe("Alias for pattern"),
   routine: z.unknown().optional().describe("Anti-hallucination property. Do not use."),
   name: z.unknown().optional().describe("Anti-hallucination property. Do not use."),
   routineName: z.unknown().optional().describe("Anti-hallucination property. Do not use."),
@@ -39,30 +40,43 @@ const ListObjectsSchemaBase = z.object({
   table: z.unknown().optional().describe("Anti-hallucination property. Do not use."),
   tableName: z.unknown().optional().describe("Anti-hallucination property. Do not use."),
   tables: z.unknown().optional().describe("Anti-hallucination property. Do not use."),
-});
+}).strict();
 
 const ListObjectsSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = (isRecord(val) ? val : {});
-      return {
-        ...obj,
-        schema: (obj['schema'] === "" ? undefined : obj['schema']) ?? (obj['database'] === "" ? undefined : obj['database']) ?? (obj['dbName'] === "" ? undefined : obj['dbName']),
-        pattern: obj['pattern'] ?? obj['filter'] ?? obj['search'],
-        routine: obj['routine'] ?? obj['name'] ?? obj['routineName'] ?? obj['routines'] ?? obj['procedure'] ?? obj['procedureName'] ?? obj['procedures'] ?? obj['function'] ?? obj['functionName'] ?? obj['functions'],
-        table: obj['table'] ?? obj['tableName'] ?? obj['tables'],
-      };
+      const obj = { ...(isRecord(val) ? val : {}) };
+      const schema = (obj['schema'] === "" ? undefined : obj['schema']) ?? (obj['database'] === "" ? undefined : obj['database']) ?? (obj['dbName'] === "" ? undefined : obj['dbName']);
+      const pattern = obj['pattern'] ?? obj['filter'] ?? obj['search'];
+      const routine = obj['routine'] ?? obj['name'] ?? obj['routineName'] ?? obj['routines'] ?? obj['procedure'] ?? obj['procedureName'] ?? obj['procedures'] ?? obj['function'] ?? obj['functionName'] ?? obj['functions'];
+      const table = obj['table'] ?? obj['tableName'] ?? obj['tables'];
+      for (const alias of [
+        'database', 'dbName', 'filter', 'search',
+        'name', 'routineName', 'routines', 'procedure', 'procedureName', 'procedures',
+        'function', 'functionName', 'functions', 'tableName', 'tables',
+      ]) {
+        Reflect.deleteProperty(obj, alias);
+      }
+      if (schema !== undefined) obj['schema'] = schema;
+      else Reflect.deleteProperty(obj, 'schema');
+      if (pattern !== undefined) obj['pattern'] = pattern;
+      else Reflect.deleteProperty(obj, 'pattern');
+      if (routine !== undefined) obj['routine'] = routine;
+      else Reflect.deleteProperty(obj, 'routine');
+      if (table !== undefined) obj['table'] = table;
+      else Reflect.deleteProperty(obj, 'table');
+      return obj;
     }
     return val;
   },
   z.object({
-    schema: z.string().optional(),
-    pattern: z.string().optional(),
+    schema: z.string().max(64).optional(),
+    pattern: z.string().max(256).optional(),
     routine: z.unknown().optional(),
     table: z.unknown().optional(),
     limit: z.preprocess((val) => coerceStrictInt(val), z.number().int().positive().max(1000).default(50)),
     offset: z.preprocess((val) => coerceStrictInt(val), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0)),
-  })
+  }).strict()
 ).refine((data) => data.routine === undefined, {
   message: "🛠️ AUTONOMOUS HEALING: Do not pass 'name', 'procedure', or 'function' to list tools. To read data from a routine, use mysql_read_query. To list routines, you don't need to specify a routine name.",
 }).refine((data) => data.table === undefined, {

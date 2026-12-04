@@ -91,21 +91,22 @@ export const ShowStatusSchemaBase = z
   .object({
     like: z
       .string()
+      .max(256)
       .optional()
       .describe("Filter variables by LIKE pattern (alias: pattern, search, filter)"),
-    pattern: z.string().optional().describe("Alias for like"),
-    search: z.string().optional().describe("Alias for like"),
-    filter: z.string().optional().describe("Alias for like"),
-    name: z.string().optional().describe("Alias for like"),
-    query: z.string().optional().describe("Alias for like"),
-    sql: z.string().optional().describe("Alias for like"),
-    variable: z.string().optional().describe("Alias for like"),
-    variableName: z.string().optional().describe("Alias for like"),
-    variable_name: z.string().optional().describe("Alias for like"),
-    search_pattern: z.string().optional().describe("Alias for like"),
-    searchPattern: z.string().optional().describe("Alias for like"),
-    var: z.string().optional().describe("Alias for like"),
-    varName: z.string().optional().describe("Alias for like"),
+    pattern: z.string().max(256).optional().describe("Alias for like"),
+    search: z.string().max(256).optional().describe("Alias for like"),
+    filter: z.string().max(256).optional().describe("Alias for like"),
+    name: z.string().max(256).optional().describe("Alias for like"),
+    query: z.string().max(256).optional().describe("Alias for like"),
+    sql: z.string().max(256).optional().describe("Alias for like"),
+    variable: z.string().max(256).optional().describe("Alias for like"),
+    variableName: z.string().max(256).optional().describe("Alias for like"),
+    variable_name: z.string().max(256).optional().describe("Alias for like"),
+    search_pattern: z.string().max(256).optional().describe("Alias for like"),
+    searchPattern: z.string().max(256).optional().describe("Alias for like"),
+    var: z.string().max(256).optional().describe("Alias for like"),
+    varName: z.string().max(256).optional().describe("Alias for like"),
     global: z
       .boolean()
       .optional()
@@ -152,21 +153,22 @@ export const ShowVariablesSchemaBase = z
   .object({
     like: z
       .string()
+      .max(256)
       .optional()
       .describe("Filter variables by LIKE pattern (alias: pattern, search, filter)"),
-    pattern: z.string().optional().describe("Alias for like"),
-    search: z.string().optional().describe("Alias for like"),
-    filter: z.string().optional().describe("Alias for like"),
-    name: z.string().optional().describe("Alias for like"),
-    query: z.string().optional().describe("Alias for like"),
-    sql: z.string().optional().describe("Alias for like"),
-    variable: z.string().optional().describe("Alias for like"),
-    variableName: z.string().optional().describe("Alias for like"),
-    variable_name: z.string().optional().describe("Alias for like"),
-    search_pattern: z.string().optional().describe("Alias for like"),
-    searchPattern: z.string().optional().describe("Alias for like"),
-    var: z.string().optional().describe("Alias for like"),
-    varName: z.string().optional().describe("Alias for like"),
+    pattern: z.string().max(256).optional().describe("Alias for like"),
+    search: z.string().max(256).optional().describe("Alias for like"),
+    filter: z.string().max(256).optional().describe("Alias for like"),
+    name: z.string().max(256).optional().describe("Alias for like"),
+    query: z.string().max(256).optional().describe("Alias for like"),
+    sql: z.string().max(256).optional().describe("Alias for like"),
+    variable: z.string().max(256).optional().describe("Alias for like"),
+    variableName: z.string().max(256).optional().describe("Alias for like"),
+    variable_name: z.string().max(256).optional().describe("Alias for like"),
+    search_pattern: z.string().max(256).optional().describe("Alias for like"),
+    searchPattern: z.string().max(256).optional().describe("Alias for like"),
+    var: z.string().max(256).optional().describe("Alias for like"),
+    varName: z.string().max(256).optional().describe("Alias for like"),
     global: z
       .boolean()
       .optional()

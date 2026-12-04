@@ -172,8 +172,12 @@ async function handleModifyDocuments(
     if (set) {
       for (const [rawPath, value] of Object.entries(set)) {
         const formattedPath = normalizeJsonPath(rawPath, "overwrite");
+        const serialized = JSON.stringify(value);
+        if (serialized === undefined) {
+          throw new ValidationError(`Property '${rawPath}' cannot have an undefined value`);
+        }
         updates.push(`doc = JSON_SET(doc, ?, CAST(CONVERT(? USING utf8mb4) AS JSON))`);
-        updateParams.push(formattedPath, JSON.stringify(value));
+        updateParams.push(formattedPath, serialized);
       }
     }
     if (unset) {
@@ -186,8 +190,12 @@ async function handleModifyDocuments(
     if (arrayAppend) {
       for (const [rawPath, value] of Object.entries(arrayAppend)) {
         const formattedPath = normalizeJsonPath(rawPath, "append to");
+        const serialized = JSON.stringify(value);
+        if (serialized === undefined) {
+          throw new ValidationError(`Property '${rawPath}' cannot have an undefined value`);
+        }
         updates.push(`doc = JSON_ARRAY_APPEND(doc, ?, CAST(CONVERT(? USING utf8mb4) AS JSON))`);
-        updateParams.push(formattedPath, JSON.stringify(value));
+        updateParams.push(formattedPath, serialized);
       }
     }
 

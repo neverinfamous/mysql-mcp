@@ -13,18 +13,18 @@ import { coerceStrictInt, coerceStrictNumber } from "../../../utils/validators.j
 
 // --- Explain ---
 export const ExplainSchemaBase = z.object({
-  query: z.string().optional().describe("SQL query to explain"),
-  sql: z.string().optional().describe("Alias for query"),
+  query: z.string().max(100_000).optional().describe("SQL query to explain"),
+  sql: z.string().max(100_000).optional().describe("Alias for query"),
   format: z
     .enum(["TRADITIONAL", "JSON", "TREE"])
     .optional()
     .default("TREE")
     .describe("Output format"),
-  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
-  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  table: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
+  tableName: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
 }).strict();
 
 export const ExplainSchema = z
@@ -40,18 +40,18 @@ export const ExplainSchema = z
       };
     },
     z.object({
-      query: z.string().optional(),
-      sql: z.string().optional(),
+      query: z.string().max(100_000).optional(),
+      sql: z.string().max(100_000).optional(),
       format: z
         .enum(["TRADITIONAL", "JSON", "TREE"])
         .optional()
         .default("TREE"),
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      schema: z.string().optional(),
-      database: z.string().optional(),
-      db: z.string().optional(),
-    }).refine((data) => !data.schema && !data.database && !data.db, {
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      schema: z.string().max(64).optional(),
+      database: z.string().max(64).optional(),
+      db: z.string().max(64).optional(),
+    }).strict().refine((data) => !data.schema && !data.database && !data.db, {
       message: "Anti-Hallucination Hint: mysql_explain executes against the current database. It does NOT accept a schema, database, or db string.",
     }),
   )
@@ -69,8 +69,8 @@ export const ExplainSchema = z
 
 // --- ExplainAnalyze ---
 export const ExplainAnalyzeSchemaBase = z.object({
-  query: z.string().optional().describe("SQL query to analyze"),
-  sql: z.string().optional().describe("Alias for query"),
+  query: z.string().max(100_000).optional().describe("SQL query to analyze"),
+  sql: z.string().max(100_000).optional().describe("Alias for query"),
   format: z
     .enum(["TREE"])
     .optional()
@@ -96,15 +96,15 @@ export const ExplainAnalyzeSchema = z
       };
     },
     z.object({
-      query: z.string().optional(),
-      sql: z.string().optional(),
+      query: z.string().max(100_000).optional(),
+      sql: z.string().max(100_000).optional(),
       format: z.enum(["TREE"]).optional().default("TREE"),
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      schema: z.string().optional(),
-      database: z.string().optional(),
-      db: z.string().optional(),
-    }).refine((data) => !data.schema && !data.database && !data.db, {
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      schema: z.string().max(64).optional(),
+      database: z.string().max(64).optional(),
+      db: z.string().max(64).optional(),
+    }).strict().refine((data) => !data.schema && !data.database && !data.db, {
       message: "Anti-Hallucination Hint: mysql_explain_analyze executes against the current database. It does NOT accept a schema, database, or db string.",
     }),
   )
@@ -223,20 +223,20 @@ export const IndexUsageSchema = z
   .preprocess(
     preprocessTableParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional().default(5),
-      schema: z.string().optional(),
-      database: z.string().optional(),
-      db: z.string().optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      orderBy: z.string().optional(),
-      sort: z.string().optional(),
-      sortBy: z.string().optional(),
+      schema: z.string().max(64).optional(),
+      database: z.string().max(64).optional(),
+      db: z.string().max(64).optional(),
+      query: z.string().max(100_000).optional(),
+      sql: z.string().max(100_000).optional(),
+      orderBy: z.string().max(64).optional(),
+      sort: z.string().max(64).optional(),
+      sortBy: z.string().max(64).optional(),
     })
     .strict()
     .refine((data) => !data.schema && !data.database && !data.db && !data.query && !data.sql && !data.orderBy && !data.sort && !data.sortBy, {
@@ -346,17 +346,17 @@ export const TableStatsSchema = z
   .preprocess(
     preprocessTableParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
-      schema: z.string().optional(),
-      database: z.string().optional(),
-      db: z.string().optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      limit: z.union([z.number(), z.string()]).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
+      schema: z.string().max(64).optional(),
+      database: z.string().max(64).optional(),
+      db: z.string().max(64).optional(),
+      query: z.string().max(100_000).optional(),
+      sql: z.string().max(100_000).optional(),
+      limit: z.union([z.number(), z.string().max(16)]).optional(),
     })
     .strict()
     .refine((data) => !data.schema && !data.database && !data.db && !data.query && !data.sql && data.limit === undefined, {

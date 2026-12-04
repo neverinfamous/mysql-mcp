@@ -62,8 +62,13 @@ function skipString(code: string, start: number, quote: string): number {
 }
 
 function findNextLineBreak(code: string, fromIdx: number): number {
-  const rel = code.slice(fromIdx).search(/[\r\n\u2028\u2029]/);
-  return rel === -1 ? -1 : fromIdx + rel;
+  for (let i = fromIdx; i < code.length; i++) {
+    const c = code.charAt(i);
+    if (c === "\n" || c === "\r" || c === "\u2028" || c === "\u2029") {
+      return i;
+    }
+  }
+  return -1;
 }
 
 function skipTemplateLiteral(code: string, start: number): number {
@@ -189,6 +194,8 @@ function isNewlineContinuation(
   return EXPR_CONTINUING_PREFIX_RE.test(nextCode) && canContinueWithCallOrIndex(lastToken);
 }
 
+const IDENT_TOKEN_STICKY_RE = /[A-Za-z0-9_$]+/y;
+
 function consumeIdentifierOrOp(
   code: string,
   i: number,
@@ -196,7 +203,8 @@ function consumeIdentifierOrOp(
   next: string,
 ): { token: string; step: number } {
   if (/[A-Za-z_$]/.test(ch)) {
-    const match = /^[A-Za-z0-9_$]+/.exec(code.slice(i));
+    IDENT_TOKEN_STICKY_RE.lastIndex = i;
+    const match = IDENT_TOKEN_STICKY_RE.exec(code);
     const token = match ? match[0] : ch;
     return { token, step: token.length };
   }

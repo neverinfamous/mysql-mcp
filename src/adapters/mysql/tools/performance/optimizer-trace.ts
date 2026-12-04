@@ -18,6 +18,7 @@ import {
 import { validateSqlSafety } from "../../../database-adapter/validation.js";
 import { z } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { logger } from "../../../../utils/logger.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { buildTraceResponse } from "./optimizer-trace-helpers.js";
 
@@ -167,15 +168,15 @@ export function createOptimizerTraceTool(
         if (connection !== null && tracingEnabled) {
           try {
             await connection.query('SET optimizer_trace="enabled=off"');
-          } catch {
-            // Best-effort reset
+          } catch (resetErr) {
+            logger.debug("Best-effort optimizer_trace reset failed", { error: String(resetErr) });
           }
         }
         if (connection !== null && inTransaction) {
           try {
             await connection.query("ROLLBACK");
-          } catch {
-            // Best-effort rollback
+          } catch (rollbackErr) {
+            logger.debug("Best-effort optimizer_trace rollback failed", { error: String(rollbackErr) });
           }
         }
         if (connection !== null) {

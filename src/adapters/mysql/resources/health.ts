@@ -27,9 +27,8 @@ function buildHealthResponse(
   poolStats: unknown,
 ): Record<string, unknown> {
   const threadsConnected = parseInt(status["Threads_connected"] ?? "0", 10);
-  const connectionUsagePercent = Math.round(
-    (threadsConnected / maxConnections) * 100,
-  );
+  const connectionUsagePercent =
+    maxConnections > 0 ? Math.round((threadsConnected / maxConnections) * 100) : 0;
 
   const bufferPoolRequests = parseInt(
     status["Innodb_buffer_pool_read_requests"] ?? "0",

@@ -11,12 +11,12 @@ import { coerceStrictBoolean } from "../../../../utils/validators.js";
 function extractTableNameField(val: unknown): unknown {
   if (typeof val === "object" && val !== null) {
     const obj = toRecord(val);
-    return obj["name"] ?? obj["tableName"] ?? obj["table"] ?? JSON.stringify(val);
+    return obj["name"] ?? obj["tableName"] ?? obj["table"] ?? val;
   }
   return val;
 }
 
-const coercedTableStringSchema = z.preprocess(extractTableNameField, z.string());
+const coercedTableStringSchema = z.preprocess(extractTableNameField, z.string().max(130));
 const coercedTableString = (): typeof coercedTableStringSchema => coercedTableStringSchema;
 
 // --- Versioning (Optimistic Concurrency Control) ---
@@ -27,7 +27,7 @@ export const EnableVersioningSchemaBase = z.object({
   name: coercedTableString().optional().describe("Alias for table"),
   tbl: z.unknown().optional().describe("Alias for table"),
   table_name: z.unknown().optional().describe("Alias for table"),
-});
+}).strict();
 
 export const EnableVersioningSchema = z
   .preprocess(preprocessTableParams, EnableVersioningSchemaBase)
@@ -55,11 +55,11 @@ export const DisableVersioningSchemaBase = z.object({
   tbl: z.unknown().optional().describe("Alias for table"),
   table_name: z.unknown().optional().describe("Alias for table"),
   ifExists: z
-    .union([z.boolean(), z.string()])
+    .union([z.boolean(), z.string().max(16)])
     .optional()
     .default(false)
     .describe("If true, do not error if table does not exist"),
-});
+}).strict();
 
 export const DisableVersioningSchema = z
   .preprocess(preprocessTableParams, DisableVersioningSchemaBase)
@@ -104,14 +104,15 @@ export const CheckVersionSchemaBase = z.object({
   table_name: z.unknown().optional().describe("Alias for table"),
   idColumn: z
     .string()
+    .max(64)
     .optional()
     .describe("Primary key column name. Defaults to 'id' if not provided."),
   rowId: z
-    .union([z.string(), z.number()])
+    .union([z.string().max(256), z.number()])
     .optional()
     .describe("Primary key value of the row"),
-  id: z.union([z.string(), z.number()]).optional().describe("Alias for rowId"),
-});
+  id: z.union([z.string().max(256), z.number()]).optional().describe("Alias for rowId"),
+}).strict();
 
 export const CheckVersionSchema = z
   .preprocess(preprocessCheckVersionParams, CheckVersionSchemaBase)
@@ -151,27 +152,27 @@ export const ConditionalUpdateSchemaBase = z.object({
   tbl: z.unknown().optional().describe("Alias for table"),
   table_name: z.unknown().optional().describe("Alias for table"),
   data: z
-    .record(z.string(), z.unknown())
+    .record(z.string().max(64), z.unknown())
     .optional()
     .describe("Column-value pairs to update"),
   updates: z
-    .record(z.string(), z.unknown())
+    .record(z.string().max(64), z.unknown())
     .optional()
     .describe("Alias for data"),
   conditions: z
     .union([
       z.array(
         z.object({
-          column: z.string(),
+          column: z.string().max(64),
           operator: z.enum(CONDITION_OPERATORS).optional(),
           value: z.unknown(),
-        }),
-      ),
+        }).strict(),
+      ).max(100),
       z.object({
-        column: z.string(),
+        column: z.string().max(64),
         operator: z.enum(CONDITION_OPERATORS).optional(),
         value: z.unknown(),
-      }),
+      }).strict(),
     ])
     .optional()
     .describe(
@@ -183,24 +184,25 @@ export const ConditionalUpdateSchemaBase = z.object({
     .describe("Alias for conditions (can be object, string, or number)"),
   idColumn: z
     .string()
+    .max(64)
     .optional()
     .describe(
       "Primary key column name. Defaults to 'id' if not provided. Used with rowId alias.",
     ),
   rowId: z
-    .union([z.string(), z.number()])
+    .union([z.string().max(256), z.number()])
     .optional()
     .describe(
       "Alias for conditions. Shorthand for updating a single row by primary key.",
     ),
-  id: z.union([z.string(), z.number()]).optional().describe("Alias for rowId"),
+  id: z.union([z.string().max(256), z.number()]).optional().describe("Alias for rowId"),
   expectedVersion: z
     .number()
     .int()
     .optional()
     .describe("The _version value currently expected. Update fails if this does not match."),
   version: z.number().int().optional().describe("Alias for expectedVersion"),
-});
+}).strict();
 
 export const ConditionalUpdateSchema = z
   .preprocess(preprocessConditionalUpdateParams, ConditionalUpdateSchemaBase)

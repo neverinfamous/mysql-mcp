@@ -46,30 +46,41 @@ const AuditLogSchemaBase = z
     startTime: z.unknown().optional().describe("Start time filter (ISO 8601)"),
     time: z.unknown().optional().describe("Alias for startTime"),
   })
-  .loose();
+  .strict();
 
 const AuditLogSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val !== "object" || val === null) return val;
-    const raw = (isRecord(val) ? val : {});
-    return {
-      limit: raw["limit"] ?? raw["count"],
-      user: raw["user"] ?? raw["username"] ?? raw["userName"],
-      eventType: raw["eventType"] ?? raw["event"],
-      startTime: raw["startTime"] ?? raw["time"],
-    };
+    const raw = { ...(isRecord(val) ? val : {}) };
+    const limit = raw["limit"] ?? raw["count"];
+    const user = raw["user"] ?? raw["username"] ?? raw["userName"];
+    const eventType = raw["eventType"] ?? raw["event"];
+    const startTime = raw["startTime"] ?? raw["time"];
+    for (const alias of ["count", "username", "userName", "event", "time"]) {
+      Reflect.deleteProperty(raw, alias);
+    }
+    if (limit !== undefined) raw["limit"] = limit;
+    else Reflect.deleteProperty(raw, "limit");
+    if (user !== undefined) raw["user"] = user;
+    else Reflect.deleteProperty(raw, "user");
+    if (eventType !== undefined) raw["eventType"] = eventType;
+    else Reflect.deleteProperty(raw, "eventType");
+    if (startTime !== undefined) raw["startTime"] = startTime;
+    else Reflect.deleteProperty(raw, "startTime");
+    return raw;
   },
   z
     .object({
       limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(5),
-      user: z.string().optional(),
-      eventType: z.string().optional(),
+      user: z.string().max(128).optional(),
+      eventType: z.string().max(128).optional(),
       startTime: z
         .string()
+        .max(64)
         .refine((val) => !isNaN(Date.parse(val)), "Invalid date format")
         .optional(),
     })
-    .strip()
+    .strict()
     .refine(
       (d) =>
         Boolean(d.user?.trim() || d.eventType?.trim() || d.startTime?.trim()),

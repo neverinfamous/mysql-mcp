@@ -384,7 +384,7 @@ export function createWriteQueryTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rowsAffected: result.rowsAffected,
+            rowsAffected: result.rowsAffected ?? 0,
             lastInsertId: result.lastInsertId?.toString(),
             executionTimeMs: result.executionTimeMs,
           },

@@ -13,11 +13,11 @@ export const ShellExportTableInputSchemaBase = z
     outputPath: z
       .string().max(1024).optional()
       .describe("Output file path (absolute path recommended)"),
-    outputUrl: z.string().optional().describe("Alias for outputPath"),
-    path: z.string().optional().describe("Alias for outputPath"),
-    file: z.string().optional().describe("Alias for outputPath"),
-    filepath: z.string().optional().describe("Alias for outputPath"),
-    url: z.string().optional().describe("Alias for outputPath"),
+    outputUrl: z.string().max(1024).optional().describe("Alias for outputPath"),
+    path: z.string().max(1024).optional().describe("Alias for outputPath"),
+    file: z.string().max(1024).optional().describe("Alias for outputPath"),
+    filepath: z.string().max(1024).optional().describe("Alias for outputPath"),
+    url: z.string().max(1024).optional().describe("Alias for outputPath"),
     format: z
       .enum(["csv", "tsv"])
       .optional()
@@ -25,9 +25,10 @@ export const ShellExportTableInputSchemaBase = z
       .describe("Export format (csv or tsv)"),
     where: z
       .string()
+      .max(10_000)
       .optional()
       .describe("WHERE clause for filtering rows (without WHERE keyword)"),
-    filter: z.string().optional().describe("Alias for where"),
+    filter: z.string().max(10_000).optional().describe("Alias for where"),
   })
   .strict()
   .describe("Export table to file using util.exportTable()");

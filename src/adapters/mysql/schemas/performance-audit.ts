@@ -11,20 +11,20 @@ import { coerceStrictInt, coerceStrictNumber } from "../../../utils/validators.j
 
 // Base schema for MCP visibility
 export const IndexRecommendationSchemaBase = z.object({
-  table: z.string().optional().describe("Table to analyze"),
-  tableName: z.string().optional().describe("Alias for table"),
-  name: z.string().optional().describe("Alias for table"),
-  queries: z.array(z.string()).optional()
+  table: z.string().max(130).optional().describe("Table to analyze"),
+  tableName: z.string().max(130).optional().describe("Alias for table"),
+  name: z.string().max(130).optional().describe("Alias for table"),
+  queries: z.array(z.string().max(100_000)).max(20, "Maximum of 20 queries allowed").optional()
     .describe("SQL queries to analyze with EXPLAIN for composite index recommendations"),
   includeRedundant: z.boolean().optional()
     .describe("Detect redundant/duplicate indexes (default: true)"),
   includeUnindexed: z.boolean().optional()
     .describe("Flag large tables without secondary indexes (default: true)"),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query string. This tool expects an array of queries in the `queries` field."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a sql string. This tool expects an array of queries in the `queries` field."),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a query string. This tool expects an array of queries in the `queries` field."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a sql string. This tool expects an array of queries in the `queries` field."),
 }).strict();
 
 // Transformed schema for handler parsing
@@ -41,17 +41,17 @@ export const IndexRecommendationSchema = z
       };
     },
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      queries: z.array(z.string()).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      queries: z.array(z.string().max(100_000)).max(20, "Maximum of 20 queries allowed").optional(),
       includeRedundant: z.boolean().optional(),
       includeUnindexed: z.boolean().optional(),
-      schema: z.string().optional(),
-      database: z.string().optional(),
-      db: z.string().optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
+      schema: z.string().max(64).optional(),
+      database: z.string().max(64).optional(),
+      db: z.string().max(64).optional(),
+      query: z.string().max(100_000).optional(),
+      sql: z.string().max(100_000).optional(),
     }).strict().refine((data) => !data.schema && !data.database && !data.db, {
       message: "Anti-Hallucination Hint: mysql_index_recommendation executes against the current database. It does NOT accept a schema, database, or db string.",
     }).refine((data) => !data.query && !data.sql, {
@@ -84,18 +84,18 @@ export const IndexRecommendationSchema = z
 
 // Base schema for MCP visibility
 export const ForceIndexSchemaBase = z.object({
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Alias for table"),
-  name: z.string().optional().describe("Alias for table"),
-  tbl: z.string().optional().describe("Alias for table"),
-  table_name: z.string().optional().describe("Alias for table"),
-  query: z.string().optional().describe("Original query"),
-  sql: z.string().optional().describe("Alias for query"),
-  indexName: z.string().optional().describe("Index name to force"),
-  index: z.string().optional().describe("Alias for index name"),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  table: z.string().max(130).optional().describe("Table name"),
+  tableName: z.string().max(130).optional().describe("Alias for table"),
+  name: z.string().max(130).optional().describe("Alias for table"),
+  tbl: z.string().max(130).optional().describe("Alias for table"),
+  table_name: z.string().max(130).optional().describe("Alias for table"),
+  query: z.string().max(100_000).optional().describe("Original query"),
+  sql: z.string().max(100_000).optional().describe("Alias for query"),
+  indexName: z.string().max(64).optional().describe("Index name to force"),
+  index: z.string().max(64).optional().describe("Alias for index name"),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
 }).strict();
 
 // Transformed schema for handler parsing
@@ -111,18 +111,18 @@ export const ForceIndexSchema = z
       return preprocessTableParams(newData);
     },
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      indexName: z.string().optional(),
-      index: z.string().optional(),
-      schema: z.string().optional(),
-      database: z.string().optional(),
-      db: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
+      query: z.string().max(100_000).optional(),
+      sql: z.string().max(100_000).optional(),
+      indexName: z.string().max(64).optional(),
+      index: z.string().max(64).optional(),
+      schema: z.string().max(64).optional(),
+      database: z.string().max(64).optional(),
+      db: z.string().max(64).optional(),
     }).strict().refine((data) => !data.schema && !data.database && !data.db, {
       message: "Anti-Hallucination Hint: mysql_force_index executes against the current database. It does NOT accept a schema, database, or db string.",
     }),

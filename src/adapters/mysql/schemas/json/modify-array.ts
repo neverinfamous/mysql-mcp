@@ -58,28 +58,28 @@ export const JsonRemoveSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
       paths: z
         .union([
-          z.array(z.string().regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG)).max(100),
-          z.string().regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG),
+          z.array(z.string().max(512).regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG)).max(100),
+          z.string().max(512).regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG),
         ])
         .optional(),
-      path: z.string().regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG).optional(),
+      path: z.string().max(512).regex(JSON_REMOVE_PATH_RE, JSON_REMOVE_PATH_MSG).optional(),
       keys: z.union([z.array(validatedKeyPath).max(100), validatedKeyPath]).optional(),
       key: validatedKeyPath.optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      condition: z.string().optional(),
-      sql: z.string().optional(),
-      query: z.string().optional(),
-      columnName: z.string().optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      condition: z.string().max(10_000).optional(),
+      sql: z.string().max(10_000).optional(),
+      query: z.string().max(10_000).optional(),
+      columnName: z.string().max(64).optional(),
       id: z.unknown().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -130,13 +130,14 @@ export const JsonArrayAppendSchema = z
   .preprocess(
     preprocessJsonColumnParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
       path: z
         .string()
+        .max(512)
         .regex(
           JSON_REMOVE_PATH_RE,
           "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported for modification)",
@@ -150,14 +151,14 @@ export const JsonArrayAppendSchema = z
       item: z.unknown().optional(),
       element: z.unknown().optional(),
       document: z.unknown().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      condition: z.string().optional(),
-      sql: z.string().optional(),
-      query: z.string().optional(),
-      columnName: z.string().optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      condition: z.string().max(10_000).optional(),
+      sql: z.string().max(10_000).optional(),
+      query: z.string().max(10_000).optional(),
+      columnName: z.string().max(64).optional(),
       id: z.unknown().optional(),
-    }),
+    }).strict(),
   )
   .transform((data) => {
     let resolvedValue: unknown;

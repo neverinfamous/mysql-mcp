@@ -52,23 +52,36 @@ export function validateRouterSegment(value: string, label: string): void {
   }
 }
 
+function redactRouterUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.username !== "" || parsed.password !== "") {
+      return parsed.origin;
+    }
+    return rawUrl;
+  } catch {
+    return rawUrl.replace(/\/\/[^/@\s]+@/, "//***@");
+  }
+}
+
 function formatRouterErrorDetail(
   errorCode: string | undefined,
   rawMessage: string,
   url: string,
   hostname: string,
 ): string {
+  const safeUrl = redactRouterUrl(url);
   if (errorCode === "ECONNREFUSED" || rawMessage.includes("ECONNREFUSED")) {
-    return `Connection refused - MySQL Router REST API is not reachable at ${url}`;
+    return `Connection refused - MySQL Router REST API is not reachable at ${safeUrl}`;
   }
   if (errorCode === "ETIMEDOUT" || errorCode === "ESOCKETTIMEDOUT" || rawMessage.includes("ETIMEDOUT")) {
-    return `Connection timed out - MySQL Router REST API at ${url} is not responding`;
+    return `Connection timed out - MySQL Router REST API at ${safeUrl} is not responding`;
   }
   if (errorCode === "ENOTFOUND" || rawMessage.includes("ENOTFOUND")) {
     return `Host not found - cannot resolve ${hostname}`;
   }
   if (errorCode === "ECONNRESET" || rawMessage.includes("ECONNRESET")) {
-    return `Connection reset - MySQL Router REST API at ${url} forcefully closed the connection`;
+    return `Connection reset - MySQL Router REST API at ${safeUrl} forcefully closed the connection`;
   }
   if (
     errorCode === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" ||
@@ -193,7 +206,9 @@ function executeRouterRequest(
     req.on("error", (err) => fail(formatRouterNetworkError(err, baseUrl, parsedUrl.hostname)));
     req.on("timeout", () => {
       req.destroy();
-      const timeoutErr = new Error(`Router API request timed out after 10 seconds - MySQL Router at ${baseUrl} is not responding`);
+      const timeoutErr = new Error(
+        `Router API request timed out after 10 seconds - MySQL Router at ${redactRouterUrl(baseUrl)} is not responding`,
+      );
       Object.assign(timeoutErr, { isNetworkError: true });
       fail(timeoutErr);
     });

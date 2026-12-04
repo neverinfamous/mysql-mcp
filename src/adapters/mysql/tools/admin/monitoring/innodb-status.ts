@@ -22,15 +22,13 @@ function parseInnodbStatusSummary(rawStatus: string): Record<string, unknown> {
 
   if (bufferPoolMatch ?? freeBuffersMatch ?? hitRateMatch) {
     summary["bufferPool"] = {
-      size: bufferPoolMatch
-        ? parseInt(bufferPoolMatch[1] ?? "0", 10)
-        : undefined,
-      freeBuffers: freeBuffersMatch
-        ? parseInt(freeBuffersMatch[1] ?? "0", 10)
-        : undefined,
-      hitRate: hitRateMatch
-        ? `${hitRateMatch[1] ?? "0"}/${hitRateMatch[2] ?? "0"}`
-        : undefined,
+      ...(bufferPoolMatch ? { size: parseInt(bufferPoolMatch[1] ?? "0", 10) } : {}),
+      ...(freeBuffersMatch
+        ? { freeBuffers: parseInt(freeBuffersMatch[1] ?? "0", 10) }
+        : {}),
+      ...(hitRateMatch
+        ? { hitRate: `${hitRateMatch[1] ?? "0"}/${hitRateMatch[2] ?? "0"}` }
+        : {}),
     };
   }
 
@@ -53,12 +51,12 @@ function parseInnodbStatusSummary(rawStatus: string): Record<string, unknown> {
   const checkpointMatch = /Last checkpoint at\s+(\d+)/.exec(rawStatus);
   if (logSeqMatch ?? checkpointMatch) {
     summary["log"] = {
-      sequenceNumber: logSeqMatch
-        ? parseInt(logSeqMatch[1] ?? "0", 10)
-        : undefined,
-      lastCheckpoint: checkpointMatch
-        ? parseInt(checkpointMatch[1] ?? "0", 10)
-        : undefined,
+      ...(logSeqMatch
+        ? { sequenceNumber: parseInt(logSeqMatch[1] ?? "0", 10) }
+        : {}),
+      ...(checkpointMatch
+        ? { lastCheckpoint: parseInt(checkpointMatch[1] ?? "0", 10) }
+        : {}),
     };
   }
 
@@ -67,12 +65,12 @@ function parseInnodbStatusSummary(rawStatus: string): Record<string, unknown> {
   const trxCountMatch = /Trx id counter\s+(\d+)/.exec(rawStatus);
   if (historyListMatch ?? trxCountMatch) {
     summary["transactions"] = {
-      historyListLength: historyListMatch
-        ? parseInt(historyListMatch[1] ?? "0", 10)
-        : undefined,
-      trxIdCounter: trxCountMatch
-        ? parseInt(trxCountMatch[1] ?? "0", 10)
-        : undefined,
+      ...(historyListMatch
+        ? { historyListLength: parseInt(historyListMatch[1] ?? "0", 10) }
+        : {}),
+      ...(trxCountMatch
+        ? { trxIdCounter: parseInt(trxCountMatch[1] ?? "0", 10) }
+        : {}),
     };
   }
 
