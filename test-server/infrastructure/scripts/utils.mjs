@@ -32,8 +32,7 @@ export function resolveScriptPaths(importMetaUrl) {
 }
 
 /**
- * Detect whether Docker is available natively or must be proxied through WSL.
- * Standardizes on `docker info` (validates daemon, not just binary).
+ * Detect whether Docker should be invoked natively or proxied through WSL.
  *
  * @returns {{ dockerCmd: string, dockerBaseArgs: string[] }}
  */
@@ -66,9 +65,11 @@ export async function loadSecrets(repoRoot, ecosystemRoot) {
                 process.env[match[1]] = (match[2] || '').trim().replace(ENV_QUOTE_RE, '$1');
             }
         }
-        process.env.WSLENV = process.env.WSLENV
-            ? `${process.env.WSLENV}:DD_API_KEY/u`
-            : 'DD_API_KEY/u';
+        const wslEnvEntries = (process.env.WSLENV || '').split(':').filter(Boolean);
+        if (!wslEnvEntries.includes('DD_API_KEY/u')) {
+            wslEnvEntries.push('DD_API_KEY/u');
+            process.env.WSLENV = wslEnvEntries.join(':');
+        }
         break;
     }
     return process.env.MYSQL_ROOT_PASSWORD || 'root';
@@ -135,9 +136,13 @@ export async function retry(fn, { maxAttempts, delayMs, onRetry }) {
  * @returns {string} The output of the PowerShell command that checks task status.
  */
 export function registerWslKeepalive(localAppData) {
-    
+    if (typeof localAppData !== 'string' || localAppData.trim().length === 0) {
+        throw new Error('registerWslKeepalive requires a non-empty localAppData path');
+    }
+
     // We execute the PS1 logic directly via a PowerShell command block
     const psScript = `
+        $ErrorActionPreference = 'Stop'
         $taskName = 'WSL-KeepAlive'
         $vbsDir = Join-Path $env:LOCALAPPDATA 'wsl-keepalive'
         if (-not (Test-Path $vbsDir)) {
@@ -148,8 +153,10 @@ export function registerWslKeepalive(localAppData) {
         $vbsContent = @"
 ' WSL KeepAlive - runs wsl.exe hidden (no console window) and auto-reattaches after WSL restarts
 Set WshShell = CreateObject("WScript.Shell")
+On Error Resume Next
 Do
     WshShell.Run "wsl.exe -d Ubuntu-24.04 --exec sleep infinity", 0, True
+    Err.Clear
     WScript.Sleep 15000
 Loop
 "@
@@ -185,12 +192,15 @@ Loop
         Start-ScheduledTask -TaskName $taskName
         Start-Sleep -Seconds 3
         $task = Get-ScheduledTask -TaskName $taskName
+        if ($task.State -ne 'Running') {
+            throw "WSL-KeepAlive task failed to enter Running state (actual: $($task.State))"
+        }
         Write-Output "Task state: $($task.State)"
     `;
 
     return execFileSync('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
         encoding: 'utf-8',
         timeout: 30000,
-        env: { ...process.env, LOCALAPPDATA: localAppData }
+        env: { ...process.env, LOCALAPPDATA: localAppData.trim() }
     });
 }
