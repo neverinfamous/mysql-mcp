@@ -15,6 +15,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { verifyNumericColumnOrResponse } from "./numeric-column.js";
 import { calculateTTestPValue, calculateZTestPValue } from "./math-utils.js";
 import { TTestOutputSchema } from "../../schemas/stats.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
@@ -126,58 +127,16 @@ function validateHypothesisIdentifiers(
   if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
     return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name" });
   }
-  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
     return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name" });
   }
-  if (groupBy !== undefined && !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(groupBy)) {
+  if (groupBy !== undefined && !/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(groupBy)) {
     return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid groupBy column name" });
   }
-  if (groupColumn !== undefined && !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(groupColumn)) {
+  if (groupColumn !== undefined && !/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(groupColumn)) {
     return withTokenEstimate({ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid groupColumn name" });
   }
   validateWhereClause(where);
-  return null;
-}
-
-const NUMERIC_TYPES = new Set([
-  "tinyint", "smallint", "mediumint", "int", "integer", "bigint",
-  "decimal", "numeric", "float", "double", "real", "bit", "year",
-]);
-
-async function verifyNumericTargetColumn(
-  adapter: MySQLAdapter,
-  tblPart: string,
-  dbPart: string | null,
-  column: string,
-): Promise<ReturnType<typeof withTokenEstimate> | null> {
-  const tableCheckSql = `
-    SELECT 1 FROM information_schema.TABLES
-    WHERE TABLE_NAME = ? ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
-  `;
-  const tableRes = await adapter.executeReadQuery(tableCheckSql, dbPart ? [tblPart, dbPart] : [tblPart]);
-  if (!tableRes.rows || tableRes.rows.length === 0) {
-    return withTokenEstimate({ success: false, code: "TABLE_NOT_FOUND", category: "resource", recoverable: false, error: `Table '${tblPart}' not found` });
-  }
-
-  const typeCheckSql = `
-    SELECT DATA_TYPE FROM information_schema.COLUMNS
-    WHERE TABLE_NAME = ? AND COLUMN_NAME = ? ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
-  `;
-  const typeRes = await adapter.executeReadQuery(typeCheckSql, dbPart ? [tblPart, column, dbPart] : [tblPart, column]);
-  const firstRow = typeRes.rows?.[0];
-  if (!firstRow) {
-    return withTokenEstimate({ success: false, code: "COLUMN_NOT_FOUND", category: "resource", recoverable: false, error: `Column '${column}' not found in table '${tblPart}'` });
-  }
-  const dataType = String(firstRow["DATA_TYPE"]).toLowerCase();
-  if (!NUMERIC_TYPES.has(dataType)) {
-    return withTokenEstimate({
-      success: false,
-      code: "VALIDATION_ERROR",
-      category: "validation",
-      recoverable: false,
-      error: `Column '${column}' is not numeric (type: ${dataType}). Statistical functions require numeric columns.`,
-    });
-  }
   return null;
 }
 
@@ -358,7 +317,7 @@ async function handleStatsHypothesis(
     const tblPart = parsedTable.table;
     const fullTableName = dbPart !== null ? `\`${dbPart}\`.\`${tblPart}\`` : `\`${tblPart}\``;
 
-    const targetErr = await verifyNumericTargetColumn(adapter, tblPart, dbPart, column);
+    const targetErr = await verifyNumericColumnOrResponse(adapter, tblPart, dbPart, column);
     if (targetErr) return targetErr;
 
     const whereClause = where ? `WHERE (${where})` : "";

@@ -180,7 +180,7 @@ export function createListStoredProceduresTool(
         return withTokenEstimate({
           success: true,
           data: {
-            procedures: result.rows,
+            procedures: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -273,7 +273,7 @@ async function handleListFunctions(
     return withTokenEstimate({
       success: true,
       data: {
-        functions: result.rows,
+        functions: result.rows ?? [],
         count: result.rows?.length ?? 0,
       },
     });

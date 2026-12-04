@@ -23,7 +23,7 @@ export function createClusterResource(
     handler: async (_uri: string, _context: RequestContext) => {
       try {
         // Check if Group Replication is enabled
-        const grStatusResult = await adapter.executeQuery(
+        const grStatusResult = await adapter.executeReadQuery(
           "SHOW VARIABLES LIKE 'group_replication_group_name'",
         );
         const grRow = grStatusResult.rows?.[0];
@@ -39,7 +39,7 @@ export function createClusterResource(
         }
 
         // Get members
-        const membersResult = await adapter.executeQuery(`
+        const membersResult = await adapter.executeReadQuery(`
                     SELECT 
                         MEMBER_ID as id,
                         MEMBER_HOST as host,
@@ -51,7 +51,7 @@ export function createClusterResource(
                 `);
 
         // Get primary
-        const primaryResult = await adapter.executeQuery(`
+        const primaryResult = await adapter.executeReadQuery(`
                     SELECT MEMBER_HOST as host, MEMBER_PORT as port
                     FROM performance_schema.replication_group_members
                     WHERE MEMBER_ROLE = 'PRIMARY'

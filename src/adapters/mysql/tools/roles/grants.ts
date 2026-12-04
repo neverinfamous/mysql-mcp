@@ -19,10 +19,10 @@ import {
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 
 export const RoleGrantsSchemaBase = z.object({
-  role: z.coerce.string().optional().describe("Role name (e.g. 'my_role')"),
-  name: z.coerce.string().optional().describe("Alias for role"),
-  roleName: z.coerce.string().optional().describe("Alias for role"),
-});
+  role: z.string().optional().describe("Role name (e.g. 'my_role')"),
+  name: z.string().optional().describe("Alias for role"),
+  roleName: z.string().optional().describe("Alias for role"),
+}).strict();
 
 export const RoleGrantsSchema = RoleGrantsSchemaBase.refine(
   (val) => val.role || val.name || val.roleName,
@@ -43,19 +43,19 @@ export const RoleGrantsSchema = RoleGrantsSchemaBase.refine(
   });
 
 export const RoleGrantPrivilegeSchemaBase = z.object({
-  role: z.coerce.string().optional().describe("Role name"),
-  name: z.coerce.string().optional().describe("Alias for role"),
-  roleName: z.coerce.string().optional().describe("Alias for role"),
-  privileges: z.union([z.array(z.coerce.string()), z.coerce.string()]).optional().describe("Array of privileges to grant"),
-  privilege: z.coerce.string().optional().describe("Single privilege to grant"),
-  database: z.coerce.string().default("*").describe("Database name or '*'"),
-  schema: z.coerce.string().optional().describe("Alias for database"),
-  db: z.coerce.string().optional().describe("Alias for database"),
-  table: z.coerce.string().default("*").describe("Table name or '*'"),
-  tableName: z.coerce.string().optional().describe("Alias for table"),
-  on: z.coerce.string().optional().describe("Target object (e.g. 'db.table')"),
-  object: z.coerce.string().optional().describe("Alias for on"),
-});
+  role: z.string().optional().describe("Role name"),
+  name: z.string().optional().describe("Alias for role"),
+  roleName: z.string().optional().describe("Alias for role"),
+  privileges: z.union([z.array(z.string()), z.string()]).optional().describe("Array of privileges to grant"),
+  privilege: z.string().optional().describe("Single privilege to grant"),
+  database: z.string().default("*").describe("Database name or '*'"),
+  schema: z.string().optional().describe("Alias for database"),
+  db: z.string().optional().describe("Alias for database"),
+  table: z.string().default("*").describe("Table name or '*'"),
+  tableName: z.string().optional().describe("Alias for table"),
+  on: z.string().optional().describe("Target object (e.g. 'db.table')"),
+  object: z.string().optional().describe("Alias for on"),
+}).strict();
 
 export const RoleGrantPrivilegeSchema = RoleGrantPrivilegeSchemaBase.refine(
   (val) => val.role || val.name || val.roleName,
@@ -136,7 +136,12 @@ async function executeRoleGrants(
     const result = await adapter.executeReadQuery(
       `SHOW GRANTS FOR '${role}'@'${roleHost}'`,
     );
-    const grants = (result.rows ?? []).map((r) => Object.values(r)[0]);
+    const grants = (result.rows ?? []).map((r) => {
+      const firstVal = Object.values(r)[0];
+      return typeof firstVal === "string" || typeof firstVal === "number" || typeof firstVal === "boolean"
+        ? String(firstVal)
+        : "";
+    });
     return withTokenEstimate({ success: true, data: { role, grants, exists: true } });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
@@ -183,14 +188,10 @@ async function executeRoleGrant(
     await adapter.rawQuery(
       `GRANT ${privileges.join(", ")} ON ${onClause} TO '${role}'@'${roleHost}'`,
     );
-    const response = {
+    return withTokenEstimate({
       success: true,
       data: { role, privileges, database, table },
-    };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+    });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }

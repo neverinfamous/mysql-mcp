@@ -52,12 +52,8 @@ export function extractBearerToken(
     return null;
   }
 
-  const parts = authHeader.split(" ");
-  if (parts.length !== 2 || parts[0]?.toLowerCase() !== "bearer") {
-    return null;
-  }
-
-  return parts[1] ?? null;
+  const match = /^Bearer\s+(.*)$/i.exec(authHeader);
+  return match?.[1] !== undefined ? match[1].trim() : null;
 }
 
 /**

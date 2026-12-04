@@ -76,7 +76,7 @@ export function createIndexUsageTool(adapter: MySQLAdapter): ToolDefinition {
           sql,
           table ? [table] : [],
         );
-        const response = { success: true, data: { indexUsage: result.rows } };
+        const response = { success: true, data: { indexUsage: result.rows ?? [] } };
         const tokenEstimate = Math.ceil(
           Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
         );

@@ -24,6 +24,7 @@ export const ShellRunScriptInputSchemaBase = z
       .optional()
       .describe("Timeout in milliseconds (default: 60 seconds)"),
   })
+  .strict()
   .describe("Execute JavaScript, Python, or SQL script via MySQL Shell");
 
 export const ShellRunScriptInputSchema = z
@@ -47,6 +48,7 @@ export const ShellRunScriptInputSchema = z
       .optional()
       .default(60000),
   })
+  .strict()
   .transform((data) => {
     let resolvedScript = "";
     for (const k of ["script", "sql", "query", "command", "code"] as const) {

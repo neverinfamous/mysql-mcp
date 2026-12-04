@@ -3,10 +3,7 @@ import { ValidationError } from "../../../../types/index.js";
 import { logger } from "../../../../utils/logger.js";
 import mysql from "mysql2/promise";
 import type { ProxySQLConfig } from "../../schemas/proxysql.js";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
+import { invalidateWslHostIpCache, resolveWslHostIp } from "../../../../utils/wsl-host.js";
 
 const NETWORK_ERROR_CODES = new Set([
   "ECONNREFUSED",
@@ -19,9 +16,6 @@ const NETWORK_ERROR_CODES = new Set([
   "PROTOCOL_CONNECTION_LOST",
 ]);
 
-let cachedWslIp: string | null | undefined;
-let cachedWslIpAt = 0;
-const WSL_IP_CACHE_TTL_MS = 60_000;
 let warnedDefaultCreds = false;
 
 function parseProxySqlPort(raw: string | undefined): number {
@@ -69,31 +63,11 @@ function isNetworkConnectionError(err: unknown): boolean {
   );
 }
 
-async function resolveWslHostIp(): Promise<string | null> {
-  if (
-    cachedWslIp !== undefined &&
-    Date.now() - cachedWslIpAt < WSL_IP_CACHE_TTL_MS
-  ) {
-    return cachedWslIp;
-  }
-  try {
-    const { stdout } = await execFileAsync("wsl", ["hostname", "-I"], {
-      encoding: "utf8",
-      timeout: 3000,
-    });
-    const ip = stdout.trim().split(/\s+/)[0] ?? "";
-    cachedWslIp = /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : null;
-  } catch {
-    cachedWslIp = null;
-  }
-  cachedWslIpAt = Date.now();
-  return cachedWslIp;
-}
-
 async function runProxyQueryOnHost(
   host: string,
   cfg: ProxySQLConfig,
   sql: string,
+  params?: unknown[],
 ): Promise<Record<string, unknown>[]> {
   let connection;
   try {
@@ -103,7 +77,10 @@ async function runProxyQueryOnHost(
       user: cfg.user,
       password: cfg.password,
     });
-    const [rows] = await connection.query(sql);
+    const [rows] =
+      params !== undefined && params.length > 0
+        ? await connection.query(sql, params)
+        : await connection.query(sql);
     const validRows: Record<string, unknown>[] = [];
     if (Array.isArray(rows)) {
       for (const r of rows) {
@@ -127,11 +104,12 @@ async function runProxyQueryOnHost(
 export async function proxySQLQuery(
   sql: string,
   config?: ProxySQLConfig,
+  params?: unknown[],
 ): Promise<Record<string, unknown>[]> {
   const cfg = config ?? getProxySQLConfig();
 
   try {
-    return await runProxyQueryOnHost(cfg.host, cfg, sql);
+    return await runProxyQueryOnHost(cfg.host, cfg, sql, params);
   } catch (error) {
     const canTryWsl =
       process.platform === "win32" &&
@@ -146,11 +124,10 @@ export async function proxySQLQuery(
       throw error;
     }
     try {
-      return await runProxyQueryOnHost(wslIp, cfg, sql);
+      return await runProxyQueryOnHost(wslIp, cfg, sql, params);
     } catch (fallbackErr) {
       if (isNetworkConnectionError(fallbackErr)) {
-        cachedWslIp = undefined;
-        cachedWslIpAt = 0;
+        invalidateWslHostIpCache();
       }
       throw fallbackErr;
     }

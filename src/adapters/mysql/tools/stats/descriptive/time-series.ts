@@ -8,15 +8,12 @@ import type {
   RequestContext,
 } from "../../../../../types/index.js";
 import { ValidationError } from "../../../../../types/index.js";
+import { NUMERIC_TYPES } from "../numeric-column.js";
 import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, parseQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
 import { TimeSeriesOutputSchema } from "../../../schemas/stats.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { TimeSeriesSchemaBase, TimeSeriesSchema } from "./schemas.js";
 
-const NUMERIC_TYPES = new Set([
-  "tinyint", "smallint", "mediumint", "int", "bigint",
-  "decimal", "numeric", "float", "double",
-]);
 const TEMPORAL_TYPES = new Set([
   "date", "datetime", "timestamp", "time", "year",
 ]);

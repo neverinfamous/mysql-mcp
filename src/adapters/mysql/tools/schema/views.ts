@@ -13,6 +13,7 @@ import {
   validateIdentifier,
 } from "../../../../utils/validators.js";
 import { DESTRUCTIVE, READ_ONLY, WRITE } from "../../../../utils/annotations.js";
+import { validateSqlSafety } from "../../../database-adapter/validation.js";
 import {
   ListViewsSchemaBase,
   ListViewsSchema,
@@ -82,7 +83,7 @@ export function createListViewsTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            views: result.rows,
+            views: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -117,6 +118,7 @@ export function createCreateViewTool(adapter: MySQLAdapter): ToolDefinition {
           name = `${targetSchema}.${name}`;
         }
         validateQualifiedIdentifier(name, "view");
+        validateSqlSafety(parsedParams.definition, true);
 
         const fullViewName = escapeQualifiedTable(name);
         const createClause = parsedParams.orReplace ? "CREATE OR REPLACE" : "CREATE";

@@ -13,16 +13,16 @@ import { validateMySQLUserHost } from "../../../../utils/validators.js";
 import { DESTRUCTIVE } from "../../../../utils/annotations.js";
 
 export const RoleDropSchemaBase = z.object({
-  name: z.coerce.string().optional().describe("Role name"),
-  role: z.coerce.string().optional().describe("Alias for name"),
-  roleName: z.coerce.string().optional().describe("Alias for name"),
+  name: z.string().optional().describe("Role name"),
+  role: z.string().optional().describe("Alias for name"),
+  roleName: z.string().optional().describe("Alias for name"),
   ifExists: z.preprocess((val) => {
     if (typeof val === 'boolean') return val;
     if (val === 'true') return true;
     if (val === 'false') return false;
     return val;
   }, z.boolean().default(false)),
-});
+}).strict();
 
 export const RoleDropSchema = RoleDropSchemaBase.refine(
   (val) => val.name || val.role || val.roleName,
@@ -86,11 +86,7 @@ async function executeRoleDrop(
     const data = roleAbsent
       ? { skipped: true, roleName: rawName, reason: "Role did not exist" }
       : { roleName: rawName };
-    const response = { success: true, data };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+    return withTokenEstimate({ success: true, data });
   } catch (error: unknown) {
     if (error instanceof ZodError) {
       return formatHandlerErrorResponse(error);

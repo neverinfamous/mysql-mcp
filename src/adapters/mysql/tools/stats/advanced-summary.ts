@@ -55,6 +55,48 @@ async function resolveNumericColumns(
     .map((row) => row.COLUMN_NAME);
 }
 
+function validateSummaryIdentifiers(
+  database: string | undefined,
+  table: string,
+  columns: string[] | undefined,
+): { ok: true } | { ok: false; response: unknown } {
+  if (database && !/^[a-zA-Z0-9_]{1,64}$/.test(database)) {
+    return {
+      ok: false,
+      response: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
+      }),
+    };
+  }
+  if (!/^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/.test(table)) {
+    return {
+      ok: false,
+      response: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
+      }),
+    };
+  }
+  if (columns !== undefined) {
+    if (columns.length === 0) {
+      return { ok: false, response: withTokenEstimate({ success: true, data: { table, summaries: [] } }) };
+    }
+    for (const c of columns) {
+      if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(c)) {
+        return {
+          ok: false,
+          response: withTokenEstimate({
+            success: false,
+            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: `Invalid column name in columns: ${c}`,
+          }),
+        };
+      }
+    }
+  }
+  return { ok: true };
+}
+
 async function handleStatsSummary(
   adapter: MySQLAdapter,
   params: unknown,
@@ -65,30 +107,9 @@ async function handleStatsSummary(
     validateWhereClause(where);
     const whereClause = where ? `WHERE (${where})` : "";
 
-    if (database && !/^[a-zA-Z0-9_]+$/.test(database)) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
-      });
-    }
-    if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
-      });
-    }
-    if (parsed.columns !== undefined) {
-      if (parsed.columns.length === 0) {
-        return withTokenEstimate({ success: true, data: { table, summaries: [] } });
-      }
-      for (const c of parsed.columns) {
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(c)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: `Invalid column name in columns: ${c}`,
-          });
-        }
-      }
+    const idCheck = validateSummaryIdentifiers(database, table, parsed.columns);
+    if (!idCheck.ok) {
+      return idCheck.response;
     }
 
     const parsedTable = parseQualifiedTable(table);

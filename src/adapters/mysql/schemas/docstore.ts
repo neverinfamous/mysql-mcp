@@ -307,7 +307,7 @@ export const CreateDocIndexSchemaStrict = z.object({
       type: z.string().default("TEXT"),
       required: z.boolean().default(false),
     }),
-  ).min(1),
+  ).min(1).max(64),
   unique: z.boolean().default(false),
 }).strict();
 

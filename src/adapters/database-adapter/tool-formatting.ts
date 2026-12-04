@@ -11,13 +11,9 @@ import { logger } from "../../utils/logger.js";
 import { metrics } from "../../observability/metrics/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
+import { isRecord } from "../../utils/type-guards.js";
 import type { ToolDefinition } from "../../types/index.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
-
-/** Type guard for plain record objects */
-export function isRecord(obj: unknown): obj is Record<string, unknown> {
-  return typeof obj === "object" && obj !== null && !Array.isArray(obj);
-}
 
 interface StandardLike {
   jsonSchema: {

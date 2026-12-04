@@ -38,6 +38,80 @@ const EmptyArgsSchema = z.object({}).strict().describe("Takes no arguments.");
 // Tool Creation Functions
 // =============================================================================
 
+async function executeGRStatus(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    EmptyArgsSchema.parse(params);
+    // Check if GR is running
+    const pluginResult = await adapter.executeQuery("/* readonly */ SHOW PLUGINS");
+    const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
+    if (grPlugin?.["Status"] !== "ACTIVE") {
+      return formatHandlerErrorResponse(
+        new ExtensionNotAvailableError("Group Replication")
+      );
+    }
+
+    const statusResult = await adapter.executeQuery(`/* readonly */
+                SELECT 
+                    @@group_replication_group_name as groupName,
+                    @@group_replication_single_primary_mode as singlePrimaryMode,
+                    @@group_replication_local_address as localAddress,
+                    @@group_replication_group_seeds as groupSeeds,
+                    @@group_replication_bootstrap_group as bootstrapGroup
+            `);
+
+    const config = statusResult.rows?.[0];
+
+    // Get member status from performance_schema
+    const memberResult = await adapter.executeQuery(`/* readonly */
+                SELECT 
+                    CHANNEL_NAME,
+                    MEMBER_ID,
+                    MEMBER_HOST,
+                    MEMBER_PORT,
+                    MEMBER_STATE,
+                    MEMBER_ROLE,
+                    MEMBER_VERSION
+                FROM performance_schema.replication_group_members
+            `);
+
+    // Get local member info
+    const localResult = await adapter.executeQuery(`/* readonly */
+                SELECT @@server_uuid as serverUuid
+            `);
+
+    const localUuidVal = localResult.rows?.[0]?.["serverUuid"];
+    const localUuid = typeof localUuidVal === "string" ? localUuidVal : "";
+    const members = memberResult.rows ?? [];
+    const mappedMembers = members.map((m) => ({
+      id: typeof m["MEMBER_ID"] === "string" ? m["MEMBER_ID"] : "",
+      host: typeof m["MEMBER_HOST"] === "string" ? m["MEMBER_HOST"] : "",
+      port: Number(m["MEMBER_PORT"] ?? 3306),
+      state: typeof m["MEMBER_STATE"] === "string" ? m["MEMBER_STATE"] : "",
+      role: typeof m["MEMBER_ROLE"] === "string" ? m["MEMBER_ROLE"] : "",
+      version: typeof m["MEMBER_VERSION"] === "string" ? m["MEMBER_VERSION"] : "",
+      isLocal: m["MEMBER_ID"] === localUuid,
+    }));
+
+    const localMemberMapped = mappedMembers.find((m) => m.isLocal) ?? null;
+
+    const data = {
+      enabled: members.length > 0,
+      groupName: config?.["groupName"] ?? null,
+      singlePrimaryMode: config?.["singlePrimaryMode"] === 1,
+      localAddress: config?.["localAddress"] ?? null,
+      localMember: localMemberMapped,
+      memberCount: mappedMembers.length,
+      members: mappedMembers,
+    };
+    return withTokenEstimate({ success: true, data });
+  } catch (error) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 /**
  * Get Group Replication status
  */
@@ -52,78 +126,8 @@ export function createGRStatusTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: GRStatusOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (_params: unknown, _context: RequestContext) => {
-      try {
-        EmptyArgsSchema.parse(_params);
-        // Check if GR is running
-        const pluginResult = await adapter.executeQuery("/* readonly */ SHOW PLUGINS");
-        const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
-        if (grPlugin?.["Status"] !== "ACTIVE") {
-          return formatHandlerErrorResponse(
-            new ExtensionNotAvailableError("Group Replication")
-          );
-        }
-
-        const statusResult = await adapter.executeQuery(`/* readonly */
-                SELECT 
-                    @@group_replication_group_name as groupName,
-                    @@group_replication_single_primary_mode as singlePrimaryMode,
-                    @@group_replication_local_address as localAddress,
-                    @@group_replication_group_seeds as groupSeeds,
-                    @@group_replication_bootstrap_group as bootstrapGroup
-            `);
-
-        const config = statusResult.rows?.[0];
-
-        // Get member status from performance_schema
-        const memberResult = await adapter.executeQuery(`/* readonly */
-                SELECT 
-                    CHANNEL_NAME,
-                    MEMBER_ID,
-                    MEMBER_HOST,
-                    MEMBER_PORT,
-                    MEMBER_STATE,
-                    MEMBER_ROLE,
-                    MEMBER_VERSION
-                FROM performance_schema.replication_group_members
-            `);
-
-        // Get local member info
-        const localResult = await adapter.executeQuery(`/* readonly */
-                SELECT @@server_uuid as serverUuid
-            `);
-
-        const localUuidVal = localResult.rows?.[0]?.["serverUuid"];
-        const localUuid = typeof localUuidVal === "string" ? localUuidVal : "";
-        const members = memberResult.rows ?? [];
-        const mappedMembers = members.map((m) => {
-          return {
-            id: typeof m["MEMBER_ID"] === "string" ? m["MEMBER_ID"] : "",
-            host: typeof m["MEMBER_HOST"] === "string" ? m["MEMBER_HOST"] : "",
-            port: Number(m["MEMBER_PORT"] ?? 3306),
-            state: typeof m["MEMBER_STATE"] === "string" ? m["MEMBER_STATE"] : "",
-            role: typeof m["MEMBER_ROLE"] === "string" ? m["MEMBER_ROLE"] : "",
-            version: typeof m["MEMBER_VERSION"] === "string" ? m["MEMBER_VERSION"] : "",
-            isLocal: m["MEMBER_ID"] === localUuid,
-          };
-        });
-
-        const localMemberMapped = mappedMembers.find((m) => m.isLocal) ?? null;
-
-        const data = {
-          enabled: members.length > 0,
-          groupName: config?.["groupName"] ?? null,
-          singlePrimaryMode: config?.["singlePrimaryMode"] === 1,
-          localAddress: config?.["localAddress"] ?? null,
-          localMember: localMemberMapped,
-          memberCount: mappedMembers.length,
-          members: mappedMembers,
-        };
-        return withTokenEstimate({ success: true, data });
-      } catch (error) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeGRStatus(adapter, params),
   };
 }
 

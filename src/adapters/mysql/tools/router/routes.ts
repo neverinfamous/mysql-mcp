@@ -98,6 +98,34 @@ export function createRouterRouteHealthTool(): ToolDefinition {
   };
 }
 
+async function paginateRouteEndpoint(
+  routeName: string,
+  endpoint: string,
+  resultKey: string,
+  limit: number | undefined,
+): Promise<unknown> {
+  const result = await fetchRouteEndpoint(routeName, endpoint);
+  if (!result.success) {
+    return result.response;
+  }
+
+  const effectiveLimit = limit ?? 50;
+  const dataObj = (isRecord(result.data) ? result.data : {});
+  const rawItems = Array.isArray(dataObj["items"]) ? (dataObj["items"] as unknown[]) : [];
+  const paginatedItems = rawItems.slice(0, effectiveLimit);
+
+  return withTokenEstimate({
+    success: true,
+    data: {
+      routeName,
+      [resultKey]: {
+        ...dataObj,
+        items: paginatedItems,
+      },
+    },
+  });
+}
+
 export function createRouterRouteConnectionsTool(): ToolDefinition {
   return {
     name: "mysql_router_route_connections",
@@ -118,26 +146,7 @@ export function createRouterRouteConnectionsTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { routeName, limit } = RouteNameWithLimitInputSchema.parse(params);
-        const result = await fetchRouteEndpoint(routeName, "connections");
-        if (!result.success) {
-          return result.response;
-        }
-
-        const effectiveLimit = limit ?? 50;
-        const dataObj = (isRecord(result.data) ? result.data : {});
-        const rawItems = Array.isArray(dataObj["items"]) ? (dataObj["items"] as unknown[]) : [];
-        const paginatedItems = rawItems.slice(0, effectiveLimit);
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            routeName,
-            connections: {
-              ...dataObj,
-              items: paginatedItems,
-            },
-          },
-        });
+        return await paginateRouteEndpoint(routeName, "connections", "connections", limit);
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }
@@ -165,26 +174,7 @@ export function createRouterRouteDestinationsTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { routeName, limit } = RouteNameWithLimitInputSchema.parse(params);
-        const result = await fetchRouteEndpoint(routeName, "destinations");
-        if (!result.success) {
-          return result.response;
-        }
-
-        const effectiveLimit = limit ?? 50;
-        const dataObj = (isRecord(result.data) ? result.data : {});
-        const rawItems = Array.isArray(dataObj["items"]) ? (dataObj["items"] as unknown[]) : [];
-        const paginatedItems = rawItems.slice(0, effectiveLimit);
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            routeName,
-            destinations: {
-              ...dataObj,
-              items: paginatedItems,
-            },
-          },
-        });
+        return await paginateRouteEndpoint(routeName, "destinations", "destinations", limit);
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }
@@ -212,26 +202,7 @@ export function createRouterRouteBlockedHostsTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { routeName, limit } = RouteNameWithLimitInputSchema.parse(params);
-        const result = await fetchRouteEndpoint(routeName, "blockedHosts");
-        if (!result.success) {
-          return result.response;
-        }
-
-        const effectiveLimit = limit ?? 50;
-        const dataObj = (isRecord(result.data) ? result.data : {});
-        const rawItems = Array.isArray(dataObj["items"]) ? (dataObj["items"] as unknown[]) : [];
-        const paginatedItems = rawItems.slice(0, effectiveLimit);
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            routeName,
-            blockedHosts: {
-              ...dataObj,
-              items: paginatedItems,
-            },
-          },
-        });
+        return await paginateRouteEndpoint(routeName, "blockedHosts", "blockedHosts", limit);
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

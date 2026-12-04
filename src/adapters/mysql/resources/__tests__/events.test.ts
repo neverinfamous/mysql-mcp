@@ -21,14 +21,14 @@ describe("createEventsResource", () => {
 
   it("should return scheduler enabled when variable is ON", async () => {
     // Mock scheduler variable
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "event_scheduler", Value: "ON" },
       ]),
     );
 
     // Mock events list
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { schema_name: "test", name: "event1", status: "ENABLED" },
       ]),
@@ -46,14 +46,14 @@ describe("createEventsResource", () => {
 
   it("should return scheduler disabled when variable is OFF", async () => {
     // Mock scheduler variable
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "event_scheduler", Value: "OFF" },
       ]),
     );
 
     // Mock events list
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const result = await resource.handler(resource.uri, mockContext);
 
@@ -67,10 +67,10 @@ describe("createEventsResource", () => {
 
   it("should handle missing variable execution gracefully (default OFF)", async () => {
     // Mock scheduler variable empty result
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     // Mock events list
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const result = await resource.handler(resource.uri, mockContext);
 
@@ -83,7 +83,7 @@ describe("createEventsResource", () => {
   });
 
   it("should propagate errors since no try/catch in handler", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(new Error("DB Error"));
+    mockAdapter.executeReadQuery.mockRejectedValue(new Error("DB Error"));
 
     await expect(resource.handler(resource.uri, mockContext)).rejects.toThrow(
       "DB Error",
@@ -91,10 +91,10 @@ describe("createEventsResource", () => {
   });
   it("should handle undefined rows gracefully", async () => {
     // Mock scheduler variable with undefined rows
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     // Mock events list with undefined rows
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const result = await resource.handler(resource.uri, mockContext);
 

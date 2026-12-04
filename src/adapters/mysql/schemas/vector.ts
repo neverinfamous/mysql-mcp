@@ -195,7 +195,7 @@ export const VectorSearchSchema = z
   k: z.number().int().positive().max(1000).optional().default(10),
   metric: metricParam,
   filter: filterParam,
-  select: z.array(z.string().min(1)).optional(),
+  select: z.array(z.string().min(1)).max(100).optional(),
 })
   );
 
@@ -222,7 +222,7 @@ export const VectorRangeSearchSchema = z
   metric: metricParam,
   limit: z.number().int().positive().max(1000).optional().default(50),
   filter: filterParam,
-  select: z.array(z.string().min(1)).optional(),
+  select: z.array(z.string().min(1)).max(100).optional(),
 })
   );
 
@@ -258,7 +258,7 @@ export const VectorHybridSearchSchema = z
   rrfK: z.number().int().min(1).max(1000).optional().default(60),
   vectorWeight: z.number().min(0).max(1).optional().default(0.5),
   textWeight: z.number().min(0).max(1).optional().default(0.5),
-  select: z.array(z.string().min(1)).optional(),
+  select: z.array(z.string().min(1)).max(100).optional(),
   filter: filterParam,
 })
   )

@@ -88,9 +88,9 @@ async function handlePerformanceResource(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
   const warnings: string[] = [];
-  const statusPromise = adapter.executeQuery(PERF_STATUS_SQL);
+  const statusPromise = adapter.executeReadQuery(PERF_STATUS_SQL);
   const perfPromise = adapter
-    .executeQuery(PERF_TOP_QUERIES_SQL)
+    .executeReadQuery(PERF_TOP_QUERIES_SQL)
     .catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
       logger.warn("Failed to retrieve performance_schema top queries", {

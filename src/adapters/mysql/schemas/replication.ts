@@ -32,6 +32,7 @@ export const BinlogEventsSchema = z.preprocess(
     logFile: z
       .string()
       .min(1, "Invalid logFile: cannot be an empty string")
+      .max(255)
       .optional()
       .describe("Binlog file name (aliases: file, filename, fileName, binlog)"),
     position: z

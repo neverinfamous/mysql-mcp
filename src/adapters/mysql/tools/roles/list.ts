@@ -10,20 +10,20 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 
 export const RoleListSchemaBase = z.object({
-  pattern: z.coerce.string().optional().describe("Filter pattern (LIKE syntax)"),
-  name: z.coerce.string().optional().describe("Alias for pattern"),
-  role: z.coerce.string().optional().describe("Alias for pattern"),
-  roleName: z.coerce.string().optional().describe("Alias for pattern"),
+  pattern: z.string().optional().describe("Filter pattern (LIKE syntax)"),
+  name: z.string().optional().describe("Alias for pattern"),
+  role: z.string().optional().describe("Alias for pattern"),
+  roleName: z.string().optional().describe("Alias for pattern"),
   limit: z.union([z.number(), z.string()]).optional().describe("Max results (default: 50, max: 100)"),
-});
+}).strict();
 
 export const RoleListSchema = z.object({
-  pattern: z.coerce.string().optional(),
-  name: z.coerce.string().optional(),
-  role: z.coerce.string().optional(),
-  roleName: z.coerce.string().optional(),
+  pattern: z.string().optional(),
+  name: z.string().optional(),
+  role: z.string().optional(),
+  roleName: z.string().optional(),
   limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(100)).default(50),
-}).transform((val) => {
+}).strict().transform((val) => {
   const pattern = val.pattern || val.name || val.role || val.roleName;
   return { ...val, pattern };
 });

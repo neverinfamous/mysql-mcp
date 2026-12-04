@@ -4,7 +4,7 @@ import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-hel
 import { ValidationError } from "../../../../types/modules/errors.js";
 
 import { WRITE, READ_ONLY, DESTRUCTIVE } from "../../../../utils/annotations.js";
-import { escapeIdentifier, escapeQualifiedTable } from "../../../../utils/validators.js";
+import { escapeIdentifier, escapeQualifiedTable, validateIdentifier, validateQualifiedIdentifier } from "../../../../utils/validators.js";
 import {
   VectorStoreSchemaBase,
   VectorStoreSchema,
@@ -37,10 +37,13 @@ export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
         await ensureVectorSupport(adapter);
 
         const table = sanitizeIdentifier(validated.table);
+        validateQualifiedIdentifier(table, "table");
         const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
         const column = sanitizeIdentifier(targetColumn);
+        validateIdentifier(column, "column");
         const idCol = sanitizeIdentifier(validated.idColumn);
-        
+        validateIdentifier(idCol, "column");
+
         const tableInfo = await adapter.describeTable(table);
         const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
         if (!idColInfo) {
@@ -92,9 +95,12 @@ export function createVectorBatchStoreTool(adapter: MySQLAdapter): ToolDefinitio
         await ensureVectorSupport(adapter);
 
         const table = sanitizeIdentifier(validated.table);
+        validateQualifiedIdentifier(table, "table");
         const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
         const column = sanitizeIdentifier(targetColumn);
+        validateIdentifier(column, "column");
         const idCol = sanitizeIdentifier(validated.idColumn);
+        validateIdentifier(idCol, "column");
 
         const tableInfo = await adapter.describeTable(table);
         const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
@@ -154,7 +160,9 @@ export function createVectorDeleteTool(adapter: MySQLAdapter): ToolDefinition {
         await ensureVectorSupport(adapter);
 
         const table = sanitizeIdentifier(validated.table);
+        validateQualifiedIdentifier(table, "table");
         const idCol = sanitizeIdentifier(validated.idColumn);
+        validateIdentifier(idCol, "column");
 
         const tableInfo = await adapter.describeTable(table);
 
@@ -217,11 +225,14 @@ export function createVectorGetTool(adapter: MySQLAdapter): ToolDefinition {
         await ensureVectorSupport(adapter);
 
         const table = sanitizeIdentifier(validated.table);
+        validateQualifiedIdentifier(table, "table");
         const idCol = sanitizeIdentifier(validated.idColumn);
+        validateIdentifier(idCol, "column");
         
         const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
         
         const col = sanitizeIdentifier(targetColumn);
+        validateIdentifier(col, "column");
 
         const tableInfo = await adapter.describeTable(table);
         const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
@@ -238,7 +249,7 @@ export function createVectorGetTool(adapter: MySQLAdapter): ToolDefinition {
           WHERE \`${safeIdCol}\` = ?
         `;
         
-        const result = await adapter.executeQuery(query, [validated.id]);
+        const result = await adapter.executeReadQuery(query, [validated.id]);
 
         if (!result.rows || result.rows.length === 0) {
           return withTokenEstimate({

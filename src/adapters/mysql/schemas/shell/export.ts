@@ -29,6 +29,7 @@ export const ShellExportTableInputSchemaBase = z
       .describe("WHERE clause for filtering rows (without WHERE keyword)"),
     filter: z.string().optional().describe("Alias for where"),
   })
+  .strict()
   .describe("Export table to file using util.exportTable()");
 
 export const ShellExportTableInputSchema = z.preprocess(

@@ -60,7 +60,7 @@ async function executeClusterRouterStatus(
 ): Promise<unknown> {
   let summary: boolean | undefined;
   try {
-    ({ summary } = SummarySchemaBase.parse(params));
+    ({ summary } = SummarySchemaBase.parse(params ?? {}));
   } catch (error) {
     return formatHandlerErrorResponse(error);
   }

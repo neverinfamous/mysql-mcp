@@ -68,7 +68,7 @@ describe("Handler Execution", () => {
 
   describe("mysql_stats_descriptive", () => {
     it("should calculate descriptive statistics", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query) => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
@@ -98,10 +98,10 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(5);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(5);
 
       // Verify all queries were made
-      const calls = mockAdapter.executeQuery.mock.calls.map(
+      const calls = mockAdapter.executeReadQuery.mock.calls.map(
         (c) => c[0],
       );
       expect(calls.some((c) => c.includes("COUNT(*)"))).toBe(true);
@@ -114,7 +114,7 @@ describe("Handler Execution", () => {
     });
 
     it("should include where clause in all queries", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ count: 10 }]),
       );
 
@@ -126,7 +126,7 @@ describe("Handler Execution", () => {
       );
 
       // Check that WHERE clause was present in all queries
-      const calls = mockAdapter.executeQuery.mock.calls.map(
+      const calls = mockAdapter.executeReadQuery.mock.calls.map(
         (c) => c[0],
       );
       expect(calls.length).toBeGreaterThan(0);
@@ -138,7 +138,7 @@ describe("Handler Execution", () => {
     });
 
     it("should return nulls when count is 0", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query) => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
@@ -163,7 +163,7 @@ describe("Handler Execution", () => {
 
   describe("mysql_stats_percentiles", () => {
     it("should calculate percentiles", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query) => {
         if (typeof query === "string" && query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
@@ -177,14 +177,14 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       // Returns column, totalCount, percentiles
       expect(result).toHaveProperty("data.totalCount");
       expect(result).toHaveProperty("data.percentiles");
     });
 
     it("should use custom percentiles", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query) => {
         if (typeof query === "string" && query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
@@ -201,13 +201,13 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
     });
   });
 
   describe("mysql_stats_correlation", () => {
     it("should calculate correlation coefficient", async () => {
-      mockAdapter.executeQuery.mockImplementation(
+      mockAdapter.executeReadQuery.mockImplementation(
         async (query: string, params?: any[]) => {
           if (
             typeof query === "string" &&
@@ -242,7 +242,7 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toHaveProperty("data.column1", "height");
       expect(result).toHaveProperty("data.column2", "weight");
       expect(result).toHaveProperty("data.correlation");
@@ -251,7 +251,7 @@ describe("Handler Execution", () => {
 
   describe("mysql_stats_distribution", () => {
     it("should analyze data distribution", async () => {
-      mockAdapter.executeQuery.mockImplementation(
+      mockAdapter.executeReadQuery.mockImplementation(
         async (query: string, _params?: any[]) => {
           if (
             typeof query === "string" &&
@@ -276,14 +276,14 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toHaveProperty("data.distribution");
     });
   });
 
   describe("mysql_stats_time_series", () => {
     it("should compute time series with moving average", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("information_schema.COLUMNS")) {
           return createMockQueryResult([
             { COLUMN_NAME: "sale_date", DATA_TYPE: "date" },
@@ -304,14 +304,14 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toHaveProperty("data.dataPoints");
     });
   });
 
   describe("mysql_stats_regression", () => {
     it("should perform linear regression", async () => {
-      mockAdapter.executeQuery.mockImplementation(
+      mockAdapter.executeReadQuery.mockImplementation(
         async (query: string, params?: any[]) => {
           if (
             typeof query === "string" &&
@@ -348,7 +348,7 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toHaveProperty("data.slope");
       expect(result).toHaveProperty("data.intercept");
     });
@@ -356,7 +356,7 @@ describe("Handler Execution", () => {
 
   describe("mysql_stats_sampling", () => {
     it("should return random sample", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ id: 1 }, { id: 5 }, { id: 10 }]),
       );
 
@@ -369,14 +369,14 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("RAND()");
       expect(result).toHaveProperty("data.sample");
     });
 
     it("should accept specific columns", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_stats_sampling");
       if (!tool) throw new Error('Tool not found');;
@@ -388,7 +388,7 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("`id`");
       expect(call).toContain("`name`");
     });
@@ -555,7 +555,7 @@ describe("Stats Validation Errors", () => {
     });
 
     it("should return empty percentiles when table is empty", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query) => {
         if (typeof query === "string" && query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
@@ -637,7 +637,7 @@ describe("Stats Validation Errors", () => {
     });
 
     it("should handle same min/max values", async () => {
-      mockAdapter.executeQuery.mockImplementation(
+      mockAdapter.executeReadQuery.mockImplementation(
         async (query: string, _params?: any[]) => {
           if (
             typeof query === "string" &&
@@ -697,7 +697,7 @@ describe("Stats Validation Errors", () => {
     });
 
     it("should use different interval formats", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("information_schema.COLUMNS")) {
           return createMockQueryResult([
             { COLUMN_NAME: "ts", DATA_TYPE: "datetime" },
@@ -719,7 +719,7 @@ describe("Stats Validation Errors", () => {
         mockContext,
       );
 
-      const calls = mockAdapter.executeQuery.mock.calls.map(c => c[0] as string);
+      const calls = mockAdapter.executeReadQuery.mock.calls.map(c => c[0] as string);
       expect(calls.some(c => c.includes("%H:%i"))).toBe(true);
     });
   });
@@ -756,7 +756,7 @@ describe("Stats Validation Errors", () => {
     });
 
     it("should return error for insufficient data points", async () => {
-      mockAdapter.executeQuery.mockImplementation(
+      mockAdapter.executeReadQuery.mockImplementation(
         async (query: string, params?: any[]) => {
           if (
             typeof query === "string" &&
@@ -824,7 +824,7 @@ describe("Stats Validation Errors", () => {
     });
 
     it("should use seed for reproducibility", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_stats_sampling");
       if (!tool) throw new Error('Tool not found');;
@@ -836,7 +836,7 @@ describe("Stats Validation Errors", () => {
         mockContext,
       );
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("RAND(42)");
     });
   });
@@ -889,7 +889,7 @@ describe("Stats Nonexistent Table Handling", () => {
   );
 
   it("mysql_stats_descriptive returns success:false for nonexistent table", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(tableDoesNotExistError);
+    mockAdapter.executeReadQuery.mockRejectedValue(tableDoesNotExistError);
 
     const tool = tools.find((t) => t.name === "mysql_stats_descriptive");
       if (!tool) throw new Error('Tool not found');;
@@ -903,7 +903,7 @@ describe("Stats Nonexistent Table Handling", () => {
   });
 
   it("mysql_stats_percentiles returns success:false for nonexistent table", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(tableDoesNotExistError);
+    mockAdapter.executeReadQuery.mockRejectedValue(tableDoesNotExistError);
 
     const tool = tools.find((t) => t.name === "mysql_stats_percentiles");
       if (!tool) throw new Error('Tool not found');;
@@ -917,7 +917,7 @@ describe("Stats Nonexistent Table Handling", () => {
   });
 
   it("mysql_stats_correlation returns success:false for nonexistent table", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(tableDoesNotExistError);
+    mockAdapter.executeReadQuery.mockRejectedValue(tableDoesNotExistError);
 
     const tool = tools.find((t) => t.name === "mysql_stats_correlation");
       if (!tool) throw new Error('Tool not found');;
@@ -931,7 +931,7 @@ describe("Stats Nonexistent Table Handling", () => {
   });
 
   it("mysql_stats_distribution returns success:false for nonexistent table", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(tableDoesNotExistError);
+    mockAdapter.executeReadQuery.mockRejectedValue(tableDoesNotExistError);
 
     const tool = tools.find((t) => t.name === "mysql_stats_distribution");
       if (!tool) throw new Error('Tool not found');;
@@ -945,7 +945,7 @@ describe("Stats Nonexistent Table Handling", () => {
   });
 
   it("mysql_stats_time_series returns success:false for nonexistent table", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(tableDoesNotExistError);
+    mockAdapter.executeReadQuery.mockRejectedValue(tableDoesNotExistError);
 
     const tool = tools.find((t) => t.name === "mysql_stats_time_series");
       if (!tool) throw new Error('Tool not found');;
@@ -962,7 +962,7 @@ describe("Stats Nonexistent Table Handling", () => {
   });
 
   it("mysql_stats_regression returns success:false for nonexistent table", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(tableDoesNotExistError);
+    mockAdapter.executeReadQuery.mockRejectedValue(tableDoesNotExistError);
 
     const tool = tools.find((t) => t.name === "mysql_stats_regression");
       if (!tool) throw new Error('Tool not found');;
@@ -976,7 +976,7 @@ describe("Stats Nonexistent Table Handling", () => {
   });
 
   it("mysql_stats_sampling returns success:false for nonexistent table", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(tableDoesNotExistError);
+    mockAdapter.executeReadQuery.mockRejectedValue(tableDoesNotExistError);
 
     const tool = tools.find((t) => t.name === "mysql_stats_sampling");
       if (!tool) throw new Error('Tool not found');;
@@ -1004,7 +1004,7 @@ describe("Stats Nonexistent Table Handling", () => {
   });
 
   it("mysql_stats_descriptive returns success:false for unknown column", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(
+    mockAdapter.executeReadQuery.mockRejectedValue(
       new Error("Unknown column 'bad_col' in 'field list'"),
     );
 
@@ -1030,7 +1030,7 @@ describe("Stats Zod Validation Guards", () => {
     mockAdapter = createMockMySQLAdapter();
     tools = getStatsTools(mockAdapter);
     mockContext = createMockRequestContext();
-    mockAdapter.executeQuery.mockImplementation(async (query) => {
+    mockAdapter.executeReadQuery.mockImplementation(async (query) => {
       if (query.includes("information_schema.COLUMNS")) {
         return createMockQueryResult([
           { COLUMN_NAME: "amount", DATA_TYPE: "decimal" },
@@ -1142,7 +1142,7 @@ describe("Stats Zod Validation Guards", () => {
       { name: "mysql_stats_row_number", params: { table: "orders", orderBy: "total", where: maliciousWhere } },
     ];
 
-    mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+    mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
       if (query.includes("information_schema.TABLES")) {
         return createMockQueryResult([{ "1": 1 }]);
       }
@@ -1167,7 +1167,7 @@ describe("Stats Zod Validation Guards", () => {
   });
 
   it("rejects prototype keys in time_series interval, non-int top_n booleans/hex, and invalid percentile strings", async () => {
-    mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+    mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
       if (query.includes("information_schema.COLUMNS")) {
         return createMockQueryResult([
           { COLUMN_NAME: "val", DATA_TYPE: "int" },

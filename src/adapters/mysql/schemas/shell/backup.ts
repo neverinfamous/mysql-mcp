@@ -44,6 +44,7 @@ export const ShellDumpInstanceInputSchemaBase = z
       .default(true)
       .describe("Include user accounts and grants"),
   })
+  .strict()
   .describe("Dump entire MySQL instance using util.dumpInstance()");
 
 export const ShellDumpInstanceInputSchema = z.preprocess(
@@ -123,6 +124,7 @@ export const ShellDumpSchemasInputSchemaBase = z
         "Dump only DDL (schema structure) without data or metadata requiring extra privileges (events, triggers, routines)",
       ),
   })
+  .strict()
   .describe("Dump selected schemas using util.dumpSchemas()");
 
 export const ShellDumpSchemasInputSchema = z.preprocess(
@@ -218,6 +220,7 @@ export const ShellDumpTablesInputSchemaBase = z
         "Dump all metadata for tables (triggers, etc.). Set to false if lacking privileges.",
       ),
   })
+  .strict()
   .describe("Dump specific tables using util.dumpTables()");
 
 export const ShellDumpTablesInputSchema = z.preprocess(

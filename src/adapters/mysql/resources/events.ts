@@ -24,9 +24,9 @@ export function createEventsResource(
       // Performance optimization: run both independent queries in parallel
       const [schedulerResult, eventsResult] = await Promise.all([
         // Get scheduler status
-        adapter.executeQuery("SHOW VARIABLES LIKE 'event_scheduler'"),
+        adapter.executeReadQuery("SHOW VARIABLES LIKE 'event_scheduler'"),
         // Get all events
-        adapter.executeQuery(`
+        adapter.executeReadQuery(`
                 SELECT 
                     EVENT_SCHEMA as schema_name,
                     EVENT_NAME as name,

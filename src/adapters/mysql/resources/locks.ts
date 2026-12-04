@@ -24,7 +24,7 @@ export function createLocksResource(adapter: MySQLAdapter): ResourceDefinition {
         // Performance optimization: run both independent queries in parallel
         const [lockWaitsResult, lockStatusResult] = await Promise.all([
           // Get current lock waits from performance_schema
-          adapter.executeQuery(`
+          adapter.executeReadQuery(`
                     SELECT 
                         r.trx_id AS waiting_trx_id,
                         r.trx_mysql_thread_id AS waiting_thread,
@@ -39,7 +39,7 @@ export function createLocksResource(adapter: MySQLAdapter): ResourceDefinition {
                     LIMIT 20
                 `),
           // Get global lock status
-          adapter.executeQuery(`
+          adapter.executeReadQuery(`
                     SHOW STATUS LIKE 'Innodb_row_lock%'
                 `),
         ]);

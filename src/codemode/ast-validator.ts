@@ -251,7 +251,7 @@ function validateAstNode(
  */
 export function validateAstOrError(code: string): SandboxResult | null {
   try {
-    const wrappedCode = `async function __wrapper() {\n${code}\n}`;
+    const wrappedCode = `"use strict";\nasync function __wrapper() {\n${code}\n}`;
     const codeHash = createHash("sha256").update(wrappedCode, "utf8").digest("hex");
     if (!astHashCache.has(codeHash)) {
       const ast = acorn.parse(wrappedCode, { ecmaVersion: "latest", sourceType: "script" });

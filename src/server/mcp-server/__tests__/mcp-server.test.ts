@@ -3,6 +3,7 @@ import { McpServer } from "../mcp-server.js";
 import { type DatabaseAdapter } from "../../../adapters/database-adapter/index.js";
 import { DEFAULT_CONFIG } from "../config.js";
 import { logger } from "../../../utils/logger.js";
+import { metrics } from "../../../observability/metrics/index.js";
 
 // Mock dependencies
 vi.mock("../../../utils/logger.js", () => ({
@@ -68,5 +69,13 @@ describe("McpServer", () => {
   it("should reject HTTP transport without allowedIoRoots", async () => {
     const server = new McpServer({ transport: "http", allowedIoRoots: [], port: 3333 });
     await expect(server.start()).rejects.toThrow(/ALLOWED_IO_ROOTS/i);
+  });
+
+  it("should deduplicate concurrent stop() calls", async () => {
+    const server = new McpServer();
+    const closeSpy = vi.spyOn(metrics, "close");
+    await Promise.all([server.stop(), server.stop()]);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    closeSpy.mockRestore();
   });
 });

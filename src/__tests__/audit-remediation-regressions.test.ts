@@ -19,6 +19,15 @@ import { createEventCreateTool } from "../adapters/mysql/tools/events/manage.js"
 import { createSecurityAuditTool } from "../adapters/mysql/tools/security/audit.js";
 import { createAuditRestoreBackupTool } from "../adapters/mysql/tools/admin/audit-backup.js";
 import { escapePromLabel } from "../observability/metrics/prometheus.js";
+import { extractSqlTargets } from "../auth/sql-target-extractor.js";
+import { createCreateViewTool } from "../adapters/mysql/tools/schema/views.js";
+import { transformAutoReturn } from "../codemode/auto-return.js";
+import { isStatementBlockEnd } from "../codemode/js-comment-stripper.js";
+import { CodeModeSecurityManager } from "../codemode/security.js";
+import { createVectorGetTool } from "../adapters/mysql/tools/vector/storage.js";
+import { getServerVersion } from "../adapters/mysql/tools/vector/helpers.js";
+import { JsonKeysSchema } from "../adapters/mysql/schemas/json/extract.js";
+import { createCorrelationTool } from "../adapters/mysql/tools/stats/comparative/correlation.js";
 import {
   createMockMySQLAdapter,
   createMockRequestContext,
@@ -315,6 +324,129 @@ describe("Audit Remediation Regressions", () => {
         "INSERT INTO t VALUES ('c;d')",
       );
       expect(adapter.commitTransaction).toHaveBeenCalledWith("tx-99");
+    });
+
+    it("Pass4 A1-A3: extracts STRAIGHT_JOIN, LOAD DATA INTO TABLE, and CHECKSUM TABLE targets", () => {
+      const straightJoin = extractSqlTargets(
+        "SELECT * FROM a.t1 STRAIGHT_JOIN b.t2 ON a.t1.id = b.t2.id",
+      );
+      expect(straightJoin.targets).toEqual([
+        { database: "a", table: "t1" },
+        { database: "b", table: "t2" },
+      ]);
+
+      const loadData = extractSqlTargets(
+        "LOAD DATA INFILE '/tmp/f.csv' INTO TABLE db2.secret FIELDS TERMINATED BY ','",
+      );
+      expect(loadData.targets).toEqual([{ database: "db2", table: "secret" }]);
+
+      const checksum = extractSqlTargets("CHECKSUM TABLE db1.audit_tbl");
+      expect(checksum.targets).toEqual([
+        { database: "db1", table: "audit_tbl" },
+      ]);
+    });
+
+    it("Pass4 B1: blocks unsafe DDL/multi-statement view definition via validateSqlSafety", async () => {
+      const adapter = createMockMySQLAdapter();
+      const tool = createCreateViewTool(adapter as unknown as MySQLAdapter);
+      const res = await tool.handler(
+        { name: "bad_view", definition: "SELECT 1; DROP TABLE users" },
+        createMockRequestContext(),
+      );
+      expect(res).toMatchObject({ success: false });
+      expect(adapter.executeQuery).not.toHaveBeenCalled();
+    });
+
+    it("Pass4 C2-C3: splits do...while before (expr), recognizes catch blocks, and allows \\uXXXX inside strings", () => {
+      expect(isStatementBlockEnd("try {} catch (e) {}")).toBe(true);
+      const transformed = transformAutoReturn("do { x++; } while (x < 3)\n(1 + 2)");
+      expect(transformed).toContain("\nreturn (1 + 2)");
+
+      const sec = new CodeModeSecurityManager();
+      expect(sec.validateCode('const s = "\\u0041"; s').valid).toBe(true);
+      expect(sec.validateCode("const \\u0061 = 1;").valid).toBe(false);
+    });
+
+    it("Pass4 D1: routes vector_get and getServerVersion fallback through executeReadQuery", async () => {
+      const adapter = createMockMySQLAdapter();
+      adapter.getHealth.mockResolvedValue({
+        connected: true,
+        version: "0.0.0",
+        latencyMs: 1,
+        poolStats: { active: 0, idle: 1, waiting: 0, totalQueries: 0 },
+      });
+      adapter.describeTable.mockResolvedValue({
+        name: "vecs",
+        type: "table",
+        columns: [
+          { name: "id", type: "int", nullable: false, primaryKey: true, defaultValue: null, autoIncrement: false },
+          { name: "emb", type: "vector(3)", nullable: false, primaryKey: false, defaultValue: null, autoIncrement: false },
+        ],
+      });
+      adapter.executeReadQuery
+        .mockResolvedValueOnce(createMockQueryResult([{ version: "9.1.0" }]))
+        .mockResolvedValueOnce(
+          createMockQueryResult([{ id: 1, vector_str: "[1,2,3]" }]),
+        );
+
+      const tool = createVectorGetTool(adapter as unknown as MySQLAdapter);
+      const res = await tool.handler(
+        { table: "vecs", column: "emb", id: 1 },
+        createMockRequestContext(),
+      );
+      expect(res).toMatchObject({ success: true });
+      expect(adapter.rawQuery).not.toHaveBeenCalled();
+      expect(adapter.executeQuery).not.toHaveBeenCalled();
+
+      const versionInfo = await getServerVersion(adapter as unknown as MySQLAdapter);
+      expect(versionInfo.major).toBe(0);
+    });
+
+    it("Pass4 D4 & D7: rejects malicious JsonKeys key alias and parses stringified correlation numbers", async () => {
+      expect(() =>
+        JsonKeysSchema.parse({
+          table: "docs",
+          column: "data",
+          key: "$.a'; DROP TABLE x;--",
+        }),
+      ).toThrow();
+
+      const adapter = createMockMySQLAdapter();
+      adapter.executeReadQuery
+        .mockResolvedValueOnce(createMockQueryResult([{ "1": 1 }]))
+        .mockResolvedValueOnce(
+          createMockQueryResult([
+            { COLUMN_NAME: "x", DATA_TYPE: "double" },
+            { COLUMN_NAME: "y", DATA_TYPE: "double" },
+          ]),
+        )
+        .mockResolvedValueOnce(
+          createMockQueryResult([
+            {
+              correlation: "0.9125",
+              sample_size: "12",
+              mean_x: "5.5",
+              std_x: "1.2",
+              mean_y: "10.0",
+              std_y: "2.4",
+            },
+          ]),
+        );
+
+      const tool = createCorrelationTool(adapter as unknown as MySQLAdapter);
+      const res = await tool.handler(
+        { table: "metrics", column1: "x", column2: "y" },
+        createMockRequestContext(),
+      );
+      expect(res).toMatchObject({
+        success: true,
+        data: {
+          correlation: 0.9125,
+          sampleSize: 12,
+          column1Stats: { mean: 5.5, stddev: 1.2 },
+          column2Stats: { mean: 10.0, stddev: 2.4 },
+        },
+      });
     });
   });
 });

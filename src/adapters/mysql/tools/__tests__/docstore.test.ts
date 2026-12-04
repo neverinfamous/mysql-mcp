@@ -188,9 +188,8 @@ describe("Handler Execution", () => {
     });
 
     it("should support ifNotExists parameter", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([])) // checkCollectionExists → false
-        .mockResolvedValue(createMockQueryResult([])); // CREATE TABLE succeeds
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // checkCollectionExists → false
+      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([])); // CREATE TABLE succeeds
 
       const tool = tools.find((t) => t.name === "mysql_doc_create_collection");
       if (!tool) throw new Error('Tool not found');;
@@ -205,7 +204,7 @@ describe("Handler Execution", () => {
     });
 
     it("should return skipped when collection already exists with ifNotExists", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ Field: "doc", Type: "json" }, { Field: "_id", Type: "varchar(32)" }]), // checkCollectionExists → true
       );
 
@@ -224,7 +223,7 @@ describe("Handler Execution", () => {
           reason: "Collection already exists" },
         metrics: { tokenEstimate: expect.any(Number) } });
       // Should NOT have called CREATE TABLE
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
     });
 
     it("should not use IF NOT EXISTS by default", async () => {
@@ -284,23 +283,25 @@ describe("Handler Execution", () => {
 
   describe("mysql_doc_drop_collection", () => {
     it("should drop collection without IF EXISTS when false", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ Field: "doc", Type: "json" }, { Field: "_id", Type: "varchar(32)" }])) // pre-check
-        .mockResolvedValueOnce(createMockQueryResult([])); // DROP TABLE
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ Field: "doc", Type: "json" }, { Field: "_id", Type: "varchar(32)" }]),
+      ); // pre-check
+      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // DROP TABLE
 
       const tool = tools.find((t) => t.name === "mysql_doc_drop_collection");
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({ name: "users", ifExists: false }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const dropCall = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      const dropCall = mockAdapter.executeQuery.mock.calls[0][0];
       expect(dropCall).toContain("DROP TABLE `users`");
       expect(result).toHaveProperty("success", true);
       expect(result).not.toHaveProperty("message");
     });
 
     it("should return informative message when collection did not exist with ifExists", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // pre-check: collection does not exist
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // pre-check: collection does not exist
 
       const tool = tools.find((t) => t.name === "mysql_doc_drop_collection");
       if (!tool) throw new Error('Tool not found');;
@@ -309,24 +310,24 @@ describe("Handler Execution", () => {
         mockContext,
       )) as { success: boolean; data: { collection: string; reason: string } };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
       expect(result).toHaveProperty("success", true);
       expect(result).toHaveProperty("data.collection", "nonexistent");
       expect(result).toHaveProperty("data.reason", "Collection did not exist");
     });
 
     it("should drop collection with IF EXISTS when requested", async () => {
-      mockAdapter.executeQuery // pre-check
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ Field: "doc", Type: "json" }, { Field: "_id", Type: "varchar(32)" }]),
-        )
-        .mockResolvedValueOnce(createMockQueryResult([])); // drop
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ Field: "doc", Type: "json" }, { Field: "_id", Type: "varchar(32)" }]),
+      ); // pre-check
+      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // drop
 
       const tool = tools.find((t) => t.name === "mysql_doc_drop_collection");
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({ name: "users", ifExists: true }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      const call = mockAdapter.executeQuery.mock.calls[0][0];
       expect(call).toBe("DROP TABLE IF EXISTS `users`");
     });
 
@@ -346,7 +347,8 @@ describe("Handler Execution", () => {
     });
 
     it("should return graceful error when collection does not exist", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeQuery.mockRejectedValueOnce(
         new Error("Unknown table 'testdb.nonexistent'"),
       );
 
@@ -365,7 +367,7 @@ describe("Handler Execution", () => {
     });
 
     it("should return exists: false for nonexistent schema", async () => {
-      mockAdapter.executeQuery.mockRejectedValueOnce(Object.assign(new Error("Unknown database 'nonexistent_schema'"), { code: "ER_BAD_DB_ERROR" }));
+      mockAdapter.executeReadQuery.mockRejectedValueOnce(Object.assign(new Error("Unknown database 'nonexistent_schema'"), { code: "ER_BAD_DB_ERROR" }));
 
       const tool = tools.find((t) => t.name === "mysql_doc_drop_collection");
       if (!tool) throw new Error('Tool not found');;
@@ -374,7 +376,7 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({
         success: false,
         error: "Unknown database 'nonexistent_schema'",
@@ -1163,9 +1165,8 @@ describe("Handler Execution", () => {
 
   describe("mysql_doc_collection_info", () => {
     it("should get collection statistics", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ Field: "doc", Type: "json" }, { Field: "_id", Type: "varbinary(32)" }])); // checkCollectionExists
       mockAdapter.executeReadQuery
+        .mockResolvedValueOnce(createMockQueryResult([{ Field: "doc", Type: "json" }, { Field: "_id", Type: "varbinary(32)" }])) // checkCollectionExists
         .mockResolvedValueOnce(createMockQueryResult([{ Rows: 1000, Data_length: 50000, Index_length: 10000 }])) // SHOW TABLE STATUS
         .mockResolvedValueOnce(createMockQueryResult([{ Key_name: "PRIMARY", Column_name: "_id", Seq_in_index: 1, Non_unique: 0 }])); // SHOW KEYS
 
@@ -1173,8 +1174,7 @@ describe("Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({ collection: "users" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
-      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(3);
       expect(result).toHaveProperty("data.collection", "users");
       expect(result).toHaveProperty("data.info");
       expect(result).toHaveProperty("data.info.indexes");
@@ -1196,7 +1196,7 @@ describe("Handler Execution", () => {
     });
 
     it("should return graceful response when collection does not exist", async () => {
-      mockAdapter.executeQuery.mockRejectedValueOnce(Object.assign(new Error("Table 'nonexistent' doesn't exist"), { code: "ER_NO_SUCH_TABLE" })); 
+      mockAdapter.executeReadQuery.mockRejectedValueOnce(Object.assign(new Error("Table 'nonexistent' doesn't exist"), { code: "ER_NO_SUCH_TABLE" })); 
 
       const tool = tools.find((t) => t.name === "mysql_doc_collection_info");
       if (!tool) throw new Error('Tool not found');;
@@ -1211,13 +1211,13 @@ describe("Handler Execution", () => {
         code: "TABLE_NOT_FOUND",
                 category: "resource",
         metrics: { tokenEstimate: expect.any(Number) } });
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
     });
 
     it("should return exists: false for nonexistent schema", async () => {
       const dbError = new Error("Unknown database 'nonexistent_schema'");
       (dbError as any).code = "ER_BAD_DB_ERROR";
-      mockAdapter.executeQuery.mockRejectedValueOnce(dbError);
+      mockAdapter.executeReadQuery.mockRejectedValueOnce(dbError);
 
       const tool = tools.find((t) => t.name === "mysql_doc_collection_info");
       if (!tool) throw new Error('Tool not found');;
@@ -1226,7 +1226,7 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({
         success: false,
         error: "Unknown database 'nonexistent_schema'",

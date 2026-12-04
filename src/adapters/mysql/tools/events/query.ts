@@ -87,7 +87,7 @@ export function createEventListTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            events: result.rows,
+            events: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });

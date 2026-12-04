@@ -109,7 +109,7 @@ export function createJsonSetTool(adapter: MySQLAdapter): ToolDefinition {
         const result = await adapter.executeWriteQuery(sql);
         return withTokenEstimate({
           success: true,
-          data: { rowsAffected: result.rowsAffected },
+          data: { rowsAffected: result.rowsAffected ?? 0 },
         });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

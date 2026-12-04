@@ -31,7 +31,7 @@ export function createExplainAnalyzeTool(
 
         const sql = `EXPLAIN ANALYZE FORMAT=${format} ${query}`;
         const result = await adapter.executeReadQuery(sql);
-        const response = { success: true, data: { analysis: result.rows } };
+        const response = { success: true, data: { analysis: result.rows ?? [] } };
         const tokenEstimate = Math.ceil(
           Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
         );

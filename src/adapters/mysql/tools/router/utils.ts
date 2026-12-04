@@ -1,12 +1,10 @@
 import https from "node:https";
 import http from "node:http";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import type { RouterConfig, ErrorResponse } from "../../../../types/index.js";
 import { MySQLMcpError, ValidationError } from "../../../../types/modules/errors.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { invalidateWslHostIpCache, resolveWslHostIp } from "../../../../utils/wsl-host.js";
 
-const execFileAsync = promisify(execFile);
 const MAX_ROUTER_RESPONSE_BYTES = 5 * 1024 * 1024;
 const NETWORK_ERROR_CODES = new Set([
   "ECONNREFUSED",
@@ -17,10 +15,6 @@ const NETWORK_ERROR_CODES = new Set([
   "EHOSTUNREACH",
   "ENETUNREACH",
 ]);
-
-let cachedWslIp: string | null | undefined;
-let cachedWslIpAt = 0;
-const WSL_IP_CACHE_TTL_MS = 60_000;
 
 export type SafeRouterResult<T> =
   | { success: true; data: T }
@@ -56,27 +50,6 @@ export function validateRouterSegment(value: string, label: string): void {
       `Invalid ${label}: path traversal or separator characters are not allowed`,
     );
   }
-}
-
-async function resolveWslHostIp(): Promise<string | null> {
-  if (
-    cachedWslIp !== undefined &&
-    Date.now() - cachedWslIpAt < WSL_IP_CACHE_TTL_MS
-  ) {
-    return cachedWslIp;
-  }
-  try {
-    const { stdout } = await execFileAsync("wsl", ["hostname", "-I"], {
-      encoding: "utf8",
-      timeout: 3000,
-    });
-    const ip = stdout.trim().split(/\s+/)[0] ?? "";
-    cachedWslIp = /^\d+\.\d+\.\d+\.\d+$/.test(ip) ? ip : null;
-  } catch {
-    cachedWslIp = null;
-  }
-  cachedWslIpAt = Date.now();
-  return cachedWslIp;
 }
 
 function formatRouterErrorDetail(
@@ -266,8 +239,7 @@ export async function routerFetch(
         "isNetworkError" in fallbackErr &&
         fallbackErr.isNetworkError === true
       ) {
-        cachedWslIp = undefined;
-        cachedWslIpAt = 0;
+        invalidateWslHostIpCache();
       }
       throw fallbackErr;
     }

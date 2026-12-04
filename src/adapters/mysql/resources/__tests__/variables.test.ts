@@ -24,7 +24,7 @@ describe("Variables Resource", () => {
   });
 
   it("should return all global variables", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "max_connections", Value: "151" },
         { Variable_name: "innodb_buffer_pool_size", Value: "134217728" },
@@ -43,13 +43,13 @@ describe("Variables Resource", () => {
       max_connections: "151",
       innodb_buffer_pool_size: "134217728",
     });
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+    expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
       "SHOW GLOBAL VARIABLES",
     );
   });
 
   it("should handle empty result set", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const resource = createVariablesResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -63,7 +63,7 @@ describe("Variables Resource", () => {
   });
 
   it("should handle missing rows property in result", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({
+    mockAdapter.executeReadQuery.mockResolvedValueOnce({
       columns: [],
       rowsAffected: 0,
       insertId: undefined,
@@ -83,7 +83,7 @@ describe("Variables Resource", () => {
   });
 
   it("should handle database errors", async () => {
-    mockAdapter.executeQuery.mockRejectedValueOnce(
+    mockAdapter.executeReadQuery.mockRejectedValueOnce(
       new Error("Connection failed"),
     );
 

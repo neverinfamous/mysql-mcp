@@ -13,6 +13,7 @@ import {
   hasTableScope,
 } from "./scopes.js";
 import { getRequiredScope } from "./scope-map.js";
+import { isRecord } from "../utils/type-guards.js";
 import {
   type ResourceTarget,
   unquoteIdent,
@@ -28,10 +29,6 @@ export interface ScopeAuthorizationResult {
 }
 
 const RESTRICTED_WITHOUT_SQL_PARSER = new Set<string>(["mysql_execute_code"]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 const DB_ARG_KEYS = [
   "database",

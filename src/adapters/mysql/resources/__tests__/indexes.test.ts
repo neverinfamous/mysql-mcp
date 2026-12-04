@@ -20,7 +20,7 @@ describe("createIndexesResource", () => {
   });
 
   it("should return error if no database selected", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // DB select returns empty/null
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // DB select returns empty/null
 
     const result = await resource.handler(resource.uri, mockContext);
 
@@ -29,26 +29,26 @@ describe("createIndexesResource", () => {
 
   it("should return index stats, unused, and duplicates when all queries succeed", async () => {
     // Mock Database select
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ db: "test_db" }]),
     );
 
     // Mock Index Stats
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { table_name: "users", index_name: "PRIMARY", non_unique: 0 },
       ]),
     );
 
     // Mock Unused Indexes
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { schema_name: "test_db", table_name: "users", index_name: "idx_old" },
       ]),
     );
 
     // Mock Duplicate Indexes
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         {
           table_name: "users",
@@ -74,20 +74,20 @@ describe("createIndexesResource", () => {
 
   it("should handle failures in optional queries (unused/duplicates) gracefully", async () => {
     // Mock Database select
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ db: "test_db" }]),
     );
 
     // Mock Index Stats
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     // Mock Unused Indexes FAILURE
-    mockAdapter.executeQuery.mockRejectedValueOnce(
+    mockAdapter.executeReadQuery.mockRejectedValueOnce(
       new Error("Performance Schema error"),
     );
 
     // Mock Duplicate Indexes FAILURE
-    mockAdapter.executeQuery.mockRejectedValueOnce(
+    mockAdapter.executeReadQuery.mockRejectedValueOnce(
       new Error("Info Schema error"),
     );
 
@@ -103,19 +103,19 @@ describe("createIndexesResource", () => {
   });
   it("should handle undefined rows gracefully", async () => {
     // Mock Database select with undefined rows
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     // First attempt with undefined rows for database selection
     const result1 = await resource.handler(resource.uri, mockContext);
     expect(result1).toEqual({ error: "No database selected" });
 
     // Now test undefined rows for other queries
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ db: "test_db" }]),
     );
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // Indexes
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // Unused
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // Duplicates
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // Indexes
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // Unused
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // Duplicates
 
     const result2 = await resource.handler(resource.uri, mockContext);
     expect(result2).toEqual({

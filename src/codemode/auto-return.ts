@@ -172,7 +172,9 @@ function isNewlineContinuation(
   nlPos: number,
   lastToken: string,
   codePrefix: string,
+  justEndedDoWhile = false,
 ): boolean {
+  if (justEndedDoWhile) return false;
   if (endsWithContinuationToken(lastToken)) return true;
   const nextCode = peekNextCodeStart(code, nlPos + 1);
   if (nextCode === "") return false;
@@ -211,6 +213,7 @@ interface HeaderTrackState {
   pendingDoWhile: boolean;
   awaitingDoWhileParen: boolean;
   inDoWhileParen: boolean;
+  justEndedDoWhile: boolean;
 }
 
 function updateHeaderOnToken(
@@ -219,9 +222,11 @@ function updateHeaderOnToken(
   prevToken: string,
   depthAfter: number,
 ): void {
+  st.justEndedDoWhile = false;
   if (depthAfter === 0) {
     if (st.inDoWhileParen && token === ")") {
       st.inDoWhileParen = false;
+      st.justEndedDoWhile = true;
       return;
     }
     if (st.inHeaderParen && token === ")") {
@@ -280,6 +285,7 @@ function scanBlockComment(
   i: number,
   depth: number,
   waitingBody: boolean,
+  justEndedDoWhile: boolean,
   lastToken: string,
   codePrefix: string,
 ): { commentEnd: number; boundary: number } {
@@ -290,7 +296,7 @@ function scanBlockComment(
     depth === 0 &&
     /[\r\n\u2028\u2029]/.test(commentBody) &&
     !waitingBody &&
-    !isNewlineContinuation(code, commentEnd - 1, lastToken, codePrefix);
+    !isNewlineContinuation(code, commentEnd - 1, lastToken, codePrefix, justEndedDoWhile);
   return { commentEnd, boundary: isNewlineSep ? commentEnd - 1 : -1 };
 }
 
@@ -307,6 +313,7 @@ function findLastStatementStart(code: string): {
     pendingDoWhile: false,
     awaitingDoWhileParen: false,
     inDoWhileParen: false,
+    justEndedDoWhile: false,
   };
   const commitBoundary = (): void => {
     if (pendingBoundary !== -1) { splitIndex = pendingBoundary; pendingBoundary = -1; }
@@ -326,7 +333,7 @@ function findLastStatementStart(code: string): {
       codePrefix += " ";
       i = nl;
     } else if (ch === "/" && next === "*") {
-      const { commentEnd, boundary } = scanBlockComment(code, i, depth, hdr.waitingBody, lastToken, codePrefix);
+      const { commentEnd, boundary } = scanBlockComment(code, i, depth, hdr.waitingBody, hdr.justEndedDoWhile, lastToken, codePrefix);
       if (boundary !== -1) pendingBoundary = boundary;
       codePrefix += " ";
       i = commentEnd;
@@ -337,8 +344,12 @@ function findLastStatementStart(code: string): {
       lastToken = "/";
       codePrefix += " _RE_ ";
     } else if (ch === ";" || ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
-      if (depth === 0 && (ch === ";" || (!hdr.waitingBody && !isNewlineContinuation(code, i, lastToken, codePrefix)))) {
-        if (ch === ";") { hdr.waitingBody = false; hasTrailingSemicolon = true; }
+      if (depth === 0 && (ch === ";" || (!hdr.waitingBody && !isNewlineContinuation(code, i, lastToken, codePrefix, hdr.justEndedDoWhile)))) {
+        if (ch === ";") {
+          hdr.waitingBody = false;
+          hdr.justEndedDoWhile = false;
+          hasTrailingSemicolon = true;
+        }
         pendingBoundary = i;
       }
       if (ch === ";") lastToken = ";";

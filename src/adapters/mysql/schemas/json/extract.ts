@@ -176,6 +176,16 @@ export const JsonKeysSchema = z
     path: ensureJsonPath(data.path ?? data.key ?? data.keys),
     where: (data.where ?? data.filter ?? data.query ?? data.sql)?.trim(),
   }))
+  .refine(
+    (data) =>
+      data.path === undefined ||
+      /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\]))*$/.test(data.path),
+    {
+      message:
+        "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported)",
+      path: ["path"],
+    },
+  )
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",
   })

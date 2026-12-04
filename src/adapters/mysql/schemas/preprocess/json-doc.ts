@@ -59,13 +59,14 @@ function resolveWhereParam(v: Record<string, unknown>): unknown {
   return where;
 }
 
-function coerceString(val: unknown, isWhere = false): unknown {
+function coerceString(val: unknown, isWhere = false, allowObject = false): unknown {
   if (val === undefined || val === null) return undefined;
   if (typeof val === "string") return val;
-  if (typeof val === "object") return JSON.stringify(val);
+  if (allowObject && typeof val === "object") return JSON.stringify(val);
   if (isWhere && (typeof val === "number" || typeof val === "boolean" || typeof val === "bigint")) {
     return val;
   }
+  if (!allowObject) return val;
   if (typeof val === "number" || typeof val === "boolean" || typeof val === "bigint") {
     return val.toString();
   }
@@ -105,8 +106,8 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
     column: coerceString(rawColumn),
     path: ensureJsonPath(toOptionalString(coerceString(rawPath))),
     paths: finalPaths,
-    where: coerceString(where, true),
-    searchValue: coerceString(rawSearchValue),
+    where: coerceString(where, true, true),
+    searchValue: coerceString(rawSearchValue, false, true),
   };
 
   result["filter"] = undefined;
@@ -140,8 +141,6 @@ function normalizeCollectionDocs(docs: unknown): unknown {
 
 function coerceDocStringField(val: unknown): unknown {
   if (val === undefined || typeof val === "string") return val;
-  if (typeof val === "number" || typeof val === "boolean") return String(val);
-  if (typeof val === "object") return JSON.stringify(val);
   return val;
 }
 

@@ -58,7 +58,7 @@ const DUPLICATE_INDEXES_SQL = `
 async function handleIndexesResource(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
-  const dbResult = await adapter.executeQuery("SELECT DATABASE() as db");
+  const dbResult = await adapter.executeReadQuery("SELECT DATABASE() as db");
   const dbRow = dbResult.rows?.[0];
   const database = dbRow ? getString(dbRow, "db") : "";
 
@@ -66,11 +66,11 @@ async function handleIndexesResource(
     return { error: "No database selected" };
   }
 
-  const indexResult = await adapter.executeQuery(INDEX_STATS_SQL, [database]);
+  const indexResult = await adapter.executeReadQuery(INDEX_STATS_SQL, [database]);
 
   let unusedIndexes: unknown[];
   try {
-    const unusedResult = await adapter.executeQuery(UNUSED_INDEXES_SQL, [database]);
+    const unusedResult = await adapter.executeReadQuery(UNUSED_INDEXES_SQL, [database]);
     unusedIndexes = unusedResult.rows ?? [];
   } catch {
     // Performance schema may not be available on older MySQL versions
@@ -79,7 +79,7 @@ async function handleIndexesResource(
 
   let duplicateIndexes: unknown[];
   try {
-    const dupResult = await adapter.executeQuery(DUPLICATE_INDEXES_SQL, [database]);
+    const dupResult = await adapter.executeReadQuery(DUPLICATE_INDEXES_SQL, [database]);
     duplicateIndexes = dupResult.rows ?? [];
   } catch {
     // Best-effort duplicate index check

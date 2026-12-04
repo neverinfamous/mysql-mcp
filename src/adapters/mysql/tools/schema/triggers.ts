@@ -119,7 +119,7 @@ export function createListTriggersTool(adapter: MySQLAdapter): ToolDefinition {
         const result = await adapter.executeReadQuery(query, queryParams);
         return withTokenEstimate({
           success: true,
-          data: { triggers: result.rows, count: result.rows?.length ?? 0 },
+          data: { triggers: result.rows ?? [], count: result.rows?.length ?? 0 },
         });
       } catch (err) {
         return formatHandlerErrorResponse(err);

@@ -16,6 +16,7 @@ import {
 } from "../../../../types/index.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { escapeIdentifier, parseQualifiedTable } from "../../../../utils/validators.js";
 import { progressFactory } from "../../../../progress/index.js";
 import {
   AuditListBackupsOutputSchema,
@@ -144,9 +145,7 @@ export function createAuditListBackupsTool(
           }
         });
       } catch (err) {
-        return withTokenEstimate(
-          { ...formatHandlerErrorResponse(err) }
-        );
+        return formatHandlerErrorResponse(err);
       }
     },
   };
@@ -259,9 +258,7 @@ export function createAuditRestoreBackupTool(
           }
         });
       } catch (err) {
-        return withTokenEstimate(
-          { ...formatHandlerErrorResponse(err) }
-        );
+        return formatHandlerErrorResponse(err);
       }
     },
   };
@@ -273,22 +270,16 @@ async function fetchLiveObjectDdl(
   schemaName: string | undefined,
 ): Promise<string> {
   try {
-    let tableName = target;
-    let currentSchema = schemaName;
-    if (target.includes(".")) {
-      const parts = target.split(".");
-      if (parts[0] && parts[1]) {
-        currentSchema = parts[0];
-        tableName = parts[1];
-      }
-    }
+    const parsed = parseQualifiedTable(target);
+    const currentSchema = parsed.schema ?? schemaName;
+    const tableName = parsed.table;
 
     const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db")).rows?.[0];
     const dbName = dbRow?.["db"];
     const dbRes = currentSchema ?? (typeof dbName === "string" ? dbName : "mysql");
 
-    const escapedDb = dbRes.replace(/`/g, "``");
-    const escapedTable = tableName.replace(/`/g, "``");
+    const escapedDb = escapeIdentifier(dbRes);
+    const escapedTable = escapeIdentifier(tableName);
     const result = await adapter.executeReadQuery(
       `SHOW CREATE TABLE \`${escapedDb}\`.\`${escapedTable}\``,
     );
@@ -369,9 +360,7 @@ export function createAuditDiffBackupTool(
           }
         });
       } catch (err) {
-        return withTokenEstimate(
-          { ...formatHandlerErrorResponse(err) }
-        );
+        return formatHandlerErrorResponse(err);
       }
     },
   };

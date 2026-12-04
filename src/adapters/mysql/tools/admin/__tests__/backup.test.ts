@@ -82,7 +82,7 @@ describe("Admin Backup Tools", () => {
         mockContext,
       )) as { data: { csv: string; rowCount: number } };
 
-      expect(result.data.csv).toContain("id,name,active");
+      expect(result.data.csv).toContain('"id","name","active"');
       expect(result.data.csv).toContain("Alice");
       expect(result.data.csv).toContain("Bob");
       expect(result.data.rowCount).toBe(2);

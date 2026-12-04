@@ -47,6 +47,42 @@ export interface TableNode {
 // Shared queries
 // =============================================================================
 
+function appendFkEdgeRow(
+  edgeMap: Map<string, FkEdge>,
+  row: Record<string, unknown>,
+): void {
+  const constraintName = typeof row["constraint_name"] === "string" ? row["constraint_name"] : "";
+  const fromSchema = typeof row["from_schema"] === "string" ? row["from_schema"] : "";
+  const fromTable = typeof row["from_table"] === "string" ? row["from_table"] : "";
+  const toSchema = typeof row["to_schema"] === "string" ? row["to_schema"] : "";
+  const toTable = typeof row["to_table"] === "string" ? row["to_table"] : "";
+  const finalToSchema = toSchema || fromSchema;
+  const key = `${fromSchema}.${fromTable}.${constraintName}`;
+
+  if (!edgeMap.has(key)) {
+    edgeMap.set(key, {
+      constraintName,
+      fromSchema,
+      fromTable,
+      fromColumns: [],
+      toSchema: finalToSchema,
+      toTable,
+      toColumns: [],
+      onDelete: (typeof row["on_delete"] === "string" ? row["on_delete"] : "") || "NO ACTION",
+      onUpdate: (typeof row["on_update"] === "string" ? row["on_update"] : "") || "NO ACTION",
+    });
+  }
+
+  const edge = edgeMap.get(key);
+  if (!edge) return;
+  if (row["from_column"] != null && typeof row["from_column"] === "string") {
+    edge.fromColumns.push(row["from_column"]);
+  }
+  if (row["to_column"] != null && typeof row["to_column"] === "string") {
+    edge.toColumns.push(row["to_column"]);
+  }
+}
+
 /**
  * Fetch all foreign key relationships across user schemas
  */
@@ -89,41 +125,8 @@ export async function fetchForeignKeys(
   );
 
   const edgeMap = new Map<string, FkEdge>();
-
   for (const row of result.rows ?? []) {
-    const constraintName = typeof row["constraint_name"] === "string" ? row["constraint_name"] : "";
-    const fromSchema = typeof row["from_schema"] === "string" ? row["from_schema"] : "";
-    const fromTable = typeof row["from_table"] === "string" ? row["from_table"] : "";
-    const toSchema = typeof row["to_schema"] === "string" ? row["to_schema"] : "";
-    const toTable = typeof row["to_table"] === "string" ? row["to_table"] : "";
-
-    // Fallback schema if UNIQUE_CONSTRAINT_SCHEMA is null (sometimes happens in older MySQL versions)
-    const finalToSchema = toSchema || fromSchema;
-
-    const key = `${fromSchema}.${fromTable}.${constraintName}`;
-
-    if (!edgeMap.has(key)) {
-      edgeMap.set(key, {
-        constraintName,
-        fromSchema,
-        fromTable,
-        fromColumns: [],
-        toSchema: finalToSchema,
-        toTable,
-        toColumns: [],
-        onDelete: (typeof row["on_delete"] === "string" ? row["on_delete"] : "") || "NO ACTION",
-        onUpdate: (typeof row["on_update"] === "string" ? row["on_update"] : "") || "NO ACTION",
-      });
-    }
-
-    const edge = edgeMap.get(key);
-    if (!edge) continue;
-    if (row["from_column"] != null && typeof row["from_column"] === "string") {
-      edge.fromColumns.push(row["from_column"]);
-    }
-    if (row["to_column"] != null && typeof row["to_column"] === "string") {
-      edge.toColumns.push(row["to_column"]);
-    }
+    appendFkEdgeRow(edgeMap, row);
   }
 
   return Array.from(edgeMap.values()).filter(

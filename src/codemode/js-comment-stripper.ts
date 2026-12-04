@@ -81,7 +81,7 @@ function isStatementParenEnd(trimmed: string): boolean {
 }
 
 const STATEMENT_BLOCK_PREFIX_RE =
-  /(?:^|[;{]|[^a-zA-Z0-9_$](?:else|do|try|finally))$/;
+  /(?:^|[;{]|[^a-zA-Z0-9_$](?:else|do|try|catch|finally))$/;
 
 export function isStatementBlockEnd(trimmed: string): boolean {
   let depth = 0;
@@ -170,6 +170,7 @@ function advanceTemplateBrace(
   pos: number,
   ch: string,
   braceDepthStack: number[],
+  preserveLiterals: boolean,
 ): { text: string; nextPos: number; structuralToken: string } | null {
   if (braceDepthStack.length === 0) return null;
   const topIdx = braceDepthStack.length - 1;
@@ -186,7 +187,7 @@ function advanceTemplateBrace(
   braceDepthStack.pop();
   const res = copyTemplateBody(source, pos + 1, braceDepthStack);
   return {
-    text: ch + res.text,
+    text: preserveLiterals ? ch + res.text : "} ",
     nextPos: res.nextPos,
     structuralToken: res.openedExpr ? " ` (" : " ` ",
   };
@@ -202,11 +203,7 @@ function skipJsBlockComment(source: string, start: number): { text: string; next
   return { text: out + " ", nextPos: i + 2 };
 }
 
-/**
- * Strip JavaScript block and line comments via a single-pass lexical scanner
- * preserving string literals, regex literals, and `${...}` template expressions.
- */
-export function stripJsCommentsPreserveStrings(source: string): string {
+function scanJsSource(source: string, preserveLiterals: boolean): string {
   let out = "";
   let structural = "";
   const len = source.length;
@@ -216,7 +213,13 @@ export function stripJsCommentsPreserveStrings(source: string): string {
   while (i < len) {
     const ch = source[i] ?? "";
     const next = source[i + 1] ?? "";
-    const templateStep = advanceTemplateBrace(source, i, ch, braceDepthStack);
+    const templateStep = advanceTemplateBrace(
+      source,
+      i,
+      ch,
+      braceDepthStack,
+      preserveLiterals,
+    );
     if (templateStep !== null) {
       out += templateStep.text;
       structural += templateStep.structuralToken;
@@ -225,14 +228,14 @@ export function stripJsCommentsPreserveStrings(source: string): string {
     }
     if (ch === "'" || ch === '"') {
       const res = copyQuotedLiteral(source, i, ch);
-      out += res.text;
+      out += preserveLiterals ? res.text : " ";
       structural += " _LIT_ ";
       i = res.nextPos;
       continue;
     }
     if (ch === "`") {
       const res = copyTemplateBody(source, i + 1, braceDepthStack);
-      out += "`" + res.text;
+      out += preserveLiterals ? "`" + res.text : " ";
       structural += res.openedExpr ? "(" : " ` ";
       i = res.nextPos;
       continue;
@@ -259,7 +262,7 @@ export function stripJsCommentsPreserveStrings(source: string): string {
     }
     if (ch === "/" && isRegexStart(structural)) {
       const res = copyRegexLiteral(source, i);
-      out += res.text;
+      out += preserveLiterals ? res.text : " ";
       structural += " _REGEX_ ";
       i = res.nextPos;
       continue;
@@ -270,4 +273,20 @@ export function stripJsCommentsPreserveStrings(source: string): string {
   }
 
   return out;
+}
+
+/**
+ * Strip JavaScript block and line comments via a single-pass lexical scanner
+ * preserving string literals, regex literals, and `${...}` template expressions.
+ */
+export function stripJsCommentsPreserveStrings(source: string): string {
+  return scanJsSource(source, true);
+}
+
+/**
+ * Strip JavaScript comments as well as string, template quasi, and regex literal
+ * bodies (while keeping `${...}` expressions intact) for identifier-level scanning.
+ */
+export function stripJsCommentsAndLiterals(source: string): string {
+  return scanJsSource(source, false);
 }

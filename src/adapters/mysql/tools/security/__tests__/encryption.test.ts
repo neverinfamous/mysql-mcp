@@ -13,6 +13,7 @@ describe("Security Encryption Tools", () => {
     mockExecuteQuery = vi.fn();
     mockAdapter = {
       executeQuery: mockExecuteQuery,
+      executeReadQuery: mockExecuteQuery,
     };
   });
 

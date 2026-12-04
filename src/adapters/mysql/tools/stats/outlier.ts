@@ -17,6 +17,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { verifyNumericColumnOrResponse } from "./numeric-column.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import {
   validateIdentifier,
@@ -101,54 +102,6 @@ export const StatsOutliersSchema = z.preprocess(
 // Tool Definition
 // =============================================================================
 
-const NUMERIC_TYPES = [
-  "tinyint", "smallint", "mediumint", "int", "integer", "bigint",
-  "decimal", "numeric", "float", "double", "real", "bit", "year",
-];
-
-async function verifyOutlierColumn(
-  adapter: MySQLAdapter,
-  tblPart: string,
-  dbPart: string | null,
-  column: string,
-): Promise<ReturnType<typeof withTokenEstimate> | null> {
-  const tableCheckSql = `
-    SELECT 1 
-    FROM information_schema.TABLES 
-    WHERE TABLE_NAME = ? 
-    ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
-  `;
-  const tableRes = await adapter.executeReadQuery(tableCheckSql, dbPart ? [tblPart, dbPart] : [tblPart]);
-  if (!tableRes.rows || tableRes.rows.length === 0) {
-    return withTokenEstimate({ success: false, code: "TABLE_NOT_FOUND", category: "resource", recoverable: false, error: `Table '${tblPart}' not found` });
-  }
-
-  const typeCheckSql = `
-    SELECT DATA_TYPE 
-    FROM information_schema.COLUMNS 
-    WHERE TABLE_NAME = ? 
-    AND COLUMN_NAME = ?
-    ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
-  `;
-  const typeRes = await adapter.executeReadQuery(typeCheckSql, dbPart ? [tblPart, column, dbPart] : [tblPart, column]);
-  const firstRow = typeRes.rows && typeRes.rows.length > 0 ? typeRes.rows[0] : undefined;
-  if (!firstRow) {
-    return withTokenEstimate({ success: false, code: "COLUMN_NOT_FOUND", category: "resource", recoverable: false, error: `Column '${column}' not found in table '${tblPart}'` });
-  }
-
-  const dataType = String(firstRow["DATA_TYPE"]).toLowerCase();
-  if (!NUMERIC_TYPES.includes(dataType)) {
-    return withTokenEstimate({
-      success: false,
-      code: "VALIDATION_ERROR",
-      category: "validation",
-      recoverable: false,
-      error: `Column '${column}' is not numeric (type: ${dataType}). Statistical functions require numeric columns.`,
-    });
-  }
-  return null;
-}
-
 async function handleStatsOutliers(
   adapter: MySQLAdapter,
   params: unknown,
@@ -161,13 +114,13 @@ async function handleStatsOutliers(
     }
     validateWhereClause(where);
 
-    if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
+    if (!/^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/.test(table)) {
       return withTokenEstimate({
         success: false,
         code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
       });
     }
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
       return withTokenEstimate({
         success: false,
         code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name",
@@ -186,7 +139,7 @@ async function handleStatsOutliers(
     const tblPart = parsedTable.table;
     const fullTableName = dbPart !== null ? `\`${dbPart}\`.\`${tblPart}\`` : `\`${tblPart}\``;
 
-    const colErr = await verifyOutlierColumn(adapter, tblPart, dbPart, column);
+    const colErr = await verifyNumericColumnOrResponse(adapter, tblPart, dbPart, column);
     if (colErr) return colErr;
 
     const whereClause = where ? `WHERE (${where})` : "";

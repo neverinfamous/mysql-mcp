@@ -294,89 +294,71 @@ export function formatPrometheus(
   return lines.join("\n") + "\n";
 }
 
+function collectAggregatedPoolStats(
+  poolStatsProvider: (() => PoolStats) | null,
+  jsonlPoolStats: Map<number, PoolStats>,
+): {
+  totalSlots: number;
+  active: number;
+  idle: number;
+  waiting: number;
+  totalQueries: number;
+  connectionErrors: number;
+} {
+  const agg = {
+    totalSlots: 0,
+    active: 0,
+    idle: 0,
+    waiting: 0,
+    totalQueries: 0,
+    connectionErrors: 0,
+  };
+  const accumulate = (stats: PoolStats): void => {
+    agg.totalSlots += stats.total;
+    agg.active += stats.active;
+    agg.idle += stats.idle;
+    agg.waiting += stats.waiting;
+    agg.totalQueries += stats.totalQueries;
+    if ("connectionErrors" in stats && typeof stats.connectionErrors === "number") {
+      agg.connectionErrors += stats.connectionErrors;
+    }
+  };
+  if (poolStatsProvider) accumulate(poolStatsProvider());
+  for (const stats of jsonlPoolStats.values()) accumulate(stats);
+  return agg;
+}
+
 function appendPoolMetrics(
   lines: string[],
   poolStatsProvider: (() => PoolStats) | null,
   jsonlPoolStats: Map<number, PoolStats>,
 ): void {
-  let totalSlots = 0;
-  let active = 0;
-  let idle = 0;
-  let waiting = 0;
-  let totalQueries = 0;
-  let connectionErrors = 0;
+  const { totalSlots, active, idle, waiting, totalQueries, connectionErrors } =
+    collectAggregatedPoolStats(poolStatsProvider, jsonlPoolStats);
+  if (totalSlots <= 0 && totalQueries <= 0) return;
 
-  if (poolStatsProvider) {
-    const poolStats = poolStatsProvider();
-    totalSlots += poolStats.total;
-    active += poolStats.active;
-    idle += poolStats.idle;
-    waiting += poolStats.waiting;
-    totalQueries += poolStats.totalQueries;
-    if (
-      "connectionErrors" in poolStats &&
-      typeof poolStats.connectionErrors === "number"
-    ) {
-      connectionErrors += poolStats.connectionErrors;
-    }
-  }
-
-  for (const stats of jsonlPoolStats.values()) {
-    totalSlots += stats.total;
-    active += stats.active;
-    idle += stats.idle;
-    waiting += stats.waiting;
-    totalQueries += stats.totalQueries;
-    if (
-      "connectionErrors" in stats &&
-      typeof stats.connectionErrors === "number"
-    ) {
-      connectionErrors += stats.connectionErrors;
-    }
-  }
-
-  if (totalSlots > 0 || totalQueries > 0) {
-    lines.push(
-      "# HELP mysql_mcp_pool_connections_total Total connection slots in pool",
-    );
-    lines.push("# TYPE mysql_mcp_pool_connections_total gauge");
-    lines.push(`mysql_mcp_pool_connections_total ${totalSlots}`);
-
-    lines.push(
-      "# HELP mysql_mcp_pool_utilization_ratio Connection pool utilization percentage (0.0 to 1.0)",
-    );
-    lines.push("# TYPE mysql_mcp_pool_utilization_ratio gauge");
-    const utilization = totalSlots > 0 ? active / totalSlots : 0;
-    lines.push(`mysql_mcp_pool_utilization_ratio ${utilization}`);
-
-    lines.push(
-      "# HELP mysql_mcp_pool_connections_active Currently in-use connections",
-    );
-    lines.push("# TYPE mysql_mcp_pool_connections_active gauge");
-    lines.push(`mysql_mcp_pool_connections_active ${active}`);
-
-    lines.push(
-      "# HELP mysql_mcp_pool_connections_idle Available idle connections",
-    );
-    lines.push("# TYPE mysql_mcp_pool_connections_idle gauge");
-    lines.push(`mysql_mcp_pool_connections_idle ${idle}`);
-
-    lines.push(
-      "# HELP mysql_mcp_pool_connections_waiting Queries waiting for connection",
-    );
-    lines.push("# TYPE mysql_mcp_pool_connections_waiting gauge");
-    lines.push(`mysql_mcp_pool_connections_waiting ${waiting}`);
-
-    lines.push(
-      "# HELP mysql_mcp_pool_queries_total Cumulative queries through pool",
-    );
-    lines.push("# TYPE mysql_mcp_pool_queries_total counter");
-    lines.push(`mysql_mcp_pool_queries_total ${totalQueries}`);
-
-    lines.push(
-      "# HELP mysql_mcp_pool_connection_errors_total Cumulative connection errors",
-    );
-    lines.push("# TYPE mysql_mcp_pool_connection_errors_total counter");
-    lines.push(`mysql_mcp_pool_connection_errors_total ${connectionErrors}`);
-  }
+  const utilization = totalSlots > 0 ? active / totalSlots : 0;
+  lines.push(
+    "# HELP mysql_mcp_pool_connections_total Total connection slots in pool",
+    "# TYPE mysql_mcp_pool_connections_total gauge",
+    `mysql_mcp_pool_connections_total ${totalSlots}`,
+    "# HELP mysql_mcp_pool_utilization_ratio Connection pool utilization percentage (0.0 to 1.0)",
+    "# TYPE mysql_mcp_pool_utilization_ratio gauge",
+    `mysql_mcp_pool_utilization_ratio ${utilization}`,
+    "# HELP mysql_mcp_pool_connections_active Currently in-use connections",
+    "# TYPE mysql_mcp_pool_connections_active gauge",
+    `mysql_mcp_pool_connections_active ${active}`,
+    "# HELP mysql_mcp_pool_connections_idle Available idle connections",
+    "# TYPE mysql_mcp_pool_connections_idle gauge",
+    `mysql_mcp_pool_connections_idle ${idle}`,
+    "# HELP mysql_mcp_pool_connections_waiting Queries waiting for connection",
+    "# TYPE mysql_mcp_pool_connections_waiting gauge",
+    `mysql_mcp_pool_connections_waiting ${waiting}`,
+    "# HELP mysql_mcp_pool_queries_total Cumulative queries through pool",
+    "# TYPE mysql_mcp_pool_queries_total counter",
+    `mysql_mcp_pool_queries_total ${totalQueries}`,
+    "# HELP mysql_mcp_pool_connection_errors_total Cumulative connection errors",
+    "# TYPE mysql_mcp_pool_connection_errors_total counter",
+    `mysql_mcp_pool_connection_errors_total ${connectionErrors}`,
+  );
 }

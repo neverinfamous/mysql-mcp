@@ -342,6 +342,19 @@ export function escapeLikeLiteral(value: string): string {
 }
 
 /**
+ * Escape a plain string value for single-quoted MySQL SQL string literals.
+ */
+export function escapeSqlStringLiteral(val: string): string {
+  return val
+    .replace(/\\/g, "\\\\")
+    .replace(/'/g, "''")
+    .replaceAll("\0", "\\0")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replaceAll("\x1a", "\\Z");
+}
+
+/**
  * Escape a potentially qualified table name (`table` -> `` `table` ``, `db.table` -> `` `db`.`table` ``)
  */
 export function escapeQualifiedTable(table: string): string {

@@ -7,48 +7,11 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../../types/index.js";
-import { ValidationError } from "../../../../../types/index.js";
-import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, parseQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
+import { assertNumericColumn } from "../numeric-column.js";
+import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
 import { PercentilesOutputSchema } from "../../../schemas/stats.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { PercentilesSchemaBase, PercentilesSchema } from "./schemas.js";
-
-const NUMERIC_TYPES = new Set([
-  "tinyint",
-  "smallint",
-  "mediumint",
-  "int",
-  "bigint",
-  "decimal",
-  "numeric",
-  "float",
-  "double",
-]);
-
-async function assertNumericColumn(
-  adapter: MySQLAdapter,
-  table: string,
-  column: string,
-): Promise<void> {
-  const { schema, table: parsedTableName } = parseQualifiedTable(table);
-  const colCheck = await adapter.executeReadQuery(
-    `SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
-    schema ? [schema, parsedTableName, column] : [parsedTableName, column],
-  );
-  const dataTypeVal = colCheck.rows?.[0]?.["DATA_TYPE"];
-  const dataType =
-    typeof dataTypeVal === "string" ? dataTypeVal.toLowerCase() : "";
-  if (!colCheck.rows || colCheck.rows.length === 0) {
-    throw new ValidationError(
-      `Column '${column}' not found on table ${escapeQualifiedTable(table)}`,
-    );
-  }
-  if (!NUMERIC_TYPES.has(dataType)) {
-    throw new ValidationError(
-      `Column type mismatch: '${column}' is not a numeric column (type: ${dataType})`,
-    );
-  }
-}
 
 async function handlePercentiles(
   adapter: MySQLAdapter,

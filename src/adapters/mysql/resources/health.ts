@@ -92,8 +92,8 @@ async function handleHealthResource(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
   const [statusResult, maxConnResult] = await Promise.all([
-    adapter.executeQuery(HEALTH_STATUS_SQL),
-    adapter.executeQuery("SHOW GLOBAL VARIABLES LIKE 'max_connections'"),
+    adapter.executeReadQuery(HEALTH_STATUS_SQL),
+    adapter.executeReadQuery("SHOW GLOBAL VARIABLES LIKE 'max_connections'"),
   ]);
 
   const status: Record<string, string> = {};

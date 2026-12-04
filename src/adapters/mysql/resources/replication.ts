@@ -30,7 +30,7 @@ async function queryWithLegacyFallback(
   warnings: string[],
 ): Promise<Record<string, unknown>[]> {
   try {
-    const result = await adapter.executeQuery(primarySql);
+    const result = await adapter.executeReadQuery(primarySql);
     return result.rows ?? [];
   } catch (err: unknown) {
     if (!isMysqlSyntaxError(err)) {
@@ -43,7 +43,7 @@ async function queryWithLegacyFallback(
       return [];
     }
     try {
-      const legacyResult = await adapter.executeQuery(legacySql);
+      const legacyResult = await adapter.executeReadQuery(legacySql);
       return legacyResult.rows ?? [];
     } catch (legacyErr: unknown) {
       const msg = legacyErr instanceof Error ? legacyErr.message : String(legacyErr);
@@ -63,7 +63,7 @@ async function fetchGtidInfo(
 ): Promise<Record<string, string>> {
   const gtidInfo: Record<string, string> = {};
   try {
-    const gtidResult = await adapter.executeQuery(`
+    const gtidResult = await adapter.executeReadQuery(`
       SHOW GLOBAL VARIABLES WHERE Variable_name IN (
         'gtid_mode', 'gtid_executed', 'gtid_purged', 'enforce_gtid_consistency'
       )

@@ -91,9 +91,9 @@ async function handleInnodbResource(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
   const [bufferPoolResult, configResult, opsResult] = await Promise.all([
-    adapter.executeQuery(INNODB_BUFFER_POOL_SQL),
-    adapter.executeQuery(INNODB_CONFIG_SQL),
-    adapter.executeQuery(INNODB_OPS_SQL),
+    adapter.executeReadQuery(INNODB_BUFFER_POOL_SQL),
+    adapter.executeReadQuery(INNODB_CONFIG_SQL),
+    adapter.executeReadQuery(INNODB_OPS_SQL),
   ]);
 
   const bufferPool: Record<string, number> = {};

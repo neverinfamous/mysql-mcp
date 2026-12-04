@@ -135,8 +135,28 @@ export const GROUP_EXAMPLES: Record<string, string[]> = {
     "mysql.router.routeHealth({ routeName: 'myroute' })",
   ],
   proxysql: [
-    "// ProxySQL requires external ProxySQL admin connection",
-    "// See tool descriptions for connection requirements",
+    "mysql.proxysql.status()",
+    "mysql.proxysql.servers()",
+    "mysql.proxysql.connectionPool()",
+    "mysql.proxysql.queryRules()",
+  ],
+  introspection: [
+    "mysql.introspection.dependencyGraph()",
+    "mysql.introspection.topologicalSort()",
+    "mysql.introspection.cascadeSimulator({ table: 'users' })",
+    "mysql.introspection.migrationRisks({ statements: ['DROP TABLE old_logs'] })",
+  ],
+  migration: [
+    "mysql.migration.init()",
+    "mysql.migration.status()",
+    "mysql.migration.history()",
+    "mysql.migration.apply({ version: '20260101_init', description: 'Initial', migrationSql: 'CREATE TABLE t (id INT)' })",
+  ],
+  vector: [
+    "mysql.vector.vectorStore({ table: 'docs', id: 1, vector: [0.1, 0.2, 0.3] })",
+    "mysql.vector.vectorSearch({ table: 'docs', queryVector: [0.1, 0.2, 0.3], limit: 5 })",
+    "mysql.vector.vectorCreateIndex({ table: 'docs', column: 'embedding' })",
+    "mysql.vector.vectorStats({ table: 'docs' })",
   ],
   shell: [
     "mysql.shell.version()",

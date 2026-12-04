@@ -21,6 +21,7 @@ import type { ToolDefinition, RequestContext } from "../../../../types/index.js"
 import { MySQLMcpError } from "../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { READ_ONLY, WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
+import { escapeSqlStringLiteral } from "../../../../utils/validators.js";
 
 const VALID_ID_PATTERN = /^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/;
 
@@ -172,7 +173,7 @@ const SQL_DEFAULT_FUNCTIONS = [
 ];
 
 function escapeSqlStr(s: string): string {
-  return s.replace(/\\/g, "\\\\").replace(/'/g, "''");
+  return escapeSqlStringLiteral(s);
 }
 
 function buildColumnDefinition(col: {

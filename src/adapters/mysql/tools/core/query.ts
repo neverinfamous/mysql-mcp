@@ -355,16 +355,7 @@ export function createWriteQueryTool(adapter: MySQLAdapter): ToolDefinition {
 
         const cleanQueryValidation = stripLeadingSqlComments(query).toUpperCase();
         if (
-          cleanQueryValidation.startsWith("SELECT") ||
-          cleanQueryValidation.startsWith("WITH") ||
-          cleanQueryValidation.startsWith("SHOW") ||
-          cleanQueryValidation.startsWith("DESCRIBE") ||
-          cleanQueryValidation.startsWith("DESC ") ||
-          cleanQueryValidation.startsWith("EXPLAIN") ||
-          cleanQueryValidation.startsWith("TABLE ") ||
-          cleanQueryValidation === "TABLE" ||
-          cleanQueryValidation.startsWith("VALUES ") ||
-          cleanQueryValidation.startsWith("VALUES(") ||
+          /^(?:SELECT|WITH|SHOW|DESCRIBE|DESC|EXPLAIN|TABLE|VALUES)\b/.test(cleanQueryValidation) ||
           cleanQueryValidation.startsWith("(")
         ) {
           throw new ValidationError(

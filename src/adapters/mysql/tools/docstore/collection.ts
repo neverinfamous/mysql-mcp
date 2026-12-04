@@ -135,7 +135,7 @@ async function buildCreateCollectionSql(
   const escapedSchemaJson = schemaJson.replace(/\\/g, "\\\\").replace(/'/g, "''");
 
   try {
-    await adapter.executeQuery(`SELECT JSON_SCHEMA_VALID('${escapedSchemaJson}', '{}')`);
+    await adapter.executeReadQuery(`SELECT JSON_SCHEMA_VALID('${escapedSchemaJson}', '{}')`);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     return {

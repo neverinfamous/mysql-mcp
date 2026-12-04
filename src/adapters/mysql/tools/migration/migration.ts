@@ -143,6 +143,73 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
 // mysql_migration_record
 // =============================================================================
 
+async function executeMigrationRecord(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = MigrationRecordSchema.parse(params);
+    await ensureTrackingTable(adapter, parsed.database);
+
+    const { migrationHash, duplicateError } = await checkDuplicateHash(
+      adapter,
+      parsed.version,
+      parsed.migrationSql,
+      parsed.database,
+    );
+    if (duplicateError) return withTokenEstimate({ ...duplicateError });
+
+    const resolved = await resolveMigrationTarget(adapter, parsed.database);
+    if ("errorResponse" in resolved) {
+      return withTokenEstimate(resolved.errorResponse);
+    }
+    const { qualifiedTable } = resolved;
+
+    await adapter.executeWriteQuery(
+      `INSERT INTO ${qualifiedTable}
+     (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'recorded')`,
+      [
+        parsed.version,
+        parsed.description ?? null,
+        parsed.appliedBy ?? null,
+        migrationHash,
+        parsed.migrationSql,
+        parsed.sourceSystem ?? null,
+        parsed.rollbackSql ?? null,
+      ],
+    );
+
+    // Fetch the newly inserted record since MySQL doesn't support RETURNING
+    const result = await adapter.executeReadQuery(
+      `SELECT * FROM ${qualifiedTable} WHERE version = ? AND migration_hash = ? ORDER BY id DESC LIMIT 1`,
+      [parsed.version, migrationHash],
+    );
+
+    const resultRows = result.rows ?? [];
+    if (resultRows.length === 0) {
+      return withTokenEstimate(
+        makeMigrationResponse({
+          success: false as const,
+          error: "Failed to insert migration record.",
+          code: "INTERNAL_ERROR",
+          category: "system",
+          recoverable: false,
+        }),
+      );
+    }
+    const row = resultRows[0] ?? {};
+    return withTokenEstimate(
+      makeMigrationResponse({
+        success: true as const,
+        data: { record: formatRecord(row) },
+      }),
+    );
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 export function createMigrationRecordTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -159,69 +226,8 @@ export function createMigrationRecordTool(
     inputSchema: MigrationRecordSchemaBase,
     outputSchema: MigrationRecordOutputSchema,
     annotations: WRITE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = MigrationRecordSchema.parse(params);
-        await ensureTrackingTable(adapter, parsed.database);
-
-        const { migrationHash, duplicateError } = await checkDuplicateHash(
-          adapter,
-          parsed.version,
-          parsed.migrationSql,
-          parsed.database,
-        );
-        if (duplicateError) return withTokenEstimate({ ...duplicateError });
-
-        const resolved = await resolveMigrationTarget(adapter, parsed.database);
-        if ("errorResponse" in resolved) {
-          return withTokenEstimate(resolved.errorResponse);
-        }
-        const { qualifiedTable } = resolved;
-
-        await adapter.executeWriteQuery(
-          `INSERT INTO ${qualifiedTable}
-         (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'recorded')`,
-          [
-            parsed.version,
-            parsed.description ?? null,
-            parsed.appliedBy ?? null,
-            migrationHash,
-            parsed.migrationSql,
-            parsed.sourceSystem ?? null,
-            parsed.rollbackSql ?? null,
-          ],
-        );
-
-        // Fetch the newly inserted record since MySQL doesn't support RETURNING
-        const result = await adapter.executeReadQuery(
-          `SELECT * FROM ${qualifiedTable} WHERE version = ? AND migration_hash = ? ORDER BY id DESC LIMIT 1`,
-          [parsed.version, migrationHash],
-        );
-
-        const resultRows = result.rows ?? [];
-        if (resultRows.length === 0) {
-          return withTokenEstimate(
-            makeMigrationResponse({
-              success: false as const,
-              error: "Failed to insert migration record.",
-              code: "INTERNAL_ERROR",
-              category: "system",
-              recoverable: false,
-            }),
-          );
-        }
-        const row = resultRows[0] ?? {};
-        return withTokenEstimate(
-          makeMigrationResponse({
-            success: true as const,
-            data: { record: formatRecord(row) },
-          }),
-        );
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeMigrationRecord(adapter, params),
   };
 }
 

@@ -35,6 +35,7 @@ export function createAppendInsightTool(): ToolDefinition {
     group: "admin",
     inputSchema: AppendInsightSchemaBase,
     outputSchema: AppendInsightOutputSchema,
+    requiredScopes: ["write"],
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,

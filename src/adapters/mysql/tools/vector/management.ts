@@ -25,6 +25,7 @@ import {
   escapeQualifiedTable,
   parseQualifiedTable,
   validateIdentifier,
+  validateQualifiedIdentifier,
 } from "../../../../utils/validators.js";
 
 export function createVectorInfoTool(adapter: MySQLAdapter): ToolDefinition {
@@ -40,8 +41,10 @@ export function createVectorInfoTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const validated = VectorInfoSchema.parse(params);
+        const table = sanitizeIdentifier(validated.table);
+        validateQualifiedIdentifier(table, "table");
 
-        const tableInfo = await adapter.describeTable(sanitizeIdentifier(validated.table));
+        const tableInfo = await adapter.describeTable(table);
 
         await ensureVectorSupport(adapter);
 
@@ -179,6 +182,7 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
         const validated = VectorOptimizeSchema.parse(params);
 
         const table = sanitizeIdentifier(validated.table);
+        validateQualifiedIdentifier(table, "table");
         
         // Pre-check table existence and ensure it has a vector column to satisfy P154
         const tableInfo = await adapter.describeTable(table);
@@ -210,7 +214,6 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
             error: String(errorRow["Msg_text"]),
             code: "MAINTENANCE_ERROR",
             category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
             recoverable: false,
             details: { results: rows },
           });
@@ -242,18 +245,21 @@ async function handleVectorStats(
   try {
     const validated = VectorStatsSchema.parse(params);
     const table = sanitizeIdentifier(validated.table);
+    validateQualifiedIdentifier(table, "table");
     const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
     const column = sanitizeIdentifier(targetColumn);
+    validateIdentifier(column, "column");
 
     await ensureVectorSupport(adapter);
 
+    const safeCol = escapeIdentifier(column);
     const query = `(
       SELECT 
         COUNT(*) as total_rows,
-        COUNT(\`${column}\`) as non_null_count,
-        COUNT(*) - COUNT(\`${column}\`) as null_count,
-        MIN(VECTOR_DIM(\`${column}\`)) as min_dimensions,
-        MAX(VECTOR_DIM(\`${column}\`)) as max_dimensions
+        COUNT(\`${safeCol}\`) as non_null_count,
+        COUNT(*) - COUNT(\`${safeCol}\`) as null_count,
+        MIN(VECTOR_DIM(\`${safeCol}\`)) as min_dimensions,
+        MAX(VECTOR_DIM(\`${safeCol}\`)) as max_dimensions
       FROM ${escapeQualifiedTable(table)}
     )`;
 

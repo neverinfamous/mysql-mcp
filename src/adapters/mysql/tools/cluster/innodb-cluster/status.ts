@@ -59,7 +59,7 @@ async function executeClusterStatus(
   params: unknown,
 ): Promise<unknown> {
   try {
-    const { summary } = SummarySchemaBase.parse(params);
+    const { summary } = SummarySchemaBase.parse(params ?? {});
     const schemaCheck = await adapter.executeQuery(`/* readonly */
                 (SELECT SCHEMA_NAME
                 FROM information_schema.SCHEMATA

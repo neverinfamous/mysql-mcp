@@ -32,7 +32,7 @@ export function createCapabilitiesResource(
     },
     handler: async (_uri: string, _context: RequestContext) => {
       // Get server version
-      const versionResult = await adapter.executeQuery(
+      const versionResult = await adapter.executeReadQuery(
         "SELECT VERSION() as version",
       );
       const versionRow = versionResult.rows?.[0];

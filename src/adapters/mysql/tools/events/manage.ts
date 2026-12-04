@@ -22,7 +22,7 @@ import {
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type { ToolDefinition, RequestContext } from "../../../../types/index.js";
 import { WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
-import { escapeIdentifier, validateIdentifier } from "../../../../utils/validators.js";
+import { escapeIdentifier, escapeSqlStringLiteral, validateIdentifier } from "../../../../utils/validators.js";
 
 const EVERY_SCHEDULE_PATTERN =
   /^EVERY\s+\d+\s+(?:SECOND|MINUTE|HOUR|DAY|WEEK|MONTH|QUARTER|YEAR|YEAR_MONTH|DAY_HOUR|DAY_MINUTE|DAY_SECOND|HOUR_MINUTE|HOUR_SECOND|MINUTE_SECOND)S?(?:\s+STARTS\s+(?:'[^';\\]*(?:\\.[^';\\]*)*'|CURRENT_TIMESTAMP(?:\(\d*\))?(?:\s*\+\s*INTERVAL\s+\d+\s+[A-Z_]+)?))?(?:\s+ENDS\s+(?:'[^';\\]*(?:\\.[^';\\]*)*'|CURRENT_TIMESTAMP(?:\(\d*\))?(?:\s*\+\s*INTERVAL\s+\d+\s+[A-Z_]+)?))?$/i;
@@ -31,10 +31,6 @@ const AT_SCHEDULE_PATTERN =
   /^AT\s+(?:'[^';\\]*(?:\\.[^';\\]*)*'|CURRENT_TIMESTAMP(?:\(\d*\))?)(?:\s*\+\s*INTERVAL\s+\d+\s+[A-Z_]+)*$/i;
 
 const DANGEROUS_SCHEDULE_RE = /(?:;|--|\/\*|\*\/|#|\bDO\b|\bUNION\b|\bSELECT\b)/i;
-
-function escapeSqlLiteral(val: string): string {
-  return val.replace(/\\/g, "\\\\").replace(/'/g, "''");
-}
 
 function validateEventSchedule(schedule: string): void {
   const trimmed = schedule.trim();
@@ -91,7 +87,7 @@ export function createEventCreateTool(adapter: MySQLAdapter): ToolDefinition {
         sql += `\n${status}`;
 
         if (comment) {
-          sql += `\nCOMMENT '${escapeSqlLiteral(comment)}'`;
+          sql += `\nCOMMENT '${escapeSqlStringLiteral(comment)}'`;
         }
 
         sql += `\nDO ${body}`;
@@ -153,7 +149,7 @@ export function createEventAlterTool(adapter: MySQLAdapter): ToolDefinition {
           clauses.push(status);
         }
         if (comment !== undefined) {
-          clauses.push(`COMMENT '${escapeSqlLiteral(comment)}'`);
+          clauses.push(`COMMENT '${escapeSqlStringLiteral(comment)}'`);
         }
         if (body !== undefined && body !== "") {
           clauses.push(`DO ${body}`);

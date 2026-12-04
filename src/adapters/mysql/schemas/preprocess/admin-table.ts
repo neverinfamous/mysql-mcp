@@ -93,7 +93,7 @@ export function preprocessAdminTableParams(val: unknown): unknown {
       let item = t;
       if (typeof item === "object" && item !== null) {
         const obj = toRecord(item);
-        item = obj["name"] ?? obj["tableName"] ?? obj["table"] ?? JSON.stringify(obj);
+        item = obj["name"] ?? obj["tableName"] ?? obj["table"] ?? item;
       }
       if (typeof item === "string" && item.includes(",")) {
         return item.split(",").map((part) => part.trim());

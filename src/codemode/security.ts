@@ -17,7 +17,10 @@ import {
 } from "./types.js";
 import { createClient, type RedisClientType } from "redis";
 
-import { stripJsCommentsPreserveStrings } from "./js-comment-stripper.js";
+import {
+  stripJsCommentsAndLiterals,
+  stripJsCommentsPreserveStrings,
+} from "./js-comment-stripper.js";
 
 const SENSITIVE_KEY_PATTERN = /password|secret|token|key|auth|cred/i;
 const RESULT_SENSITIVE_KEY_PATTERN =
@@ -88,14 +91,18 @@ export class CodeModeSecurityManager {
       return { valid: false, errors };
     }
 
+    const normalizedCode = code.normalize("NFKC");
+    const nonLiteralCode = stripJsCommentsAndLiterals(normalizedCode);
     const hasUnicodeEscapes =
-      /\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}|\\x[0-9a-fA-F]{2}/i.test(code);
+      /\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}|\\x[0-9a-fA-F]{2}/i.test(
+        nonLiteralCode,
+      );
     if (hasUnicodeEscapes) {
       errors.push("Unicode escape sequences in identifiers are not allowed");
       return { valid: false, errors };
     }
 
-    const strippedCode = stripJsCommentsPreserveStrings(code.normalize("NFKC"));
+    const strippedCode = stripJsCommentsPreserveStrings(normalizedCode);
 
     for (const pattern of this.config.blockedPatterns) {
       if (pattern.test(strippedCode)) {

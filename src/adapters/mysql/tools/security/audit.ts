@@ -6,7 +6,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
-import { coerceStrictInt } from "../../../../utils/validators.js";
+import { coerceStrictInt, escapeLikeLiteral } from "../../../../utils/validators.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -207,7 +207,7 @@ export function createSecurityAuditTool(adapter: MySQLAdapter): ToolDefinition {
         const queryParams: unknown[] = [];
         if (user) {
           conditions.push("user LIKE ?");
-          queryParams.push(`%${user}%`);
+          queryParams.push(`%${escapeLikeLiteral(user)}%`);
         }
         if (eventType) {
           conditions.push("event_type = ?");

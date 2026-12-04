@@ -78,25 +78,17 @@ export class McpServer {
   private skillCatalog: SkillCatalog | null = null;
   private skillsAttached = false;
   private stdinCloseHandler: (() => void) | null = null;
+  private stopPromise: Promise<void> | null = null;
 
   constructor(config: Partial<McpServerConfig> = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.toolFilter = parseToolFilter(this.config.toolFilter);
-
     this.instructions = buildServerInstructions(this.toolFilter.enabledTools);
 
     this.server = new SdkMcpServer(
+      { name: this.config.name, version: this.config.version },
       {
-        name: this.config.name,
-        version: this.config.version,
-      },
-      {
-        capabilities: {
-          logging: {},
-          resources: {
-            subscribe: true,
-          },
-        },
+        capabilities: { logging: {}, resources: { subscribe: true } },
         instructions: this.instructions,
       },
     );
@@ -108,7 +100,6 @@ export class McpServer {
       () => this.adapters.values().next().value?.getDefaultDatabase(),
     );
 
-    // Periodically push health updates if there are subscribers
     this.healthInterval = setInterval(() => {
       if (this.subscriptionManager.hasSubscribers("mysql://health")) {
         void this.subscriptionManager.notifyResourceUpdated("mysql://health");
@@ -116,59 +107,55 @@ export class McpServer {
     }, 60_000);
     this.healthInterval.unref();
 
-    // Register resources
     registerHelpResources(this);
     registerObservabilityResource(this.server);
     registerDynamicTableResource(this);
-
-    // Initialize MCP protocol logging
     mcpLogger.setServer(this.server);
 
-    // Initialize Audit Subsystem
     if (this.config.auditConfig?.enabled) {
-      this.auditLogger = new AuditLogger(this.config.auditConfig);
-      metrics.setAuditLogger(this.auditLogger);
-      if (this.config.auditConfig.backup?.enabled) {
-        this.backupManager = new BackupManager(
-          this.config.auditConfig.backup,
-          this.config.auditConfig.logPath,
-        );
-      }
-      registerAuditResource(this.server, this.auditLogger, this.backupManager);
-
-      if (this.config.auditConfig.logPath.trim().toLowerCase() !== "stderr") {
-        const isExporter =
-          this.config.metricsExport === "prometheus" ||
-          this.config.metricsExport === true;
-        const dbPath = isExporter
-          ? ":memory:"
-          : this.config.auditConfig.logPath.replace(/\.jsonl$/, "") + ".sqlite";
-        const db = new SystemDb({ dbPath });
-        this.systemDb = db;
-        metrics.setSystemDb(db);
-        this.systemDbInitPromise = db.init().then(() => {
-          this.auditLogger?.setSystemDb(db);
-        }).catch((err: unknown) => {
-          logger.error("Failed to initialize SystemDb", { error: String(err) });
-        });
-      }
+      this.initAuditSubsystem(this.config.auditConfig);
     }
 
-    // Initialize MCP protocol progress reporting
     progressFactory.setServer(this.server);
-
-    // Log tool filter summary
     if (this.toolFilter.rules.length > 0) {
       logger.info(getFilterSummary(this.toolFilter));
     }
-
-    // Log server initialization
     logger.info("MCP Server initialized", {
       name: this.config.name,
       version: this.config.version,
       toolFilter: this.config.toolFilter ?? "none",
       capabilities: ["logging"],
     });
+  }
+
+  private initAuditSubsystem(
+    auditConfig: NonNullable<McpServerConfig["auditConfig"]>,
+  ): void {
+    this.auditLogger = new AuditLogger(auditConfig);
+    metrics.setAuditLogger(this.auditLogger);
+    if (auditConfig.backup?.enabled) {
+      this.backupManager = new BackupManager(auditConfig.backup, auditConfig.logPath);
+    }
+    registerAuditResource(this.server, this.auditLogger, this.backupManager);
+
+    if (auditConfig.logPath.trim().toLowerCase() !== "stderr") {
+      const isExporter =
+        this.config.metricsExport === "prometheus" || this.config.metricsExport === true;
+      const dbPath = isExporter
+        ? ":memory:"
+        : auditConfig.logPath.replace(/\.jsonl$/, "") + ".sqlite";
+      const db = new SystemDb({ dbPath });
+      this.systemDb = db;
+      metrics.setSystemDb(db);
+      this.systemDbInitPromise = db
+        .init()
+        .then(() => {
+          this.auditLogger?.setSystemDb(db);
+        })
+        .catch((err: unknown) => {
+          logger.error("Failed to initialize SystemDb", { error: String(err) });
+        });
+    }
   }
 
   /**
@@ -356,6 +343,16 @@ export class McpServer {
   }
 
   async stop(): Promise<void> {
+    if (this.stopPromise !== null) {
+      return this.stopPromise;
+    }
+    this.stopPromise = this.performStop().finally(() => {
+      this.stopPromise = null;
+    });
+    return this.stopPromise;
+  }
+
+  private async performStop(): Promise<void> {
     if (this.stdinCloseHandler !== null) {
       process.stdin.off("close", this.stdinCloseHandler);
       this.stdinCloseHandler = null;

@@ -22,7 +22,7 @@ export function createStatusResource(
       priority: 0.7,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      const result = await adapter.executeQuery("SHOW GLOBAL STATUS");
+      const result = await adapter.executeReadQuery("SHOW GLOBAL STATUS");
       const status: Record<string, string> = {};
       for (const row of result.rows ?? []) {
         status[getString(row, "Variable_name")] = getString(row, "Value");

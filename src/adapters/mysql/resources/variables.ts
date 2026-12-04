@@ -22,7 +22,7 @@ export function createVariablesResource(
       priority: 0.6,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      const result = await adapter.executeQuery("SHOW GLOBAL VARIABLES");
+      const result = await adapter.executeReadQuery("SHOW GLOBAL VARIABLES");
       const variables: Record<string, string> = {};
       for (const row of result.rows ?? []) {
         variables[getString(row, "Variable_name")] = getString(row, "Value");

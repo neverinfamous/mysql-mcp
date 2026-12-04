@@ -266,6 +266,7 @@ export const SchemaSnapshotOutputSchema = BaseOutputSchema.extend({
       triggers: z.array(z.record(z.string(), z.unknown())).optional(),
       stats: z.record(z.string(), z.unknown()).optional(),
       hint: z.string().optional(),
+      generatedAt: z.string().optional(),
     })
     .optional(),
 });

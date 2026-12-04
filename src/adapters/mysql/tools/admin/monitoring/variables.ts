@@ -10,6 +10,7 @@ import {
 } from "../../../schemas/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { escapeLikePattern } from "../../../../../utils/validators.js";
 
 export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -30,9 +31,7 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
 
         // SHOW commands don't support parameter binding - build SQL directly
         if (typeof like === "string") {
-          // Escape the like pattern for safety
-          const escapedLike = like.replace(/\\/g, "\\\\").replace(/'/g, "''");
-          sql += ` LIKE '${escapedLike}'`;
+          sql += ` LIKE '${escapeLikePattern(like)}'`;
         }
 
         const result = await adapter.executeReadQuery(sql);
@@ -42,9 +41,9 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
         const variables: Record<string, string> = {};
         for (const row of result.rows ?? []) {
           const rawName = row["Variable_name"] ?? row["VARIABLE_NAME"] ?? row["variable_name"];
-          const name = typeof rawName === "string" ? rawName : "";
+          const name = typeof rawName === "string" || typeof rawName === "number" || typeof rawName === "boolean" ? String(rawName) : "";
           const rawValue = row["Value"] ?? row["VALUE"] ?? row["value"];
-          const value = typeof rawValue === "string" ? rawValue : "";
+          const value = typeof rawValue === "string" || typeof rawValue === "number" || typeof rawValue === "boolean" ? String(rawValue) : "";
           if (name) {
             variables[name] = value;
           }

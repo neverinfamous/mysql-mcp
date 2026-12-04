@@ -7,6 +7,7 @@
 
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import { getErrorCode, getOptionalString, isRecord } from "../../../utils/type-guards.js";
+import { escapeSqlStringLiteral } from "../../../utils/validators.js";
 
 /** [BOUNDARY] Narrow an unknown thrown value to the fields inspected here. */
 function describeDbError(error: unknown): {
@@ -139,7 +140,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
         return formatHandlerErrorResponse(e);
       }
       
-      const channelClause = channel ? ` FOR CHANNEL '${channel.replace(/\\/g, '\\\\').replace(/'/g, "''")}'` : "";
+      const channelClause = channel ? ` FOR CHANNEL '${escapeSqlStringLiteral(channel)}'` : "";
 
       // Try new syntax first
       try {
@@ -234,7 +235,7 @@ async function executeBinlogEvents(
     const parts: string[] = [];
     if (effectiveLogFile) {
       parts.push(
-        `IN '${effectiveLogFile.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`,
+        `IN '${escapeSqlStringLiteral(effectiveLogFile)}'`,
       );
     }
     if (position != null) {
@@ -415,7 +416,7 @@ async function executeReplicationLag(
     return formatHandlerErrorResponse(e);
   }
   const channelClause = channel
-    ? ` FOR CHANNEL '${channel.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`
+    ? ` FOR CHANNEL '${escapeSqlStringLiteral(channel)}'`
     : "";
 
   try {

@@ -239,6 +239,79 @@ export function createConstraintAnalysisTool(
 // mysql_migration_risks
 // =============================================================================
 
+async function executeMigrationRisks(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const rawParsed = MigrationRisksSchema.parse(params);
+    const parsed = {
+      schema: rawParsed.schema,
+      statements: rawParsed.statements ?? [],
+    };
+
+    if (parsed.statements.length === 0) {
+      throw new ValidationError("Validation error: statements parameter is required");
+    }
+
+    if (parsed.schema) {
+      await checkSchemaExists(adapter, parsed.schema);
+    }
+
+    interface Risk {
+      statement: string;
+      statementIndex: number;
+      severity: "low" | "medium" | "high" | "critical";
+      category: string;
+      description: string;
+      mitigation?: string | undefined;
+    }
+
+    const risks: Risk[] = [];
+    let requiresDowntime = false;
+    let highestRiskLevel: "low" | "medium" | "high" | "critical" = "low";
+    const lockImpacts = new Set<string>();
+    const riskOrder = { low: 0, medium: 1, high: 2, critical: 3 };
+
+    for (let i = 0; i < parsed.statements.length; i++) {
+      const stmt = parsed.statements[i] ?? "";
+      for (const pattern of DDL_RISK_PATTERNS) {
+        if (!pattern.pattern.test(stmt)) continue;
+        risks.push({
+          statement: stmt.length > 200 ? stmt.slice(0, 200) + "..." : stmt,
+          statementIndex: i,
+          severity: pattern.riskLevel,
+          category: pattern.category,
+          description: pattern.description,
+          mitigation: pattern.mitigation,
+        });
+        if (pattern.requiresDowntime) requiresDowntime = true;
+        if (riskOrder[pattern.riskLevel] > riskOrder[highestRiskLevel]) {
+          highestRiskLevel = pattern.riskLevel;
+        }
+        lockImpacts.add(pattern.lockImpact);
+      }
+    }
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        ...(risks.length > 0 ? { risks } : {}),
+        summary: {
+          totalStatements: parsed.statements.length,
+          totalRisks: risks.length,
+          highestSeverity: risks.length > 0 ? highestRiskLevel : "none",
+          requiresDowntime,
+          estimatedLockImpact:
+            lockImpacts.size > 0 ? [...lockImpacts].join("; ") : "None",
+        },
+      },
+    });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 export function createMigrationRisksTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -251,74 +324,7 @@ export function createMigrationRisksTool(
     inputSchema: MigrationRisksSchemaBase,
     outputSchema: MigrationRisksOutputSchema,
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const rawParsed = MigrationRisksSchema.parse(params);
-        const parsed = {
-          schema: rawParsed.schema,
-          statements: rawParsed.statements ?? [],
-        };
-
-        if (parsed.statements.length === 0) {
-          throw new ValidationError("Validation error: statements parameter is required");
-        }
-
-        if (parsed.schema) {
-          await checkSchemaExists(adapter, parsed.schema);
-        }
-
-        interface Risk {
-          statement: string;
-          statementIndex: number;
-          severity: "low" | "medium" | "high" | "critical";
-          category: string;
-          description: string;
-          mitigation?: string | undefined;
-        }
-
-        const risks: Risk[] = [];
-        let requiresDowntime = false;
-        let highestRiskLevel: "low" | "medium" | "high" | "critical" = "low";
-        const lockImpacts = new Set<string>();
-        const riskOrder = { low: 0, medium: 1, high: 2, critical: 3 };
-
-        for (let i = 0; i < parsed.statements.length; i++) {
-          const stmt = parsed.statements[i] ?? "";
-          for (const pattern of DDL_RISK_PATTERNS) {
-            if (!pattern.pattern.test(stmt)) continue;
-            risks.push({
-              statement: stmt.length > 200 ? stmt.slice(0, 200) + "..." : stmt,
-              statementIndex: i,
-              severity: pattern.riskLevel,
-              category: pattern.category,
-              description: pattern.description,
-              mitigation: pattern.mitigation,
-            });
-            if (pattern.requiresDowntime) requiresDowntime = true;
-            if (riskOrder[pattern.riskLevel] > riskOrder[highestRiskLevel]) {
-              highestRiskLevel = pattern.riskLevel;
-            }
-            lockImpacts.add(pattern.lockImpact);
-          }
-        }
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            ...(risks.length > 0 ? { risks } : {}),
-            summary: {
-              totalStatements: parsed.statements.length,
-              totalRisks: risks.length,
-              highestSeverity: risks.length > 0 ? highestRiskLevel : "none",
-              requiresDowntime,
-              estimatedLockImpact:
-                lockImpacts.size > 0 ? [...lockImpacts].join("; ") : "None",
-            },
-          },
-        });
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeMigrationRisks(adapter, params),
   };
 }

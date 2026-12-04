@@ -483,6 +483,18 @@ describe("Handler Execution", () => {
       );
       expect(result).toHaveProperty("data.users", mockUsers);
     });
+
+    it("should parameterize username filter in SQL query", async () => {
+      mockQuery.mockResolvedValue([[{ username: "app_user" }]]);
+      const tool = tools.find((t) => t.name === "proxysql_users");
+      if (!tool) throw new Error("Tool not found");
+      await tool.handler({ username: "app' OR '1'='1" }, mockContext);
+
+      expect(mockQuery).toHaveBeenCalledWith(
+        expect.stringContaining("WHERE username = ?"),
+        ["app' OR '1'='1"],
+      );
+    });
   });
 
   describe("proxysql_global_variables", () => {

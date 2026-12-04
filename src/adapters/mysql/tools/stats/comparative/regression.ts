@@ -7,73 +7,12 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../../types/index.js";
+import { assertNumericColumns } from "../numeric-column.js";
 import { ValidationError } from "../../../../../types/index.js";
-import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, parseQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
+import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
 import { RegressionOutputSchema } from "../../../schemas/stats.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { RegressionSchemaBase, RegressionSchema } from "./schemas.js";
-
-const NUMERIC_TYPES = new Set([
-  "tinyint",
-  "smallint",
-  "mediumint",
-  "int",
-  "bigint",
-  "decimal",
-  "numeric",
-  "float",
-  "double",
-]);
-
-async function assertNumericRegressionColumns(
-  adapter: MySQLAdapter,
-  table: string,
-  xColumn: string,
-  yColumn: string,
-): Promise<void> {
-  const { schema, table: parsedTableName } = parseQualifiedTable(table);
-  const colCheck = await adapter.executeReadQuery(
-    `SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS 
-     WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? 
-     AND LOWER(COLUMN_NAME) IN (LOWER(?), LOWER(?))`,
-    schema
-      ? [schema, parsedTableName, xColumn, yColumn]
-      : [parsedTableName, xColumn, yColumn],
-  );
-
-  const validCols = new Set<string>();
-  for (const row of colCheck.rows ?? []) {
-    const type =
-      typeof row["DATA_TYPE"] === "string" ? row["DATA_TYPE"] : undefined;
-    const colName =
-      typeof row["COLUMN_NAME"] === "string"
-        ? row["COLUMN_NAME"].toLowerCase()
-        : undefined;
-    if (type && colName && NUMERIC_TYPES.has(type.toLowerCase())) {
-      validCols.add(colName);
-    }
-  }
-
-  const missingRegCols = [xColumn, yColumn].filter(
-    (c) => !validCols.has(c.toLowerCase()),
-  );
-  if (missingRegCols.length > 0) {
-    const notFoundReg = missingRegCols.filter(
-      (c) =>
-        !(colCheck.rows ?? []).some(
-          (r) =>
-            typeof r["COLUMN_NAME"] === "string" &&
-            r["COLUMN_NAME"].toLowerCase() === c.toLowerCase(),
-        ),
-    );
-    if (notFoundReg.length > 0) {
-      throw new ValidationError(`Column(s) not found: ${notFoundReg.join(", ")}`);
-    }
-    throw new ValidationError(
-      `Both columns must be numeric types. Non-numeric: ${missingRegCols.join(", ")}`,
-    );
-  }
-}
 
 async function handleRegression(
   adapter: MySQLAdapter,
@@ -88,7 +27,7 @@ async function handleRegression(
 
     const whereClause = where ? `WHERE (${where})` : "";
     await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
-    await assertNumericRegressionColumns(adapter, table, xColumn, yColumn);
+    await assertNumericColumns(adapter, table, [xColumn, yColumn], "regression");
 
     const statsQuery = `
       SELECT

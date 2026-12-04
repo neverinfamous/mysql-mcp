@@ -1,6 +1,11 @@
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import { progressFactory, type ProgressToken } from "../../../../../progress/index.js";
 import type { IndexFinding } from "./types.js";
+import {
+  escapeIdentifier,
+  escapeQualifiedTable,
+  parseQualifiedTable,
+} from "../../../../../utils/validators.js";
 
 interface TableAccess {
   table: string;
@@ -117,7 +122,10 @@ function buildExplainFindings(
 
     if (missingFilters.length > 0) {
       if (access.access === "table" || access.access === "ALL") {
-        const idxName = `idx_${access.table}_${missingFilters.join("_")}`;
+        const bareTable = parseQualifiedTable(access.table).table;
+        const idxName = `idx_${bareTable}_${missingFilters.join("_")}`
+          .replace(/[^a-zA-Z0-9_]/g, "_")
+          .slice(0, 64);
         findings.push({
           type: "composite",
           severity: "warning",
@@ -126,11 +134,14 @@ function buildExplainFindings(
           rationale: `Query caused a full table scan on \`${access.table}\`. Filters found on columns: ${missingFilters.join(", ")}.`,
           suggestion:
             "Consider creating a composite index on the filtered columns to avoid full table scans.",
-          createStatement: `CREATE INDEX \`${idxName}\` ON \`${access.table}\`(${missingFilters.map((c) => `\`${c}\``).join(", ")});`,
+          createStatement: `CREATE INDEX \`${escapeIdentifier(idxName)}\` ON ${escapeQualifiedTable(access.table)}(${missingFilters.map((c) => `\`${escapeIdentifier(c)}\``).join(", ")});`,
         });
       } else if (access.keys.length > 0) {
         const compositeCols = [...access.keys, ...missingFilters];
-        const idxName = `idx_${access.table}_${compositeCols.join("_")}`;
+        const bareTable = parseQualifiedTable(access.table).table;
+        const idxName = `idx_${bareTable}_${compositeCols.join("_")}`
+          .replace(/[^a-zA-Z0-9_]/g, "_")
+          .slice(0, 64);
         findings.push({
           type: "composite",
           severity: "info",
@@ -139,7 +150,7 @@ function buildExplainFindings(
           rationale: `Query uses index on \`${access.table}\` (${access.keys.join(", ")}) but applies additional filters on: ${missingFilters.join(", ")}.`,
           suggestion:
             "Consider creating a composite index to cover all filtered columns and improve performance.",
-          createStatement: `CREATE INDEX \`${idxName}\` ON \`${access.table}\`(${compositeCols.map((c) => `\`${c}\``).join(", ")});`,
+          createStatement: `CREATE INDEX \`${escapeIdentifier(idxName)}\` ON ${escapeQualifiedTable(access.table)}(${compositeCols.map((c) => `\`${escapeIdentifier(c)}\``).join(", ")});`,
         });
       }
     } else if (access.access === "table" || access.access === "ALL") {

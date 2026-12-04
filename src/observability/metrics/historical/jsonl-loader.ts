@@ -204,14 +204,15 @@ export function parseJsonlFile(
 
     const length = stat.size - jsonlState.offset;
     const buffer = Buffer.alloc(length);
-    fs.readSync(fd, buffer, 0, length, jsonlState.offset);
+    const bytesRead = fs.readSync(fd, buffer, 0, length, jsonlState.offset);
     fs.closeSync(fd);
     fd = undefined;
 
-    const lastNewline = buffer.lastIndexOf(0x0a);
+    const slice = buffer.subarray(0, bytesRead);
+    const lastNewline = slice.lastIndexOf(0x0a);
     if (lastNewline === -1) return;
     jsonlState.offset += lastNewline + 1;
-    ingestJsonlContent(buffer.subarray(0, lastNewline).toString("utf8"), jsonlState, since);
+    ingestJsonlContent(slice.subarray(0, lastNewline).toString("utf8"), jsonlState, since);
   } catch (e: unknown) {
     if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT") {
       throw e;

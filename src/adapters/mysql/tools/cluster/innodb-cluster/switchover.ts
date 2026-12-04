@@ -74,7 +74,7 @@ async function executeClusterSwitchover(
   params: unknown,
 ): Promise<unknown> {
   try {
-    SwitchoverInputSchema.parse(params);
+    SwitchoverInputSchema.parse(params ?? {});
   } catch (error) {
     return formatHandlerErrorResponse(error);
   }

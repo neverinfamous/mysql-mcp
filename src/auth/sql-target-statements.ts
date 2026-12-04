@@ -19,6 +19,42 @@ const NON_TABLE_EXPLAIN_TARGETS = new Set([
   "REPLACE", "SHOW", "FOR", "SET",
 ]);
 
+function handleShowCreateStatement(
+  tokens: SqlToken[],
+  idx: number,
+  i: number,
+  targets: ResourceTarget[],
+  state: { hasDynamicOrGlobal: boolean },
+): number {
+  const parsed = parseQualifiedIdent(tokens, i + 1);
+  if (parsed === undefined) {
+    state.hasDynamicOrGlobal = true;
+    return idx + 1;
+  }
+  if (isKw(tokens[i], "TABLE") || isKw(tokens[i], "VIEW")) {
+    targets.push(parsed.target);
+    return parsed.nextIdx;
+  }
+  if (
+    isKw(tokens[i], "DATABASE") ||
+    isKw(tokens[i], "SCHEMA") ||
+    isKw(tokens[i], "TRIGGER") ||
+    isKw(tokens[i], "EVENT") ||
+    isKw(tokens[i], "PROCEDURE") ||
+    isKw(tokens[i], "FUNCTION")
+  ) {
+    const db =
+      parsed.target.database ??
+      (isKw(tokens[i], "DATABASE") || isKw(tokens[i], "SCHEMA")
+        ? parsed.target.table
+        : undefined);
+    targets.push(db !== undefined ? { database: db } : {});
+    return parsed.nextIdx;
+  }
+  state.hasDynamicOrGlobal = true;
+  return idx + 1;
+}
+
 function handleShowCommand(
   tokens: SqlToken[],
   idx: number,
@@ -29,34 +65,7 @@ function handleShowCommand(
   if (isKw(tokens[i], "FULL") || isKw(tokens[i], "EXTENDED")) i++;
 
   if (isKw(tokens[i], "CREATE")) {
-    i++;
-    const parsed = parseQualifiedIdent(tokens, i + 1);
-    if (parsed === undefined) {
-      state.hasDynamicOrGlobal = true;
-      return idx + 1;
-    }
-    if (isKw(tokens[i], "TABLE") || isKw(tokens[i], "VIEW")) {
-      targets.push(parsed.target);
-      return parsed.nextIdx;
-    }
-    if (
-      isKw(tokens[i], "DATABASE") ||
-      isKw(tokens[i], "SCHEMA") ||
-      isKw(tokens[i], "TRIGGER") ||
-      isKw(tokens[i], "EVENT") ||
-      isKw(tokens[i], "PROCEDURE") ||
-      isKw(tokens[i], "FUNCTION")
-    ) {
-      const db =
-        parsed.target.database ??
-        (isKw(tokens[i], "DATABASE") || isKw(tokens[i], "SCHEMA")
-          ? parsed.target.table
-          : undefined);
-      targets.push(db !== undefined ? { database: db } : {});
-      return parsed.nextIdx;
-    }
-    state.hasDynamicOrGlobal = true;
-    return idx + 1;
+    return handleShowCreateStatement(tokens, idx, i + 1, targets, state);
   }
 
   if (

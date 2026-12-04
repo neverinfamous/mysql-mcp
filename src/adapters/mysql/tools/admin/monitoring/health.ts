@@ -9,9 +9,12 @@ import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 function parseStatusNumber(value: unknown): number | undefined {
   if (typeof value === "string") {
-    return parseInt(value, 10);
+    const trimmed = value.trim();
+    if (!/^-?\d+$/.test(trimmed)) return undefined;
+    const parsed = Number.parseInt(trimmed, 10);
+    return Number.isSafeInteger(parsed) ? parsed : undefined;
   }
-  if (typeof value === "number") {
+  if (typeof value === "number" && Number.isFinite(value)) {
     return value;
   }
   return undefined;

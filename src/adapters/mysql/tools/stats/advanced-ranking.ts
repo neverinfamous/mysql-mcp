@@ -50,7 +50,7 @@ function resolveRankingTable(
       }),
     };
   }
-  if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
+  if (!/^[a-zA-Z0-9_]{1,64}(\.[a-zA-Z0-9_]{1,64})?$/.test(table)) {
     return {
       ok: false,
       errorResponse: withTokenEstimate({
@@ -59,7 +59,7 @@ function resolveRankingTable(
       }),
     };
   }
-  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
     return {
       ok: false,
       errorResponse: withTokenEstimate({
@@ -154,7 +154,7 @@ async function handleStatsTopN(
 
     if (selectColumns && selectColumns.length > 0) {
       for (const c of selectColumns) {
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(c)) {
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(c)) {
           return withTokenEstimate({
             success: false,
             code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: `Invalid column name in selectColumns: ${c}`,

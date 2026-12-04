@@ -182,6 +182,52 @@ async function attachTableColumns(
   }
 }
 
+function assembleSnapshotData(
+  sectionResults: [
+    QueryResult | null,
+    QueryResult | null,
+    QueryResult | null,
+    QueryResult | null,
+    QueryResult | null,
+    QueryResult | null,
+  ],
+  limit: number,
+): Record<string, unknown> {
+  const snapshot: Record<string, unknown> = {};
+  const stats = { tables: 0, views: 0, indexes: 0, constraints: 0, functions: 0, triggers: 0 };
+  const sectionPairs = [
+    ["tables", sectionResults[0]],
+    ["views", sectionResults[1]],
+    ["indexes", sectionResults[2]],
+    ["constraints", sectionResults[3]],
+    ["functions", sectionResults[4]],
+    ["triggers", sectionResults[5]],
+  ] as const;
+
+  for (const [key, res] of sectionPairs) {
+    if (res !== null) {
+      if (res.rows && res.rows.length > 0) snapshot[key] = stripNulls(res.rows);
+      stats[key] = res.rows?.length ?? 0;
+    }
+  }
+
+  const finalStats = Object.fromEntries(
+    Object.entries(stats).filter(([, v]) => v > 0),
+  );
+
+  const finalHint =
+    stats.tables >= limit || stats.views >= limit || stats.indexes >= limit || stats.constraints >= limit
+      ? `Result truncated to ${String(limit)} objects per section. Use more specific schema filters or request fewer sections.`
+      : undefined;
+
+  return {
+    ...snapshot,
+    ...(Object.keys(finalStats).length > 0 ? { stats: finalStats } : {}),
+    ...(finalHint ? { hint: finalHint } : {}),
+    generatedAt: new Date().toISOString(),
+  };
+}
+
 async function executeSchemaSnapshot(
   adapter: MySQLAdapter,
   params: unknown,
@@ -201,14 +247,7 @@ async function executeSchemaSnapshot(
     const limitClause = `LIMIT ${String(limit)}`;
     const qp = schemaParams.length > 0 ? schemaParams : undefined;
 
-    const [
-      tablesResult,
-      viewsResult,
-      indexesResult,
-      constraintsResult,
-      functionsResult,
-      triggersResult,
-    ] = await fetchSnapshotSections(
+    const sectionResults = await fetchSnapshotSections(
       adapter,
       includeAll,
       sections,
@@ -219,43 +258,12 @@ async function executeSchemaSnapshot(
       qp,
     );
 
+    const tablesResult = sectionResults[0];
     if (!parsed.compact && tablesResult?.rows) {
       await attachTableColumns(adapter, tablesResult.rows, schemaExclude, schemaWhere, qp);
     }
 
-    const snapshot: Record<string, unknown> = {};
-    const stats = { tables: 0, views: 0, indexes: 0, constraints: 0, functions: 0, triggers: 0 };
-    const sectionPairs = [
-      ["tables", tablesResult],
-      ["views", viewsResult],
-      ["indexes", indexesResult],
-      ["constraints", constraintsResult],
-      ["functions", functionsResult],
-      ["triggers", triggersResult],
-    ] as const;
-
-    for (const [key, res] of sectionPairs) {
-      if (res !== null) {
-        if (res.rows && res.rows.length > 0) snapshot[key] = stripNulls(res.rows);
-        stats[key] = res.rows?.length ?? 0;
-      }
-    }
-
-    const finalStats = Object.fromEntries(
-      Object.entries(stats).filter(([, v]) => v > 0),
-    );
-
-    const finalHint =
-      stats.tables >= limit || stats.views >= limit || stats.indexes >= limit || stats.constraints >= limit
-        ? `Result truncated to ${String(limit)} objects per section. Use more specific schema filters or request fewer sections.`
-        : undefined;
-
-    const data = {
-      ...snapshot,
-      ...(Object.keys(finalStats).length > 0 ? { stats: finalStats } : {}),
-      ...(finalHint ? { hint: finalHint } : {}),
-      generatedAt: new Date().toISOString(),
-    };
+    const data = assembleSnapshotData(sectionResults, limit);
     const tokenEstimate = Math.ceil(
       Buffer.byteLength(JSON.stringify(data), "utf8") / 4,
     );

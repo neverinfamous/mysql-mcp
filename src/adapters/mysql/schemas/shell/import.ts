@@ -48,6 +48,7 @@ export const ShellImportTableInputSchemaBase = z
         "Automatically enable local_infile on the server if disabled (requires SUPER or SYSTEM_VARIABLES_ADMIN privilege)",
       ),
   })
+  .strict()
   .describe("Parallel table import using util.importTable()");
 
 export const ShellImportTableInputSchema = z.preprocess(
@@ -113,6 +114,7 @@ export const ShellImportJSONInputSchemaBase = z
       .default(false)
       .describe("Convert BSON types from MongoDB exports"),
   })
+  .strict()
   .describe("Import JSON documents using util.importJson()");
 
 export const ShellImportJSONInputSchema = z.preprocess(

@@ -25,7 +25,7 @@ export function createSysSchemaResource(
         // Performance optimization: run all three independent queries in parallel
         const [usersResult, statementsResult, locksResult] = await Promise.all([
           // Top resource consumers
-          adapter.executeQuery(`
+          adapter.executeReadQuery(`
                     SELECT user, total_connections, current_connections, 
                            total_memory_allocated as memory_bytes
                     FROM sys.user_summary
@@ -33,14 +33,14 @@ export function createSysSchemaResource(
                     LIMIT 5
                 `),
           // Slow statements
-          adapter.executeQuery(`
+          adapter.executeReadQuery(`
                     SELECT SUBSTRING(query, 1, 100) as query_preview,
                            exec_count, total_latency, avg_latency
                     FROM sys.statements_with_runtimes_in_95th_percentile
                     LIMIT 5
                 `),
           // Current lock waits
-          adapter.executeQuery(`
+          adapter.executeReadQuery(`
                     SELECT COUNT(*) as lock_wait_count FROM sys.innodb_lock_waits
                 `),
         ]);

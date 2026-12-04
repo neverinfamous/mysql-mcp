@@ -83,7 +83,7 @@ async function handleSpatialCreateColumn(
       SpatialColumnSchema.parse(params);
 
     validateQualifiedIdentifier(table, "table");
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
       return withTokenEstimate({
         success: false, error: "Invalid column name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
       });
@@ -210,7 +210,7 @@ async function handleSpatialCreateIndex(
     const { table, column, indexName } = SpatialIndexSchema.parse(params);
 
     validateQualifiedIdentifier(table, "table");
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
       return withTokenEstimate({
         success: false, error: "Invalid column name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
       });
@@ -219,7 +219,7 @@ async function handleSpatialCreateIndex(
     const parts = table.split(".");
     const bareTable = parts.length > 1 ? parts[1] : parts[0];
     const idxName = indexName ?? `idx_spatial_${bareTable}_${column}`;
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(idxName)) {
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(idxName)) {
       return withTokenEstimate({
         success: false, error: "Invalid index name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
       });

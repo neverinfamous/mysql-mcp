@@ -170,7 +170,7 @@ export function createJsonUpdateTool(adapter: MySQLAdapter): ToolDefinition {
         }
         const response = {
           success: true as const,
-          data: { rowsAffected: result.rowsAffected },
+          data: { rowsAffected: result.rowsAffected ?? 0 },
         };
         return withTokenEstimate(response);
       } catch (error: unknown) {

@@ -37,11 +37,12 @@ export function createProxySQLUsersTool(): ToolDefinition {
       try {
         const { username } = ProxySQLUsersInputSchema.parse(params);
         let sql = "SELECT username, active, use_ssl, default_hostgroup, default_schema, transaction_persistent, max_connections, comment FROM mysql_users";
+        const queryParams: unknown[] = [];
         if (username !== undefined) {
-          const sanitized = username.replace(/'/g, "''");
-          sql += ` WHERE username = '${sanitized}'`;
+          sql += " WHERE username = ?";
+          queryParams.push(username);
         }
-        const rows = await proxySQLQuery(sql);
+        const rows = await proxySQLQuery(sql, undefined, queryParams);
         return withTokenEstimate({
           success: true,
           data: {

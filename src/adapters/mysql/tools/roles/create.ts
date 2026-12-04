@@ -13,16 +13,16 @@ import { validateMySQLUserHost } from "../../../../utils/validators.js";
 import { WRITE } from "../../../../utils/annotations.js";
 
 export const RoleCreateSchemaBase = z.object({
-  name: z.coerce.string().optional().describe("Role name"),
-  role: z.coerce.string().optional().describe("Alias for name"),
-  roleName: z.coerce.string().optional().describe("Alias for name"),
+  name: z.string().optional().describe("Role name"),
+  role: z.string().optional().describe("Alias for name"),
+  roleName: z.string().optional().describe("Alias for name"),
   ifNotExists: z.preprocess((val) => {
     if (typeof val === 'boolean') return val;
     if (val === 'true') return true;
     if (val === 'false') return false;
     return val;
   }, z.boolean().default(false)),
-});
+}).strict();
 
 export const RoleCreateSchema = RoleCreateSchemaBase.refine(
   (val) => val.name || val.role || val.roleName,
@@ -64,7 +64,7 @@ async function executeRoleCreate(
 
     if (ifNotExists) {
       const checkResult = await adapter.executeQuery(
-        `SELECT account_locked, password_expired, authentication_string FROM mysql.user WHERE User = ? AND Host = ? FOR UPDATE`,
+        `SELECT account_locked, password_expired, authentication_string FROM mysql.user WHERE User = ? AND Host = ?`,
         [name, roleHost],
       );
 
@@ -80,18 +80,14 @@ async function executeRoleCreate(
             row["authentication_string"] === null);
 
         if (isRole) {
-          const response = {
+          return withTokenEstimate({
             success: true,
             data: {
               skipped: true,
               roleName: rawName,
               reason: "Role already exists",
             },
-          };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-          );
-          return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+          });
         }
         return formatHandlerErrorResponse(
           new MySQLMcpError(
@@ -107,11 +103,7 @@ async function executeRoleCreate(
     await adapter.executeQuery(
       `CREATE ROLE ${clause}'${name}'@'${roleHost}'`,
     );
-    const response = { success: true, data: { roleName: rawName } };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+    return withTokenEstimate({ success: true, data: { roleName: rawName } });
   } catch (error: unknown) {
     if (error instanceof ZodError) {
       return formatHandlerErrorResponse(error);

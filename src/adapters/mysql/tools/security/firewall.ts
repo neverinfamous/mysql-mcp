@@ -5,7 +5,7 @@
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";
-import { coerceStrictInt } from "../../../../utils/validators.js";
+import { coerceStrictInt, escapeLikeLiteral } from "../../../../utils/validators.js";
 import { z, ZodError } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -220,7 +220,7 @@ export function createSecurityFirewallRulesTool(
         const queryParams: unknown[] = [];
         if (user) {
           conditions.push("USERHOST LIKE ?");
-          queryParams.push(`%${user}%`);
+          queryParams.push(`%${escapeLikeLiteral(user)}%`);
         }
         if (mode) {
           conditions.push("MODE = ?");
@@ -243,7 +243,7 @@ export function createSecurityFirewallRulesTool(
         }
         if (user) {
           rulesConditions.push("w.USERHOST LIKE ?");
-          rulesParams.push(`%${user}%`);
+          rulesParams.push(`%${escapeLikeLiteral(user)}%`);
         }
         if (rulesConditions.length > 0) {
           rulesQuery += ` WHERE ${rulesConditions.join(" AND ")}`;

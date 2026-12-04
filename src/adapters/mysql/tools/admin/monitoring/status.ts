@@ -10,6 +10,7 @@ import {
 } from "../../../schemas/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { escapeLikePattern } from "../../../../../utils/validators.js";
 
 export function createShowStatusTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -30,9 +31,7 @@ export function createShowStatusTool(adapter: MySQLAdapter): ToolDefinition {
 
         // SHOW commands don't support parameter binding - build SQL directly
         if (typeof like === "string") {
-          // Escape the like pattern for safety
-          const escapedLike = like.replace(/\\/g, "\\\\").replace(/'/g, "''");
-          sql += ` LIKE '${escapedLike}'`;
+          sql += ` LIKE '${escapeLikePattern(like)}'`;
         }
 
         const result = await adapter.executeReadQuery(sql);

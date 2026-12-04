@@ -29,7 +29,7 @@ export const RoleAssignSchemaBase = z.object({
   username: z.string().optional().describe("Alias for user"),
   host: z.string().default("%").describe("Host name"),
   withAdminOption: z.boolean().default(false).describe("Grant with admin option"),
-});
+}).strict();
 
 export const RoleAssignSchema = RoleAssignSchemaBase.refine((val) => val.role || val.name || val.roleName, {
   message: "Must provide 'role', 'name', or 'roleName'",
@@ -77,7 +77,7 @@ export const RoleRevokeSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   on: z.string().optional().describe("Target object (e.g. 'db.table')"),
   object: z.string().optional().describe("Alias for on"),
-});
+}).strict();
 
 export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => val.role || val.name || val.roleName, {
   message: "Must provide 'role', 'name', or 'roleName'",
@@ -167,7 +167,7 @@ export const UserRolesSchemaBase = z.object({
   userName: z.string().optional().describe("Alias for user"),
   username: z.string().optional().describe("Alias for user"),
   host: z.string().default("%").describe("Host name"),
-});
+}).strict();
 
 export const UserRolesSchema = UserRolesSchemaBase.refine(
   (val) => val.user || val.targetUser || val.userName || val.username,
@@ -305,11 +305,7 @@ async function revokeRoleFromUser(
   await adapter.rawQuery(
     `REVOKE '${role}'@'${roleHost}' FROM '${user}'@'${host}'`,
   );
-  const response = { success: true, data: { role, user, host } };
-  const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-  );
-  return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+  return withTokenEstimate({ success: true, data: { role, user, host } });
 }
 
 async function revokePrivilegesFromRole(
@@ -334,14 +330,10 @@ async function revokePrivilegesFromRole(
   await adapter.rawQuery(
     `REVOKE ${privileges.join(", ")} ON ${onClause} FROM '${role}'@'${roleHost}'`,
   );
-  const response = {
+  return withTokenEstimate({
     success: true,
     data: { role, privileges, database, table },
-  };
-  const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-  );
-  return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+  });
 }
 
 async function executeRoleRevoke(

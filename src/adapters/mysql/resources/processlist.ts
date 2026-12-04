@@ -21,7 +21,7 @@ export function createProcesslistResource(
       priority: 0.8,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      const result = await adapter.executeQuery("SHOW FULL PROCESSLIST");
+      const result = await adapter.executeReadQuery("SHOW FULL PROCESSLIST");
       return { processes: result.rows };
     },
   };

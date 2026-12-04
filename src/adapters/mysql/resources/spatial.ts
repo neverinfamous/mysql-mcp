@@ -24,7 +24,7 @@ export function createSpatialResource(
       // Performance optimization: run both independent queries in parallel
       const [columnsResult, indexesResult] = await Promise.all([
         // Get spatial columns
-        adapter.executeQuery(`
+        adapter.executeReadQuery(`
                 SELECT 
                     TABLE_SCHEMA as schema_name,
                     TABLE_NAME as table_name,
@@ -38,7 +38,7 @@ export function createSpatialResource(
                 ORDER BY TABLE_NAME, COLUMN_NAME
             `),
         // Get spatial indexes
-        adapter.executeQuery(`
+        adapter.executeReadQuery(`
                 SELECT 
                     TABLE_NAME as table_name,
                     INDEX_NAME as index_name,

@@ -23,6 +23,7 @@ import {
 } from "../../schemas/index.js";
 import {
   escapeIdentifier,
+  escapeSqlStringLiteral,
   validateIdentifier,
   validateWhereClause,
 } from "../../../../utils/validators.js";
@@ -49,12 +50,12 @@ function formatForMySQL(val: unknown): string {
 
   // Handle objects (JSON columns) - stringify
   if (typeof val === "object") {
-    return `'${JSON.stringify(val).replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+    return `'${escapeSqlStringLiteral(JSON.stringify(val))}'`;
   }
 
   // Handle strings
   if (typeof val === "string") {
-    return `'${val.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+    return `'${escapeSqlStringLiteral(val)}'`;
   }
 
   // Numbers and booleans
@@ -150,7 +151,7 @@ function formatExportCsv(rows: Record<string, unknown>[]): {
     return { csv: "", rowCount: 0 };
   }
   const headers = Object.keys(firstRow);
-  const csvLines = [headers.join(",")];
+  const csvLines = [headers.map((h) => formatForCSV(h)).join(",")];
   for (const row of rows) {
     const values = headers.map((h) => formatForCSV(row[h]));
     csvLines.push(values.join(","));

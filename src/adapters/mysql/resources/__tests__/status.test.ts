@@ -18,7 +18,7 @@ describe("Status Resource", () => {
   });
 
   it("should map query results to status object", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "Uptime", Value: "1000" },
         { Variable_name: "Threads_connected", Value: "5" },
@@ -36,11 +36,11 @@ describe("Status Resource", () => {
         Threads_connected: "5",
       },
     });
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith("SHOW GLOBAL STATUS");
+    expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith("SHOW GLOBAL STATUS");
   });
 
   it("should handle empty results", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const resource = createStatusResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -51,7 +51,7 @@ describe("Status Resource", () => {
   });
 
   it("should handle null query results", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult(null ),
     );
 
@@ -64,7 +64,7 @@ describe("Status Resource", () => {
   });
 
   it("should propagate errors", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(new Error("Connection failed"));
+    mockAdapter.executeReadQuery.mockRejectedValue(new Error("Connection failed"));
     const resource = createStatusResource(
       mockAdapter as unknown as MySQLAdapter,
     );

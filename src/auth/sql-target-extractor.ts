@@ -87,12 +87,16 @@ function handleInsertOrIntoKeyword(
 
   if (isKw(tokens[i], "INTO") && !isKw(prev, "INSERT") && !isKw(prev, "REPLACE")) {
     let k = i + 1;
-    if (isKw(tokens[k], "TABLE")) k++;
+    const hasTableKw = isKw(tokens[k], "TABLE");
+    if (hasTableKw) k++;
     if (isKw(tokens[k], "OUTFILE") || isKw(tokens[k], "DUMPFILE") || tokens[k]?.value === "@") {
       return undefined;
     }
     const parsed = parseQualifiedIdent(tokens, k);
-    if (parsed !== undefined && !isKw(tokens[parsed.nextIdx], "FIELDS") && tokens[parsed.nextIdx]?.kind !== "comma") {
+    if (
+      parsed !== undefined &&
+      (hasTableKw || (!isKw(tokens[parsed.nextIdx], "FIELDS") && tokens[parsed.nextIdx]?.kind !== "comma"))
+    ) {
       targets.push(parsed.target);
       return parsed.nextIdx;
     }
@@ -111,7 +115,7 @@ function handleQueryDmlKeyword(
   if (isKw(tokens[i], "FROM") && !isInsideNonTableFromFn(tokens, i)) {
     return scanTableCommaList(tokens, i + 1, targets, scanNested);
   }
-  if (isKw(tokens[i], "JOIN")) {
+  if (isKw(tokens[i], "JOIN") || isKw(tokens[i], "STRAIGHT_JOIN")) {
     return scanTableCommaList(tokens, i + 1, targets, scanNested);
   }
   if (isKw(tokens[i], "USING")) {
@@ -166,7 +170,14 @@ function handleQueryDmlKeyword(
       return parsed.nextIdx;
     }
   }
-  if ((isKw(tokens[i], "OPTIMIZE") || isKw(tokens[i], "ANALYZE") || isKw(tokens[i], "REPAIR") || isKw(tokens[i], "CHECK")) && isKw(tokens[i + 1], "TABLE")) {
+  if (
+    (isKw(tokens[i], "OPTIMIZE") ||
+      isKw(tokens[i], "ANALYZE") ||
+      isKw(tokens[i], "REPAIR") ||
+      isKw(tokens[i], "CHECK") ||
+      isKw(tokens[i], "CHECKSUM")) &&
+    isKw(tokens[i + 1], "TABLE")
+  ) {
     return scanTableCommaList(tokens, i + 2, targets, scanNested);
   }
   return undefined;

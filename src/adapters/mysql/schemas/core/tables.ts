@@ -11,7 +11,7 @@ import { coerceStrictBoolean } from "../../../../utils/validators.js";
 function extractTableNameField(val: unknown): unknown {
   if (typeof val === "object" && val !== null) {
     const obj = toRecord(val);
-    return obj["name"] ?? obj["tableName"] ?? obj["table"] ?? JSON.stringify(val);
+    return obj["name"] ?? obj["tableName"] ?? obj["table"] ?? val;
   }
   return val;
 }

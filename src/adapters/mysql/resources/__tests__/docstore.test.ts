@@ -25,9 +25,15 @@ describe("createDocstoreResource", () => {
   });
 
   it("should return correct info when X Plugin is active and collections exist", async () => {
-    // Mock X Plugin status & single batched information_schema.COLUMNS queries (executeReadQuery)
+    // Mock X Plugin status, SHOW TABLE STATUS & information_schema.COLUMNS queries (executeReadQuery)
     mockAdapter.executeReadQuery
       .mockResolvedValueOnce(createMockQueryResult([{ PLUGIN_STATUS: "ACTIVE" }]))
+      .mockResolvedValueOnce(
+        createMockQueryResult([
+          { Name: "users", Rows: 100, Data_length: 1024, Index_length: 0 },
+          { Name: "settings", Rows: 5, Data_length: 512, Index_length: 0 },
+        ]),
+      )
       .mockResolvedValueOnce(
         createMockQueryResult([
           { TABLE_NAME: "users", COLUMN_NAME: "doc", DATA_TYPE: "json" },
@@ -36,14 +42,6 @@ describe("createDocstoreResource", () => {
           { TABLE_NAME: "settings", COLUMN_NAME: "_id", DATA_TYPE: "varchar" },
         ]),
       );
-
-    // Mock SHOW TABLE STATUS
-    mockAdapter.executeQuery.mockResolvedValueOnce(
-      createMockQueryResult([
-        { Name: "users", Rows: 100, Data_length: 1024, Index_length: 0 },
-        { Name: "settings", Rows: 5, Data_length: 512, Index_length: 0 },
-      ]),
-    );
 
     const result = await resource.handler(resource.uri, mockContext);
 
@@ -57,18 +55,15 @@ describe("createDocstoreResource", () => {
       note: "X Plugin is active - X Protocol available on port 33060",
     });
 
-    expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
-    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+    expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(3);
   });
 
   it("should return correct info when X Plugin is INACTIVE", async () => {
-    // Mock X Plugin status & COLUMNS queries
+    // Mock X Plugin status, SHOW TABLE STATUS (empty) & COLUMNS queries
     mockAdapter.executeReadQuery
       .mockResolvedValueOnce(createMockQueryResult([{ PLUGIN_STATUS: "INACTIVE" }]))
+      .mockResolvedValueOnce(createMockQueryResult([]))
       .mockResolvedValueOnce(createMockQueryResult([]));
-
-    // Mock SHOW TABLE STATUS (empty)
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const result = await resource.handler(resource.uri, mockContext);
 
@@ -81,13 +76,11 @@ describe("createDocstoreResource", () => {
   });
 
   it("should handle undefined rows gracefully", async () => {
-    // Mock X Plugin status & COLUMNS queries
+    // Mock X Plugin status, SHOW TABLE STATUS returning empty rows & COLUMNS queries
     mockAdapter.executeReadQuery
       .mockResolvedValueOnce(createMockQueryResult([{ PLUGIN_STATUS: "ACTIVE" }]))
+      .mockResolvedValueOnce(createMockQueryResult([]))
       .mockResolvedValueOnce(createMockQueryResult([]));
-
-    // Mock SHOW TABLE STATUS returning empty rows
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const result = await resource.handler(resource.uri, mockContext);
 
@@ -96,7 +89,7 @@ describe("createDocstoreResource", () => {
   });
 
   it("should handle errors gracefully", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(
+    mockAdapter.executeReadQuery.mockRejectedValue(
       new Error("Database unavailable"),
     );
 

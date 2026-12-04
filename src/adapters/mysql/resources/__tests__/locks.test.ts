@@ -19,7 +19,7 @@ describe("Locks Resource", () => {
 
   it("should return lock information including waits and statistics", async () => {
     // Mock data_lock_waits query
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         {
           waiting_trx_id: "100",
@@ -34,7 +34,7 @@ describe("Locks Resource", () => {
     );
 
     // Mock Innodb_row_lock% status query
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "Innodb_row_lock_current_waits", Value: "1" },
         { Variable_name: "Innodb_row_lock_time", Value: "5000" },
@@ -59,7 +59,7 @@ describe("Locks Resource", () => {
   });
 
   it("should handle errors gracefully", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(new Error("Database error"));
+    mockAdapter.executeReadQuery.mockRejectedValue(new Error("Database error"));
 
     const resource = createLocksResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -76,10 +76,10 @@ describe("Locks Resource", () => {
 
   it("should handle empty lock stats", async () => {
     // Mock data_lock_waits query
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     // Mock Innodb_row_lock% status query returning empty or malformed
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const resource = createLocksResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -95,10 +95,10 @@ describe("Locks Resource", () => {
 
   it("should handle non-string variable names gracefully", async () => {
     // Mock data_lock_waits query
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     // Mock Innodb_row_lock% status query with non-string name
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: null, Value: "123" },
         { Variable_name: 123, Value: "456" },
@@ -120,14 +120,14 @@ describe("Locks Resource", () => {
   });
   it("should handle undefined rows from query results gracefully", async () => {
     // Mock data_lock_waits query returning valid result object but with undefined rows
-    mockAdapter.executeQuery.mockResolvedValueOnce({
+    mockAdapter.executeReadQuery.mockResolvedValueOnce({
       rows: undefined,
       rowsAffected: 0,
       executionTimeMs: 0,
     });
 
     // Mock Innodb_row_lock% status query returning valid result but undefined rows
-    mockAdapter.executeQuery.mockResolvedValueOnce({
+    mockAdapter.executeReadQuery.mockResolvedValueOnce({
       rows: undefined,
       rowsAffected: 0,
       executionTimeMs: 0,

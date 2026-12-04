@@ -19,7 +19,7 @@ describe("InnoDB Resource", () => {
 
   it("should return buffer pool statistics", async () => {
     // Mock buffer pool status
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "Innodb_buffer_pool_read_requests", Value: "10000" },
         { Variable_name: "Innodb_buffer_pool_reads", Value: "100" },
@@ -31,14 +31,14 @@ describe("InnoDB Resource", () => {
       ]),
     );
     // Mock config
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "innodb_buffer_pool_size", Value: "134217728" },
         { Variable_name: "innodb_buffer_pool_instances", Value: "1" },
       ]),
     );
     // Mock row operations
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "Innodb_rows_read", Value: "50000" },
         { Variable_name: "Innodb_rows_inserted", Value: "1000" },
@@ -57,7 +57,7 @@ describe("InnoDB Resource", () => {
 
   it("should handle missing buffer pool stats (division by zero protection)", async () => {
     // Mock empty stats
-    mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
     const resource = createInnodbResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -73,7 +73,7 @@ describe("InnoDB Resource", () => {
   });
 
   it("should parse configuration integers correctly", async () => {
-    mockAdapter.executeQuery
+    mockAdapter.executeReadQuery
       .mockResolvedValueOnce(createMockQueryResult([])) // buffer pool stats
       .mockResolvedValueOnce(
         createMockQueryResult([

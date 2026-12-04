@@ -18,12 +18,12 @@ describe("Spatial Resource", () => {
   });
 
   it("should return spatial columns information", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { table_name: "locations", column_name: "geom", data_type: "geometry" },
       ]),
     );
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // spatial indexes
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // spatial indexes
 
     const resource = createSpatialResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -37,10 +37,10 @@ describe("Spatial Resource", () => {
   });
 
   it("should handle null query results", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult(null ),
     ); // Columns
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult(null ),
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult(null ),
     ); // Indexes
 
     const resource = createSpatialResource(

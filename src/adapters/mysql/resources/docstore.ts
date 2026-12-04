@@ -26,7 +26,7 @@ export function createDocstoreResource(
           adapter.executeReadQuery(
             "SELECT PLUGIN_STATUS FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'mysqlx'",
           ),
-          adapter.executeQuery("SHOW TABLE STATUS"),
+          adapter.executeReadQuery("SHOW TABLE STATUS"),
           adapter.executeReadQuery(
             "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME IN ('doc', '_id')",
           ),

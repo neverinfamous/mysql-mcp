@@ -124,9 +124,7 @@ export function formatHandlerErrorResponse(
       error: formatZodError(err),
       code: "VALIDATION_ERROR",
       category: ErrorCategory.VALIDATION,
-      suggestion: undefined,
       recoverable: false,
-      details: undefined,
     };
   } else if (err instanceof Error && err.name === "ValidationError") {
     response = {
@@ -134,9 +132,7 @@ export function formatHandlerErrorResponse(
       error: formatMysqlError(err),
       code: "VALIDATION_ERROR",
       category: ErrorCategory.VALIDATION,
-      suggestion: undefined,
       recoverable: false,
-      details: undefined,
     };
   } else {
     // Raw MySQL / unknown error
@@ -148,9 +144,8 @@ export function formatHandlerErrorResponse(
       error: formattedError,
       code: match?.code ?? "UNKNOWN_ERROR",
       category: match?.category ?? ErrorCategory.INTERNAL,
-      suggestion: match?.suggestion,
+      ...(match?.suggestion !== undefined ? { suggestion: match.suggestion } : {}),
       recoverable: false,
-      details: undefined,
     };
   }
 

@@ -230,7 +230,6 @@ export function createFlushTablesTool(adapter: MySQLAdapter): ToolDefinition {
               error: `Tables not found: ${check.notFound.join(", ")}`,
               code: "MAINTENANCE_ERROR",
               category: ErrorCategory.RESOURCE,
-              suggestion: undefined,
               recoverable: false,
               details: {
                 notFound: check.notFound,
@@ -283,9 +282,7 @@ export function createKillQueryTool(adapter: MySQLAdapter): ToolDefinition {
             error: `Process ID ${/\d+/.exec(message)?.[0] ?? "unknown"} not found`,
             code: "KILL_ERROR",
             category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
             recoverable: false,
-            details: undefined,
           });
         }
         if (message.includes("You are not owner of thread")) {
@@ -296,7 +293,6 @@ export function createKillQueryTool(adapter: MySQLAdapter): ToolDefinition {
             category: ErrorCategory.PERMISSION,
             suggestion: "Ensure you have the PROCESS or SUPER privilege, or own the thread you are trying to kill.",
             recoverable: false,
-            details: undefined,
           });
         }
         return formatHandlerErrorResponse(error);

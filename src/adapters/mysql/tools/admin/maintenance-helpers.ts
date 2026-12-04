@@ -53,7 +53,6 @@ export async function checkTablesExist(
       error: `Tables not found: ${notFound.join(", ")}`,
       code: "MAINTENANCE_ERROR",
       category: ErrorCategory.RESOURCE,
-      suggestion: undefined,
       recoverable: false,
       details: { notFound },
     }),
@@ -75,7 +74,6 @@ export function formatMaintenanceResult(
       error: String(errorRow["Msg_text"]),
       code: "MAINTENANCE_ERROR",
       category: ErrorCategory.RESOURCE,
-      suggestion: undefined,
       recoverable: false,
       details: { results: rows },
     });

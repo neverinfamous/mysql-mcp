@@ -125,7 +125,7 @@ export function preprocessSpatialParams(input: unknown): unknown {
     if (Array.isArray(col)) col = col[0];
     if (typeof col === "object" && col !== null) {
       const colObj = toRecord(col);
-      col = colObj["name"] ?? colObj["column"] ?? JSON.stringify(col);
+      col = colObj["name"] ?? colObj["column"] ?? col;
     }
     if (col !== undefined) result["spatialColumn"] = col;
   }

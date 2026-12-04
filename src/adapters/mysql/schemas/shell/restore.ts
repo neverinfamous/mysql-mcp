@@ -62,6 +62,7 @@ export const ShellLoadDumpInputSchemaBase = z
         "Automatically enable local_infile on the server if disabled (requires SUPER or SYSTEM_VARIABLES_ADMIN privilege)",
       ),
   })
+  .strict()
   .describe("Load dump to instance using util.loadDump()");
 
 function nonEmptyStr(val: unknown): string | undefined {

@@ -136,7 +136,7 @@ export function createRegexpMatchTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -183,7 +183,7 @@ export function createLikeSearchTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -230,7 +230,7 @@ export function createSoundexTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -284,7 +284,7 @@ export function createSubstringTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -345,7 +345,7 @@ export function createConcatTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -409,7 +409,7 @@ export function createCollationConvertTool(
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });

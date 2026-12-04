@@ -151,7 +151,7 @@ async function executeListConstraints(
     return withTokenEstimate({
       success: true,
       data: {
-        constraints: result.rows,
+        constraints: result.rows ?? [],
         count: result.rows?.length ?? 0,
       },
     });

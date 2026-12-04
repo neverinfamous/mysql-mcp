@@ -5,19 +5,14 @@ import { toRecord } from "../../../../utils/type-guards.js";
 
 function coerceTxField(raw: unknown, aliasKeys: readonly string[]): unknown {
   if (raw === undefined) return undefined;
-  if (typeof raw === "number") return String(raw);
-  if (Array.isArray(raw)) return String(raw[0] ?? "");
-  if (typeof raw === "object" && raw !== null) {
+  if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
     const obj = toRecord(raw);
-    let extracted: unknown;
     for (const k of aliasKeys) {
       if (obj[k] !== undefined) {
-        extracted = obj[k];
-        break;
+        return obj[k];
       }
     }
-    const candidate = extracted ?? raw;
-    return typeof candidate === "string" ? candidate : (JSON.stringify(candidate) ?? "");
+    return raw;
   }
   return raw;
 }

@@ -109,7 +109,7 @@ export function detectRedundantIndexes(
             redundantOf: longer.name,
             rationale: `Columns (${shorter.columns.join(", ")}) are a strict prefix of index \`${longer.name}\` (${longer.columns.join(", ")})`,
             suggestion: `Consider dropping \`${shorter.name}\` as it is redundant. The database can use \`${longer.name}\` for these queries instead.`,
-            createStatement: `DROP INDEX \`${shorter.name}\` ON \`${shorter.table}\`;`,
+            createStatement: `DROP INDEX \`${escapeIdentifier(shorter.name)}\` ON ${escapeQualifiedTable(shorter.table)};`,
           });
         }
       }
