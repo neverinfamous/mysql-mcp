@@ -146,9 +146,12 @@ export function registerWslKeepalive(localAppData) {
         $vbsPath = Join-Path $vbsDir 'wsl-keepalive.vbs'
         
         $vbsContent = @"
-' WSL KeepAlive - runs wsl.exe hidden (no console window)
+' WSL KeepAlive - runs wsl.exe hidden (no console window) and auto-reattaches after WSL restarts
 Set WshShell = CreateObject("WScript.Shell")
-WshShell.Run "wsl.exe -d Ubuntu-24.04 --exec sleep infinity", 0, True
+Do
+    WshShell.Run "wsl.exe -d Ubuntu-24.04 --exec sleep infinity", 0, True
+    WScript.Sleep 15000
+Loop
 "@
         Set-Content -Path $vbsPath -Value $vbsContent -Encoding Ascii
         
