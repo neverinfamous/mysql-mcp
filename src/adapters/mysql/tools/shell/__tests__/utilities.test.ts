@@ -67,10 +67,12 @@ describe("Shell Utilities Tools", () => {
       expect(result.data.upgradeCheck).toEqual({ status: "OK" });
 
       // Check command args
-      const callArgs = mockSpawn.mock.calls[0][1];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const eIdx = callArgs.indexOf("-e");
       expect(callArgs).toContain("--uri");
       expect(callArgs).toContain("--js");
-      expect(callArgs[4]).toContain("util.checkForServerUpgrade");
+      expect(eIdx).toBeGreaterThan(-1);
+      expect(callArgs[eIdx + 1]).toContain("util.checkForServerUpgrade");
     });
 
     it("should return structured error if JSON parsing fails", async () => {
@@ -128,7 +130,8 @@ describe("Shell Utilities Tools", () => {
         mockContext,
       );
 
-      const jsArg = mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const jsArg = callArgs[callArgs.indexOf("-e") + 1];
       // We force JSON internally for reliable parsing
       expect(jsArg).toContain('outputFormat: "JSON"');
     });
@@ -139,7 +142,8 @@ describe("Shell Utilities Tools", () => {
       const tool = createShellCheckUpgradeTool();
       await tool.handler({ targetVersion: "8.4.0" }, mockContext);
 
-      const jsArg = mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const jsArg = callArgs[callArgs.indexOf("-e") + 1];
       expect(jsArg).toContain('targetVersion: "8.4.0"');
     });
 
@@ -149,7 +153,8 @@ describe("Shell Utilities Tools", () => {
       const tool = createShellCheckUpgradeTool();
       await tool.handler({ outputFormat: "JSON" }, mockContext);
 
-      const jsArg = mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const jsArg = callArgs[callArgs.indexOf("-e") + 1];
       expect(jsArg).toContain('outputFormat: "JSON"');
     });
 
@@ -162,7 +167,8 @@ describe("Shell Utilities Tools", () => {
         mockContext,
       );
 
-      const jsArg = mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const jsArg = callArgs[callArgs.indexOf("-e") + 1];
       expect(jsArg).toContain('targetVersion: "9.0.0"');
       // We always force JSON internally for reliable parsing
       expect(jsArg).toContain('outputFormat: "JSON"');

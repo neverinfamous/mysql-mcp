@@ -267,4 +267,15 @@ describe("execShellJS", () => {
       "Unknown column 'bad_col' in 'where clause'",
     );
   });
+
+  it("should inject --passwords-from-stdin and pipe password via stdin when MYSQL_PASSWORD is set", async () => {
+    process.env["MYSQL_PASSWORD"] = "s3cret";
+    const promise = execMySQLShell(["--uri", "mysql://root@localhost:3306", "--js", "-e", "1"]);
+    mockChild.emit("close", 0);
+    await promise;
+
+    const spawnedArgs = (spawn as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as string[];
+    expect(spawnedArgs[0]).toBe("--passwords-from-stdin");
+    expect(mockChild.stdin.write).toHaveBeenCalledWith("s3cret\n");
+  });
 });

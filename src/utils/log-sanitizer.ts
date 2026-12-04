@@ -133,7 +133,10 @@ function sanitizeRecordEntries(
   Object.setPrototypeOf(sanitized, null);
   for (const [key, val] of Object.entries(value)) {
     const cleanValue =
-      SENSITIVE_KEY_SUBSTRING_RE.test(key) && val !== undefined && val !== null
+      !SAFE_TOKEN_KEYS_RE.test(key) &&
+      SENSITIVE_KEY_SUBSTRING_RE.test(key) &&
+      val !== undefined &&
+      val !== null
         ? "[REDACTED]"
         : sanitizeLogValue(val, seen, depth + 1);
     Object.defineProperty(sanitized, key, {

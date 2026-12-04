@@ -374,7 +374,7 @@ describe("JSON Enhanced Tools", () => {
 
   describe("createJsonIndexSuggestTool", () => {
     it("should suggest indexes for high cardinality keys", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(
           createMockQueryResult([{ key_name: "id" }, { key_name: "type" }]),
         ) // Keys
@@ -396,14 +396,14 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       )) as { data: { suggestions: any[] } };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(3);
       expect(result.data.suggestions).toHaveLength(2);
       expect(result.data.suggestions[0].path).toBe('$."id"'); // higher cardinality first
       expect(result.data.suggestions[0].indexDdl).toContain("SIGNED");
     });
 
     it("should use DOUBLE for double value types", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ key_name: "price" }]))
         .mockResolvedValueOnce(
           createMockQueryResult([{ value_type: "DOUBLE", cardinality: 100 }]),
@@ -424,7 +424,7 @@ describe("JSON Enhanced Tools", () => {
     });
 
     it("should use TINYINT(1) for boolean value types", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ key_name: "active" }]))
         .mockResolvedValueOnce(
           createMockQueryResult([{ value_type: "BOOLEAN", cardinality: 2 }]),
@@ -445,7 +445,7 @@ describe("JSON Enhanced Tools", () => {
     });
 
     it("should skip keys with cardinality <= 1", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(
           createMockQueryResult([{ key_name: "constant" }]),
         )
@@ -468,7 +468,7 @@ describe("JSON Enhanced Tools", () => {
     });
 
     it("should handle UNKNOWN type for undefined valueType", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ key_name: "mystery" }]))
         .mockResolvedValueOnce(createMockQueryResult([{ cardinality: 10 }])); // No value_type
 
@@ -491,11 +491,11 @@ describe("JSON Enhanced Tools", () => {
       const keys = Array.from({ length: 10 }, (_, i) => ({
         key_name: `key${i}`,
       }));
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult(keys),
       );
       for (let i = 0; i < 10; i++) {
-        mockAdapter.executeQuery.mockResolvedValueOnce(
+        mockAdapter.executeReadQuery.mockResolvedValueOnce(
           createMockQueryResult([
             { value_type: "STRING", cardinality: 100 - i * 10 },
           ]),
@@ -517,7 +517,7 @@ describe("JSON Enhanced Tools", () => {
     });
 
     it("should produce valid DDL for qualified table names", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ key_name: "email" }]))
         .mockResolvedValueOnce(
           createMockQueryResult([{ value_type: "STRING", cardinality: 50 }]),

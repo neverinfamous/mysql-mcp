@@ -92,7 +92,7 @@ async function analyzeJsonKeyCardinality(
     ORDER BY cardinality DESC
     LIMIT 1
   `;
-  const cardResult = await adapter.executeQuery(cardQuery, [
+  const cardResult = await adapter.executeReadQuery(cardQuery, [
     jsonPath,
     jsonPath,
     jsonPath,
@@ -139,7 +139,7 @@ async function executeJsonIndexSuggest(
       ) as jt
     `;
 
-    const keysResult = await adapter.executeQuery(keysQuery);
+    const keysResult = await adapter.executeReadQuery(keysQuery);
     const keys = (keysResult.rows ?? [])
       .map((r) => r["key_name"])
       .filter((k): k is string => typeof k === "string" && k.length > 0);

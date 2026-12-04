@@ -166,7 +166,7 @@ function executeRouterRequest(
 
   const requestOptions: https.RequestOptions = {
     hostname: parsedUrl.hostname,
-    port: parsedUrl.port || 8443,
+    ...(parsedUrl.port ? { port: Number(parsedUrl.port) } : {}),
     path: parsedUrl.pathname,
     method: "GET",
     headers,

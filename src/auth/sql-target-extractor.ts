@@ -104,19 +104,20 @@ function handleQueryDmlKeyword(
   tokens: SqlToken[],
   i: number,
   targets: ResourceTarget[],
+  scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
 ): number | undefined {
   const prev = i > 0 ? tokens[i - 1] : undefined;
 
   if (isKw(tokens[i], "FROM") && !isInsideNonTableFromFn(tokens, i)) {
-    return scanTableCommaList(tokens, i + 1, targets, scanTokens);
+    return scanTableCommaList(tokens, i + 1, targets, scanNested);
   }
   if (isKw(tokens[i], "JOIN")) {
-    return scanTableCommaList(tokens, i + 1, targets, scanTokens);
+    return scanTableCommaList(tokens, i + 1, targets, scanNested);
   }
   if (isKw(tokens[i], "USING")) {
     const next = tokens[i + 1];
     if (next?.kind !== "lparen" && !isKw(next, "BTREE") && !isKw(next, "HASH") && !isKw(next, "RTREE")) {
-      return scanTableCommaList(tokens, i + 1, targets, scanTokens);
+      return scanTableCommaList(tokens, i + 1, targets, scanNested);
     }
     return undefined;
   }
@@ -147,7 +148,7 @@ function handleQueryDmlKeyword(
     for (let tok = tokens[k]; tok?.kind === "word" && UPDATE_MODIFIERS.has(tok.upper); tok = tokens[k]) {
       k++;
     }
-    return scanTableCommaList(tokens, k, targets, scanTokens);
+    return scanTableCommaList(tokens, k, targets, scanNested);
   }
   if (
     isKw(tokens[i], "TABLE") &&
@@ -166,20 +167,26 @@ function handleQueryDmlKeyword(
     }
   }
   if ((isKw(tokens[i], "OPTIMIZE") || isKw(tokens[i], "ANALYZE") || isKw(tokens[i], "REPAIR") || isKw(tokens[i], "CHECK")) && isKw(tokens[i + 1], "TABLE")) {
-    return scanTableCommaList(tokens, i + 2, targets, scanTokens);
+    return scanTableCommaList(tokens, i + 2, targets, scanNested);
   }
   return undefined;
 }
 
-function scanTokens(tokens: SqlToken[], targets: ResourceTarget[]): void {
+function scanTokens(
+  tokens: SqlToken[],
+  targets: ResourceTarget[],
+  state: { hasDynamicOrGlobal: boolean },
+): void {
+  const scanNested = (nestedTokens: SqlToken[], nestedTargets: ResourceTarget[]): void =>
+    scanTokens(nestedTokens, nestedTargets, state);
   let i = 0;
   while (i < tokens.length) {
-    const nextStmt = handleStatementKeyword(tokens, i, targets, scanTokens);
+    const nextStmt = handleStatementKeyword(tokens, i, targets, scanNested, state);
     if (nextStmt !== undefined) {
       i = nextStmt;
       continue;
     }
-    const nextDml = handleQueryDmlKeyword(tokens, i, targets);
+    const nextDml = handleQueryDmlKeyword(tokens, i, targets, scanNested);
     if (nextDml !== undefined) {
       i = nextDml;
       continue;
@@ -203,7 +210,8 @@ export function extractSqlTargets(sql: string): {
   }
 
   const targets: ResourceTarget[] = [];
-  scanTokens(tokens, targets);
+  const state = { hasDynamicOrGlobal: false };
+  scanTokens(tokens, targets, state);
 
   const seen = new Set<string>();
   const deduped: ResourceTarget[] = [];
@@ -214,5 +222,5 @@ export function extractSqlTargets(sql: string): {
       deduped.push(t);
     }
   }
-  return { targets: deduped, hasDynamicOrGlobal: false };
+  return { targets: deduped, hasDynamicOrGlobal: state.hasDynamicOrGlobal };
 }

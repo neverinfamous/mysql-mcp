@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { preprocessTableParams } from "./preprocess-utils.js";
 import { toRecord } from "../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../utils/validators.js";
 
 // =============================================================================
 // Backup Schemas
@@ -27,32 +28,19 @@ export const ExportTableSchemaBase = z.object({
   filter: z.string().optional().describe("Alias for where"),
   query: z.string().optional().describe("Alias for where"),
   condition: z.string().optional().describe("Alias for where"),
-  limit: z.coerce
-    .number()
+  limit: z
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Maximum number of rows to export (default: 5). Set higher to export more rows.",
     ),
-  batch: z.coerce
-    .number()
+  batch: z
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Rows per INSERT statement (default: 50). Higher values produce multi-row INSERT ... VALUES (...), (...) for smaller payloads.",
     ),
 });
-
-function parseStrictPositiveInt(val: unknown): number {
-  if (typeof val === "number") {
-    return Number.isSafeInteger(val) ? val : NaN;
-  }
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (!/^[1-9]\d*$/.test(trimmed)) return NaN;
-    const parsed = Number(trimmed);
-    return Number.isSafeInteger(parsed) ? parsed : NaN;
-  }
-  return NaN;
-}
 
 export const ExportTableSchema = z
   .preprocess(
@@ -76,8 +64,8 @@ export const ExportTableSchema = z
       filter: z.string().optional(),
       query: z.string().optional(),
       condition: z.string().optional(),
-      limit: z.unknown().optional(),
-      batch: z.unknown().optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive("limit must be a positive integer")).default(5),
+      batch: z.preprocess(coerceStrictInt, z.number().int().positive("batch must be a positive integer")).default(50),
     }),
   )
   .refine(
@@ -88,21 +76,9 @@ export const ExportTableSchema = z
     table: data.table ?? data.tableName ?? data.name ?? "",
     format: data.format,
     where: data.where ?? data.filter ?? data.query ?? data.condition,
-    limit: data.limit !== undefined ? parseStrictPositiveInt(data.limit) : 5,
-    batch: data.batch !== undefined ? parseStrictPositiveInt(data.batch) : 50,
+    limit: data.limit,
+    batch: data.batch,
   }))
-  .refine(
-    (data) =>
-      Number.isSafeInteger(data.limit) &&
-      data.limit > 0,
-    { message: "limit must be a positive integer" },
-  )
-  .refine(
-    (data) =>
-      Number.isSafeInteger(data.batch) &&
-      data.batch > 0,
-    { message: "batch must be a positive integer" },
-  )
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",
   });

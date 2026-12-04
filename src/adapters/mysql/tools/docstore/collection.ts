@@ -9,6 +9,8 @@ import {
   type ToolDefinition,
   type RequestContext,
   ConflictError,
+  ErrorCategory,
+  MySQLMcpError,
   ValidationError,
 } from "../../../../types/index.js";
 import {
@@ -48,14 +50,16 @@ async function handleListCollections(
     }
 
     if (schema) {
-      const schemaCheck = await adapter.executeQuery(`SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`);
+      const schemaCheck = await adapter.executeReadQuery(`SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`);
       if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-        return formatHandlerErrorResponse(new Error(`Schema '${schema}' does not exist`));
+        return formatHandlerErrorResponse(
+          new MySQLMcpError(`Schema '${schema}' does not exist`, "SCHEMA_NOT_FOUND", ErrorCategory.RESOURCE),
+        );
       }
     }
 
     const showTablesQuery = schema ? `SHOW TABLE STATUS FROM \`${schema}\`` : `SHOW TABLE STATUS`;
-    const tablesResult = await adapter.executeQuery(showTablesQuery);
+    const tablesResult = await adapter.executeReadQuery(showTablesQuery);
     const tables = tablesResult.rows ?? [];
 
     const schemaClause = schema
@@ -63,7 +67,7 @@ async function handleListCollections(
       : `TABLE_SCHEMA = DATABASE()`;
     const infoQuery = `SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.columns WHERE ${schemaClause} AND COLUMN_NAME IN ('doc', '_id')`;
 
-    const infoResult = await adapter.executeQuery(infoQuery);
+    const infoResult = await adapter.executeReadQuery(infoQuery);
     const tableCols = new Map<string, Set<string>>();
     for (const row of infoResult.rows ?? []) {
       const tName = getString(row, "TABLE_NAME");
@@ -179,7 +183,9 @@ async function handleCreateCollection(
         });
       }
       if (check.reason === "schema") {
-        return formatHandlerErrorResponse(new Error(`Schema '${check.name}' does not exist`));
+        return formatHandlerErrorResponse(
+          new MySQLMcpError(`Schema '${check.name}' does not exist`, "SCHEMA_NOT_FOUND", ErrorCategory.RESOURCE),
+        );
       }
       if (check.reason === "not_a_collection") {
         return formatHandlerErrorResponse(
@@ -205,7 +211,7 @@ async function handleCreateCollection(
     const message = error instanceof Error ? error.message : String(error);
     if (message.toLowerCase().includes("unknown database")) {
       return formatHandlerErrorResponse(
-        new Error(`Schema '${schema ?? "unknown"}' does not exist`),
+        new MySQLMcpError(`Schema '${schema ?? "unknown"}' does not exist`, "SCHEMA_NOT_FOUND", ErrorCategory.RESOURCE),
       );
     }
     if (message.toLowerCase().includes("already exists")) {
@@ -268,7 +274,7 @@ async function handleDropCollection(
     const message = error instanceof Error ? error.message : String(error);
     if (message.toLowerCase().includes("unknown table")) {
       return formatHandlerErrorResponse(
-        new Error(`Collection '${name ?? "unknown"}' does not exist`),
+        new MySQLMcpError(`Collection '${name ?? "unknown"}' does not exist`, "TABLE_NOT_FOUND", ErrorCategory.RESOURCE),
       );
     }
     return formatHandlerErrorResponse(error);
@@ -291,22 +297,22 @@ async function handleCollectionInfo(
     const check = await checkCollectionExists(adapter, collection, schema);
     if (!check.exists) {
       if (check.reason === "schema") {
-        throw new Error(`Schema '${check.name}' does not exist`);
+        throw new MySQLMcpError(`Schema '${check.name}' does not exist`, "SCHEMA_NOT_FOUND", ErrorCategory.RESOURCE);
       }
       if (check.reason === "not_a_collection") {
         throw new ValidationError(`Table '${check.name}' exists but is not a valid document collection`);
       }
-      throw new Error(`Collection '${check.name}' does not exist`);
+      throw new MySQLMcpError(`Collection '${check.name}' does not exist`, "TABLE_NOT_FOUND", ErrorCategory.RESOURCE);
     }
 
     const schemaPrefix = schema ? `FROM \`${schema}\` ` : "";
-    const tableStatus = await adapter.executeQuery(
+    const tableStatus = await adapter.executeReadQuery(
       `SHOW TABLE STATUS ${schemaPrefix}WHERE Name = ?`,
       [collection],
     );
 
     if (!tableStatus.rows || tableStatus.rows.length === 0) {
-      throw new Error(`Collection '${collection}' does not exist`);
+      throw new MySQLMcpError(`Collection '${collection}' does not exist`, "TABLE_NOT_FOUND", ErrorCategory.RESOURCE);
     }
 
     const stats = tableStatus.rows[0];
@@ -315,7 +321,7 @@ async function handleCollectionInfo(
     const indexSize = stats && typeof stats === "object" && "Index_length" in stats ? Number(stats["Index_length"]) : 0;
 
     const tableRef = escapeTableRef(collection, schema);
-    const keysResult = await adapter.executeQuery(`SHOW KEYS FROM ${tableRef}`);
+    const keysResult = await adapter.executeReadQuery(`SHOW KEYS FROM ${tableRef}`);
 
     const indexes = (keysResult.rows ?? []).map((r) => ({
       INDEX_NAME: r["Key_name"],

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { stripUnknownKeys } from "./servers-rules.js";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 export const ProxySQLLimitInputSchemaBase = z
   .object({
@@ -56,10 +57,7 @@ export const ProxySQLLimitInputSchema = z.preprocess(
       if (limit.trim() === "") {
         delete result["limit"];
       } else {
-        const parsed = Number(limit);
-        if (!Number.isNaN(parsed)) {
-          result["limit"] = parsed;
-        }
+        result["limit"] = coerceStrictInt(limit);
       }
     }
     return result;
@@ -111,12 +109,8 @@ export const ProxySQLHostgroupInputSchema = z.preprocess(
     stripUnknownKeys(result, HOSTGROUP_NOISE_KEYS);
 
     const hostgroupId = result["hostgroup_id"];
-    if (
-      typeof hostgroupId === "string" &&
-      hostgroupId.trim() !== "" &&
-      !Number.isNaN(Number(hostgroupId))
-    ) {
-      result["hostgroup_id"] = Number(hostgroupId);
+    if (typeof hostgroupId === "string" && hostgroupId.trim() !== "") {
+      result["hostgroup_id"] = coerceStrictInt(hostgroupId);
     }
     return result;
   },
@@ -212,10 +206,7 @@ export const ProxySQLVariableFilterSchema = z.preprocess(
     }
     const limit = result["limit"];
     if (typeof limit === "string" && limit.trim() !== "") {
-      const parsed = Number(limit);
-      if (!Number.isNaN(parsed)) {
-        result["limit"] = parsed;
-      }
+      result["limit"] = coerceStrictInt(limit);
     }
     return result;
   },

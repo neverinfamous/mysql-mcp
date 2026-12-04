@@ -71,7 +71,7 @@ describe("Handler Execution", () => {
 
   describe("mysql_doc_list_collections", () => {
     it("should list document collections", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ Name: "users_collection", Rows: 100 }]),
       );
 
@@ -79,13 +79,13 @@ describe("Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toHaveProperty("data.collections");
       expect(result).toHaveProperty("data.count");
     });
 
     it("should filter by schema", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "mydb" }])) // schema exists
         .mockResolvedValueOnce(createMockQueryResult([])); // collections query
 
@@ -94,25 +94,25 @@ describe("Handler Execution", () => {
       await tool.handler({ schema: "mydb" }, mockContext);
 
       // First call: schema existence check
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
-      expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(3);
+      expect(mockAdapter.executeReadQuery).toHaveBeenNthCalledWith(
         1,
         "SHOW SCHEMAS LIKE 'mydb'"
       );
       // Second call: collections query with schema params
-      expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenNthCalledWith(
         2,
         expect.stringContaining("SHOW TABLE STATUS FROM `mydb`")
       );
       // Third call: information_schema columns query
-      expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenNthCalledWith(
         3,
         expect.stringContaining("SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.columns")
       );
     });
 
     it("should return exists: false for nonexistent schema", async () => {
-      mockAdapter.executeQuery.mockRejectedValueOnce(Object.assign(new Error("Unknown database 'nonexistent_schema'"), { code: "ER_BAD_DB_ERROR" }));
+      mockAdapter.executeReadQuery.mockRejectedValueOnce(Object.assign(new Error("Unknown database 'nonexistent_schema'"), { code: "ER_BAD_DB_ERROR" }));
 
       const tool = tools.find((t) => t.name === "mysql_doc_list_collections");
       if (!tool) throw new Error('Tool not found');;
@@ -121,7 +121,7 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({
         success: false,
         error: "Unknown database 'nonexistent_schema'",
@@ -1164,7 +1164,8 @@ describe("Handler Execution", () => {
   describe("mysql_doc_collection_info", () => {
     it("should get collection statistics", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ Field: "doc", Type: "json" }, { Field: "_id", Type: "varbinary(32)" }])) // checkCollectionExists
+        .mockResolvedValueOnce(createMockQueryResult([{ Field: "doc", Type: "json" }, { Field: "_id", Type: "varbinary(32)" }])); // checkCollectionExists
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ Rows: 1000, Data_length: 50000, Index_length: 10000 }])) // SHOW TABLE STATUS
         .mockResolvedValueOnce(createMockQueryResult([{ Key_name: "PRIMARY", Column_name: "_id", Seq_in_index: 1, Non_unique: 0 }])); // SHOW KEYS
 
@@ -1172,7 +1173,8 @@ describe("Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({ collection: "users" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
       expect(result).toHaveProperty("data.collection", "users");
       expect(result).toHaveProperty("data.info");
       expect(result).toHaveProperty("data.info.indexes");

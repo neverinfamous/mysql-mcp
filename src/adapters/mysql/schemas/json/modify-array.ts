@@ -110,6 +110,9 @@ export const JsonRemoveSchema = z
     message:
       "paths (or path alias) is required and must contain at least one element",
   })
+  .refine((data) => data.paths.every((p) => JSON_REMOVE_PATH_RE.test(p)), {
+    message: JSON_REMOVE_PATH_MSG,
+  })
   .refine((data) => data.where !== "", {
     message: "where (or filter/condition alias) is required",
   });
@@ -184,6 +187,10 @@ export const JsonArrayAppendSchema = z
   })
   .refine((data) => data.path !== undefined && data.path !== "", {
     message: "path is required",
+  })
+  .refine((data) => data.path !== undefined && JSON_REMOVE_PATH_RE.test(data.path), {
+    message:
+      "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported for modification)",
   })
   .refine((data) => data.value !== undefined, {
     message: "value is required",

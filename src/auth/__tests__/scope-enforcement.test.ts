@@ -288,4 +288,39 @@ describe("authorizeToolCallScope", () => {
     expect(sensRes.allowed).toBe(false);
     expect(sensRes.requiredScope).toBe("db:secret_db");
   });
+
+  it("extracts SHOW CREATE PROCEDURE/FUNCTION targets and fails closed on global SHOW statements", () => {
+    const procDenied = authorizeToolCallScope(
+      ["read", "db:allowed_db"],
+      "mysql_read_query",
+      { query: "SHOW CREATE PROCEDURE secret_db.proc_secret" },
+      "allowed_db",
+    );
+    expect(procDenied.allowed).toBe(false);
+    expect(procDenied.requiredScope).toBe("db:secret_db");
+
+    const fnAllowed = authorizeToolCallScope(
+      ["read", "db:allowed_db"],
+      "mysql_read_query",
+      { query: "SHOW CREATE FUNCTION allowed_db.fn_ok" },
+      "allowed_db",
+    );
+    expect(fnAllowed.allowed).toBe(true);
+
+    for (const stmt of [
+      "SHOW DATABASES",
+      "SHOW PROCESSLIST",
+      "SHOW PROCEDURE STATUS",
+      "SHOW GRANTS FOR 'admin'@'%'",
+    ]) {
+      const denied = authorizeToolCallScope(
+        ["read", "db:allowed_db"],
+        "mysql_read_query",
+        { query: stmt },
+        "allowed_db",
+      );
+      expect(denied.allowed).toBe(false);
+      expect(denied.requiredScope).toBe("admin");
+    }
+  });
 });

@@ -66,6 +66,7 @@ export class McpServer {
   private toolFilter: ToolFilterConfig;
   private readonly instructions: string;
   private started = false;
+  private stdioConnected = false;
   private activeTransport: { stop(): Promise<void> } | null = null;
   private auditLogger: AuditLogger | null = null;
   private backupManager: BackupManager | null = null;
@@ -322,6 +323,7 @@ export class McpServer {
   private async startStdioTransport(): Promise<void> {
     const transport = new StdioServerTransport();
     await this.server.connect(transport);
+    this.stdioConnected = true;
 
     // Bust agent IDE caches (force tool/resource reload on reconnect)
     try {
@@ -419,9 +421,10 @@ export class McpServer {
 
     cleanupCodeMode();
 
-    if (wasStarted) {
+    if (wasStarted || this.stdioConnected) {
       await this.server.close();
       this.started = false;
+      this.stdioConnected = false;
       logger.info("Server stopped");
     }
   }

@@ -56,7 +56,7 @@ describe("Handler Execution", () => {
 
   describe("mysql_role_list", () => {
     it("should list roles", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ ROLE_NAME: "admin_role" }]),
       );
 
@@ -64,11 +64,11 @@ describe("Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
     });
 
     it("should list roles with pattern", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ ROLE_NAME: "admin_role" }]),
       );
 
@@ -76,8 +76,8 @@ describe("Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({ pattern: "admin%" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
-      const params = mockAdapter.executeQuery.mock.calls[0][1];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
+      const params = mockAdapter.executeReadQuery.mock.calls[0][1];
       expect(call).toContain("LIKE ?");
       expect(call).toContain("LIMIT 50");
       expect(params).toEqual(["admin%"]);

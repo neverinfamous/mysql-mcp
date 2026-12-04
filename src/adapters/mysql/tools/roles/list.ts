@@ -51,16 +51,12 @@ export function getRoleListTool(adapter: MySQLAdapter): ToolDefinition {
         if (limit) {
           query += ` LIMIT ${limit}`;
         }
-        const result = await adapter.executeQuery(query, args);
+        const result = await adapter.executeReadQuery(query, args);
         const data = {
           roles: result.rows ?? [],
           count: result.rows?.length ?? 0,
         };
-        const response = { success: true, data };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
+        return withTokenEstimate({ success: true, data });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);
       }

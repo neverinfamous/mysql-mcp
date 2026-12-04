@@ -1,32 +1,14 @@
 import { z } from "zod";
-import { coerceStrictInt } from "../../../../utils/validators.js";
+import { coerceStrictBoolean, coerceStrictInt } from "../../../../utils/validators.js";
 import { defaultToEmpty } from "../preprocess-utils.js";
 
-function parseStrictBoolParam(v: unknown): unknown {
-  if (typeof v === "boolean") return v;
-  if (typeof v === "string") {
-    const trimmed = v.trim().toLowerCase();
-    if (trimmed === "true" || trimmed === "1") return true;
-    if (trimmed === "false" || trimmed === "0") return false;
-  }
-  return v;
-}
-
-function parseStrictPositiveIntParam(v: unknown): unknown {
-  if (typeof v === "number") return Number.isSafeInteger(v) ? v : NaN;
-  if (typeof v === "string") {
-    const trimmed = v.trim();
-    if (/^[1-9]\d*$/.test(trimmed)) {
-      const n = Number(trimmed);
-      if (Number.isSafeInteger(n)) return n;
-    }
-    return NaN;
-  }
-  return v;
-}
-
-const strictBoolDefaultFalse = z.preprocess(parseStrictBoolParam, z.boolean()).optional().default(false);
-const strictLimitOpt = z.preprocess(parseStrictPositiveIntParam, z.number().int().positive()).optional();
+const strictBoolDefaultFalse = z
+  .preprocess((v) => coerceStrictBoolean(v, true), z.boolean())
+  .optional()
+  .default(false);
+const strictLimitOpt = z
+  .preprocess(coerceStrictInt, z.number().int().positive())
+  .optional();
 
 // --- RegexpMatch ---
 export const RegexpMatchSchemaBase = z.object({

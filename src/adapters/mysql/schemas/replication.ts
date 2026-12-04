@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { coerceStrictInt } from "../../../utils/validators.js";
 import { BaseOutputSchema } from "./output-schemas.js";
 import { preprocessBinlogEventsParams } from "./preprocess-utils.js";
 
@@ -34,18 +35,24 @@ export const BinlogEventsSchema = z.preprocess(
       .optional()
       .describe("Binlog file name (aliases: file, filename, fileName, binlog)"),
     position: z
-      .coerce
-      .number()
-      .int("Invalid position: must be an integer")
-      .nonnegative("Invalid position: must be greater than or equal to 0")
+      .preprocess(
+        coerceStrictInt,
+        z
+          .number()
+          .int("Invalid position: must be an integer")
+          .nonnegative("Invalid position: must be greater than or equal to 0"),
+      )
       .optional()
       .describe("Starting position (alias: pos)"),
     limit: z
-      .coerce
-      .number()
-      .int("Invalid limit: must be an integer")
-      .nonnegative()
-      .max(50, "Limit capped at 50 to prevent payload exhaustion")
+      .preprocess(
+        coerceStrictInt,
+        z
+          .number()
+          .int("Invalid limit: must be an integer")
+          .nonnegative()
+          .max(50, "Limit capped at 50 to prevent payload exhaustion"),
+      )
       .optional()
       .default(5)
       .describe(

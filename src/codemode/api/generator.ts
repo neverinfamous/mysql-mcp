@@ -126,10 +126,6 @@ export function toolNameToMethodName(
   // Map group name to its tool name prefix
   // Some groups use different prefixes in tool names
   const groupPrefixMap: Record<string, string> = {
-    sysschema: "sys_",
-    fulltext: "fulltext_",
-    docstore: "doc_",
-    transactions: "transaction_",
     shell: "mysqlsh_",
     // Default: use groupName + "_"
   };

@@ -17,6 +17,23 @@ export function resolveWindowTable(
   database?: string,
 ): TableResolutionResult {
   const cleanTable = parseQualifiedTable(table);
+  if (
+    database !== undefined &&
+    database !== "" &&
+    cleanTable.schema !== undefined &&
+    cleanTable.schema !== database
+  ) {
+    return {
+      ok: false,
+      errorResponse: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+        error: `Schema mismatch: database '${database}' does not match table schema '${cleanTable.schema}'`,
+      }),
+    };
+  }
   const tableNameToValidate = cleanTable.schema
     ? `${cleanTable.schema}.${cleanTable.table}`
     : cleanTable.table;

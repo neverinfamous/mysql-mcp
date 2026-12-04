@@ -45,7 +45,7 @@ export const StatsRankSchemaBase = z.object({
   tbl: z.string().optional().describe("Alias for table"),
   table_name: z.string().optional().describe("Alias for table"),
   orderBy: z
-    .string()
+    .union([z.string(), z.array(z.string()), z.number()])
     .optional()
     .describe("Column(s) to order by (determines rank). Required."),
   order_by: z.string().optional().describe("Alias for orderBy"),

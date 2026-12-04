@@ -73,7 +73,7 @@ export function getShellConfig(): ShellConfig {
   const password = process.env["MYSQL_PASSWORD"] ?? "";
   const database = process.env["MYSQL_DATABASE"] ?? "";
 
-  // Password is supplied via MYSQL_PWD in subprocess env rather than CLI URI argv
+  // Password is supplied via --passwords-from-stdin / MYSQL_PWD env (forwarded via WSLENV on WSL), never CLI URI argv
   const connectionUri = `mysql://${user}@${host}:${port}/${database}?local-infile=1`;
   const xConnectionUri = `mysqlx://${user}@${host}:${xPort}/${database}`;
 

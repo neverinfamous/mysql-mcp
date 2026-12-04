@@ -178,13 +178,9 @@ async function executeQueryRewrite(
     const suggestions = analyzeQueryHeuristics(query);
 
     let explainResult: unknown = null;
-    const cleanQuery = query.replace(
-      /^\s*EXPLAIN\s+(?:FORMAT=JSON\s+)?/i,
-      "",
-    );
     try {
       const result = await adapter.executeReadQuery(
-        `EXPLAIN FORMAT=JSON ${cleanQuery}`,
+        `EXPLAIN FORMAT=JSON ${query}`,
       );
       const explainStr = result.rows?.[0]?.["EXPLAIN"];
       if (typeof explainStr === "string") {

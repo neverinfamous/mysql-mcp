@@ -282,7 +282,17 @@ export async function authenticateRequest(
       ? { ok: true }
       : { ok: false };
   }
-  if (config.resourceServer && config.tokenValidator) {
+  if (config.resourceServer) {
+    if (!config.tokenValidator) {
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          error: "server_error",
+          error_description: "OAuth resource server misconfigured: missing tokenValidator",
+        }),
+      );
+      return { ok: false };
+    }
     const oauthResult = await authenticateOAuth(req, res, config);
     return oauthResult.ok
       ? { ok: true, context: oauthResult.context }

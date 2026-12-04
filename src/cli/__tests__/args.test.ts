@@ -581,5 +581,27 @@ describe("CLI Args", () => {
         /absolute paths/,
       );
     });
+
+    it("should let CLI OAuth and pool flags override disabled/omitted config-file settings", async () => {
+      vi.mocked(fs.promises.readFile).mockResolvedValueOnce(
+        JSON.stringify({
+          oauth: { enabled: false, issuer: "https://file.issuer" },
+          databases: [{ type: "mysql", host: "127.0.0.1", port: 3306 }],
+        }),
+      );
+      const res = await parseArgs([
+        "--config",
+        "config.json",
+        "--oauth-issuer",
+        "https://cli.issuer",
+        "--oauth-audience",
+        "mysql-mcp",
+        "--pool-size",
+        "18",
+      ]);
+      expect(res.oauth?.enabled).toBe(true);
+      expect(res.oauth?.issuer).toBe("https://cli.issuer");
+      expect(res.databases[0]?.pool?.connectionLimit).toBe(18);
+    });
   });
 });

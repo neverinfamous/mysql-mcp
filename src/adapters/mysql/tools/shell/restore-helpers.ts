@@ -22,6 +22,7 @@ import {
   cleanShellStderr,
   type ExecResult,
 } from "./common.js";
+import { executeWrappedShellScript } from "./exec.js";
 
 /** Map well-known MySQL Shell loadDump error messages to structured MySQLMcpError. */
 export function mapLoadDumpError(error: unknown): unknown {
@@ -86,20 +87,21 @@ export async function resolveDumpDirectory(
 export async function executeLoadDumpDryRun(
   jsCode: string,
   finalInputDir: string,
-  updateServerSettings: boolean,
+  _updateServerSettings: boolean,
 ): Promise<Record<string, unknown>> {
   const config = getShellConfig();
-  const dryRunJsCode = `
-    var __result__;
-    try {
-      __result__ = (function() { ${jsCode} })();
-      print(JSON.stringify({ success: true, result: __result__ }));
-    } catch (e) {
-      print(JSON.stringify({ success: false, error: e.message }));
-    }
-  `;
-  const rawResult = await execMySQLShell(
-    ["--uri", config.connectionUri, "--js", "-e", dryRunJsCode],
+  const wrappedCode = [
+    "var __result__;",
+    "try {",
+    `  __result__ = (function() { ${jsCode} })();`,
+    "  print(JSON.stringify({ success: true, result: __result__ }));",
+    "} catch (e) {",
+    "  print(JSON.stringify({ success: false, error: e.message }));",
+    "}",
+  ].join("\n");
+  const rawResult = await executeWrappedShellScript(
+    config.connectionUri,
+    wrappedCode,
     { timeout: 3600000 },
   );
   const stderrClean = cleanShellStderr(rawResult.stderr);
@@ -134,7 +136,7 @@ export async function executeLoadDumpDryRun(
     data: {
       inputDir: finalInputDir,
       dryRun: true,
-      localInfileEnabled: updateServerSettings,
+      localInfileEnabled: false,
       dryRunOutput: stderrClean || undefined,
     },
   });
@@ -153,7 +155,7 @@ export async function executeInlineShellScript(
     const tempDir = await fs.mkdtemp(join(config.dockerScratchDir, "mysqlsh_script_"));
     const tempFile = join(tempDir, `script.${ext}`);
     try {
-      await fs.writeFile(tempFile, script, "utf8");
+      await fs.writeFile(tempFile, script, { encoding: "utf8", mode: 0o600 });
       const mapped = mapHostPathToContainer(tempFile).replace(/\\/g, "/");
       return await execMySQLShell(["--uri", config.connectionUri, langFlag, "--file", mapped], timeout !== undefined ? { timeout } : {});
     } finally {
@@ -161,7 +163,34 @@ export async function executeInlineShellScript(
     }
   }
 
-  if (config.dockerContainer || process.platform !== "win32") {
+  if (config.dockerContainer) {
+    if (config.password && script.length <= 4000) {
+      return await execMySQLShell(
+        ["--uri", config.connectionUri, langFlag, "-e", script],
+        timeout !== undefined ? { timeout } : {},
+      );
+    }
+    if (config.password) {
+      if (langFlag === "--js") {
+        const codeWithConnect = `shell.connect(${JSON.stringify(config.connectionUri)}, os.getenv("MYSQL_PWD"));\n${script}`;
+        return await execMySQLShell([langFlag, "--file", "/dev/stdin"], {
+          ...(timeout !== undefined ? { timeout } : {}),
+          input: codeWithConnect,
+        });
+      }
+      throw new MySQLMcpError(
+        "Large inline non-JS scripts in Docker with MYSQL_PASSWORD require MYSQLSH_DOCKER_SCRATCH_DIR.",
+        "VALIDATION_ERROR",
+        ErrorCategory.VALIDATION,
+      );
+    }
+    return await execMySQLShell(["--uri", config.connectionUri, langFlag, "--file", "/dev/stdin"], {
+      ...(timeout !== undefined ? { timeout } : {}),
+      input: script,
+    });
+  }
+
+  if (process.platform !== "win32" && !config.password) {
     return await execMySQLShell(["--uri", config.connectionUri, langFlag, "--file", "/dev/stdin"], {
       ...(timeout !== undefined ? { timeout } : {}),
       input: script,
@@ -170,7 +199,7 @@ export async function executeInlineShellScript(
 
   const tempFile = join(os.tmpdir(), `mysqlsh-${crypto.randomUUID()}.${ext}`);
   try {
-    await fs.writeFile(tempFile, script, "utf8");
+    await fs.writeFile(tempFile, script, { encoding: "utf8", mode: 0o600 });
     return await execMySQLShell(["--uri", config.connectionUri, langFlag, "--file", tempFile], timeout !== undefined ? { timeout } : {});
   } finally {
     await fs.unlink(tempFile).catch(() => void 0);

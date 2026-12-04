@@ -1199,4 +1199,25 @@ describe("Stats Zod Validation Guards", () => {
     )) as { success: boolean };
     expect(pctRes.success).toBe(false);
   });
+
+  it("rejects schema mismatch between database param and qualified table name", async () => {
+    for (const toolName of [
+      "mysql_stats_distinct",
+      "mysql_stats_frequency",
+      "mysql_stats_row_number",
+    ]) {
+      const tool = tools.find((t) => t.name === toolName)!;
+      const res = (await tool.handler(
+        {
+          database: "db_a",
+          table: "db_b.orders",
+          column: "total",
+          orderBy: "total",
+        },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(res.success).toBe(false);
+      expect(res.error).toContain("Schema mismatch");
+    }
+  });
 });

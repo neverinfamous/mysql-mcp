@@ -82,5 +82,11 @@ describe("Migration Schemas", () => {
       const invalid = MigrationHistorySchema.safeParse({ status: "unknown" });
       expect(invalid.success).toBe(false);
     });
+
+    it("should reject malformed numeric limit/offset strings", () => {
+      expect(MigrationHistorySchema.safeParse({ limit: "10abc" }).success).toBe(false);
+      expect(MigrationHistorySchema.safeParse({ offset: "2.5" }).success).toBe(false);
+      expect(MigrationHistorySchema.safeParse({ limit: "1e2" }).success).toBe(false);
+    });
   });
 });

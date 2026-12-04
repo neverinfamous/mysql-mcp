@@ -257,7 +257,7 @@ async function handleVectorStats(
       FROM ${escapeQualifiedTable(table)}
     )`;
 
-    const result = await adapter.executeQuery(query);
+    const result = await adapter.executeReadQuery(query);
     const firstRow = result.rows?.[0];
     if (firstRow === undefined || firstRow === null) {
       return withTokenEstimate({

@@ -23,6 +23,7 @@ function handleShowCommand(
   tokens: SqlToken[],
   idx: number,
   targets: ResourceTarget[],
+  state: { hasDynamicOrGlobal: boolean },
 ): number {
   let i = idx + 1;
   if (isKw(tokens[i], "FULL") || isKw(tokens[i], "EXTENDED")) i++;
@@ -30,7 +31,10 @@ function handleShowCommand(
   if (isKw(tokens[i], "CREATE")) {
     i++;
     const parsed = parseQualifiedIdent(tokens, i + 1);
-    if (parsed === undefined) return idx + 1;
+    if (parsed === undefined) {
+      state.hasDynamicOrGlobal = true;
+      return idx + 1;
+    }
     if (isKw(tokens[i], "TABLE") || isKw(tokens[i], "VIEW")) {
       targets.push(parsed.target);
       return parsed.nextIdx;
@@ -39,7 +43,9 @@ function handleShowCommand(
       isKw(tokens[i], "DATABASE") ||
       isKw(tokens[i], "SCHEMA") ||
       isKw(tokens[i], "TRIGGER") ||
-      isKw(tokens[i], "EVENT")
+      isKw(tokens[i], "EVENT") ||
+      isKw(tokens[i], "PROCEDURE") ||
+      isKw(tokens[i], "FUNCTION")
     ) {
       const db =
         parsed.target.database ??
@@ -49,6 +55,7 @@ function handleShowCommand(
       if (db !== undefined) targets.push({ database: db });
       return parsed.nextIdx;
     }
+    state.hasDynamicOrGlobal = true;
     return idx + 1;
   }
 
@@ -62,7 +69,10 @@ function handleShowCommand(
     i++;
     if (isKw(tokens[i], "FROM") || isKw(tokens[i], "IN")) {
       const tbl = parseQualifiedIdent(tokens, i + 1);
-      if (tbl === undefined) return idx + 1;
+      if (tbl === undefined) {
+        state.hasDynamicOrGlobal = true;
+        return idx + 1;
+      }
       i = tbl.nextIdx;
       const nextDbTok = tokens[i + 1];
       if ((isKw(tokens[i], "FROM") || isKw(tokens[i], "IN")) && isTargetIdent(nextDbTok)) {
@@ -72,13 +82,17 @@ function handleShowCommand(
       targets.push(tbl.target);
       return i;
     }
+    state.hasDynamicOrGlobal = true;
     return idx + 1;
   }
 
   if (isKw(tokens[i], "OPEN") && isKw(tokens[i + 1], "TABLES")) i += 2;
   else if (isKw(tokens[i], "TABLE") && isKw(tokens[i + 1], "STATUS")) i += 2;
   else if (isKw(tokens[i], "TABLES") || isKw(tokens[i], "TRIGGERS") || isKw(tokens[i], "EVENTS")) i++;
-  else return idx + 1;
+  else {
+    state.hasDynamicOrGlobal = true;
+    return idx + 1;
+  }
 
   const dbTok = tokens[i + 1];
   if ((isKw(tokens[i], "FROM") || isKw(tokens[i], "IN")) && isTargetIdent(dbTok)) {
@@ -199,13 +213,14 @@ export function handleStatementKeyword(
   i: number,
   targets: ResourceTarget[],
   scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
+  state: { hasDynamicOrGlobal: boolean },
 ): number | undefined {
   const prev = i > 0 ? tokens[i - 1] : undefined;
 
   if (isKw(tokens[i], "CREATE") || isKw(tokens[i], "DROP") || isKw(tokens[i], "ALTER")) {
     return handleDdlKeyword(tokens, i, targets, scanNested);
   }
-  if (isKw(tokens[i], "SHOW")) return handleShowCommand(tokens, i, targets);
+  if (isKw(tokens[i], "SHOW")) return handleShowCommand(tokens, i, targets, state);
   if (isKw(tokens[i], "USE")) {
     const next = tokens[i + 1];
     if (

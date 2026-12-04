@@ -136,5 +136,22 @@ describe("normalizeParams", () => {
         json2: { b: 2 },
       });
     });
+
+    it("should support trailing options objects and single-array flattening for rest parameters", () => {
+      expect(
+        normalizeParams("restMethod", ["a", "b", "c", { separator: " - " }]),
+      ).toEqual({
+        firstParam: "a",
+        restParams: ["b", "c"],
+        separator: " - ",
+      });
+      expect(
+        normalizeParams("restMethod", ["a", ["b", "c"], { separator: "," }]),
+      ).toEqual({
+        firstParam: "a",
+        restParams: ["b", "c"],
+        separator: ",",
+      });
+    });
   });
 });

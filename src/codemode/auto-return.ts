@@ -27,7 +27,9 @@ const TRAILING_CONT_KEYWORDS = new Set([
 ]);
 
 const LEADING_CONT_RE =
-  /^(?:\.(?!\.\.)|\?\.|\?\?|&&|\|\||=>|===?|!==?|<=|>=|[?:*/%&|^<>)\]}]|(?:in|instanceof)\b)/;
+  /^(?:\.(?!\.\.)|\?\.|\?\?|&&|\|\||=>|===?|!==?|<=|>=|[+-](?![+-])|[?:*/%&|^<>)\]}]|(?:in|instanceof)\b)/;
+
+const HEADER_KEYWORD_RE = /^(?:if|for|while|with)$/;
 
 const EXPR_CONTINUING_PREFIX_RE = /^[[(`]/;
 
@@ -184,37 +186,94 @@ function consumeIdentifierOrOp(
   return { token: ch, step: 1 };
 }
 
+interface HeaderTrackState {
+  awaitingParen: boolean;
+  inHeaderParen: boolean;
+  waitingBody: boolean;
+}
+
+function updateHeaderOnToken(
+  st: HeaderTrackState,
+  token: string,
+  prevToken: string,
+  depthAfter: number,
+): void {
+  if (depthAfter === 0) {
+    if (st.inHeaderParen && token === ")") {
+      st.inHeaderParen = false;
+      st.waitingBody = true;
+      return;
+    }
+    if (token === "{" && st.waitingBody) {
+      st.waitingBody = false;
+      return;
+    }
+    const atStmtBoundary =
+      st.waitingBody ||
+      prevToken === "" ||
+      prevToken === ";" ||
+      prevToken === "}" ||
+      prevToken === "{" ||
+      prevToken === ")" ||
+      prevToken === "else";
+    if (prevToken !== "." && HEADER_KEYWORD_RE.test(token) && atStmtBoundary) {
+      st.awaitingParen = true;
+      st.waitingBody = false;
+      return;
+    }
+    if (prevToken !== "." && token === "else") {
+      st.waitingBody = true;
+      return;
+    }
+    if (st.waitingBody && token !== "(") {
+      st.waitingBody = false;
+    }
+    return;
+  }
+  if (depthAfter === 1 && token === "(" && st.awaitingParen) {
+    st.awaitingParen = false;
+    st.inHeaderParen = true;
+  } else if (depthAfter === 1 && token === "{" && st.waitingBody) {
+    st.waitingBody = false;
+  }
+}
+
+function scanBlockComment(
+  code: string,
+  i: number,
+  depth: number,
+  waitingBody: boolean,
+  lastToken: string,
+): { commentEnd: number; boundary: number } {
+  const end = code.indexOf("*/", i + 2);
+  const commentEnd = end === -1 ? code.length : end + 2;
+  const commentBody = code.slice(i + 2, end === -1 ? code.length : end);
+  const isNewlineSep =
+    depth === 0 &&
+    /[\r\n\u2028\u2029]/.test(commentBody) &&
+    !waitingBody &&
+    !isNewlineContinuation(code, commentEnd - 1, lastToken);
+  return { commentEnd, boundary: isNewlineSep ? commentEnd - 1 : -1 };
+}
+
 function findLastStatementStart(code: string): {
   splitIndex: number;
   hasTrailingSemicolon: boolean;
 } {
-  let depth = 0;
-  let splitIndex = -1;
-  let pendingBoundary = -1;
-  let hasTrailingSemicolon = false;
-  let lastToken = "";
-  let codePrefix = "";
-  let i = 0;
-  const len = code.length;
-
+  let depth = 0, splitIndex = -1, pendingBoundary = -1, hasTrailingSemicolon = false;
+  let lastToken = "", codePrefix = "", i = 0;
+  const hdr: HeaderTrackState = { awaitingParen: false, inHeaderParen: false, waitingBody: false };
   const commitBoundary = (): void => {
     if (pendingBoundary !== -1) { splitIndex = pendingBoundary; pendingBoundary = -1; }
     hasTrailingSemicolon = false;
   };
-
-  while (i < len) {
-    const ch = code.charAt(i);
-    const next = code.charAt(i + 1);
-
-    if (ch === "'" || ch === '"') {
+  while (i < code.length) {
+    const ch = code.charAt(i), next = code.charAt(i + 1);
+    if (ch === "'" || ch === '"' || ch === "`") {
       commitBoundary();
-      i = skipString(code, i, ch);
+      i = ch === "`" ? skipTemplateLiteral(code, i) : skipString(code, i, ch);
+      updateHeaderOnToken(hdr, ch, lastToken, depth);
       lastToken = ch;
-      codePrefix += " _LIT_ ";
-    } else if (ch === "`") {
-      commitBoundary();
-      i = skipTemplateLiteral(code, i);
-      lastToken = "`";
       codePrefix += " _LIT_ ";
     } else if (ch === "/" && next === "/") {
       const nl = findNextLineBreak(code, i + 2);
@@ -222,27 +281,20 @@ function findLastStatementStart(code: string): {
       codePrefix += " ";
       i = nl;
     } else if (ch === "/" && next === "*") {
-      const end = code.indexOf("*/", i + 2);
-      const commentEnd = end === -1 ? len : end + 2;
-      const commentBody = code.slice(i + 2, end === -1 ? len : end);
-      if (
-        depth === 0 &&
-        /[\r\n\u2028\u2029]/.test(commentBody) &&
-        !isNewlineContinuation(code, commentEnd - 1, lastToken)
-      ) {
-        pendingBoundary = commentEnd - 1;
-      }
+      const { commentEnd, boundary } = scanBlockComment(code, i, depth, hdr.waitingBody, lastToken);
+      if (boundary !== -1) pendingBoundary = boundary;
       codePrefix += " ";
       i = commentEnd;
     } else if (ch === "/" && isRegexStart(codePrefix)) {
       commitBoundary();
       i = copyRegexLiteral(code, i).nextPos;
+      updateHeaderOnToken(hdr, "/", lastToken, depth);
       lastToken = "/";
       codePrefix += " _RE_ ";
     } else if (ch === ";" || ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
-      if (depth === 0 && (ch === ";" || !isNewlineContinuation(code, i, lastToken))) {
+      if (depth === 0 && (ch === ";" || (!hdr.waitingBody && !isNewlineContinuation(code, i, lastToken)))) {
+        if (ch === ";") { hdr.waitingBody = false; hasTrailingSemicolon = true; }
         pendingBoundary = i;
-        if (ch === ";") hasTrailingSemicolon = true;
       }
       if (ch === ";") lastToken = ";";
       codePrefix += ch;
@@ -255,12 +307,12 @@ function findLastStatementStart(code: string): {
       if (ch === "{" || ch === "[" || ch === "(") depth += 1;
       else if ((ch === "}" || ch === "]" || ch === ")") && depth > 0) depth -= 1;
       const { token, step } = consumeIdentifierOrOp(code, i, ch, next);
+      updateHeaderOnToken(hdr, token, lastToken, depth);
       lastToken = token;
       codePrefix += token;
       i += step;
     }
   }
-
   return { splitIndex, hasTrailingSemicolon };
 }
 

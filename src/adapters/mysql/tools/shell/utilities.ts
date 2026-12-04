@@ -130,6 +130,9 @@ export function createShellCheckUpgradeTool(): ToolDefinition {
         if (targetVersion) {
           options.push(`targetVersion: ${JSON.stringify(targetVersion)}`);
         }
+        if (config.password) {
+          options.push('password: os.getenv("MYSQL_PWD")');
+        }
 
         const jsCode = `util.checkForServerUpgrade("${escapedUri}", { ${options.join(", ")} });`;
         const rawResult = await execMySQLShell(

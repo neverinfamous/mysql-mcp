@@ -75,7 +75,7 @@ export class BackupManager {
 
   constructor(config: BackupConfig, auditLogPath: string) {
     this.config = config;
-    this.stderrMode = auditLogPath.toLowerCase() === "stderr";
+    this.stderrMode = auditLogPath.trim().toLowerCase() === "stderr";
     const logDir = dirname(auditLogPath);
     this.snapshotDir = join(logDir, "snapshots");
   }

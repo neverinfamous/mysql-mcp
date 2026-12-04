@@ -184,7 +184,7 @@ function buildColumnDefinition(col: {
   unique?: boolean | undefined;
   comment?: string | undefined;
 }): string {
-  if (!isValidId(col.name)) {
+  if (!/^[a-zA-Z0-9_]+$/.test(col.name)) {
     throw new MySQLMcpError(
       `Invalid column name: ${col.name}`,
       "VALIDATION_ERROR",
@@ -216,7 +216,9 @@ function buildColumnDefinition(col: {
       SQL_DEFAULT_FUNCTIONS.includes(defaultValue) ||
       /^[A-Z_]+\([0-9]*\)$/.test(defaultValue);
 
-    if (isSqlFunction || typeof defaultVal === "number") {
+    if (isSqlFunction) {
+      def += ` DEFAULT ${defaultValue}`;
+    } else if (typeof defaultVal === "number" && Number.isFinite(defaultVal)) {
       def += ` DEFAULT ${String(defaultVal)}`;
     } else {
       def += ` DEFAULT '${escapeSqlStr(String(defaultVal))}'`;

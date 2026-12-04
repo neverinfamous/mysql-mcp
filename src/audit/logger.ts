@@ -131,7 +131,7 @@ export class AuditLogger {
 
   constructor(config: AuditConfig) {
     this.config = config;
-    this.stderrMode = config.logPath.toLowerCase() === STDERR_SENTINEL;
+    this.stderrMode = config.logPath.trim().toLowerCase() === STDERR_SENTINEL;
 
     if (config.enabled) {
       this.flushTimer = setInterval(() => {

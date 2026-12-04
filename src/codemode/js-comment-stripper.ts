@@ -60,7 +60,7 @@ function copyTemplateBody(
 }
 
 const REGEX_KEYWORD_BEFORE_PAREN_RE =
-  /(?:^|[^a-zA-Z0-9_$])(?:if|while|for|with)$/;
+  /(?:^|[^a-zA-Z0-9_$])(?:if|while|for|with|catch)$/;
 
 function isStatementParenEnd(trimmed: string): boolean {
   let depth = 0;
@@ -80,12 +80,41 @@ function isStatementParenEnd(trimmed: string): boolean {
   return false;
 }
 
+const STATEMENT_BLOCK_PREFIX_RE =
+  /(?:^|[;{]|[^a-zA-Z0-9_$](?:else|do|try|finally))$/;
+
+function isStatementBlockEnd(trimmed: string): boolean {
+  let depth = 0;
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    const ch = trimmed.charAt(i);
+    if (ch === "}") {
+      depth++;
+    } else if (ch === "{") {
+      depth--;
+      if (depth === 0) {
+        const beforeBrace = trimmed.slice(0, i).trimEnd();
+        if (beforeBrace === "" || STATEMENT_BLOCK_PREFIX_RE.test(beforeBrace)) {
+          return true;
+        }
+        if (beforeBrace.endsWith(")")) {
+          return isStatementParenEnd(beforeBrace);
+        }
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
 export function isRegexStart(preceding: string): boolean {
   const trimmed = preceding.trimEnd();
   if (trimmed === "") return true;
   const last = trimmed[trimmed.length - 1] ?? "";
   if (last === ")") {
     return isStatementParenEnd(trimmed);
+  }
+  if (last === "}") {
+    return isStatementBlockEnd(trimmed);
   }
   if (last === "+" || last === "-") {
     const prev = trimmed.length >= 2 ? (trimmed[trimmed.length - 2] ?? "") : "";

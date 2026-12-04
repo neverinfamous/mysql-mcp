@@ -333,6 +333,40 @@ function buildMergedAuditConfig(
   };
 }
 
+function mergeFileDatabasePools(
+  fileDatabases: DatabaseConfig[],
+  validated: ReturnType<typeof validateCliArgs>,
+  poolConfig: PoolConfig,
+  envPoolSize: number | undefined,
+): DatabaseConfig[] {
+  const hasCliPoolOverride =
+    validated["pool-size"] !== undefined ||
+    validated["pool-queue-limit"] !== undefined ||
+    validated["pool-timeout"] !== undefined ||
+    envPoolSize !== undefined;
+  return fileDatabases.map((db) => ({
+    ...db,
+    pool: {
+      ...(db.pool ?? {}),
+      ...(hasCliPoolOverride
+        ? {
+            ...(validated["pool-size"] !== undefined || envPoolSize !== undefined
+              ? { connectionLimit: poolConfig.connectionLimit }
+              : {}),
+            ...(validated["pool-queue-limit"] !== undefined
+              ? { queueLimit: poolConfig.queueLimit }
+              : {}),
+            ...(validated["pool-timeout"] !== undefined
+              ? { acquireTimeout: poolConfig.acquireTimeout }
+              : {}),
+          }
+        : db.pool === undefined
+          ? poolConfig
+          : {}),
+    },
+  }));
+}
+
 /**
  * Parse command line arguments
  */
@@ -383,18 +417,21 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
     ...(mergedAudit ? { auditConfig: mergedAudit } : {}),
   };
 
+  const resolvedFileDatabases = mergeFileDatabasePools(fileDatabases, validated, poolConfig, envPoolSize);
+
   const databases =
     cliDatabases.length > 0
       ? cliDatabases
       : envDatabases.length > 0
         ? envDatabases
-        : fileDatabases;
+        : resolvedFileDatabases;
 
   const mergedOauthRaw = mergeDefined<OAuthConfig>(fileOauth, envOauth, cliOauth);
+  const activateOauthFromCli = Boolean(cliOauth && validated["oauth-enabled"] !== false);
   const oauth =
     Object.keys(mergedOauthRaw).length > 0 &&
-    (mergedOauthRaw.enabled === true || Boolean(cliOauth && validated["oauth-enabled"] !== false))
-      ? { enabled: true, ...mergedOauthRaw }
+    (mergedOauthRaw.enabled === true || activateOauthFromCli)
+      ? { ...mergedOauthRaw, enabled: true }
       : undefined;
 
   return { config, databases, oauth, shouldExit: false, dumpConfig: Boolean(validated["dump-config"]) };

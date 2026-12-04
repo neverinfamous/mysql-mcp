@@ -3,9 +3,9 @@
  */
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import {
   TopNOutputSchema,
@@ -32,6 +32,59 @@ import {
 // TOP N
 // =============================================================================
 
+type RankingTableResult =
+  | { ok: true; dbPart: string | undefined; tblPart: string; fullTableName: string }
+  | { ok: false; errorResponse: unknown };
+
+function resolveRankingTable(
+  table: string,
+  database: string | undefined,
+  column: string,
+): RankingTableResult {
+  if (database && !/^[a-zA-Z0-9_]+$/.test(database)) {
+    return {
+      ok: false,
+      errorResponse: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
+      }),
+    };
+  }
+  if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
+    return {
+      ok: false,
+      errorResponse: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
+      }),
+    };
+  }
+  if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
+    return {
+      ok: false,
+      errorResponse: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name",
+      }),
+    };
+  }
+  const parsedTable = parseQualifiedTable(table);
+  if (database !== undefined && database !== "" && parsedTable.schema !== undefined && parsedTable.schema !== database) {
+    return {
+      ok: false,
+      errorResponse: withTokenEstimate({
+        success: false,
+        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
+      }),
+    };
+  }
+  const dbPart = database !== undefined && database !== "" ? database : parsedTable.schema;
+  const tblPart = parsedTable.table;
+  const fullTableName = dbPart !== undefined && dbPart !== "" ? `\`${dbPart}\`.\`${tblPart}\`` : `\`${tblPart}\``;
+  return { ok: true, dbPart, tblPart, fullTableName };
+}
+
 async function resolveTopNColumnList(
   adapter: MySQLAdapter,
   database: string | undefined,
@@ -52,7 +105,7 @@ async function resolveTopNColumnList(
   `;
   const dbParam = database ? database : table.includes(".") ? table.split(".")[0] : null;
   const tblParam = database ? table : table.includes(".") ? table.split(".")[1] : table;
-  const colResult = await adapter.executeQuery(
+  const colResult = await adapter.executeReadQuery(
     colQuery,
     dbParam ? [dbParam, tblParam] : [tblParam],
   );
@@ -93,24 +146,12 @@ async function handleStatsTopN(
     validateWhereClause(where);
     const whereClause = where ? `WHERE (${where})` : "";
 
-    if (database && !/^[a-zA-Z0-9_]+$/.test(database)) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
-      });
+    const resolved = resolveRankingTable(table, database, column);
+    if (!resolved.ok) {
+      return resolved.errorResponse;
     }
-    if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
-      });
-    }
-    if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name",
-      });
-    }
+    const { dbPart, tblPart, fullTableName } = resolved;
+
     if (selectColumns && selectColumns.length > 0) {
       for (const c of selectColumns) {
         if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(c)) {
@@ -121,20 +162,6 @@ async function handleStatsTopN(
         }
       }
     }
-
-    const parsedTable = parseQualifiedTable(table);
-    if (database !== undefined && parsedTable.schema !== undefined && parsedTable.schema !== database) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-        error: `Schema mismatch: database '${database}' does not match table schema '${parsedTable.schema}'`,
-      });
-    }
-    const dbPart = database ?? parsedTable.schema;
-    const tblPart = parsedTable.table;
-    const fullTableName = dbPart !== undefined && dbPart !== ""
-      ? `\`${dbPart}\`.\`${tblPart}\``
-      : `\`${tblPart}\``;
 
     const { columnList, hint } = await resolveTopNColumnList(
       adapter,
@@ -151,7 +178,7 @@ async function handleStatsTopN(
       LIMIT ${String(n)}
     `;
 
-    const result = await adapter.executeQuery(sql);
+    const result = await adapter.executeReadQuery(sql);
     const rows = result.rows ?? [];
     return withTokenEstimate({
       success: true,
@@ -207,26 +234,11 @@ export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
         validateWhereClause(where);
         const whereClause = where ? `WHERE (${where})` : "";
 
-        if (database && !/^[a-zA-Z0-9_]+$/.test(database)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
-          });
+        const resolved = resolveRankingTable(table, database, column);
+        if (!resolved.ok) {
+          return resolved.errorResponse;
         }
-        if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
-          });
-        }
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name",
-          });
-        }
-
-        const fullTableName = database ? `\`${database}\`.\`${table}\`` : (table.includes('.') ? table.split('.').map(p => `\`${p}\``).join('.') : `\`${table}\``);
+        const { fullTableName } = resolved;
 
         const sql = `
           SELECT DISTINCT \`${column}\` AS value
@@ -236,7 +248,7 @@ export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await adapter.executeReadQuery(sql);
         const values = (result.rows ?? []).map((row) => row["value"]);
 
         // Get total distinct count including NULLs
@@ -247,7 +259,7 @@ export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
             ${whereClause}
           ) t
         `;
-        const countResult = await adapter.executeQuery(countSql);
+        const countResult = await adapter.executeReadQuery(countSql);
         const distinctCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
 
         return withTokenEstimate({
@@ -290,26 +302,11 @@ export function createStatsFrequencyTool(
         validateWhereClause(where);
         const whereClause = where ? `WHERE (${where})` : "";
 
-        if (database && !/^[a-zA-Z0-9_]+$/.test(database)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid database name",
-          });
+        const resolved = resolveRankingTable(table, database, column);
+        if (!resolved.ok) {
+          return resolved.errorResponse;
         }
-        if (!/^[a-zA-Z0-9_]+(\.[a-zA-Z0-9_]+)?$/.test(table)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid table name",
-          });
-        }
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: "Invalid column name",
-          });
-        }
-
-        const fullTableName = database ? `\`${database}\`.\`${table}\`` : (table.includes('.') ? table.split('.').map(p => `\`${p}\``).join('.') : `\`${table}\``);
+        const { fullTableName } = resolved;
 
         const sql = `
           SELECT
@@ -323,7 +320,7 @@ export function createStatsFrequencyTool(
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await adapter.executeReadQuery(sql);
         const distribution = (result.rows ?? []).map((row) => ({
           value: row["value"],
           frequency: Number(row["frequency"]),
@@ -336,7 +333,7 @@ export function createStatsFrequencyTool(
           FROM ${fullTableName}
           ${whereClause}
         `;
-        const countResult = await adapter.executeQuery(countSql);
+        const countResult = await adapter.executeReadQuery(countSql);
         const distinctValues = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
 
         return withTokenEstimate({

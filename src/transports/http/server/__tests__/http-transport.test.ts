@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { HttpTransport } from "../http-transport.js";
+import { authenticateRequest } from "../request-pipeline.js";
+import { OAuthResourceServer } from "../../../../auth/oauth-resource-server.js";
 import * as http from "node:http";
 import { handleStreamableRequest } from "../streamable.js";
 
@@ -316,6 +318,21 @@ describe("HttpTransport", () => {
       }
     });
 
+    it("should fail closed with 500 in authenticateRequest when resourceServer lacks tokenValidator", async () => {
+      const resourceServer = new OAuthResourceServer({
+        resource: "https://mcp.example.com",
+        authorizationServers: ["https://auth.example.com"],
+        scopesSupported: ["read"],
+      });
+      const result = await authenticateRequest(req, res, "/mcp", {
+        port: 8080,
+        resourceServer,
+      });
+      expect(result).toEqual({ ok: false });
+      expect(res.writeHead).toHaveBeenCalledWith(500, {
+        "Content-Type": "application/json",
+      });
+    });
 
   });
 
@@ -323,6 +340,19 @@ describe("HttpTransport", () => {
     it("should return transports from session manager", () => {
       const transports = transport.getTransports();
       expect(transports).toBeDefined();
+    });
+  });
+
+  describe("fail-closed resourceServer guard", () => {
+    it("should reject construction when resourceServer lacks tokenValidator", () => {
+      const resourceServer = new OAuthResourceServer({
+        resource: "https://mcp.example.com",
+        authorizationServers: ["https://auth.example.com"],
+        scopesSupported: ["read"],
+      });
+      expect(
+        () => new HttpTransport({ port: 8080, resourceServer }),
+      ).toThrow(/tokenValidator/);
     });
   });
 });

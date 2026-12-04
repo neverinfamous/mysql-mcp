@@ -203,6 +203,21 @@ function isDockerDaemonError(code: number | null, stderr: string): boolean {
   );
 }
 
+function buildShellExecEnv(config: ReturnType<typeof getShellConfig>): NodeJS.ProcessEnv {
+  const existingWslEnv = process.env["WSLENV"];
+  const wslEnv =
+    config.dockerContainer && process.platform === "win32" && config.password
+      ? existingWslEnv
+        ? `${existingWslEnv}:MYSQL_PWD/u`
+        : "MYSQL_PWD/u"
+      : existingWslEnv;
+  return {
+    ...process.env,
+    ...(config.password ? { MYSQL_PWD: config.password } : {}),
+    ...(wslEnv !== undefined ? { WSLENV: wslEnv } : {}),
+  };
+}
+
 /**
  * Execute MySQL Shell command as subprocess
  */
@@ -218,11 +233,12 @@ export async function execMySQLShell(
   const rawTimeout = options?.timeout ?? config.timeout;
   const timeout = Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : config.timeout;
   const cwd = options?.cwd ?? config.workDir;
-  const { cmd, finalArgs } = buildSpawnCommand(config, args, Boolean(options?.input));
-  const env = {
-    ...process.env,
-    ...(config.password ? { MYSQL_PWD: config.password } : {}),
-  };
+  const useStdinPassword =
+    Boolean(config.password) && args.includes("--uri") && options?.input === undefined;
+  const shellArgs = useStdinPassword ? ["--passwords-from-stdin", ...args] : args;
+  const stdinInput = useStdinPassword ? `${config.password}\n` : options?.input;
+  const { cmd, finalArgs } = buildSpawnCommand(config, shellArgs, stdinInput !== undefined);
+  const env = buildShellExecEnv(config);
 
   return new Promise((resolvePromise, reject) => {
     const child = spawn(cmd, finalArgs, {
@@ -247,8 +263,8 @@ export async function execMySQLShell(
     timers = scheduleShellTimeout(child, timeout, fail);
     const { getStdout, getStderr } = attachShellOutputReaders(child, fail);
 
-    if (options?.input) {
-      child.stdin.write(options.input);
+    if (stdinInput !== undefined) {
+      child.stdin.write(stdinInput);
     }
     child.stdin.end();
 
@@ -296,7 +312,7 @@ export async function executeWrappedShellScript(
   if (config.dockerContainer && config.dockerScratchDir) {
     fs.mkdirSync(config.dockerScratchDir, { recursive: true });
     const tempFile = path.join(config.dockerScratchDir, `mysqlsh-${crypto.randomUUID()}.js`);
-    fs.writeFileSync(tempFile, wrappedCode, "utf8");
+    fs.writeFileSync(tempFile, wrappedCode, { encoding: "utf8", mode: 0o600 });
     try {
       args.push("-f", mapHostPathToContainer(tempFile));
       return await execMySQLShell(args, options);
@@ -309,14 +325,25 @@ export async function executeWrappedShellScript(
     }
   }
 
-  if (config.dockerContainer || process.platform !== "win32") {
+  if (config.dockerContainer) {
+    if (config.password && wrappedCode.length <= 4000) {
+      args.push("-e", wrappedCode);
+      return await execMySQLShell(args, options);
+    }
+    if (config.password) {
+      const codeWithConnect = `shell.connect(${JSON.stringify(uri)}, os.getenv("MYSQL_PWD"));\n${wrappedCode}`;
+      return await execMySQLShell(["--js", "-f", "/dev/stdin"], {
+        ...options,
+        input: codeWithConnect,
+      });
+    }
     args.push("-f", "/dev/stdin");
     return await execMySQLShell(args, { ...options, input: wrappedCode });
   }
 
-  if (wrappedCode.length > 4000) {
+  if (wrappedCode.length > 4000 || (process.platform !== "win32" && config.password)) {
     const tempFile = path.join(os.tmpdir(), `mysqlsh-${crypto.randomUUID()}.js`);
-    fs.writeFileSync(tempFile, wrappedCode, "utf8");
+    fs.writeFileSync(tempFile, wrappedCode, { encoding: "utf8", mode: 0o600 });
     try {
       args.push("-f", tempFile);
       return await execMySQLShell(args, options);
@@ -327,6 +354,11 @@ export async function executeWrappedShellScript(
         // Ignore cleanup failure
       }
     }
+  }
+
+  if (process.platform !== "win32") {
+    args.push("-f", "/dev/stdin");
+    return await execMySQLShell(args, { ...options, input: wrappedCode });
   }
 
   args.push("-e", wrappedCode);

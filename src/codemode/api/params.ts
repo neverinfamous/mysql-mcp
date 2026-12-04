@@ -111,21 +111,26 @@ function normalizeMultiArg(
 
   const result: Record<string, unknown> = {};
   const slotKey = paramMapping[args.length - 1];
+  const hasRestParam = paramMapping.some((k) => k.startsWith("..."));
   const lastArgIsOptionsObject =
     isPlainObject(lastArg) &&
-    (args.length > paramMapping.length
-      ? Object.keys(lastArg).some((k) => paramMapping.includes(k))
-      : (slotKey !== undefined && !OBJECT_VALUE_SLOT_KEYS.has(slotKey)) ||
-        Object.keys(lastArg).some(
-          (k) => k !== slotKey && paramMapping.includes(k),
-        ));
+    (args.length > paramMapping.length ||
+      hasRestParam ||
+      (slotKey !== undefined && !OBJECT_VALUE_SLOT_KEYS.has(slotKey)) ||
+      Object.keys(lastArg).some(
+        (k) => k !== slotKey && paramMapping.includes(k),
+      ));
 
   const argsToMap = lastArgIsOptionsObject ? args.length - 1 : args.length;
   for (let i = 0; i < paramMapping.length && i < argsToMap; i++) {
     const key = paramMapping[i];
     if (key !== undefined) {
       if (key.startsWith("...")) {
-        result[key.slice(3)] = args.slice(i, argsToMap);
+        const restArgs = args.slice(i, argsToMap);
+        result[key.slice(3)] =
+          restArgs.length === 1 && Array.isArray(restArgs[0])
+            ? restArgs[0]
+            : restArgs;
         break;
       }
       result[key] = args[i];

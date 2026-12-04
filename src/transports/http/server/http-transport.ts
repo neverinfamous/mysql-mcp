@@ -86,6 +86,11 @@ export class HttpTransport {
       stateless: config.stateless ?? false,
     };
     this.validateHost = hostHeaderValidation(buildAllowedHosts(this.config));
+    if (this.config.resourceServer && !this.config.tokenValidator) {
+      throw new Error(
+        "HttpTransport configured with resourceServer requires tokenValidator",
+      );
+    }
     if (onConnect) {
       this.onConnect = onConnect;
     }
@@ -149,18 +154,20 @@ export class HttpTransport {
     if (!process.env["REDIS_URL"]) {
       return;
     }
-    this.redisClient = createClient({
-      url: process.env["REDIS_URL"],
-      disableOfflineQueue: true,
-    });
-    this.redisClient.on("error", (err: unknown) => {
-      logger.error("Redis Client Error", {
-        error: err instanceof Error ? err : new Error(String(err)),
-      });
-    });
     try {
-      await this.redisClient.connect();
+      const client = createClient({
+        url: process.env["REDIS_URL"],
+        disableOfflineQueue: true,
+      });
+      client.on("error", (err: unknown) => {
+        logger.error("Redis Client Error", {
+          error: err instanceof Error ? err : new Error(String(err)),
+        });
+      });
+      this.redisClient = client;
+      await client.connect();
     } catch (err: unknown) {
+      this.redisClient = undefined;
       logger.error("Redis connection failed in HttpTransport", {
         error: err instanceof Error ? err : new Error(String(err)),
       });

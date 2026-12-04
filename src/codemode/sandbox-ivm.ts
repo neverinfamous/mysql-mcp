@@ -66,8 +66,6 @@ const READ_WRITE_QUERY_LABELS = new Set([
   "executeQuery",
   "executeReadQuery",
   "executeWriteQuery",
-  "core.readQuery",
-  "core.writeQuery",
 ]);
 
 function shouldDelayAfterDdl(

@@ -92,7 +92,9 @@ describe("Shell Restore Tools", () => {
 
       expect(result.success).toBe(true);
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const eIdx = callArgs.indexOf("-e");
+      const jsArg = eIdx !== -1 ? callArgs[eIdx + 1] : mockSpawn.mock.results[0].value.stdin.write.mock.calls.at(-1)?.[0];
       expect(jsArg).toContain(`util.loadDump("/backup/full"`);
       expect(jsArg).toContain("ignoreVersion: true");
       expect(jsArg).toContain("resetProgress: true");
@@ -101,11 +103,12 @@ describe("Shell Restore Tools", () => {
     it("should support all optional parameters", async () => {
       setupMockSpawn(JSON.stringify({ success: true }));
       const tool = createShellLoadDumpTool(mockAdapter);
-      await tool.handler(
+      const result = (await tool.handler(
         {
           inputDir: "/in",
           threads: 4,
           dryRun: true,
+          updateServerSettings: true,
           includeSchemas: ["s1"],
           excludeSchemas: ["s2"],
           includeTables: ["t1"],
@@ -113,9 +116,14 @@ describe("Shell Restore Tools", () => {
           ignoreExistingObjects: true,
         },
         mockContext,
-      );
+      )) as { success: boolean; data: { localInfileEnabled: boolean } };
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      expect(result.success).toBe(true);
+      expect(result.data.localInfileEnabled).toBe(false);
+
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const eIdx = callArgs.indexOf("-e");
+      const jsArg = eIdx !== -1 ? callArgs[eIdx + 1] : mockSpawn.mock.results[0].value.stdin.write.mock.calls.at(-1)?.[0];
       expect(jsArg).toContain("threads: 4");
       expect(jsArg).toContain("dryRun: true");
       expect(jsArg).toContain('includeSchemas: ["s1"]');
@@ -139,7 +147,9 @@ describe("Shell Restore Tools", () => {
       expect(result.success).toBe(true);
       expect(result.data.localInfileEnabled).toBe(true);
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const eIdx = callArgs.indexOf("-e");
+      const jsArg = eIdx !== -1 ? callArgs[eIdx + 1] : mockSpawn.mock.results[0].value.stdin.write.mock.calls.at(-1)?.[0];
       expect(jsArg).toContain("SET GLOBAL local_infile = ON");
     });
 
@@ -266,7 +276,7 @@ describe("Shell Restore Tools", () => {
         expect(fsp.writeFile).toHaveBeenCalledWith(
           expect.stringMatching(/mysqlsh-.*\.sql$/),
           "SELECT 1",
-          "utf8",
+          { encoding: "utf8", mode: 0o600 },
         );
         expect(fsp.unlink).toHaveBeenCalledWith(
           expect.stringMatching(/mysqlsh-.*\.sql$/),

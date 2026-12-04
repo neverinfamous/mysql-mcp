@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { transformAutoReturn } from "../auto-return.js";
+import {
+  isRegexStart,
+  stripJsCommentsPreserveStrings,
+} from "../js-comment-stripper.js";
 
 describe("transformAutoReturn", () => {
   it("should prepend return to a single expression statement", () => {
@@ -74,5 +78,25 @@ describe("transformAutoReturn", () => {
     expect(transformAutoReturn("const x = 1 /*\n*/ x + 1")).toBe(
       "const x = 1 /*\n*/\nreturn x + 1",
     );
+  });
+
+  it("should preserve binary +/- continuations, unbraced control bodies, and regex after statement blocks", () => {
+    expect(transformAutoReturn("a\n  + b")).toBe("return a\n  + b");
+    expect(transformAutoReturn("a\n  - b")).toBe("return a\n  - b");
+    expect(transformAutoReturn("const a = 1;\n++x")).toBe("const a = 1;\n\nreturn ++x");
+    expect(transformAutoReturn("for (const x of [1, 2])\n  await run(x)")).toBe(
+      "for (const x of [1, 2])\n  await run(x)",
+    );
+    expect(transformAutoReturn("if (ok)\n  doA()\ndoB()")).toBe(
+      "if (ok)\n  doA()\n\nreturn doB()",
+    );
+    expect(isRegexStart("if (1) {}")).toBe(true);
+    expect(isRegexStart("const x = {}")).toBe(false);
+    expect(
+      stripJsCommentsPreserveStrings("if (1) {} /a[//]b/.test('x')"),
+    ).toBe("if (1) {} /a[//]b/.test('x')");
+    expect(
+      stripJsCommentsPreserveStrings("const x = {} /* drop */ / 2"),
+    ).toBe("const x = {}   / 2");
   });
 });

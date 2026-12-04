@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { booleanCoerce } from "./base.js";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 export const ShellDumpInstanceInputSchemaBase = z
   .object({
@@ -13,13 +14,7 @@ export const ShellDumpInstanceInputSchemaBase = z
     filepath: z.string().optional().describe("Alias for outputDir"),
     dir: z.string().optional().describe("Alias for outputDir"),
     directory: z.string().optional().describe("Alias for outputDir"),
-    threads: z.preprocess((val: unknown) => {
-      if (typeof val === "string" && val.trim() !== "") {
-        const parsed = Number(val);
-        if (!isNaN(parsed)) return parsed;
-      }
-      return val;
-    }, z.number().int().min(1).max(128).optional().default(4))
+    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
       .describe("Number of parallel threads"),
     compression: z
       .enum(["none", "zstd", "gzip"])
@@ -100,13 +95,7 @@ export const ShellDumpSchemasInputSchemaBase = z
     url: z.string().optional().describe("Alias for outputDir"),
     path: z.string().optional().describe("Alias for outputDir"),
     filepath: z.string().optional().describe("Alias for outputDir"),
-    threads: z.preprocess((val: unknown) => {
-      if (typeof val === "string" && val.trim() !== "") {
-        const parsed = Number(val);
-        if (!isNaN(parsed)) return parsed;
-      }
-      return val;
-    }, z.number().int().min(1).max(128).optional().default(4))
+    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
       .describe("Number of parallel threads"),
     compression: z
       .enum(["none", "zstd", "gzip"])
@@ -203,13 +192,7 @@ export const ShellDumpTablesInputSchemaBase = z
     url: z.string().optional().describe("Alias for outputDir"),
     path: z.string().optional().describe("Alias for outputDir"),
     filepath: z.string().optional().describe("Alias for outputDir"),
-    threads: z.preprocess((val: unknown) => {
-      if (typeof val === "string" && val.trim() !== "") {
-        const parsed = Number(val);
-        if (!isNaN(parsed)) return parsed;
-      }
-      return val;
-    }, z.number().int().min(1).max(128).optional().default(4))
+    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
       .describe("Number of parallel threads"),
     compression: z
       .enum(["none", "zstd", "gzip"])

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 // Migration Tracking Input Schemas
 // =============================================================================
@@ -295,16 +296,10 @@ export const MigrationHistorySchema = z.preprocess((input: unknown) => {
     status: z.enum(["applied", "recorded", "rolled_back", "failed"]).optional(),
     sourceSystem: z.string().optional(),
     limit: z
-      .preprocess((val) => {
-        if (typeof val === "string") return parseInt(val, 10);
-        return val;
-      }, z.number().int().min(1).optional())
+      .preprocess(coerceStrictInt, z.number().int().min(1).optional())
       .optional(),
     offset: z
-      .preprocess((val) => {
-        if (typeof val === "string") return parseInt(val, 10);
-        return val;
-      }, z.number().int().min(0).optional())
+      .preprocess(coerceStrictInt, z.number().int().min(0).optional())
       .optional(),
     database: z.string().regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
   })
