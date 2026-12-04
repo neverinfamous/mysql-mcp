@@ -22,7 +22,7 @@ export const ShellImportTableInputSchemaBase = z
     table_name: z.string().max(129).optional().describe("Alias for table"),
     threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
       .describe("Number of parallel threads"),
-    skipRows: z.preprocess(coerceStrictInt, z.number().int().min(0).optional())
+    skipRows: z.preprocess(coerceStrictInt, z.number().int().min(0).max(100_000_000).optional())
       .describe("Number of header rows to skip"),
     columns: z
       .array(z.string().max(64))

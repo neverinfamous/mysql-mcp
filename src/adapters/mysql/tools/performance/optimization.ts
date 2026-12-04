@@ -82,41 +82,48 @@ const QueryRewriteSchemaBase = z
   .object({
     query: z
       .string()
+      .max(100_000)
       .optional()
       .describe("SQL query to analyze for optimization"),
-    sql: z.string().optional().describe("Alias for query"),
+    sql: z.string().max(100_000).optional().describe("Alias for query"),
     queries: z
-      .array(z.string())
+      .array(z.string().max(100_000))
+      .max(20)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass an array of queries. This tool expects a single query string in the `query` field.",
       ),
     table: z
       .string()
+      .max(130)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query.",
       ),
     tableName: z
       .string()
+      .max(130)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query.",
       ),
     schema: z
       .string()
+      .max(64)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database.",
       ),
     database: z
       .string()
+      .max(64)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database.",
       ),
     db: z
       .string()
+      .max(64)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database.",
@@ -129,20 +136,25 @@ const QueryRewriteSchema = z
     (data: unknown) => {
       const processed = preprocessQueryOnlyParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = (isRecord(processed) ? processed : {});
-      return { ...record, table: record["table"] ?? record["tableName"] };
+      const record: Record<string, unknown> = isRecord(processed) ? { ...processed } : {};
+      const resolvedTable = record["table"] ?? record["tableName"];
+      if (resolvedTable !== undefined) record["table"] = resolvedTable;
+      else Reflect.deleteProperty(record, "table");
+      if (record["query"] === undefined) Reflect.deleteProperty(record, "query");
+      return record;
     },
     z
       .object({
-        query: z.string().optional(),
-        sql: z.string().optional(),
-        queries: z.array(z.string()).optional(),
-        table: z.string().optional(),
-        tableName: z.string().optional(),
-        schema: z.string().optional(),
-        database: z.string().optional(),
-        db: z.string().optional(),
+        query: z.string().max(100_000).optional(),
+        sql: z.string().max(100_000).optional(),
+        queries: z.array(z.string().max(100_000)).max(20).optional(),
+        table: z.string().max(130).optional(),
+        tableName: z.string().max(130).optional(),
+        schema: z.string().max(64).optional(),
+        database: z.string().max(64).optional(),
+        db: z.string().max(64).optional(),
       })
+      .strict()
       .refine((data) => !data.schema && !data.database && !data.db, {
         message:
           "Anti-Hallucination Hint: mysql_query_rewrite executes against the current database. It does NOT accept a schema, database, or db string.",

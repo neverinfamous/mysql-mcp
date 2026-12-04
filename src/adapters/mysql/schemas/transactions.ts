@@ -194,12 +194,27 @@ export const TransactionExecuteSchema = z
           message:
             "Each statement must be a non-empty SQL string or an object with a non-empty 'sql' string property.",
         });
-      } else if (isRecord(stmt) && stmt.params !== undefined && !Array.isArray(stmt.params)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["statements", i, "params"],
-          message: "If a statement provides 'params', it must be an array.",
-        });
+      } else if (isRecord(stmt)) {
+        if (typeof stmt.sql === "string" && stmt.sql.length > 100_000) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["statements", i, "sql"],
+            message: "Statement sql exceeds maximum length of 100000 characters.",
+          });
+        }
+        if (stmt.params !== undefined && !Array.isArray(stmt.params)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["statements", i, "params"],
+            message: "If a statement provides 'params', it must be an array.",
+          });
+        } else if (Array.isArray(stmt.params) && stmt.params.length > 5000) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["statements", i, "params"],
+            message: "Statement params cannot exceed 5000 elements.",
+          });
+        }
       }
     }
     if (data.isolationLevel) {

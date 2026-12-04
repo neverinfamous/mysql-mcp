@@ -95,7 +95,7 @@ async function handleListCollections(
         collections.push({
           name: tableName,
           comment: row["Comment"] ?? "",
-          rowCount: Number(row["Rows"] ?? 0),
+          rowCount: toFiniteNumber(row["Rows"]) ?? 0,
         });
       }
     }

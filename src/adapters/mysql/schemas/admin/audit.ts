@@ -52,7 +52,7 @@ export const ServerConfigSchemaBase = z.object({
     .describe("The new value for the setting (e.g., 'debug', 'info', 'warning')"),
   val: z.unknown().optional().describe("Alias for value"),
   config: z.unknown().optional().describe("Alias for setting/value pair"),
-});
+}).strict();
 
 export const ServerConfigSchema = z
   .preprocess(
@@ -137,17 +137,19 @@ export const AuditSearchSchemaBase = z
   .object({
     search: z
       .string()
+      .max(1024)
       .optional()
       .describe("Fuzzy text search across tool, category, error, and args"),
-    query: z.string().optional().describe("Alias for search"),
-    sql: z.string().optional().describe("Alias for search"),
-    tool: z.string().optional().describe("Filter by exact tool name"),
+    query: z.string().max(1024).optional().describe("Alias for search"),
+    sql: z.string().max(1024).optional().describe("Alias for search"),
+    tool: z.string().max(128).optional().describe("Filter by exact tool name"),
     category: z
       .string()
+      .max(128)
       .optional()
       .describe("Filter by category (e.g. read, write, admin)"),
     success: z.boolean().optional().describe("Filter by success status"),
-    requestId: z.string().optional().describe("Filter by exact request ID"),
+    requestId: z.string().max(128).optional().describe("Filter by exact request ID"),
     fromTimestamp: z.iso
       .datetime({
         offset: true,
@@ -247,7 +249,7 @@ export const AppendInsightSchemaBase = z.object({
     ),
   text: z.unknown().optional().describe("Alias for insight"),
   message: z.unknown().optional().describe("Alias for insight"),
-});
+}).strict();
 
 export const AppendInsightSchema = z
   .preprocess(
@@ -292,7 +294,7 @@ export const AuditListBackupsSchemaBase = z.object({
   name: z.unknown().optional().describe("Alias for target"),
   tableName: z.unknown().optional().describe("Alias for target"),
   table: z.unknown().optional().describe("Alias for target"),
-});
+}).strict();
 
 export const AuditListBackupsSchema = z
   .preprocess(
@@ -326,6 +328,7 @@ export const AuditListBackupsSchema = z
 export const AuditRestoreBackupSchemaBase = z.object({
   filename: z
     .string()
+    .max(255)
     .optional()
     .describe("Snapshot filename to restore. Note: Pass filename, not table or target."),
   file: z.unknown().optional().describe("Alias for filename"),
@@ -348,7 +351,7 @@ export const AuditRestoreBackupSchemaBase = z.object({
     .unknown()
     .optional()
     .describe("Return the DDL/DML without executing it"),
-});
+}).strict();
 
 export const AuditRestoreBackupSchema = z
   .preprocess(
@@ -431,7 +434,7 @@ export const AuditDiffBackupSchemaBase = z.object({
   sql: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
   query: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
   name: z.unknown().optional().describe("Alias for filename (anti-hallucination)"),
-});
+}).strict();
 
 export const AuditDiffBackupSchema = z
   .preprocess(

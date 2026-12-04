@@ -45,7 +45,7 @@ export const DistanceSchemaBase = z.object({
 
 export const DistanceSchema = z
   .object({
-    table: z.unknown().optional(),
+    table: z.string().max(1000).optional(),
     tableName: z.string().max(130).optional(),
     name: z.string().max(130).optional(),
     spatialColumn: z.string().max(64).optional(),
@@ -66,9 +66,7 @@ export const DistanceSchema = z
   .strict()
   .transform((data) => {
     let table =
-      typeof data.table === "string"
-        ? data.table
-        : (data.tableName ?? data.name ?? "");
+      data.table ?? (data.tableName ?? data.name ?? "");
     const spatialColumn =
       data.spatialColumn ??
       data.geometryColumn ??

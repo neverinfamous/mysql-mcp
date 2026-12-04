@@ -89,7 +89,7 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
     v["text"] ??
     v["keyword"];
 
-  const rawPaths = v["paths"] ?? v["keys"];
+  const rawPaths = v["paths"] ?? (Array.isArray(v["keys"]) ? v["keys"] : undefined);
   let finalPaths: unknown = rawPaths;
   if (rawPaths !== undefined) {
     finalPaths = Array.isArray(rawPaths)
@@ -112,7 +112,6 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
     "jsonPath",
     "key",
     "keys",
-    "idColumn",
     "rowId",
     "filter",
     "condition",
@@ -125,6 +124,9 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
     "keyword",
   ]) {
     Reflect.deleteProperty(result, alias);
+  }
+  if (v["rowId"] !== undefined || v["id"] !== undefined) {
+    Reflect.deleteProperty(result, "idColumn");
   }
 
   const tableVal = coerceString(rawTable);

@@ -81,7 +81,7 @@ describe("InnoDB Cluster Tools", () => {
       const tool = createClusterStatusTool(
         mockAdapter,
       );
-      const result: any = await tool.handler({}, mockContext);
+      const result = (await tool.handler({}, mockContext)) as { success: boolean; error?: string };
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("InnoDB Cluster");
@@ -94,7 +94,7 @@ describe("InnoDB Cluster Tools", () => {
       const tool = createClusterStatusTool(
         mockAdapter,
       );
-      const result: any = await tool.handler({}, mockContext);
+      const result = (await tool.handler({}, mockContext)) as { success: boolean; error?: string };
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("InnoDB Cluster");

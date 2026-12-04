@@ -35,11 +35,11 @@ import { cleanSysRow } from "./resources.js";
 // =============================================================================
 
 const UserSummarySchemaBase = z.object({
-  user: z.string().optional().describe("Filter by specific user. Anti-Hallucination: Pass 'user', not 'userName' or 'account'."),
-  username: z.string().optional().describe("Alias for user"),
-  userName: z.string().optional().describe("Alias for user"),
-  user_name: z.string().optional().describe("Alias for user"),
-  account: z.string().optional().describe("Alias for user"),
+  user: z.string().max(64).optional().describe("Filter by specific user. Anti-Hallucination: Pass 'user', not 'userName' or 'account'."),
+  username: z.string().max(64).optional().describe("Alias for user"),
+  userName: z.string().max(64).optional().describe("Alias for user"),
+  user_name: z.string().max(64).optional().describe("Alias for user"),
+  account: z.string().max(64).optional().describe("Alias for user"),
   limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
   max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
   count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),

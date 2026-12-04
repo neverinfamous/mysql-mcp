@@ -51,7 +51,7 @@ async function handleDescriptiveStats(
     const countResult = await adapter.executeReadQuery(
       `SELECT COUNT(*) as count FROM ${escapeQualifiedTable(table)} ${whereClause}`,
     );
-    const totalCount = Number(countResult.rows?.[0]?.["count"] ?? 0);
+    const totalCount = toFiniteNumber(countResult.rows?.[0]?.["count"]) ?? 0;
 
     if (totalCount === 0) {
       return buildEmptyDescriptiveStats(column);

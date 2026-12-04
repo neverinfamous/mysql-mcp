@@ -414,7 +414,7 @@ export const DropTableSchema = z
       Reflect.deleteProperty(obj, "tbl");
       Reflect.deleteProperty(obj, "table_name");
       if (obj["ifExists"] !== undefined) {
-        return { ...obj, ifExists: coerceStrictBoolean(obj["ifExists"]) };
+        return { ...obj, ifExists: coerceStrictBoolean(obj["ifExists"], true) };
       }
       return obj;
     }

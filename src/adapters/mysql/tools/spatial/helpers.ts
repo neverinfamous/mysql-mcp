@@ -8,7 +8,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
-import { isRecord } from "../../../../utils/type-guards.js";
+import { isRecord, toFiniteNumber } from "../../../../utils/type-guards.js";
 import { logger } from "../../../../utils/logger.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
@@ -81,7 +81,7 @@ export async function validateSpatialColumn(
     const srsId = colCheck.rows[0]?.["SRS_ID"];
     return {
       success: true,
-      srid: srsId !== null && srsId !== undefined ? Number(srsId) : undefined,
+      srid: toFiniteNumber(srsId) ?? undefined,
     };
   } catch (err: unknown) {
     logger.warn("Spatial column pre-validation failed; deferring to query execution", {

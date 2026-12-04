@@ -1,5 +1,5 @@
 import { ValidationError } from "../../../../../types/index.js";
-import { isRecord } from "../../../../../utils/type-guards.js";
+import { isRecord, toFiniteNumber } from "../../../../../utils/type-guards.js";
 import { escapeIdentifier, escapeQualifiedTable, validateIdentifier, validateQualifiedIdentifier } from "../../../../../utils/validators.js";
 import { logger } from "../../../../../utils/logger.js";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
@@ -106,7 +106,7 @@ export async function collectFulltextFacets(
   const countSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE ${matchClause}) SELECT * FROM cte`;
   try {
     const countResult = await adapter.executeReadQuery(countSql, [sanitizedQuery]);
-    totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? fallbackCount);
+    totalCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? fallbackCount;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.warn("FULLTEXT facet count query failed; falling back to page count", {
@@ -122,7 +122,7 @@ export async function collectFulltextFacets(
       const facetSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE MATCH(\`${safeCol}\`) AGAINST(? ${matchModeModifier})) SELECT * FROM cte`;
       try {
         const facetResult = await adapter.executeReadQuery(facetSql, [sanitizedQuery]);
-        facetCounts[col] = Number(facetResult.rows?.[0]?.["cnt"] ?? 0);
+        facetCounts[col] = toFiniteNumber(facetResult.rows?.[0]?.["cnt"]) ?? 0;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         if (msg.includes("FULLTEXT index") || msg.includes("ER_FT_MATCHING_KEY_NOT_FOUND")) {

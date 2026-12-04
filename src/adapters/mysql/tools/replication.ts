@@ -6,7 +6,7 @@
  */
 
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
-import { getErrorCode, getOptionalString, isRecord } from "../../../utils/type-guards.js";
+import { getErrorCode, getOptionalString, isRecord, toFiniteNumber } from "../../../utils/type-guards.js";
 import { escapeSqlStringLiteral } from "../../../utils/validators.js";
 
 /** [BOUNDARY] Narrow an unknown thrown value to the fields inspected here. */
@@ -382,10 +382,7 @@ async function fetchLegacySlaveLag(
       return withTokenEstimate({
         success: true as const,
         data: {
-          lagSeconds:
-            status["Seconds_Behind_Master"] != null
-              ? Number(status["Seconds_Behind_Master"])
-              : null,
+          lagSeconds: toFiniteNumber(status["Seconds_Behind_Master"]),
           ioRunning: status["Slave_IO_Running"],
           sqlRunning: status["Slave_SQL_Running"],
           lastError: status["Last_Error"],
@@ -432,11 +429,8 @@ async function executeReplicationLag(
         success: true as const,
         data: {
           lagSeconds:
-            status["Seconds_Behind_Source"] != null
-              ? Number(status["Seconds_Behind_Source"])
-              : status["Seconds_Behind_Master"] != null
-                ? Number(status["Seconds_Behind_Master"])
-                : null,
+            toFiniteNumber(status["Seconds_Behind_Source"]) ??
+            toFiniteNumber(status["Seconds_Behind_Master"]),
           ioRunning:
             status["Replica_IO_Running"] ?? status["Slave_IO_Running"],
           sqlRunning:

@@ -134,15 +134,15 @@ export const ExplainAnalyzeSchema = z
 
 // --- SlowQuery (no table/query aliases — simple passthrough) ---
 export const SlowQuerySchemaBase = z.object({
-  limit: z.union([z.number(), z.string()]).optional().describe("Number of slow queries to return (max 100)"),
-  minTime: z.union([z.number(), z.string()]).optional().describe("Minimum query time in seconds"),
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server slow queries."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server slow queries."),
-  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server slow queries."),
-  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server slow queries."),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server slow queries."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server slow queries."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server slow queries."),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Number of slow queries to return (max 100)"),
+  minTime: z.union([z.number(), z.string().max(32)]).optional().describe("Minimum query time in seconds"),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server slow queries."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server slow queries."),
+  table: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server slow queries."),
+  tableName: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server slow queries."),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server slow queries."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server slow queries."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server slow queries."),
 }).strict();
 
 export const SlowQuerySchema = z.object({
@@ -169,14 +169,14 @@ export const SlowQuerySchema = z.object({
 // --- QueryStats (no table/query aliases — simple passthrough) ---
 export const QueryStatsSchemaBase = z.object({
   orderBy: z.enum(["total_time", "avg_time", "executions"]).optional().describe("Order results by metric"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of queries to return (max 100)"),
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query stats. Use explain or explainAnalyze instead."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query stats. Use explain or explainAnalyze instead."),
-  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query stats."),
-  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query stats."),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server query stats."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server query stats."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server query stats."),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of queries to return (max 100)"),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query stats. Use explain or explainAnalyze instead."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query stats. Use explain or explainAnalyze instead."),
+  table: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query stats."),
+  tableName: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query stats."),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server query stats."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server query stats."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server query stats."),
 }).strict();
 
 export const QueryStatsSchema = z.object({
@@ -203,20 +203,20 @@ export const QueryStatsSchema = z.object({
 
 // --- IndexUsage ---
 export const IndexUsageSchemaBase = z.object({
-  table: z.string().optional().describe("Filter by table name"),
-  tableName: z.string().optional().describe("Alias for table"),
-  name: z.string().optional().describe("Alias for table"),
-  tbl: z.string().optional().describe("Alias for table"),
-  table_name: z.string().optional().describe("Alias for table"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of indexes to return (max 100)"),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool only uses the current database."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes index usage."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes index usage."),
-  orderBy: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass an orderBy string. This tool orders by usage automatically."),
-  sort: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a sort string. This tool orders by usage automatically."),
-  sortBy: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a sortBy string. This tool orders by usage automatically."),
+  table: z.string().max(130).optional().describe("Filter by table name"),
+  tableName: z.string().max(130).optional().describe("Alias for table"),
+  name: z.string().max(130).optional().describe("Alias for table"),
+  tbl: z.string().max(130).optional().describe("Alias for table"),
+  table_name: z.string().max(130).optional().describe("Alias for table"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of indexes to return (max 100)"),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool only uses the current database."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes index usage."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes index usage."),
+  orderBy: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass an orderBy string. This tool orders by usage automatically."),
+  sort: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a sort string. This tool orders by usage automatically."),
+  sortBy: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a sortBy string. This tool orders by usage automatically."),
 }).strict();
 
 export const IndexUsageSchema = z
@@ -250,26 +250,26 @@ export const IndexUsageSchema = z
 
 // --- BufferPoolStats ---
 export const BufferPoolStatsSchemaBase = z.object({
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server buffer pool stats."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server buffer pool stats."),
-  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server buffer pool stats."),
-  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server buffer pool stats."),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server buffer pool stats."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server buffer pool stats."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server buffer pool stats."),
-  limit: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a limit. This tool returns all buffer pool stats."),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server buffer pool stats."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server buffer pool stats."),
+  table: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server buffer pool stats."),
+  tableName: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server buffer pool stats."),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server buffer pool stats."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server buffer pool stats."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server buffer pool stats."),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Anti-Hallucination Hint: Do NOT pass a limit. This tool returns all buffer pool stats."),
 }).strict();
 
 export const BufferPoolStatsSchema = z
   .object({
-    query: z.string().optional(),
-    sql: z.string().optional(),
-    table: z.string().optional(),
-    tableName: z.string().optional(),
-    schema: z.string().optional(),
-    database: z.string().optional(),
-    db: z.string().optional(),
-    limit: z.union([z.number(), z.string()]).optional(),
+    query: z.string().max(100_000).optional(),
+    sql: z.string().max(100_000).optional(),
+    table: z.string().max(130).optional(),
+    tableName: z.string().max(130).optional(),
+    schema: z.string().max(64).optional(),
+    database: z.string().max(64).optional(),
+    db: z.string().max(64).optional(),
+    limit: z.union([z.number(), z.string().max(16)]).optional(),
   })
   .strict()
   .refine((data) => data.query === undefined && data.sql === undefined && data.table === undefined && data.tableName === undefined && data.schema === undefined && data.database === undefined && data.db === undefined && data.limit === undefined, {
@@ -278,19 +278,19 @@ export const BufferPoolStatsSchema = z
 
 // --- ThreadStats ---
 export const ThreadStatsSchemaBase = z.object({
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of threads to return (default: 5, max: 100)"),
-  maxThreads: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  threads: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server thread stats."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server thread stats."),
-  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server thread stats."),
-  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server thread stats."),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server thread stats."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server thread stats."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server thread stats."),
-  status: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a status. This tool returns all active threads."),
-  state: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a state. This tool returns all active threads."),
-  user: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a user. This tool returns all active threads."),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of threads to return (default: 5, max: 100)"),
+  maxThreads: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  threads: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server thread stats."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server thread stats."),
+  table: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server thread stats."),
+  tableName: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server thread stats."),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool returns overall server thread stats."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server thread stats."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool returns overall server thread stats."),
+  status: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a status. This tool returns all active threads."),
+  state: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a state. This tool returns all active threads."),
+  user: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a user. This tool returns all active threads."),
 }).strict();
 
 export const ThreadStatsSchema = z
@@ -329,17 +329,17 @@ export const ThreadStatsSchema = z
 
 // --- TableStats ---
 export const TableStatsSchemaBase = z.object({
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Alias for table"),
-  name: z.string().optional().describe("Alias for table"),
-  tbl: z.string().optional().describe("Alias for table"),
-  table_name: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool only uses the current database."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes table stats."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes table stats."),
-  limit: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a limit. This tool returns stats for a single table."),
+  table: z.string().max(130).optional().describe("Table name"),
+  tableName: z.string().max(130).optional().describe("Alias for table"),
+  name: z.string().max(130).optional().describe("Alias for table"),
+  tbl: z.string().max(130).optional().describe("Alias for table"),
+  table_name: z.string().max(130).optional().describe("Alias for table"),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool only uses the current database."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool only uses the current database."),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes table stats."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes table stats."),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Anti-Hallucination Hint: Do NOT pass a limit. This tool returns stats for a single table."),
 }).strict();
 
 export const TableStatsSchema = z

@@ -31,6 +31,7 @@ import {
   validateWhereClause,
 } from "../../../../utils/validators.js";
 import { WRITE } from "../../../../utils/annotations.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import { validateJsonString } from "./core-read.js";
 
 async function checkJsonPaths(
@@ -44,8 +45,8 @@ async function checkJsonPaths(
   const checkSql = `SELECT SUM(CASE WHEN JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) THEN JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${escapedPathArgs}) ELSE 0 END) as existing_paths, COUNT(*) as total_rows FROM ${escapeQualifiedTable(table)} WHERE ${where}`;
   const checkResult = await adapter.executeReadQuery(checkSql);
   return {
-    existingPaths: Number(checkResult.rows?.[0]?.["existing_paths"] ?? 0),
-    totalRows: Number(checkResult.rows?.[0]?.["total_rows"] ?? 0),
+    existingPaths: toFiniteNumber(checkResult.rows?.[0]?.["existing_paths"]) ?? 0,
+    totalRows: toFiniteNumber(checkResult.rows?.[0]?.["total_rows"]) ?? 0,
   };
 }
 

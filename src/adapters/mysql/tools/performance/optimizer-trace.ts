@@ -27,8 +27,8 @@ import { buildTraceResponse } from "./optimizer-trace-helpers.js";
  */
 const OptimizerTraceSchemaBase = z
   .object({
-    query: z.string().optional().describe("Query to trace"),
-    sql: z.string().optional().describe("Alias for query"),
+    query: z.string().max(100_000).optional().describe("Query to trace"),
+    sql: z.string().max(100_000).optional().describe("Alias for query"),
     summary: z
       .boolean()
       .optional()
@@ -37,30 +37,35 @@ const OptimizerTraceSchemaBase = z
       ),
     table: z
       .string()
+      .max(130)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query.",
       ),
     tableName: z
       .string()
+      .max(130)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query.",
       ),
     schema: z
       .string()
+      .max(64)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database.",
       ),
     database: z
       .string()
+      .max(64)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database.",
       ),
     db: z
       .string()
+      .max(64)
       .optional()
       .describe(
         "Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database.",
@@ -73,14 +78,14 @@ const OptimizerTraceSchema = z
     preprocessQueryOnlyParams,
     z
       .object({
-        query: z.string().optional(),
-        sql: z.string().optional(),
+        query: z.string().max(100_000).optional(),
+        sql: z.string().max(100_000).optional(),
         summary: z.boolean().optional(),
-        table: z.string().optional(),
-        tableName: z.string().optional(),
-        schema: z.string().optional(),
-        database: z.string().optional(),
-        db: z.string().optional(),
+        table: z.string().max(130).optional(),
+        tableName: z.string().max(130).optional(),
+        schema: z.string().max(64).optional(),
+        database: z.string().max(64).optional(),
+        db: z.string().max(64).optional(),
       })
       .strict()
       .refine(

@@ -5,6 +5,7 @@ export const ShellCheckUpgradeInputSchemaBase = z
   .object({
     targetVersion: z
       .string()
+      .max(32)
       .regex(/^\d+\.\d+\.\d+$/, "Target version must be a valid version string like '8.0.40'")
       .optional()
       .describe(

@@ -3,7 +3,7 @@
  *
  * InnoDB buffer pool and engine status metrics.
  */
-import { getString } from "../../../utils/type-guards.js";
+import { getString, toFiniteNumber } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -98,10 +98,8 @@ async function handleInnodbResource(
 
   const bufferPool: Record<string, number> = {};
   for (const row of bufferPoolResult.rows ?? []) {
-    bufferPool[getString(row, "Variable_name")] = parseInt(
-      getString(row, "Value"),
-      10,
-    );
+    bufferPool[getString(row, "Variable_name")] =
+      toFiniteNumber(row["Value"]) ?? 0;
   }
 
   const config: Record<string, string> = {};
@@ -111,10 +109,8 @@ async function handleInnodbResource(
 
   const operations: Record<string, number> = {};
   for (const row of opsResult.rows ?? []) {
-    operations[getString(row, "Variable_name")] = parseInt(
-      getString(row, "Value"),
-      10,
-    );
+    operations[getString(row, "Variable_name")] =
+      toFiniteNumber(row["Value"]) ?? 0;
   }
 
   return buildInnodbResponse(bufferPool, config, operations);

@@ -146,22 +146,22 @@ export const ForceIndexSchema = z
 
 export const DetectQueryAnomaliesSchemaBase = z.object({
   threshold: z
-    .union([z.number(), z.string()])
+    .union([z.number(), z.string().max(16)])
     .optional()
     .describe("Max/Avg variance multiplier threshold (default: 10.0)"),
-  stdDevThreshold: z.union([z.number(), z.string()]).optional().describe("Alias for threshold"),
+  stdDevThreshold: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for threshold"),
   minCalls: z
-    .union([z.number(), z.string()])
+    .union([z.number(), z.string().max(16)])
     .optional()
     .describe("Minimum call count to filter noise (default: 50)"),
-  minExecutions: z.union([z.number(), z.string()]).optional().describe("Alias for minCalls"),
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query anomalies."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query anomalies."),
-  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query anomalies."),
-  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query anomalies."),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool analyzes global workload variance."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool analyzes global workload variance."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool analyzes global workload variance."),
+  minExecutions: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for minCalls"),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query anomalies."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool returns overall server query anomalies."),
+  table: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query anomalies."),
+  tableName: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool returns overall server query anomalies."),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific schema name. This tool analyzes global workload variance."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool analyzes global workload variance."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific database name. This tool analyzes global workload variance."),
 }).strict();
 
 export const DetectQueryAnomaliesSchema = z
@@ -199,27 +199,29 @@ export const DetectQueryAnomaliesSchema = z
 export const DetectBloatRiskSchemaBase = z.object({
   schema: z
     .string()
+    .max(64)
     .optional()
     .describe("Filter to a specific database schema"),
   table: z
     .string()
+    .max(130)
     .optional()
     .describe("Filter to a specific table"),
-  tableName: z.string().optional().describe("Alias for table"),
-  name: z.string().optional().describe("Alias for table"),
-  database: z.string().optional().describe("Alias for schema"),
-  db: z.string().optional().describe("Alias for schema"),
+  tableName: z.string().max(130).optional().describe("Alias for table"),
+  name: z.string().max(130).optional().describe("Alias for table"),
+  database: z.string().max(64).optional().describe("Alias for schema"),
+  db: z.string().max(64).optional().describe("Alias for schema"),
   minSizeMb: z
-    .union([z.number(), z.string()])
+    .union([z.number(), z.string().max(16)])
     .optional()
     .describe("Minimum table size in MB to include (default: 10)"),
-  minSize: z.union([z.number(), z.string()]).optional().describe("Alias for minSizeMb"),
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes tables, not queries."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes tables, not queries."),
-  limit: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a limit. This tool returns the top 50 bloated tables automatically."),
-  orderBy: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass orderBy. This tool orders by fragmentation automatically."),
-  sort: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass sort. This tool orders by fragmentation automatically."),
-  sortBy: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass sortBy. This tool orders by fragmentation automatically."),
+  minSize: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for minSizeMb"),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes tables, not queries."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a query or sql string. This tool analyzes tables, not queries."),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Anti-Hallucination Hint: Do NOT pass a limit. This tool returns the top 50 bloated tables automatically."),
+  orderBy: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass orderBy. This tool orders by fragmentation automatically."),
+  sort: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass sort. This tool orders by fragmentation automatically."),
+  sortBy: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass sortBy. This tool orders by fragmentation automatically."),
 }).strict();
 
 export const DetectBloatRiskSchema = z
@@ -235,20 +237,20 @@ export const DetectBloatRiskSchema = z
       };
     },
     z.object({
-      schema: z.string().optional(),
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      database: z.string().optional(),
-      db: z.string().optional(),
+      schema: z.string().max(64).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      database: z.string().max(64).optional(),
+      db: z.string().max(64).optional(),
       minSizeMb: z.preprocess(coerceStrictNumber, z.number().min(0).max(1_000_000)).optional().default(10),
       minSize: z.preprocess(coerceStrictNumber, z.number()).optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      limit: z.union([z.number(), z.string()]).optional(),
-      orderBy: z.string().optional(),
-      sort: z.string().optional(),
-      sortBy: z.string().optional(),
+      query: z.string().max(100_000).optional(),
+      sql: z.string().max(100_000).optional(),
+      limit: z.union([z.number(), z.string().max(16)]).optional(),
+      orderBy: z.string().max(64).optional(),
+      sort: z.string().max(64).optional(),
+      sortBy: z.string().max(64).optional(),
     }).strict().refine((data) => !data.query && !data.sql && data.limit === undefined && !data.orderBy && !data.sort && !data.sortBy, {
       message: "Anti-Hallucination Hint: mysql_detect_bloat_risk analyzes tables, not queries. Do NOT pass a query, sql, limit, orderBy, sort, or sortBy.",
     }),
@@ -261,38 +263,38 @@ export const DetectBloatRiskSchema = z
 
 export const DetectConnectionSpikeSchemaBase = z.object({
   warningPercent: z
-    .union([z.number(), z.string()])
+    .union([z.number(), z.string().max(16)])
     .optional()
     .describe("Percentage threshold for flagging concentration (default: 70)"),
   windowMinutes: z
-    .union([z.number(), z.string()])
+    .union([z.number(), z.string().max(16)])
     .optional()
     .describe("Idle time window in minutes to flag connections (default: 5)"),
-  warning_percent: z.union([z.number(), z.string()]).optional().describe("Alias for warningPercent"),
-  window_minutes: z.union([z.number(), z.string()]).optional().describe("Alias for windowMinutes"),
-  window: z.union([z.number(), z.string()]).optional().describe("Alias for windowMinutes"),
-  time: z.union([z.number(), z.string()]).optional().describe("Alias for windowMinutes"),
-  duration: z.union([z.number(), z.string()]).optional().describe("Alias for windowMinutes"),
-  thresholdPercent: z.union([z.number(), z.string()]).optional().describe("Alias for warningPercent"),
-  threshold: z.union([z.number(), z.string()]).optional().describe("Alias for warningPercent"),
-  query: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool analyzes global connections."),
-  sql: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool analyzes global connections."),
-  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool analyzes global connections."),
-  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool analyzes global connections."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool analyzes global connections."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool analyzes global connections."),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool analyzes global connections."),
-  user: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a user name. This tool analyzes global connections."),
-  username: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a username. This tool analyzes global connections."),
-  host: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a host. This tool analyzes global connections."),
-  client: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a client. This tool analyzes global connections."),
-  clientHost: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a clientHost. This tool analyzes global connections."),
-  ip: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass an ip. This tool analyzes global connections."),
-  address: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass an address. This tool analyzes global connections."),
-  id: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass an id. This tool analyzes global connections."),
-  processId: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a processId. This tool analyzes global connections."),
-  threadId: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a threadId. This tool analyzes global connections."),
-  connectionId: z.union([z.number(), z.string()]).optional().describe("Anti-Hallucination Hint: Do NOT pass a connectionId. This tool analyzes global connections."),
+  warning_percent: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for warningPercent"),
+  window_minutes: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for windowMinutes"),
+  window: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for windowMinutes"),
+  time: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for windowMinutes"),
+  duration: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for windowMinutes"),
+  thresholdPercent: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for warningPercent"),
+  threshold: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for warningPercent"),
+  query: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool analyzes global connections."),
+  sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific query or sql string. This tool analyzes global connections."),
+  table: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool analyzes global connections."),
+  tableName: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a specific table name. This tool analyzes global connections."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool analyzes global connections."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool analyzes global connections."),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool analyzes global connections."),
+  user: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a user name. This tool analyzes global connections."),
+  username: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a username. This tool analyzes global connections."),
+  host: z.string().max(255).optional().describe("Anti-Hallucination Hint: Do NOT pass a host. This tool analyzes global connections."),
+  client: z.string().max(255).optional().describe("Anti-Hallucination Hint: Do NOT pass a client. This tool analyzes global connections."),
+  clientHost: z.string().max(255).optional().describe("Anti-Hallucination Hint: Do NOT pass a clientHost. This tool analyzes global connections."),
+  ip: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass an ip. This tool analyzes global connections."),
+  address: z.string().max(255).optional().describe("Anti-Hallucination Hint: Do NOT pass an address. This tool analyzes global connections."),
+  id: z.union([z.number(), z.string().max(32)]).optional().describe("Anti-Hallucination Hint: Do NOT pass an id. This tool analyzes global connections."),
+  processId: z.union([z.number(), z.string().max(32)]).optional().describe("Anti-Hallucination Hint: Do NOT pass a processId. This tool analyzes global connections."),
+  threadId: z.union([z.number(), z.string().max(32)]).optional().describe("Anti-Hallucination Hint: Do NOT pass a threadId. This tool analyzes global connections."),
+  connectionId: z.union([z.number(), z.string().max(32)]).optional().describe("Anti-Hallucination Hint: Do NOT pass a connectionId. This tool analyzes global connections."),
 }).strict();
 
 export const DetectConnectionSpikeSchema = z

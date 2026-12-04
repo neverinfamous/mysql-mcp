@@ -79,18 +79,31 @@ describe("String Escaping", () => {
   });
 });
 
+interface MockChildProcess extends EventEmitter {
+  stdout: EventEmitter;
+  stderr: EventEmitter;
+  stdin: { write: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn> };
+  kill: ReturnType<typeof vi.fn>;
+}
+
+function createMockChildProcess(): MockChildProcess {
+  const child = new EventEmitter();
+  return Object.assign(child, {
+    stdout: new EventEmitter(),
+    stderr: new EventEmitter(),
+    stdin: { write: vi.fn(), end: vi.fn() },
+    kill: vi.fn(),
+  });
+}
+
 describe("Subprocess Execution", () => {
-  let mockChild: any;
+  let mockChild: MockChildProcess;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockChild = new EventEmitter();
-    mockChild.stdout = new EventEmitter();
-    mockChild.stderr = new EventEmitter();
-    mockChild.stdin = { write: vi.fn(), end: vi.fn() };
-    mockChild.kill = vi.fn();
+    mockChild = createMockChildProcess();
 
-    (spawn ).mockReturnValue(mockChild);
+    vi.mocked(spawn).mockReturnValue(mockChild as unknown as ReturnType<typeof spawn>);
   });
 
   it("should resolve with stdout on success", async () => {
@@ -166,16 +179,12 @@ describe("Subprocess Execution", () => {
 });
 
 describe("execShellJS", () => {
-  let mockChild: any;
+  let mockChild: MockChildProcess;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockChild = new EventEmitter();
-    mockChild.stdout = new EventEmitter();
-    mockChild.stderr = new EventEmitter();
-    mockChild.stdin = { write: vi.fn(), end: vi.fn() };
-    mockChild.kill = vi.fn();
-    (spawn ).mockReturnValue(mockChild);
+    mockChild = createMockChildProcess();
+    vi.mocked(spawn).mockReturnValue(mockChild as unknown as ReturnType<typeof spawn>);
   });
 
   it("should parse JSON result", async () => {

@@ -23,6 +23,7 @@ import {
   validateWhereClause,
 } from "../../../../utils/validators.js";
 import { sanitizeFulltextQuery } from "../text/fulltext-helpers.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import { MySQLMcpError } from "../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 
@@ -245,8 +246,9 @@ function formatHybridSearchRows(
 ): Record<string, unknown>[] {
   return rows.map((row) => {
     ["combined_score", "vector_distance", "text_score"].forEach((key) => {
-      if (typeof row[key] === "string") {
-        row[key] = parseFloat(row[key]);
+      const parsed = toFiniteNumber(row[key]);
+      if (parsed !== null) {
+        row[key] = parsed;
       }
     });
     if (select && select.length > 0) {

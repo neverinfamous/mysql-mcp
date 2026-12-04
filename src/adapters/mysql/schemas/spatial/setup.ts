@@ -30,6 +30,7 @@ const SPATIAL_KNOWN_SHARED_KEYS = [
   "geomColumn2",
   "0",
   "1",
+  "2",
 ] as const;
 
 export function preprocessSpatialFor(allowedKeys: readonly string[]): (input: unknown) => unknown {

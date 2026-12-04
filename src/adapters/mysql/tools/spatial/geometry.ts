@@ -11,6 +11,7 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { parseGeoJsonResult, validateSrid } from "./helpers.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -148,7 +149,7 @@ export function createSpatialPolygonTool(
           data: {
             wkt: row?.["wkt"],
             geoJson: parseGeoJsonResult(row?.["geoJson"]),
-            area: row?.["area"],
+            area: toFiniteNumber(row?.["area"]) ?? undefined,
             srid,
           },
         });

@@ -14,7 +14,17 @@ import { createTimeSeriesToolStats } from "../adapters/mysql/tools/stats/descrip
 import { createStatsHypothesisTool } from "../adapters/mysql/tools/stats/hypothesis.js";
 import { VectorSearchSchema } from "../adapters/mysql/schemas/vector.js";
 import { ContainsSchema, DistanceSchema } from "../adapters/mysql/schemas/spatial/queries.js";
-import { JsonExtractSchema } from "../adapters/mysql/schemas/json/extract.js";
+import { JsonExtractSchema, JsonGetSchema, JsonKeysSchema } from "../adapters/mysql/schemas/json/extract.js";
+import { JsonArrayAppendSchema } from "../adapters/mysql/schemas/json/modify-array.js";
+import { AuditSearchSchema } from "../adapters/mysql/schemas/admin/audit.js";
+import { createQueryRewriteTool } from "../adapters/mysql/tools/performance/optimization.js";
+import { getSnapshotInDir } from "../audit/backup-manager/snapshot-store.js";
+import { registerObservabilityResource } from "../server/mcp-server/system-resources.js";
+import { runWithAuthContext } from "../auth/auth-context.js";
+import { ProtocolError, McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { RegexpMatchSchema } from "../adapters/mysql/schemas/text/basic.js";
 import { FulltextSearchSchema } from "../adapters/mysql/schemas/text/fulltext.js";
 import { StatsRowNumberSchema } from "../adapters/mysql/tools/stats/window/schemas.js";
@@ -296,6 +306,90 @@ describe("Pass 6 audit regression guards", () => {
       expect(
         StatsRowNumberSchema.safeParse({ tableName: "orders", order_by: "id" }).success,
       ).toBe(true);
+    });
+  });
+
+  describe("Pass 7 audit regression guards", () => {
+    it("accepts scalar keys alias on single-path JSON schemas while rejecting unknown keys", () => {
+      expect(
+        JsonKeysSchema.safeParse({ table: "docs", column: "data", keys: "user.profile" }).success,
+      ).toBe(true);
+      expect(
+        JsonGetSchema.safeParse({ table: "docs", column: "data", keys: "user.profile", where: "id = 1" }).success,
+      ).toBe(true);
+      expect(
+        JsonArrayAppendSchema.safeParse({
+          table: "docs",
+          column: "data",
+          keys: "tags",
+          value: "x",
+          where: "id = 1",
+        }).success,
+      ).toBe(true);
+      expect(
+        JsonKeysSchema.safeParse({ table: "docs", column: "data", keys: "a", extraField: 1 }).success,
+      ).toBe(false);
+    });
+
+    it("enforces strictness and bounds on QueryRewrite, AuditSearch, and DistanceSchema", async () => {
+      const mockAdapter = createMockMySQLAdapter();
+      const rewriteTool = createQueryRewriteTool(mockAdapter);
+      const ctx = createMockRequestContext();
+
+      const extraRes = await rewriteTool.handler(
+        { query: "SELECT 1", unknownFlag: true },
+        ctx,
+      );
+      expect(extraRes).toMatchObject({ success: false });
+
+      const oversizedQueryRes = await rewriteTool.handler(
+        { query: "a".repeat(100_001) },
+        ctx,
+      );
+      expect(oversizedQueryRes).toMatchObject({ success: false });
+
+      expect(
+        AuditSearchSchema.safeParse({ search: "x".repeat(1025) }).success,
+      ).toBe(false);
+      expect(
+        DistanceSchema.safeParse({
+          table: 123,
+          point: { longitude: 0, latitude: 0 },
+        }).success,
+      ).toBe(false);
+    });
+
+    it("rejects path traversal in getSnapshotInDir and insufficient auth scope on mysql://metrics", async () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "snap-pass7-"));
+      try {
+        expect(await getSnapshotInDir(tempDir, "../evil.snapshot.json.gz")).toBeNull();
+        expect(await getSnapshotInDir(tempDir, "..\\evil.snapshot.json.gz")).toBeNull();
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true });
+      }
+
+      const sdkServer = new SdkMcpServer({ name: "test", version: "1.0.0" });
+      const regSpy = vi.spyOn(sdkServer, "registerResource");
+      registerObservabilityResource(sdkServer);
+      const registeredHandler = regSpy.mock.calls[0]?.[3];
+      expect(typeof registeredHandler).toBe("function");
+
+      if (typeof registeredHandler === "function") {
+        expect(() =>
+          runWithAuthContext(
+            { authenticated: true, scopes: [] },
+            () => registeredHandler(new URL("mysql://metrics"), {}),
+          ),
+        ).toThrow(ProtocolError);
+
+        const allowedRes = runWithAuthContext(
+          { authenticated: true, scopes: ["read"] },
+          () => registeredHandler(new URL("mysql://metrics"), {}),
+        );
+        expect(allowedRes).toMatchObject({
+          contents: [expect.objectContaining({ uri: "mysql://metrics" })],
+        });
+      }
     });
   });
 });

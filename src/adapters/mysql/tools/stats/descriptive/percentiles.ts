@@ -11,6 +11,7 @@ import { assertNumericColumn } from "../numeric-column.js";
 import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
 import { PercentilesOutputSchema } from "../../../schemas/stats.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 import { PercentilesSchemaBase, PercentilesSchema } from "./schemas.js";
 
 async function handlePercentiles(
@@ -33,7 +34,7 @@ async function handlePercentiles(
     const countResult = await adapter.executeReadQuery(
       `SELECT COUNT(*) as cnt FROM ${escapeQualifiedTable(table)} ${whereClause}`,
     );
-    const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
+    const totalCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? 0;
 
     if (totalCount === 0) {
       return withTokenEstimate({

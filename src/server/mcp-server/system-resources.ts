@@ -20,7 +20,7 @@ import type { AuditLogger } from "../../audit/logger.js";
 import type { BackupManager } from "../../audit/backup-manager/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { hasScope, SCOPES } from "../../auth/scopes.js";
-import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
+import { authorizeResourceScope, authorizeToolCallScope } from "../../auth/scope-enforcement.js";
 import { ValidationError, validateQualifiedIdentifier } from "../../utils/validators.js";
 
 /**
@@ -186,6 +186,16 @@ export function registerObservabilityResource(server: SdkMcpServer): void {
       mimeType: "application/json",
     },
     () => {
+      const authCtx = getAuthContext();
+      if (authCtx !== undefined) {
+        const authResult = authorizeResourceScope(authCtx.scopes, "mysql://metrics");
+        if (!authResult.allowed) {
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidRequest,
+            `Forbidden: ${authResult.reason ?? "Insufficient scope for mysql://metrics"}`,
+          );
+        }
+      }
       metrics.recordResourceRead("mysql://metrics");
       const summary = metrics.getSummary();
       return {

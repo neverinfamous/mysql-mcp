@@ -10,6 +10,7 @@ import { ValidationError } from "../../../../types/index.js";
 import { getAuthContext } from "../../../../auth/auth-context.js";
 import { hasTableScope } from "../../../../auth/scopes.js";
 import { hasResourceScopeRestrictions } from "../../../../auth/scope-enforcement.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 
 /** Return true when `schema.table` is permitted by active resource-scoped OAuth claims. */
 export function isTableAllowedByAuthScope(schema: string, table: string): boolean {
@@ -168,14 +169,8 @@ export async function fetchTableNodes(
     .map((row) => ({
       schema: typeof row["schema_name"] === "string" ? row["schema_name"] : "",
       table: typeof row["table_name"] === "string" ? row["table_name"] : "",
-      rowCount:
-        typeof row["row_count"] === "number"
-          ? row["row_count"]
-          : parseInt(typeof row["row_count"] === "string" ? row["row_count"] : "0", 10) || 0,
-      sizeBytes:
-        typeof row["size_bytes"] === "number"
-          ? row["size_bytes"]
-          : parseInt(typeof row["size_bytes"] === "string" ? row["size_bytes"] : "0", 10) || 0,
+      rowCount: toFiniteNumber(row["row_count"]) ?? 0,
+      sizeBytes: toFiniteNumber(row["size_bytes"]) ?? 0,
     }))
     .filter((node) => isTableAllowedByAuthScope(node.schema, node.table));
 }

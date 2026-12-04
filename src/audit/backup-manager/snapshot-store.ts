@@ -78,6 +78,9 @@ export async function getSnapshotInDir(
       safe === "" ||
       safe === "." ||
       safe === ".." ||
+      safe !== filename ||
+      filename.includes("/") ||
+      filename.includes("\\") ||
       (!safe.endsWith(SNAPSHOT_EXT) && !safe.endsWith(SNAPSHOT_EXT_LEGACY))
     ) {
       return null;

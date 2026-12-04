@@ -31,6 +31,7 @@ import {
   withTokenEstimate,
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import { ValidationError, ExtensionNotAvailableError } from "../../../../types/index.js";
 
 // =============================================================================
@@ -39,8 +40,7 @@ import { ValidationError, ExtensionNotAvailableError } from "../../../../types/i
 
 export type RiskLevel = "low" | "moderate" | "high" | "critical";
 
-export const toNum = (val: unknown): number =>
-  val === null || val === undefined ? 0 : Number(val);
+export const toNum = (val: unknown): number => toFiniteNumber(val) ?? 0;
 
 export const toStr = (val: unknown, fallback = ""): string =>
   typeof val === "string" ? val : fallback;

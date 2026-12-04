@@ -17,6 +17,7 @@ import {
   validateIdentifier,
 } from "../../../../../utils/validators.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 
 interface JsonIndexSuggestion {
   path: string;
@@ -102,7 +103,7 @@ async function analyzeJsonKeyCardinality(
     typeof cardRow?.["value_type"] === "string"
       ? cardRow["value_type"]
       : undefined;
-  const cardinality = Number(cardRow?.["cardinality"] ?? 0);
+  const cardinality = toFiniteNumber(cardRow?.["cardinality"]) ?? 0;
 
   if (cardinality <= 1) return null;
   return buildJsonIndexSuggestion(

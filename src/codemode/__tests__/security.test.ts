@@ -296,7 +296,7 @@ describe("CodeModeSecurityManager", () => {
   // Redis Rate Limiting
   // ===========================================================================
   describe("Redis Rate Limiting", () => {
-    let mockRedisClient: any;
+    let mockRedisClient: { isOpen: boolean; eval: ReturnType<typeof vi.fn> };
 
     beforeEach(() => {
       mockRedisClient = {
@@ -304,7 +304,7 @@ describe("CodeModeSecurityManager", () => {
         eval: vi.fn(),
       };
       // Inject mock client via private property bypass
-      (manager as Record<string, unknown>).redisClient = mockRedisClient;
+      Reflect.set(manager, "redisClient", mockRedisClient);
     });
 
     it("should allow requests and expire on first request", async () => {

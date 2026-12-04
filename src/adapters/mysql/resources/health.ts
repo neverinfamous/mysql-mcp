@@ -4,7 +4,7 @@
  * Comprehensive database health status including connection pool,
  * thread activity, and InnoDB status.
  */
-import { getString } from "../../../utils/type-guards.js";
+import { getString, toFiniteNumber } from "../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -21,23 +21,21 @@ const HEALTH_STATUS_SQL = `
   )
 `;
 
+function statusInt(status: Record<string, string>, key: string): number {
+  return toFiniteNumber(status[key]) ?? 0;
+}
+
 function buildHealthResponse(
   status: Record<string, string>,
   maxConnections: number,
   poolStats: unknown,
 ): Record<string, unknown> {
-  const threadsConnected = parseInt(status["Threads_connected"] ?? "0", 10);
+  const threadsConnected = statusInt(status, "Threads_connected");
   const connectionUsagePercent =
     maxConnections > 0 ? Math.round((threadsConnected / maxConnections) * 100) : 0;
 
-  const bufferPoolRequests = parseInt(
-    status["Innodb_buffer_pool_read_requests"] ?? "0",
-    10,
-  );
-  const bufferPoolReads = parseInt(
-    status["Innodb_buffer_pool_reads"] ?? "0",
-    10,
-  );
+  const bufferPoolRequests = statusInt(status, "Innodb_buffer_pool_read_requests");
+  const bufferPoolReads = statusInt(status, "Innodb_buffer_pool_reads");
   const bufferPoolHitRatio =
     bufferPoolRequests > 0
       ? Math.round(
@@ -47,11 +45,8 @@ function buildHealthResponse(
         ) / 100
       : 100;
 
-  const tableLockWaited = parseInt(status["Table_locks_waited"] ?? "0", 10);
-  const tableLockImmediate = parseInt(
-    status["Table_locks_immediate"] ?? "0",
-    10,
-  );
+  const tableLockWaited = statusInt(status, "Table_locks_waited");
+  const tableLockImmediate = statusInt(status, "Table_locks_immediate");
   const tableLockContention =
     tableLockWaited + tableLockImmediate > 0
       ? Math.round(
@@ -63,25 +58,25 @@ function buildHealthResponse(
 
   return {
     status: "healthy",
-    uptime_seconds: parseInt(status["Uptime"] ?? "0", 10),
+    uptime_seconds: statusInt(status, "Uptime"),
     connections: {
       current: threadsConnected,
-      running: parseInt(status["Threads_running"] ?? "0", 10),
-      max_used: parseInt(status["Max_used_connections"] ?? "0", 10),
+      running: statusInt(status, "Threads_running"),
+      max_used: statusInt(status, "Max_used_connections"),
       max_allowed: maxConnections,
       usage_percent: connectionUsagePercent,
     },
     performance: {
-      questions: parseInt(status["Questions"] ?? "0", 10),
-      slow_queries: parseInt(status["Slow_queries"] ?? "0", 10),
+      questions: statusInt(status, "Questions"),
+      slow_queries: statusInt(status, "Slow_queries"),
       buffer_pool_hit_ratio: bufferPoolHitRatio,
       table_lock_contention_percent: tableLockContention,
     },
     queries: {
-      select: parseInt(status["Com_select"] ?? "0", 10),
-      insert: parseInt(status["Com_insert"] ?? "0", 10),
-      update: parseInt(status["Com_update"] ?? "0", 10),
-      delete: parseInt(status["Com_delete"] ?? "0", 10),
+      select: statusInt(status, "Com_select"),
+      insert: statusInt(status, "Com_insert"),
+      update: statusInt(status, "Com_update"),
+      delete: statusInt(status, "Com_delete"),
     },
     pool: poolStats ?? null,
   };
@@ -101,10 +96,7 @@ async function handleHealthResource(
   }
 
   const maxRow = maxConnResult.rows?.[0];
-  const maxConnections = parseInt(
-    maxRow ? getString(maxRow, "Value", "151") : "151",
-    10,
-  );
+  const maxConnections = toFiniteNumber(maxRow?.["Value"]) ?? 151;
 
   const pool = adapter.getPool();
   const poolStats = pool?.getStats();

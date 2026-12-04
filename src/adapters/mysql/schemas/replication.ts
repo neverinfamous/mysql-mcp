@@ -8,13 +8,13 @@ import { preprocessBinlogEventsParams } from "./preprocess-utils.js";
 // =============================================================================
 
 export const BinlogEventsSchemaBase = z.object({
-  logFile: z.string().optional().describe("Binlog file name"),
-  file: z.string().optional().describe("Alias for logFile"),
-  filename: z.string().optional().describe("Alias for logFile"),
-  fileName: z.string().optional().describe("Alias for logFile"),
-  binlog: z.string().optional().describe("Alias for logFile"),
-  log_file: z.string().optional().describe("Alias for logFile"),
-  name: z.string().optional().describe("Alias for logFile"),
+  logFile: z.string().max(255).optional().describe("Binlog file name"),
+  file: z.string().max(255).optional().describe("Alias for logFile"),
+  filename: z.string().max(255).optional().describe("Alias for logFile"),
+  fileName: z.string().max(255).optional().describe("Alias for logFile"),
+  binlog: z.string().max(255).optional().describe("Alias for logFile"),
+  log_file: z.string().max(255).optional().describe("Alias for logFile"),
+  name: z.string().max(255).optional().describe("Alias for logFile"),
   position: z.unknown().optional().describe("Starting position"),
   pos: z.unknown().optional().describe("Alias for position"),
   start: z.unknown().optional().describe("Alias for position"),
