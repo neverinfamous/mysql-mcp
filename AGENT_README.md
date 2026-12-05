@@ -96,10 +96,10 @@ mysql-mcp/
 │   └── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
-│   ├── __tests__/ (25 files)               # Co-located adapter, CLI, and core unit tests
-│   ├── adapters/ (447 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
+│   ├── __tests__/ (33 files)               # Co-located adapter, CLI, and core unit tests
+│   ├── adapters/ (448 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
 │   ├── audit/ (16 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
-│   ├── auth/ (26 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
+│   ├── auth/ (27 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
 │   ├── cli/ (11 files)                     # CLI option parsing and server configuration helpers
 │   ├── codemode/ (38 files)                # Isolated-VM sandboxed Code Mode runtime and bridges
 │   ├── constants/ (63 files)               # Compiled and markdown server instructions and defaults
@@ -111,7 +111,7 @@ mysql-mcp/
 │   ├── server/ (22 files)                  # MCP server initialization and request handlers
 │   ├── transports/ (19 files)              # stdio and Streamable HTTP transports
 │   ├── types/ (9 files)                    # Shared TypeScript interfaces and MCP type definitions
-│   ├── utils/ (20 files)                   # SQL identifier quoting, error formatting, and helpers
+│   ├── utils/ (23 files)                   # SQL identifier quoting, error formatting, and helpers
 │   ├── cli.ts                              # CLI binary entrypoint
 │   ├── index.ts                            # Programmatic library and server entrypoint
 │   └── version.ts                          # Runtime package.json version loader
