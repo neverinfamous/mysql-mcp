@@ -155,6 +155,28 @@ async function handleAddDocuments(
   }
 }
 
+function appendJsonDocPairs(
+  fnName: "JSON_SET" | "JSON_ARRAY_APPEND",
+  verb: "overwrite" | "append to",
+  entriesObj: Record<string, unknown>,
+  docExpr: string,
+  updateParams: unknown[],
+): string {
+  const entries = Object.entries(entriesObj);
+  if (entries.length === 0) return docExpr;
+  const placeholders: string[] = [];
+  for (const [rawPath, value] of entries) {
+    const formattedPath = normalizeJsonPath(rawPath, verb);
+    const serialized = JSON.stringify(value);
+    if (serialized === undefined) {
+      throw new ValidationError(`Property '${rawPath}' cannot have an undefined value`);
+    }
+    placeholders.push("?, CAST(CONVERT(? USING utf8mb4) AS JSON)");
+    updateParams.push(formattedPath, serialized);
+  }
+  return `${fnName}(${docExpr}, ${placeholders.join(", ")})`;
+}
+
 async function handleModifyDocuments(
   adapter: MySQLAdapter,
   params: unknown,
@@ -167,44 +189,29 @@ async function handleModifyDocuments(
     if (schema && !IDENTIFIER_RE.test(schema))
       throw new ValidationError("Invalid schema name");
 
-    const updates: string[] = [];
+    let docExpr = "doc";
     const updateParams: unknown[] = [];
     if (set) {
-      for (const [rawPath, value] of Object.entries(set)) {
-        const formattedPath = normalizeJsonPath(rawPath, "overwrite");
-        const serialized = JSON.stringify(value);
-        if (serialized === undefined) {
-          throw new ValidationError(`Property '${rawPath}' cannot have an undefined value`);
-        }
-        updates.push(`doc = JSON_SET(doc, ?, CAST(CONVERT(? USING utf8mb4) AS JSON))`);
-        updateParams.push(formattedPath, serialized);
-      }
+      docExpr = appendJsonDocPairs("JSON_SET", "overwrite", set, docExpr, updateParams);
     }
-    if (unset) {
+    if (unset && unset.length > 0) {
+      const placeholders: string[] = [];
       for (const rawPath of unset) {
-        const formattedPath = normalizeJsonPath(rawPath, "unset");
-        updates.push(`doc = JSON_REMOVE(doc, ?)`);
-        updateParams.push(formattedPath);
+        placeholders.push("?");
+        updateParams.push(normalizeJsonPath(rawPath, "unset"));
       }
+      docExpr = `JSON_REMOVE(${docExpr}, ${placeholders.join(", ")})`;
     }
     if (arrayAppend) {
-      for (const [rawPath, value] of Object.entries(arrayAppend)) {
-        const formattedPath = normalizeJsonPath(rawPath, "append to");
-        const serialized = JSON.stringify(value);
-        if (serialized === undefined) {
-          throw new ValidationError(`Property '${rawPath}' cannot have an undefined value`);
-        }
-        updates.push(`doc = JSON_ARRAY_APPEND(doc, ?, CAST(CONVERT(? USING utf8mb4) AS JSON))`);
-        updateParams.push(formattedPath, serialized);
-      }
+      docExpr = appendJsonDocPairs("JSON_ARRAY_APPEND", "append to", arrayAppend, docExpr, updateParams);
     }
 
-    if (updates.length === 0)
+    if (docExpr === "doc")
       throw new ValidationError("No modifications specified");
 
     const { where, params: whereParams } = parseDocFilter(filter);
     const tableRef = escapeTableRef(collection, schema);
-    const query = `UPDATE ${tableRef} SET ${updates.join(", ")} WHERE ${where}`;
+    const query = `UPDATE ${tableRef} SET doc = ${docExpr} WHERE ${where}`;
     const result = await adapter.executeQuery(query, [
       ...updateParams,
       ...whereParams,

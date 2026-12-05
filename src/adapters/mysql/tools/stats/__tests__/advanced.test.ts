@@ -81,14 +81,11 @@ describe("Advanced Stats Tools", () => {
 
     it("should fetch distinct values", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
-        if (query.includes("COUNT(DISTINCT") || query.includes("COUNT(*)")) {
-          return createMockQueryResult([{ cnt: 3 }]);
-        }
-        if (query.includes("SELECT DISTINCT")) {
+        if (query.includes("total_cnt")) {
           return createMockQueryResult([
-            { value: "A" },
-            { value: "B" },
-            { value: "C" },
+            { value: "A", total_cnt: 3 },
+            { value: "B", total_cnt: 3 },
+            { value: "C", total_cnt: 3 },
           ]);
         }
         return createMockQueryResult([]);
@@ -115,13 +112,10 @@ describe("Advanced Stats Tools", () => {
 
     it("should calculate frequency distribution", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
-        if (query.includes("COUNT(DISTINCT")) {
-          return createMockQueryResult([{ cnt: 2 }]);
-        }
         if (query.includes("percentage")) {
           return createMockQueryResult([
-            { value: "A", frequency: 80, percentage: 80 },
-            { value: "B", frequency: 20, percentage: 20 },
+            { value: "A", frequency: 80, percentage: 80, total_distinct: 2 },
+            { value: "B", frequency: 20, percentage: 20, total_distinct: 2 },
           ]);
         }
         return createMockQueryResult([]);

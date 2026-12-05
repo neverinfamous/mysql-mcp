@@ -8,6 +8,7 @@ import {
   parse as pathParse,
 } from "node:path";
 import { realpathSync, existsSync, lstatSync } from "node:fs";
+import { realpath as realpathAsync, lstat as lstatAsync } from "node:fs/promises";
 import { ValidationError, MySQLMcpError } from "../types/index.js";
 import { ErrorCategory } from "../types/index.js";
 
@@ -180,6 +181,107 @@ function getCanonicalSafeRoots(allowedRoots: readonly string[]): string[] {
     safeRoots,
   });
   return safeRoots;
+}
+
+async function resolveNearestRealDirAsync(
+  currentDir: string,
+): Promise<{ dir: string; realDir: string }> {
+  try {
+    const realDir = await realpathAsync(currentDir);
+    return { dir: currentDir, realDir };
+  } catch {
+    const parent = dirname(currentDir);
+    if (parent === currentDir || currentDir === pathParse(currentDir).root) {
+      return { dir: currentDir, realDir: currentDir };
+    }
+    return resolveNearestRealDirAsync(parent);
+  }
+}
+
+async function resolveRealTargetPathAsync(targetPath: string): Promise<string> {
+  const resolved = resolve(targetPath);
+  const { dir, realDir } = await resolveNearestRealDirAsync(resolved);
+  const remainder = relative(dir, resolved);
+  return remainder ? join(realDir, remainder) : realDir;
+}
+
+async function getCanonicalSafeRootsAsync(
+  allowedRoots: readonly string[],
+): Promise<string[]> {
+  const cached = safeRootsCache.get(allowedRoots);
+  if (
+    cached?.snapshot.length === allowedRoots.length &&
+    cached.snapshot.every((r, idx) => r === allowedRoots[idx])
+  ) {
+    return cached.safeRoots;
+  }
+  const safeRoots = await Promise.all(
+    allowedRoots
+      .filter((root) => isAbsolute(root))
+      .map(async (root) => {
+        try {
+          return await realpathAsync(resolve(root));
+        } catch {
+          return resolve(root);
+        }
+      }),
+  );
+  safeRootsCache.set(allowedRoots, {
+    snapshot: allowedRoots.slice(),
+    safeRoots,
+  });
+  return safeRoots;
+}
+
+/**
+ * Async variant of {@link assertSafeIoPath} using non-blocking fs/promises calls.
+ */
+export async function assertSafeIoPathAsync(
+  targetPath: string,
+  allowedRoots: string[],
+  validateExtension = true,
+): Promise<void> {
+  const segments = validateRawIoPathSyntax(targetPath);
+  validatePathSegments(segments, validateExtension);
+
+  if (allowedRoots.length === 0) {
+    throw new IoPathError(
+      "No allowed input/output roots configured for sandbox boundary. Please configure ALLOWED_IO_ROOTS env variable or pass --allowed-io-roots with absolute paths to enable filesystem operations.",
+    );
+  }
+
+  const resolved = resolve(targetPath);
+  const [finalTargetPath, safeRoots] = await Promise.all([
+    resolveRealTargetPathAsync(targetPath),
+    getCanonicalSafeRootsAsync(allowedRoots),
+  ]);
+
+  const isAllowed = safeRoots.some((root) => {
+    const rel = relative(root, finalTargetPath);
+    return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
+  });
+
+  if (!isAllowed) {
+    throw new IoPathError(
+      `Directory path escapes allowed sandbox boundaries: ${targetPath}`,
+    );
+  }
+
+  let isSymlink = false;
+  try {
+    const stats = await lstatAsync(resolved);
+    if (stats.isSymbolicLink()) {
+      isSymlink = true;
+    }
+  } catch {
+    // If file does not exist, that's fine
+  }
+
+  if (isSymlink) {
+    throw new IoPathError(
+      `Symlinks are strictly forbidden for file operations: ${targetPath}`,
+    );
+  }
 }
 
 /**

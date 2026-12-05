@@ -105,25 +105,38 @@ async function executeTableDistanceQuery(
   const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
   const escapedTable = escapeQualifiedTable(table);
   const colId = escapeIdentifier(spatialColumn);
+  const colRef = `tbl.\`${colId}\``;
   const fnName = spherical ? "ST_Distance_Sphere" : "ST_Distance";
   const alias = spherical ? "distance_meters" : "distance";
   const geomExpr = spherical
-    ? `IF(ST_GeometryType(\`${colId}\`) IN ('POINT', 'MULTIPOINT'), \`${colId}\`, ST_GeomFromText('POINT(0 0)', ${String(srid)}))`
-    : `\`${colId}\``;
+    ? `IF(ST_GeometryType(${colRef}) IN ('POINT', 'MULTIPOINT'), ${colRef}, ST_GeomFromText('POINT(0 0)', ${String(srid)}))`
+    : colRef;
 
-  let query = `(SELECT *, ST_AsText(\`${colId}\`${axisOrder}) as ${colId}_wkt,
-                 ROUND(${fnName}(${geomExpr}, ST_GeomFromText(?, ${String(srid)}${axisOrder})), 5) as ${alias}
-          FROM ${escapedTable}`;
+  const queryParams: unknown[] = [
+    `POINT(${String(point.longitude)} ${String(point.latitude)})`,
+  ];
+  const whereClauses: string[] = [];
   if (spherical) {
-    query += `\n          WHERE ST_GeometryType(\`${colId}\`) IN ('POINT', 'MULTIPOINT')`;
+    whereClauses.push(
+      `ST_GeometryType(${colRef}) IN ('POINT', 'MULTIPOINT')`,
+    );
   }
-  const queryParams: unknown[] = [`POINT(${String(point.longitude)} ${String(point.latitude)})`];
-
   if (maxDistance !== undefined) {
-    query += ` HAVING ${alias} <= ?`;
+    whereClauses.push(`${fnName}(${geomExpr}, ref.ref_pt) <= ?`);
     queryParams.push(maxDistance);
   }
-  query += ` ORDER BY ${alias} LIMIT ${String(limit)})`;
+  const whereSql =
+    whereClauses.length > 0 ? `\n          WHERE ${whereClauses.join(" AND ")}` : "";
+
+  const query = `SELECT sub.*, ST_AsText(sub.\`${colId}\`${axisOrder}) as ${colId}_wkt
+          FROM (
+            SELECT tbl.*,
+                   ROUND(${fnName}(${geomExpr}, ref.ref_pt), 5) as ${alias}
+            FROM ${escapedTable} AS tbl
+            CROSS JOIN (SELECT ST_GeomFromText(?, ${String(srid)}${axisOrder}) AS ref_pt) AS ref${whereSql}
+            ORDER BY ${alias}
+            LIMIT ${String(limit)}
+          ) AS sub`;
 
   const result = await adapter.executeReadQuery(query, queryParams);
   const rows = stripSpatialColumn(result.rows, spatialColumn);

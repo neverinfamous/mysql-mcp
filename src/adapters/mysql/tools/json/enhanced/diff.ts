@@ -81,7 +81,9 @@ async function computeSharedKeyDifferences(
     const diffResult = await adapter.executeReadQuery(diffSql, queryParams);
     const diffRow = diffResult.rows?.[0];
 
-    batchKeys.forEach((key, index) => {
+    for (let index = 0; index < batchKeys.length; index++) {
+      const key = batchKeys[index];
+      if (key === undefined) continue;
       const v1Raw = diffRow?.[`v1_${index}`];
       const v2Raw = diffRow?.[`v2_${index}`];
 
@@ -91,12 +93,11 @@ async function computeSharedKeyDifferences(
           value1: parseDiffValue(v1Raw),
           value2: parseDiffValue(v2Raw),
         });
+        if (differences.length >= MAX_KEYS) {
+          truncated = true;
+          break;
+        }
       }
-    });
-
-    if (differences.length >= MAX_KEYS) {
-      differences.length = MAX_KEYS;
-      truncated = true;
     }
   }, Promise.resolve());
 
@@ -143,20 +144,18 @@ async function executeJsonDiff(
 
     const sql = `
       SELECT 
-          JSON_CONTAINS(?, ?) as json1_contains_json2,
-          JSON_CONTAINS(?, ?) as json2_contains_json1,
-          CASE WHEN CAST(? AS JSON) = CAST(? AS JSON) THEN 1 ELSE 0 END as identical,
-          JSON_LENGTH(?) as json1_length,
-          JSON_LENGTH(?) as json2_length,
-          JSON_KEYS(?) as json1_keys,
-          JSON_KEYS(?) as json2_keys,
-          JSON_TYPE(?) as json1_type,
-          JSON_TYPE(?) as json2_type
+          JSON_CONTAINS(j1, j2) as json1_contains_json2,
+          JSON_CONTAINS(j2, j1) as json2_contains_json1,
+          CASE WHEN j1 = j2 THEN 1 ELSE 0 END as identical,
+          JSON_LENGTH(j1) as json1_length,
+          JSON_LENGTH(j2) as json2_length,
+          JSON_KEYS(j1) as json1_keys,
+          JSON_KEYS(j2) as json2_keys,
+          JSON_TYPE(j1) as json1_type,
+          JSON_TYPE(j2) as json2_type
+      FROM (SELECT CAST(? AS JSON) as j1, CAST(? AS JSON) as j2) as docs
     `;
-    const result = await adapter.executeReadQuery(sql, [
-      json1, json2, json2, json1, json1, json2,
-      json1, json2, json1, json2, json1, json2,
-    ]);
+    const result = await adapter.executeReadQuery(sql, [json1, json2]);
 
     const row = result.rows?.[0];
     const identical = row?.["identical"] === 1;

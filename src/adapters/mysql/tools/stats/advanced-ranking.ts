@@ -190,26 +190,20 @@ export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
         const { fullTableName } = resolved;
 
         const sql = `
-          SELECT DISTINCT \`${column}\` AS value
+          SELECT
+            \`${column}\` AS value,
+            COUNT(*) OVER() AS total_cnt
           FROM ${fullTableName}
           ${whereClause}
+          GROUP BY \`${column}\`
           ORDER BY \`${column}\`
           LIMIT ${String(limit)}
         `;
 
-        const countSql = `
-          SELECT COUNT(*) AS cnt FROM (
-            SELECT DISTINCT \`${column}\`
-            FROM ${fullTableName}
-            ${whereClause}
-          ) t
-        `;
-        const [result, countResult] = await Promise.all([
-          adapter.executeReadQuery(sql),
-          adapter.executeReadQuery(countSql),
-        ]);
-        const values = (result.rows ?? []).map((row) => row["value"]);
-        const distinctCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? 0;
+        const result = await adapter.executeReadQuery(sql);
+        const rows = result.rows ?? [];
+        const values = rows.map((row) => row["value"]);
+        const distinctCount = toFiniteNumber(rows[0]?.["total_cnt"]) ?? 0;
 
         return withTokenEstimate({
           success: true,
@@ -261,7 +255,8 @@ export function createStatsFrequencyTool(
           SELECT
             \`${column}\` AS value,
             COUNT(*) AS frequency,
-            ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER(), 2) AS percentage
+            ROUND(COUNT(*) * 100.0 / SUM(COUNT(*)) OVER(), 2) AS percentage,
+            SUM(CASE WHEN \`${column}\` IS NOT NULL THEN 1 ELSE 0 END) OVER() AS total_distinct
           FROM ${fullTableName}
           ${whereClause}
           GROUP BY \`${column}\`
@@ -269,22 +264,14 @@ export function createStatsFrequencyTool(
           LIMIT ${String(limit)}
         `;
 
-        // Get total distinct count
-        const countSql = `
-          SELECT COUNT(DISTINCT \`${column}\`) AS cnt
-          FROM ${fullTableName}
-          ${whereClause}
-        `;
-        const [result, countResult] = await Promise.all([
-          adapter.executeReadQuery(sql),
-          adapter.executeReadQuery(countSql),
-        ]);
-        const distribution = (result.rows ?? []).map((row) => ({
+        const result = await adapter.executeReadQuery(sql);
+        const rows = result.rows ?? [];
+        const distribution = rows.map((row) => ({
           value: row["value"],
           frequency: toFiniteNumber(row["frequency"]) ?? 0,
           percentage: toFiniteNumber(row["percentage"]) ?? 0,
         }));
-        const distinctValues = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? 0;
+        const distinctValues = toFiniteNumber(rows[0]?.["total_distinct"]) ?? 0;
 
         return withTokenEstimate({
           success: true,

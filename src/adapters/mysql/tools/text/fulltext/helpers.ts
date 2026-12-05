@@ -125,24 +125,31 @@ export async function collectFulltextFacets(
     );
   }
 
-  for (const col of columns) {
-    const safeCol = escapeIdentifier(col);
-    const facetSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE MATCH(\`${safeCol}\`) AGAINST(? ${matchModeModifier})) SELECT * FROM cte`;
-    queries.push(
-      (async () => {
-        try {
-          const facetResult = await adapter.executeReadQuery(facetSql, [sanitizedQuery]);
-          facetCounts[col] = toFiniteNumber(facetResult.rows?.[0]?.["cnt"]) ?? 0;
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (msg.includes("FULLTEXT index") || msg.includes("ER_FT_MATCHING_KEY_NOT_FOUND")) {
-            warnings.push(`Facet skipped for '${col}': Requires individual FULLTEXT index`);
-          } else {
-            throw err;
+  if (columns.length === 1 && precomputedTotalCount !== undefined) {
+    const singleCol = columns[0];
+    if (singleCol !== undefined) {
+      facetCounts[singleCol] = totalCount;
+    }
+  } else {
+    for (const col of columns) {
+      const safeCol = escapeIdentifier(col);
+      const facetSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE MATCH(\`${safeCol}\`) AGAINST(? ${matchModeModifier})) SELECT * FROM cte`;
+      queries.push(
+        (async () => {
+          try {
+            const facetResult = await adapter.executeReadQuery(facetSql, [sanitizedQuery]);
+            facetCounts[col] = toFiniteNumber(facetResult.rows?.[0]?.["cnt"]) ?? 0;
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            if (msg.includes("FULLTEXT index") || msg.includes("ER_FT_MATCHING_KEY_NOT_FOUND")) {
+              warnings.push(`Facet skipped for '${col}': Requires individual FULLTEXT index`);
+            } else {
+              throw err;
+            }
           }
-        }
-      })(),
-    );
+        })(),
+      );
+    }
   }
 
   await Promise.all(queries);

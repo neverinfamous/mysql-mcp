@@ -84,14 +84,17 @@ async function executeJsonStats(
           MAX(byte_len) as max_size_bytes
       FROM (
         SELECT
-          CASE WHEN \`${column}\` IS NULL THEN 1 ELSE 0 END AS is_null,
-          JSON_VALID(\`${column}\`) AS is_valid,
-          CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_LENGTH(\`${column}\`) ELSE NULL END AS doc_len,
-          CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_DEPTH(\`${column}\`) ELSE NULL END AS doc_depth,
-          LENGTH(\`${column}\`) AS byte_len
-        FROM ${escapeQualifiedTable(table)}
-        ${whereClause}
-        LIMIT ${String(sampleSize)}
+          CASE WHEN col_val IS NULL THEN 1 ELSE 0 END AS is_null,
+          is_valid,
+          CASE WHEN is_valid = 1 THEN JSON_LENGTH(col_val) ELSE NULL END AS doc_len,
+          CASE WHEN is_valid = 1 THEN JSON_DEPTH(col_val) ELSE NULL END AS doc_depth,
+          LENGTH(col_val) AS byte_len
+        FROM (
+          SELECT \`${column}\` AS col_val, JSON_VALID(\`${column}\`) AS is_valid
+          FROM ${escapeQualifiedTable(table)}
+          ${whereClause}
+          LIMIT ${String(sampleSize)}
+        ) as raw_sample
       ) as sample
     `;
 

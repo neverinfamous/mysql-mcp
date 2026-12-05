@@ -226,6 +226,31 @@ interface HelpGroupCacheEntry {
   byGroup: Map<string, string>;
 }
 
+interface ServerToolsCacheEntry {
+  toolLists: readonly (readonly ToolDefinition[])[];
+  merged: readonly ToolDefinition[];
+}
+
+const serverAllToolsCache = new WeakMap<McpServer, ServerToolsCacheEntry>();
+
+function getCachedAllTools(server: McpServer): readonly ToolDefinition[] {
+  const adapters = Array.from(server.getAdapters().values());
+  if (adapters.length === 1) {
+    return adapters[0]?.getToolDefinitions() ?? [];
+  }
+  const toolLists = adapters.map((adapter) => adapter.getToolDefinitions());
+  const cached = serverAllToolsCache.get(server);
+  if (
+    cached?.toolLists.length === toolLists.length &&
+    cached.toolLists.every((list, idx) => list === toolLists[idx])
+  ) {
+    return cached.merged;
+  }
+  const merged = toolLists.flat();
+  serverAllToolsCache.set(server, { toolLists, merged });
+  return merged;
+}
+
 const helpGroupCache = new WeakMap<McpServer, HelpGroupCacheEntry>();
 
 function buildHelpGroupResponse(
@@ -248,23 +273,18 @@ function buildHelpGroupResponse(
   metrics.recordResourceRead(`mysql://help/${group}`);
 
   const toolFilter = server.getToolFilter();
-  const adapters = Array.from(server.getAdapters().values());
-  const firstAdapterTools =
-    adapters.length === 1 ? adapters[0]?.getToolDefinitions() : undefined;
+  const allTools = getCachedAllTools(server);
 
   let cachedText: string | undefined;
   let cacheEntry = helpGroupCache.get(server);
   if (
-    firstAdapterTools !== undefined &&
     cacheEntry?.enabledTools === toolFilter.enabledTools &&
-    cacheEntry.allTools === firstAdapterTools
+    cacheEntry.allTools === allTools
   ) {
     cachedText = cacheEntry.byGroup.get(group);
   }
 
   if (cachedText === undefined) {
-    const allTools =
-      firstAdapterTools ?? adapters.flatMap((adapter) => adapter.getToolDefinitions());
     const codemodeEnabled = toolFilter.enabledTools.has("mysql_execute_code");
     const formattedTools = formatGroupToolsForHelp(
       group,
@@ -280,20 +300,18 @@ function buildHelpGroupResponse(
       helpContent: content,
     });
 
-    if (firstAdapterTools !== undefined) {
-      if (
-        cacheEntry?.enabledTools !== toolFilter.enabledTools ||
-        cacheEntry.allTools !== firstAdapterTools
-      ) {
-        cacheEntry = {
-          enabledTools: toolFilter.enabledTools,
-          allTools: firstAdapterTools,
-          byGroup: new Map<string, string>(),
-        };
-        helpGroupCache.set(server, cacheEntry);
-      }
-      cacheEntry.byGroup.set(group, cachedText);
+    if (
+      cacheEntry?.enabledTools !== toolFilter.enabledTools ||
+      cacheEntry.allTools !== allTools
+    ) {
+      cacheEntry = {
+        enabledTools: toolFilter.enabledTools,
+        allTools,
+        byGroup: new Map<string, string>(),
+      };
+      helpGroupCache.set(server, cacheEntry);
     }
+    cacheEntry.byGroup.set(group, cachedText);
   }
 
   return {
@@ -328,11 +346,7 @@ export function registerHelpResources(
     () => {
       metrics.recordResourceRead("mysql://help");
       const toolFilter = server.getToolFilter();
-      const adapters = Array.from(server.getAdapters().values());
-      const allTools =
-        adapters.length === 1
-          ? (adapters[0]?.getToolDefinitions() ?? [])
-          : adapters.flatMap((adapter) => adapter.getToolDefinitions());
+      const allTools = getCachedAllTools(server);
       return buildHelpDirectory(toolFilter.enabledTools, allTools);
     },
   );

@@ -19,22 +19,37 @@ interface PrecomputedResourceEntry {
   summary: ResourceMetricSummary;
 }
 
+const MAX_PROM_LABEL_CACHE = 2000;
+const PROM_LABEL_CACHE = new Map<string, string>();
+
 /**
  * Escape a Prometheus label value per the OpenMetrics / Prometheus text format specification.
  */
 export function escapePromLabel(value: string): string {
-  if (
+  const cached = PROM_LABEL_CACHE.get(value);
+  if (cached !== undefined) {
+    PROM_LABEL_CACHE.delete(value);
+    PROM_LABEL_CACHE.set(value, cached);
+    return cached;
+  }
+
+  const escaped =
     !value.includes("\\") &&
     !value.includes("\n") &&
     !value.includes("\r") &&
     !value.includes('"')
-  ) {
-    return value;
+      ? value
+      : value
+          .replace(/\\/g, "\\\\")
+          .replace(/\r?\n/g, "\\n")
+          .replace(/"/g, '\\"');
+
+  if (PROM_LABEL_CACHE.size >= MAX_PROM_LABEL_CACHE) {
+    const oldest = PROM_LABEL_CACHE.keys().next().value;
+    if (oldest !== undefined) PROM_LABEL_CACHE.delete(oldest);
   }
-  return value
-    .replace(/\\/g, "\\\\")
-    .replace(/\r?\n/g, "\\n")
-    .replace(/"/g, '\\"');
+  PROM_LABEL_CACHE.set(value, escaped);
+  return escaped;
 }
 
 function appendToolMetrics(
@@ -212,12 +227,11 @@ function appendResourceAndCacheMetrics(
   );
 }
 
-function appendHttpAndRuntimeMetrics(
+function appendHttpStaticMetrics(
   lines: string[],
   httpErrors: Record<string, number>,
   httpRxBytes: number,
   httpTxBytes: number,
-  startedAt: number,
 ): void {
   lines.push(
     "# HELP mysql_mcp_http_errors_total HTTP-level errors before tool dispatch",
@@ -240,6 +254,9 @@ function appendHttpAndRuntimeMetrics(
   );
   lines.push("# TYPE mysql_mcp_http_tx_bytes_total counter");
   lines.push(`mysql_mcp_http_tx_bytes_total ${httpTxBytes}`);
+}
+
+function appendRuntimeMetrics(lines: string[], startedAt: number): void {
 
   const memUsage = process.memoryUsage();
   lines.push("# HELP nodejs_heap_size_used_bytes Node.js heap used memory");
@@ -283,19 +300,13 @@ function appendHttpAndRuntimeMetrics(
 }
 
 /**
- * Generates the full Prometheus metrics text output from current metric aggregators.
+ * Build the cacheable static Prometheus prefix (tools, resources, cache, redis).
  */
-export function formatPrometheus(
+export function formatPrometheusPrefix(
   tools: Map<string, ToolMetric>,
   resources: Map<string, ResourceMetric>,
   cache: CacheMetric,
   redis: RedisMetric,
-  httpErrors: Record<string, number>,
-  httpRxBytes: number,
-  httpTxBytes: number,
-  poolStatsProvider: (() => PoolStats) | null,
-  jsonlPoolStats: Map<number, PoolStats>,
-  startedAt: number,
 ): string {
   const lines: string[] = [];
   const toolEntries: PrecomputedToolEntry[] = [];
@@ -310,16 +321,62 @@ export function formatPrometheus(
   appendToolMetrics(lines, toolEntries);
   appendLatencyAndTokenRateMetrics(lines, toolEntries);
   appendResourceAndCacheMetrics(lines, resources, cache, redis);
+  return lines.join("\n");
+}
+
+/**
+ * Build the cacheable static HTTP counters block.
+ */
+export function formatPrometheusHttpBlock(
+  httpErrors: Record<string, number>,
+  httpRxBytes: number,
+  httpTxBytes: number,
+): string {
+  const lines: string[] = [];
+  appendHttpStaticMetrics(lines, httpErrors, httpRxBytes, httpTxBytes);
+  return lines.join("\n");
+}
+
+/**
+ * Build the dynamic pool and Node.js runtime blocks appended on every /metrics scrape.
+ */
+export function formatPrometheusRuntimeBlocks(
+  httpBlock: string,
+  poolStatsProvider: (() => PoolStats) | null,
+  jsonlPoolStats: Map<number, PoolStats>,
+  startedAt: number,
+): string {
+  const lines: string[] = [];
   appendPoolMetrics(lines, poolStatsProvider, jsonlPoolStats);
-  appendHttpAndRuntimeMetrics(
-    lines,
-    httpErrors,
-    httpRxBytes,
-    httpTxBytes,
+  lines.push(httpBlock);
+  appendRuntimeMetrics(lines, startedAt);
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * Generates the full Prometheus metrics text output from current metric aggregators.
+ */
+export function formatPrometheus(
+  tools: Map<string, ToolMetric>,
+  resources: Map<string, ResourceMetric>,
+  cache: CacheMetric,
+  redis: RedisMetric,
+  httpErrors: Record<string, number>,
+  httpRxBytes: number,
+  httpTxBytes: number,
+  poolStatsProvider: (() => PoolStats) | null,
+  jsonlPoolStats: Map<number, PoolStats>,
+  startedAt: number,
+): string {
+  const prefix = formatPrometheusPrefix(tools, resources, cache, redis);
+  const httpBlock = formatPrometheusHttpBlock(httpErrors, httpRxBytes, httpTxBytes);
+  const tail = formatPrometheusRuntimeBlocks(
+    httpBlock,
+    poolStatsProvider,
+    jsonlPoolStats,
     startedAt,
   );
-
-  return lines.join("\n") + "\n";
+  return prefix + "\n" + tail;
 }
 
 function collectAggregatedPoolStats(

@@ -20,7 +20,7 @@ const DOCSTORE_COLLECTIONS_SQL = `
     FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()
       AND (
-        (COLUMN_NAME = 'doc' AND LOWER(DATA_TYPE) LIKE '%json%')
+        (COLUMN_NAME = 'doc' AND DATA_TYPE = 'json')
         OR COLUMN_NAME = '_id'
       )
     GROUP BY TABLE_NAME
@@ -29,7 +29,18 @@ const DOCSTORE_COLLECTIONS_SQL = `
   WHERE t.TABLE_SCHEMA = DATABASE()
 `;
 
-async function fetchDocstoreOverview(
+const RESOURCE_CACHE_TTL_MS = 30_000;
+
+interface CachedDocstoreEntry {
+  expiresAt: number;
+  data?: Record<string, unknown>;
+  inflight?: Promise<Record<string, unknown>>;
+  listenerAttached?: boolean;
+}
+
+const docstoreCache = new WeakMap<MySQLAdapter, CachedDocstoreEntry>();
+
+async function queryDocstoreOverview(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
   const [pluginResult, collectionsResult] = await Promise.all([
@@ -61,6 +72,45 @@ async function fetchDocstoreOverview(
       ? "X Plugin is active - X Protocol available on port 33060"
       : "X Plugin not active - document store limited to SQL access",
   };
+}
+
+async function fetchDocstoreOverview(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  let entry = docstoreCache.get(adapter);
+  const now = Date.now();
+  if (entry?.data !== undefined && now < entry.expiresAt) {
+    return entry.data;
+  }
+  if (entry?.inflight !== undefined) {
+    return entry.inflight;
+  }
+  if (!entry) {
+    entry = { expiresAt: 0 };
+    docstoreCache.set(adapter, entry);
+  }
+  if (!entry.listenerAttached && typeof adapter.on === "function") {
+    entry.listenerAttached = true;
+    adapter.on("schemaChanged", () => {
+      const current = docstoreCache.get(adapter);
+      if (current) delete current.data;
+    });
+  }
+  const activeEntry = entry;
+  const inflight = queryDocstoreOverview(adapter).then(
+    (data) => {
+      activeEntry.data = data;
+      activeEntry.expiresAt = Date.now() + RESOURCE_CACHE_TTL_MS;
+      delete activeEntry.inflight;
+      return data;
+    },
+    (err: unknown) => {
+      delete activeEntry.inflight;
+      throw err;
+    },
+  );
+  activeEntry.inflight = inflight;
+  return inflight;
 }
 
 export function createDocstoreResource(

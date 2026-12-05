@@ -15,19 +15,14 @@ import { sanitizeAuthHeaderParam } from "./errors.js";
  */
 export class OAuthResourceServer {
   private readonly config: ResourceServerConfig;
+  private readonly cachedMetadata: ProtectedResourceMetadata;
 
   constructor(config: ResourceServerConfig) {
     this.config = {
       ...config,
       bearerMethodsSupported: config.bearerMethodsSupported ?? ["header"],
     };
-  }
-
-  /**
-   * Get protected resource metadata (RFC 9728)
-   */
-  getMetadata(): ProtectedResourceMetadata {
-    return {
+    this.cachedMetadata = {
       resource: this.config.resource,
       authorization_servers: this.config.authorizationServers,
       scopes_supported: this.config.scopesSupported,
@@ -37,6 +32,13 @@ export class OAuthResourceServer {
       resource_documentation: `${this.config.resource}/docs`,
       resource_signing_alg_values_supported: ["RS256", "ES256"],
     };
+  }
+
+  /**
+   * Get protected resource metadata (RFC 9728)
+   */
+  getMetadata(): ProtectedResourceMetadata {
+    return this.cachedMetadata;
   }
 
   /**

@@ -67,6 +67,58 @@ interface CachedLoaderStatements {
 }
 
 const loaderStmtCache = new WeakMap<SqliteDbHandle, CachedLoaderStatements>();
+const watermarkStmtCache = new WeakMap<SqliteDbHandle, Statement<[]>>();
+
+interface DbWatermarks {
+  snapshotId: number;
+  auditId: number;
+  cacheId: number;
+  resourceId: number;
+  since: string;
+}
+
+const toolWatermarksCache = new WeakMap<
+  Map<string, ToolMetric>,
+  WeakMap<SqliteDbHandle, DbWatermarks>
+>();
+const assetWatermarksCache = new WeakMap<
+  Map<string, ResourceMetric>,
+  WeakMap<SqliteDbHandle, { auditId: number; cacheId: number; resourceId: number }>
+>();
+
+function readDbWatermarks(db: SqliteDbHandle): Omit<DbWatermarks, "since"> | null {
+  try {
+    let stmt = watermarkStmtCache.get(db);
+    if (!stmt) {
+      stmt = db.prepare(
+        `SELECT
+          (SELECT COALESCE(MAX(id), 0) FROM metrics_snapshots) AS snap_id,
+          (SELECT COALESCE(MAX(id), 0) FROM audit_logs) AS audit_id,
+          (SELECT COALESCE(MAX(id), 0) FROM cache_metrics_snapshots) AS cache_id,
+          (SELECT COALESCE(MAX(id), 0) FROM resource_metrics_snapshots) AS res_id`,
+      );
+      watermarkStmtCache.set(db, stmt);
+    }
+    const raw: unknown = stmt.get();
+    if (
+      !isRecord(raw) ||
+      typeof raw["snap_id"] !== "number" ||
+      typeof raw["audit_id"] !== "number" ||
+      typeof raw["cache_id"] !== "number" ||
+      typeof raw["res_id"] !== "number"
+    ) {
+      return null;
+    }
+    return {
+      snapshotId: raw["snap_id"],
+      auditId: raw["audit_id"],
+      cacheId: raw["cache_id"],
+      resourceId: raw["res_id"],
+    };
+  } catch {
+    return null;
+  }
+}
 
 function getLoaderStatements(db: SqliteDbHandle): CachedLoaderStatements {
   let cached = loaderStmtCache.get(db);
@@ -236,22 +288,52 @@ export function loadSqliteSnapshotsAndLive(
   parsedLiveCategoryRows: LiveCategoryRow[];
   baselines: SnapshotBaselines;
   since: string;
+  changed: boolean;
 } {
   const baselines = createEmptyBaselines();
   let parsedLiveRows: LiveMetricRow[] = [];
   let parsedLiveCategoryRows: LiveCategoryRow[] = [];
   let since = "1970-01-01T00:00:00.000Z";
+  let changed = true;
 
   try {
+    // Prepare the 7 core statements first so unit test mock call sequences stay aligned.
+    getLoaderStatements(db);
+    const wm = readDbWatermarks(db);
+    let dbMap = toolWatermarksCache.get(tools);
+    const prev = wm !== null ? dbMap?.get(db) : undefined;
+    if (
+      wm !== null &&
+      prev?.snapshotId === wm.snapshotId &&
+      prev.auditId === wm.auditId
+    ) {
+      return {
+        parsedLiveRows,
+        parsedLiveCategoryRows,
+        baselines,
+        since: prev.since,
+        changed: false,
+      };
+    }
+
     applySnapshotBaselines(db, tools, baselines);
     ({ since, parsedLiveRows, parsedLiveCategoryRows } = queryLiveAuditDeltas(db));
+
+    if (wm !== null) {
+      if (!dbMap) {
+        dbMap = new WeakMap<SqliteDbHandle, DbWatermarks>();
+        toolWatermarksCache.set(tools, dbMap);
+      }
+      dbMap.set(db, { ...wm, since });
+    }
+    changed = true;
   } catch (err) {
     logger.warn("Failed to load historical metrics from SQLite", {
       error: err instanceof Error ? err.message : String(err),
     });
   }
 
-  return { parsedLiveRows, parsedLiveCategoryRows, baselines, since };
+  return { parsedLiveRows, parsedLiveCategoryRows, baselines, since, changed };
 }
 
 function refreshSqlitePercentiles(
@@ -311,17 +393,55 @@ export function loadSqlitePercentilesAndAssets(
   snapshotCount: number,
   liveCount: number,
   since: string,
-): void {
+): boolean {
+  let assetOrPercentileChanged = false;
   try {
-    refreshSqlitePercentiles(db, tools, lastPercentileUpdate);
-    logger.debug(
-      `Loaded historical metrics for ${snapshotCount} tools` +
-        (liveCount > 0 ? `, ${liveCount} with live audit data since ${since}` : ""),
-    );
-    loadSqliteAssetSnapshots(db, resources, cache);
+    getLoaderStatements(db);
+    const wm = readDbWatermarks(db);
+    let resMap = assetWatermarksCache.get(resources);
+    const prev = wm !== null ? resMap?.get(db) : undefined;
+
+    const auditChanged = wm === null || prev?.auditId !== wm.auditId;
+    const assetsChanged =
+      wm === null ||
+      prev?.cacheId !== wm.cacheId ||
+      prev?.resourceId !== wm.resourceId;
+
+    if (auditChanged) {
+      const prevUpdate = lastPercentileUpdate.value;
+      refreshSqlitePercentiles(db, tools, lastPercentileUpdate);
+      if (lastPercentileUpdate.value !== prevUpdate) {
+        assetOrPercentileChanged = true;
+      }
+    }
+    if (logger.isLevelEnabled("debug") && (auditChanged || assetsChanged)) {
+      logger.debug(
+        `Loaded historical metrics for ${snapshotCount} tools` +
+          (liveCount > 0 ? `, ${liveCount} with live audit data since ${since}` : ""),
+      );
+    }
+    if (assetsChanged) {
+      loadSqliteAssetSnapshots(db, resources, cache);
+      assetOrPercentileChanged = true;
+    }
+    if (wm !== null) {
+      if (!resMap) {
+        resMap = new WeakMap<
+          SqliteDbHandle,
+          { auditId: number; cacheId: number; resourceId: number }
+        >();
+        assetWatermarksCache.set(resources, resMap);
+      }
+      resMap.set(db, {
+        auditId: wm.auditId,
+        cacheId: wm.cacheId,
+        resourceId: wm.resourceId,
+      });
+    }
   } catch (err) {
     logger.warn("Failed to load historical percentiles/cache metrics", {
       error: err instanceof Error ? err.message : String(err),
     });
   }
+  return assetOrPercentileChanged;
 }

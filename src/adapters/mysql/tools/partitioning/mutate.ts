@@ -71,13 +71,19 @@ export function createAddPartitionTool(adapter: MySQLAdapter): ToolDefinition {
           AddPartitionSchema.parse(params);
 
         validateIdentifier(partitionName, "partition");
-        const target = await verifyPartitionTarget(adapter, table, database);
+        const target = await verifyPartitionTarget(
+          adapter,
+          table,
+          database,
+          partitionType === undefined,
+        );
         if (!target.ok) {
           return target.errorResponse;
         }
 
         const resolvedType =
           partitionType ??
+          target.partitionMethod ??
           (await resolveExistingPartitionMethod(
             adapter,
             target.dbFilter,
@@ -194,13 +200,19 @@ export function createReorganizePartitionTool(
           validateIdentifier(p.name, "partition");
         }
 
-        const target = await verifyPartitionTarget(adapter, table, database);
+        const target = await verifyPartitionTarget(
+          adapter,
+          table,
+          database,
+          partitionType === undefined,
+        );
         if (!target.ok) {
           return target.errorResponse;
         }
 
         const resolvedType =
           partitionType ??
+          target.partitionMethod ??
           (await resolveExistingPartitionMethod(
             adapter,
             target.dbFilter,

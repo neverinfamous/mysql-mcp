@@ -165,7 +165,7 @@ describe("Spatial Tools Handlers", () => {
       );
 
       expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-        expect.stringContaining("HAVING distance <= ?"),
+        expect.stringContaining("<= ?"),
         expect.arrayContaining([1000]),
       );
     });
@@ -186,7 +186,7 @@ describe("Spatial Tools Handlers", () => {
       );
 
       expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-        expect.not.stringContaining("HAVING distance <= ?"),
+        expect.not.stringContaining("<= ?"),
         expect.anything(),
       );
     });

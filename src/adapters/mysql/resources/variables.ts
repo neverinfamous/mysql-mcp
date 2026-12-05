@@ -8,6 +8,30 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const VARIABLES_CACHE_TTL_MS = 15_000;
+
+interface CachedVariablesEntry {
+  expiresAt: number;
+  data?: { variables: Record<string, string> };
+  inflight?: Promise<{ variables: Record<string, string> }>;
+}
+
+const variablesResourceCache = new WeakMap<
+  MySQLAdapter,
+  CachedVariablesEntry
+>();
+
+async function queryVariables(
+  adapter: MySQLAdapter,
+): Promise<{ variables: Record<string, string> }> {
+  const result = await adapter.executeReadQuery("SHOW GLOBAL VARIABLES");
+  const variables: Record<string, string> = {};
+  for (const row of result.rows ?? []) {
+    variables[getString(row, "Variable_name")] = getString(row, "Value");
+  }
+  return { variables };
+}
+
 export function createVariablesResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -22,12 +46,33 @@ export function createVariablesResource(
       priority: 0.6,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      const result = await adapter.executeReadQuery("SHOW GLOBAL VARIABLES");
-      const variables: Record<string, string> = {};
-      for (const row of result.rows ?? []) {
-        variables[getString(row, "Variable_name")] = getString(row, "Value");
+      let entry = variablesResourceCache.get(adapter);
+      const now = Date.now();
+      if (entry?.data !== undefined && now < entry.expiresAt) {
+        return entry.data;
       }
-      return { variables };
+      if (entry?.inflight !== undefined) {
+        return entry.inflight;
+      }
+      if (!entry) {
+        entry = { expiresAt: 0 };
+        variablesResourceCache.set(adapter, entry);
+      }
+      const activeEntry = entry;
+      const inflight = queryVariables(adapter).then(
+        (data) => {
+          activeEntry.data = data;
+          activeEntry.expiresAt = Date.now() + VARIABLES_CACHE_TTL_MS;
+          delete activeEntry.inflight;
+          return data;
+        },
+        (err: unknown) => {
+          delete activeEntry.inflight;
+          throw err;
+        },
+      );
+      activeEntry.inflight = inflight;
+      return inflight;
     },
   };
 }

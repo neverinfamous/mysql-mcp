@@ -97,6 +97,9 @@ export const SANDBOX_POLYFILLS_JS = `
 
   const HEX_LUT = Array.from({ length: 256 }, (_, idx) => idx.toString(16).padStart(2, "0"));
 
+  let sharedTextEncoder;
+  let sharedTextDecoder;
+
   globalThis.Buffer = class Buffer extends Uint8Array {
     static from(data, encoding) {
       if (typeof data === "string") {
@@ -114,8 +117,8 @@ export const SANDBOX_POLYFILLS_JS = `
           }
           return new Buffer(arr);
         }
-        const encoder = new globalThis.TextEncoder();
-        return new Buffer(encoder.encode(data));
+        sharedTextEncoder ??= new globalThis.TextEncoder();
+        return new Buffer(sharedTextEncoder.encode(data));
       }
       if (Array.isArray(data) || data instanceof Uint8Array || data instanceof ArrayBuffer) {
         return new Buffer(data);
@@ -143,8 +146,8 @@ export const SANDBOX_POLYFILLS_JS = `
         }
         return globalThis.btoa(bin);
       }
-      const decoder = new globalThis.TextDecoder();
-      return decoder.decode(this);
+      sharedTextDecoder ??= new globalThis.TextDecoder();
+      return sharedTextDecoder.decode(this);
     }
   };
 `;
@@ -153,11 +156,14 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
   globalThis.__bindMysqlManifest = function(dispatchRef, manifestJson) {
     const manifest = nativeJsonParse(manifestJson);
     const SNAKE_CASE_RE = /([a-z0-9])([A-Z])/g;
+    const UPPER_RE = /[A-Z]/;
     const snakeReplacer = (_, prev, ch) => prev + "_" + ch.toLowerCase();
-    const toSnake = (name) => strReplace(name, SNAKE_CASE_RE, snakeReplacer);
+    const toSnake = (name) => regexTest(UPPER_RE, name) ? strReplace(name, SNAKE_CASE_RE, snakeReplacer) : name;
     const makeMethod = (groupName, methodName) => (...args) => {
       let argsJson = "[]";
-      if (args.length > 0) {
+      if (args.length === 1 && typeof args[0] === "string") {
+        argsJson = "[" + nativeJsonStringify(args[0]) + "]";
+      } else if (args.length > 0) {
         const safeStr = globalThis.__safe_stringify(args, false);
         argsJson = safeStr === undefined ? "[]" : safeStr;
       }
@@ -227,6 +233,14 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         });
       }
       defineLazyAlias(rawMysql, groupName, getGroup);
+    }
+    const sysSchemaDesc = nativeObjectGetOwnPropertyDescriptor(rawMysql, "sysschema");
+    if (sysSchemaDesc && sysSchemaDesc.get && !nativeApply(nativeHasOwn, rawMysql, ["sys"])) {
+      nativeDefineProperty(rawMysql, "sys", {
+        enumerable: true,
+        configurable: false,
+        get: sysSchemaDesc.get,
+      });
     }
     for (let i = 0; i < manifest.topLevel.length; i++) {
       const topName = manifest.topLevel[i];

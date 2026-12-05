@@ -28,8 +28,26 @@ function toResultInfo(val: unknown): ResultInfo {
   return info;
 }
 
+const MAX_UNSUPPORTED_PS_CACHE = 500;
+
 export class QueryExecutor {
+  private readonly unsupportedPsSql = new Set<string>();
+
   constructor(private adapter: MySQLAdapter) {}
+
+  private rememberUnsupportedPs(sql: string, error: unknown): void {
+    const code = getErrorCode(error);
+    const msg = error instanceof Error ? error.message : "";
+    if (code === "ER_UNSUPPORTED_PS" || msg.includes("ER_UNSUPPORTED_PS")) {
+      if (this.unsupportedPsSql.size >= MAX_UNSUPPORTED_PS_CACHE) {
+        const oldest = this.unsupportedPsSql.values().next().value;
+        if (oldest !== undefined) {
+          this.unsupportedPsSql.delete(oldest);
+        }
+      }
+      this.unsupportedPsSql.add(sql);
+    }
+  }
 
   async executeQuery(
     sql: string,
@@ -59,13 +77,15 @@ export class QueryExecutor {
       let results, fields;
       if (!params || params.length === 0) {
         [results, fields] = await this.adapter.pool.query(sql);
+      } else if (this.unsupportedPsSql.has(sql)) {
+        [results, fields] = await this.adapter.pool.query(sql, params);
       } else {
         [results, fields] = await this.adapter.pool.execute(sql, params);
       }
       return this.processExecutionResult(results, fields, startTime);
     } catch (error) {
       if (this.isUnsupportedPreparedStatementError(error)) {
-
+        this.rememberUnsupportedPs(sql, error);
         try {
           const [results, fields] = await this.adapter.pool.query(sql, params);
           return this.processExecutionResult(results, fields, startTime);
@@ -94,6 +114,8 @@ export class QueryExecutor {
       let results, fields;
       if (!params || params.length === 0) {
         [results, fields] = await connection.query(sql);
+      } else if (this.unsupportedPsSql.has(sql)) {
+        [results, fields] = await connection.query(sql, params);
       } else {
         [results, fields] = await connection.execute(
           sql,
@@ -103,6 +125,7 @@ export class QueryExecutor {
       return this.processExecutionResult(results, fields, startTime);
     } catch (error) {
       if (this.isUnsupportedPreparedStatementError(error)) {
+        this.rememberUnsupportedPs(sql, error);
         try {
           const [results, fields] = await connection.query(sql, params);
           return this.processExecutionResult(results, fields, startTime);

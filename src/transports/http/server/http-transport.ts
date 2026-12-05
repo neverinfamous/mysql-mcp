@@ -60,6 +60,8 @@ export class HttpTransport {
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
   private rateLimitCleanupInterval: NodeJS.Timeout | null = null;
   private redisClient: RedisClientType | undefined;
+  private redisInitPromise: Promise<void> | null = null;
+  private stopped = false;
   private stopPromise: Promise<void> | null = null;
 
   constructor(
@@ -143,19 +145,21 @@ export class HttpTransport {
         if (!this.config.stateless) {
           this.sessionManager.startSweep();
         }
-        void this.initRedisClient();
+        this.stopped = false;
+        this.redisInitPromise = this.initRedisClient();
         resolve();
       });
     });
   }
 
   private async initRedisClient(): Promise<void> {
-    if (!process.env["REDIS_URL"]) {
+    if (!process.env["REDIS_URL"] || this.stopped) {
       return;
     }
     let client: RedisClientType | undefined;
     try {
       const { createClient } = await import("redis");
+      if (this.stopped) return;
       client = createClient({
         url: process.env["REDIS_URL"],
         disableOfflineQueue: true,
@@ -172,6 +176,9 @@ export class HttpTransport {
       });
       this.redisClient = client;
       await client.connect();
+      if (this.stopped) {
+        await this.closeRedisClient();
+      }
     } catch (err: unknown) {
       if (client) {
         try {
@@ -181,9 +188,13 @@ export class HttpTransport {
         }
       }
       this.redisClient = undefined;
-      logger.error("Redis connection failed in HttpTransport", {
-        error: err instanceof Error ? err : new Error(String(err)),
-      });
+      if (!this.stopped) {
+        logger.error("Redis connection failed in HttpTransport", {
+          error: err instanceof Error ? err : new Error(String(err)),
+        });
+      }
+    } finally {
+      this.redisInitPromise = null;
     }
   }
 
@@ -215,12 +226,16 @@ export class HttpTransport {
       return this.stopPromise;
     }
 
+    this.stopped = true;
     this.stopPromise = (async () => {
       if (this.rateLimitCleanupInterval) {
         clearInterval(this.rateLimitCleanupInterval);
         this.rateLimitCleanupInterval = null;
       }
 
+      if (this.redisInitPromise !== null) {
+        await this.redisInitPromise;
+      }
       await this.closeRedisClient();
       await this.sessionManager.closeAll();
 

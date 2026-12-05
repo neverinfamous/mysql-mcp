@@ -60,7 +60,7 @@ export function createJsonGetTool(adapter: MySQLAdapter): ToolDefinition {
         validateIdentifier(column, "column");
         validateWhereClause(where);
 
-        const sql = `SELECT JSON_VALID(\`${column}\`) as is_valid, CASE WHEN JSON_VALID(\`${column}\`) = 0 THEN NULL ELSE JSON_EXTRACT(\`${column}\`, ?) END as value FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
+        const sql = `SELECT is_valid, CASE WHEN is_valid = 0 THEN NULL ELSE JSON_EXTRACT(col_val, ?) END as value FROM (SELECT \`${column}\` as col_val, JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1) as _sub`;
         const result = await adapter.executeReadQuery(sql, [path]);
 
         let response;
@@ -237,9 +237,9 @@ async function executeJsonSearch(
     const selectCols = formatSelectColumns(select);
     const qualifiedTable = escapeQualifiedTable(table);
     const searchArgs = path ? "?, ?, " + escapeSql + ", ?" : hasEscape ? "?, ?, " + escapeSql : "?, ?";
-    const sql = `SELECT ${selectCols}, CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_SEARCH(\`${column}\`, ${searchArgs}) ELSE NULL END as match_path FROM ${qualifiedTable} WHERE JSON_VALID(\`${column}\`) = 1 AND JSON_SEARCH(\`${column}\`, ${searchArgs}) IS NOT NULL${userWhere}${limitClause}`;
+    const sql = `SELECT ${selectCols}, CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_SEARCH(\`${column}\`, ${searchArgs}) ELSE NULL END as match_path FROM ${qualifiedTable} WHERE JSON_VALID(\`${column}\`) = 1${userWhere} HAVING match_path IS NOT NULL${limitClause}`;
     const args = path ? [mode, searchValue, path] : [mode, searchValue];
-    const result = await adapter.executeReadQuery(sql, [...args, ...args]);
+    const result = await adapter.executeReadQuery(sql, args);
 
     return withTokenEstimate({
       success: true,

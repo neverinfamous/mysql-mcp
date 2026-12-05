@@ -44,17 +44,33 @@ const OBJECT_VALUE_SLOT_KEYS = new Set([
   "json2",
 ]);
 
+export interface ResolvedParamConfig {
+  paramMapping: string | string[] | undefined;
+  arrayWrapKey: string | undefined;
+}
+
+export function resolveParamConfig(
+  methodName: string,
+  groupName?: string,
+): ResolvedParamConfig {
+  return {
+    paramMapping: lookupPositionalMapping(methodName, groupName),
+    arrayWrapKey: lookupArrayWrapKey(methodName, groupName),
+  };
+}
+
 function normalizeSingleArg(
   methodName: string,
   arg: unknown,
   groupName?: string,
+  resolved?: ResolvedParamConfig,
 ): unknown {
   if (isPlainObject(arg)) {
     return arg;
   }
 
   if (Array.isArray(arg)) {
-    const wrapKey = lookupArrayWrapKey(methodName, groupName);
+    const wrapKey = resolved ? resolved.arrayWrapKey : lookupArrayWrapKey(methodName, groupName);
     return wrapKey !== undefined ? { [wrapKey]: arg } : arg;
   }
 
@@ -63,7 +79,7 @@ function normalizeSingleArg(
     typeof arg === "number" ||
     typeof arg === "boolean"
   ) {
-    const paramMapping = lookupPositionalMapping(methodName, groupName);
+    const paramMapping = resolved ? resolved.paramMapping : lookupPositionalMapping(methodName, groupName);
     if (typeof paramMapping === "string") {
       return { [paramMapping]: arg };
     }
@@ -82,11 +98,12 @@ function normalizeMultiArg(
   methodName: string,
   args: unknown[],
   groupName?: string,
+  resolved?: ResolvedParamConfig,
 ): unknown {
   const lastArg = args[args.length - 1];
 
   if (Array.isArray(args[0])) {
-    const wrapKey = lookupArrayWrapKey(methodName, groupName);
+    const wrapKey = resolved ? resolved.arrayWrapKey : lookupArrayWrapKey(methodName, groupName);
     if (wrapKey !== undefined) {
       const result: Record<string, unknown> = { [wrapKey]: args[0] };
       if (args.length > 1 && isPlainObject(lastArg)) {
@@ -96,7 +113,7 @@ function normalizeMultiArg(
     }
   }
 
-  const paramMapping = lookupPositionalMapping(methodName, groupName);
+  const paramMapping = resolved ? resolved.paramMapping : lookupPositionalMapping(methodName, groupName);
   if (paramMapping === undefined) {
     return args[0];
   }
@@ -154,10 +171,11 @@ export function normalizeParams(
   methodName: string,
   args: unknown[],
   groupName?: string,
+  resolved?: ResolvedParamConfig,
 ): unknown {
   if (args.length === 0) return undefined;
   if (args.length === 1) {
-    return normalizeSingleArg(methodName, args[0], groupName);
+    return normalizeSingleArg(methodName, args[0], groupName, resolved);
   }
-  return normalizeMultiArg(methodName, args, groupName);
+  return normalizeMultiArg(methodName, args, groupName, resolved);
 }

@@ -7,6 +7,54 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const SPATIAL_CACHE_TTL_MS = 30_000;
+
+interface CachedSpatialEntry {
+  expiresAt: number;
+  data?: Record<string, unknown>;
+  inflight?: Promise<Record<string, unknown>>;
+  listenerAttached?: boolean;
+}
+
+const spatialResourceCache = new WeakMap<MySQLAdapter, CachedSpatialEntry>();
+
+async function querySpatialOverview(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  const [columnsResult, indexesResult] = await Promise.all([
+    adapter.executeReadQuery(`
+            SELECT 
+                TABLE_SCHEMA as schema_name,
+                TABLE_NAME as table_name,
+                COLUMN_NAME as column_name,
+                DATA_TYPE as data_type,
+                SRS_ID as srid
+            FROM information_schema.COLUMNS
+            WHERE DATA_TYPE IN ('geometry', 'point', 'linestring', 'polygon', 
+                               'multipoint', 'multilinestring', 'multipolygon', 'geometrycollection')
+              AND TABLE_SCHEMA = DATABASE()
+            ORDER BY TABLE_NAME, COLUMN_NAME
+        `),
+    adapter.executeReadQuery(`
+            SELECT 
+                TABLE_NAME as table_name,
+                INDEX_NAME as index_name,
+                COLUMN_NAME as column_name
+            FROM information_schema.STATISTICS
+            WHERE INDEX_TYPE = 'SPATIAL'
+              AND TABLE_SCHEMA = DATABASE()
+            ORDER BY TABLE_NAME, INDEX_NAME
+        `),
+  ]);
+
+  return {
+    spatialColumnCount: columnsResult.rows?.length ?? 0,
+    spatialColumns: columnsResult.rows ?? [],
+    spatialIndexCount: indexesResult.rows?.length ?? 0,
+    spatialIndexes: indexesResult.rows ?? [],
+  };
+}
+
 export function createSpatialResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -21,41 +69,40 @@ export function createSpatialResource(
       priority: 0.5,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      // Performance optimization: run both independent queries in parallel
-      const [columnsResult, indexesResult] = await Promise.all([
-        // Get spatial columns
-        adapter.executeReadQuery(`
-                SELECT 
-                    TABLE_SCHEMA as schema_name,
-                    TABLE_NAME as table_name,
-                    COLUMN_NAME as column_name,
-                    DATA_TYPE as data_type,
-                    SRS_ID as srid
-                FROM information_schema.COLUMNS
-                WHERE DATA_TYPE IN ('geometry', 'point', 'linestring', 'polygon', 
-                                   'multipoint', 'multilinestring', 'multipolygon', 'geometrycollection')
-                  AND TABLE_SCHEMA = DATABASE()
-                ORDER BY TABLE_NAME, COLUMN_NAME
-            `),
-        // Get spatial indexes
-        adapter.executeReadQuery(`
-                SELECT 
-                    TABLE_NAME as table_name,
-                    INDEX_NAME as index_name,
-                    COLUMN_NAME as column_name
-                FROM information_schema.STATISTICS
-                WHERE INDEX_TYPE = 'SPATIAL'
-                  AND TABLE_SCHEMA = DATABASE()
-                ORDER BY TABLE_NAME, INDEX_NAME
-            `),
-      ]);
-
-      return {
-        spatialColumnCount: columnsResult.rows?.length ?? 0,
-        spatialColumns: columnsResult.rows ?? [],
-        spatialIndexCount: indexesResult.rows?.length ?? 0,
-        spatialIndexes: indexesResult.rows ?? [],
-      };
+      let entry = spatialResourceCache.get(adapter);
+      const now = Date.now();
+      if (entry?.data !== undefined && now < entry.expiresAt) {
+        return entry.data;
+      }
+      if (entry?.inflight !== undefined) {
+        return entry.inflight;
+      }
+      if (!entry) {
+        entry = { expiresAt: 0 };
+        spatialResourceCache.set(adapter, entry);
+      }
+      if (!entry.listenerAttached && typeof adapter.on === "function") {
+        entry.listenerAttached = true;
+        adapter.on("schemaChanged", () => {
+          const current = spatialResourceCache.get(adapter);
+          if (current) delete current.data;
+        });
+      }
+      const activeEntry = entry;
+      const inflight = querySpatialOverview(adapter).then(
+        (data) => {
+          activeEntry.data = data;
+          activeEntry.expiresAt = Date.now() + SPATIAL_CACHE_TTL_MS;
+          delete activeEntry.inflight;
+          return data;
+        },
+        (err: unknown) => {
+          delete activeEntry.inflight;
+          throw err;
+        },
+      );
+      activeEntry.inflight = inflight;
+      return inflight;
     },
   };
 }

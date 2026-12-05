@@ -16,6 +16,7 @@ import {
   isKw,
   parseQualifiedIdent,
   scanTableCommaList,
+  type ScanNestedFn,
 } from "./sql-target-ddl.js";
 import { handleStatementKeyword } from "./sql-target-statements.js";
 
@@ -33,30 +34,53 @@ const NON_TABLE_FROM_FUNCTIONS = new Set([
   "EXTRACT", "TRIM", "SUBSTRING", "SUBSTR", "POSITION", "OVERLAY",
 ]);
 
-function buildNonTableFromMask(tokens: SqlToken[]): Uint8Array {
-  const mask = new Uint8Array(tokens.length);
-  const parenStack: boolean[] = [];
-  for (let i = 0; i < tokens.length; i++) {
+interface SqlTokenAnalysis {
+  hasDynamicSql: boolean;
+  nonTableFromMask: Uint8Array;
+  parenClose: Int32Array;
+}
+
+function analyzeTokens(tokens: SqlToken[]): SqlTokenAnalysis {
+  for (const tok of tokens) {
+    if (tok.kind === "word" && DYNAMIC_SQL_KEYWORDS.has(tok.upper)) {
+      return {
+        hasDynamicSql: true,
+        nonTableFromMask: new Uint8Array(0),
+        parenClose: new Int32Array(0),
+      };
+    }
+  }
+  const len = tokens.length;
+  const nonTableFromMask = new Uint8Array(len);
+  const parenClose = new Int32Array(len).fill(-1);
+  const parenMaskStack: boolean[] = [];
+  const parenIdxStack: number[] = [];
+
+  for (let i = 0; i < len; i++) {
     const tok = tokens[i];
     if (!tok) continue;
     if (tok.kind === "semi") {
-      parenStack.length = 0;
+      parenMaskStack.length = 0;
+      parenIdxStack.length = 0;
     } else if (tok.kind === "lparen") {
       const prev = i > 0 ? tokens[i - 1] : undefined;
-      parenStack.push(
+      parenMaskStack.push(
         prev?.kind === "word" && NON_TABLE_FROM_FUNCTIONS.has(prev.upper),
       );
+      parenIdxStack.push(i);
     } else if (tok.kind === "rparen") {
-      if (parenStack.length > 0) parenStack.pop();
+      if (parenMaskStack.length > 0) parenMaskStack.pop();
+      const openIdx = parenIdxStack.pop();
+      if (openIdx !== undefined) parenClose[openIdx] = i;
     } else if (
       isKw(tok, "FROM") &&
-      parenStack.length > 0 &&
-      parenStack[parenStack.length - 1] === true
+      parenMaskStack.length > 0 &&
+      parenMaskStack[parenMaskStack.length - 1] === true
     ) {
-      mask[i] = 1;
+      nonTableFromMask[i] = 1;
     }
   }
-  return mask;
+  return { hasDynamicSql: false, nonTableFromMask, parenClose };
 }
 
 function isOnDuplicateKeyUpdate(tokens: SqlToken[], idx: number): boolean {
@@ -115,22 +139,25 @@ function handleInsertOrIntoKeyword(
 function handleQueryDmlKeyword(
   tokens: SqlToken[],
   i: number,
+  startIdx: number,
+  endIdx: number,
   nonTableFromMask: Uint8Array,
+  parenClose: Int32Array,
   targets: ResourceTarget[],
-  scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
+  scanNested: ScanNestedFn,
 ): number | undefined {
-  const prev = i > 0 ? tokens[i - 1] : undefined;
+  const prev = i > startIdx ? tokens[i - 1] : undefined;
 
   if (isKw(tokens[i], "FROM") && nonTableFromMask[i] !== 1) {
-    return scanTableCommaList(tokens, i + 1, targets, scanNested);
+    return scanTableCommaList(tokens, i + 1, endIdx, parenClose, targets, scanNested);
   }
   if (isKw(tokens[i], "JOIN") || isKw(tokens[i], "STRAIGHT_JOIN")) {
-    return scanTableCommaList(tokens, i + 1, targets, scanNested);
+    return scanTableCommaList(tokens, i + 1, endIdx, parenClose, targets, scanNested);
   }
   if (isKw(tokens[i], "USING")) {
-    const next = tokens[i + 1];
+    const next = i + 1 < endIdx ? tokens[i + 1] : undefined;
     if (next?.kind !== "lparen" && !isKw(next, "BTREE") && !isKw(next, "HASH") && !isKw(next, "RTREE")) {
-      return scanTableCommaList(tokens, i + 1, targets, scanNested);
+      return scanTableCommaList(tokens, i + 1, endIdx, parenClose, targets, scanNested);
     }
     return undefined;
   }
@@ -161,7 +188,7 @@ function handleQueryDmlKeyword(
     for (let tok = tokens[k]; tok?.kind === "word" && UPDATE_MODIFIERS.has(tok.upper); tok = tokens[k]) {
       k++;
     }
-    return scanTableCommaList(tokens, k, targets, scanNested);
+    return scanTableCommaList(tokens, k, endIdx, parenClose, targets, scanNested);
   }
   if (
     isKw(tokens[i], "TABLE") &&
@@ -187,27 +214,48 @@ function handleQueryDmlKeyword(
       isKw(tokens[i], "CHECKSUM")) &&
     isKw(tokens[i + 1], "TABLE")
   ) {
-    return scanTableCommaList(tokens, i + 2, targets, scanNested);
+    return scanTableCommaList(tokens, i + 2, endIdx, parenClose, targets, scanNested);
   }
   return undefined;
 }
 
-function scanTokens(
+function scanTokenRange(
   tokens: SqlToken[],
+  startIdx: number,
+  endIdx: number,
+  nonTableFromMask: Uint8Array,
+  parenClose: Int32Array,
   targets: ResourceTarget[],
   state: { hasDynamicOrGlobal: boolean },
 ): void {
-  const nonTableFromMask = buildNonTableFromMask(tokens);
-  const scanNested = (nestedTokens: SqlToken[], nestedTargets: ResourceTarget[]): void =>
-    scanTokens(nestedTokens, nestedTargets, state);
-  let i = 0;
-  while (i < tokens.length) {
-    const nextStmt = handleStatementKeyword(tokens, i, targets, scanNested, state);
+  const scanNested: ScanNestedFn = (nestedStart, nestedEnd, nestedTargets): void =>
+    scanTokenRange(tokens, nestedStart, nestedEnd, nonTableFromMask, parenClose, nestedTargets, state);
+  let i = startIdx;
+  while (i < endIdx) {
+    const nextStmt = handleStatementKeyword(
+      tokens,
+      i,
+      startIdx,
+      endIdx,
+      parenClose,
+      targets,
+      scanNested,
+      state,
+    );
     if (nextStmt !== undefined) {
       i = nextStmt;
       continue;
     }
-    const nextDml = handleQueryDmlKeyword(tokens, i, nonTableFromMask, targets, scanNested);
+    const nextDml = handleQueryDmlKeyword(
+      tokens,
+      i,
+      startIdx,
+      endIdx,
+      nonTableFromMask,
+      parenClose,
+      targets,
+      scanNested,
+    );
     if (nextDml !== undefined) {
       i = nextDml;
       continue;
@@ -224,15 +272,14 @@ export function extractSqlTargets(sql: string): {
   hasDynamicOrGlobal: boolean;
 } {
   const tokens = tokenizeSql(sql);
-  for (const tok of tokens) {
-    if (tok.kind === "word" && DYNAMIC_SQL_KEYWORDS.has(tok.upper)) {
-      return { targets: [], hasDynamicOrGlobal: true };
-    }
+  const { hasDynamicSql, nonTableFromMask, parenClose } = analyzeTokens(tokens);
+  if (hasDynamicSql) {
+    return { targets: [], hasDynamicOrGlobal: true };
   }
 
   const targets: ResourceTarget[] = [];
   const state = { hasDynamicOrGlobal: false };
-  scanTokens(tokens, targets, state);
+  scanTokenRange(tokens, 0, tokens.length, nonTableFromMask, parenClose, targets, state);
 
   const seen = new Set<string>();
   const deduped: ResourceTarget[] = [];

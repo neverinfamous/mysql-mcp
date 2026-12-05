@@ -12,6 +12,7 @@ import {
   isTargetIdent,
   parseQualifiedIdent,
   scanTableCommaList,
+  type ScanNestedFn,
 } from "./sql-target-ddl.js";
 
 const NON_TABLE_EXPLAIN_TARGETS = new Set([
@@ -192,8 +193,10 @@ function handleRenameLikeExplain(
 function handleLockOrCallKeyword(
   tokens: SqlToken[],
   i: number,
+  endIdx: number,
+  parenClose: Int32Array,
   targets: ResourceTarget[],
-  scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
+  scanNested: ScanNestedFn,
   state: { hasDynamicOrGlobal: boolean },
 ): number | undefined {
   if (isKw(tokens[i], "CALL")) {
@@ -228,7 +231,7 @@ function handleLockOrCallKeyword(
       tokens[i + 2]?.kind !== "semi" &&
       tokens[i + 2] !== undefined
     ) {
-      return scanTableCommaList(tokens, i + 2, targets, scanNested);
+      return scanTableCommaList(tokens, i + 2, endIdx, parenClose, targets, scanNested);
     }
     state.hasDynamicOrGlobal = true;
     return i + 1;
@@ -319,17 +322,20 @@ function checkGlobalOrPrivilegeStmt(
 export function handleStatementKeyword(
   tokens: SqlToken[],
   i: number,
+  startIdx: number,
+  endIdx: number,
+  parenClose: Int32Array,
   targets: ResourceTarget[],
-  scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
+  scanNested: ScanNestedFn,
   state: { hasDynamicOrGlobal: boolean },
 ): number | undefined {
-  const prev = i > 0 ? tokens[i - 1] : undefined;
+  const prev = i > startIdx ? tokens[i - 1] : undefined;
 
   const globalNext = checkGlobalOrPrivilegeStmt(tokens, i, prev, state);
   if (globalNext !== undefined) return globalNext;
 
   if (isKw(tokens[i], "CREATE") || isKw(tokens[i], "DROP") || isKw(tokens[i], "ALTER")) {
-    return handleDdlKeyword(tokens, i, targets, scanNested);
+    return handleDdlKeyword(tokens, i, endIdx, parenClose, targets, scanNested);
   }
   if (isKw(tokens[i], "SHOW")) return handleShowCommand(tokens, i, targets, state);
   if (isKw(tokens[i], "USE")) {
@@ -363,7 +369,7 @@ export function handleStatementKeyword(
     }
     return undefined;
   }
-  const lockOrCallNext = handleLockOrCallKeyword(tokens, i, targets, scanNested, state);
+  const lockOrCallNext = handleLockOrCallKeyword(tokens, i, endIdx, parenClose, targets, scanNested, state);
   if (lockOrCallNext !== undefined) return lockOrCallNext;
   return handleRenameLikeExplain(tokens, i, targets);
 }

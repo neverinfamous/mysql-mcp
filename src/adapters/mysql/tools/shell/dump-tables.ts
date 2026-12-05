@@ -46,7 +46,7 @@ export function createShellDumpTablesTool(
         if (parsed.tables.length === 0) {
           throw new ValidationError("At least one table name is required");
         }
-        const { finalOutputDir, escapedPath } = resolveDumpOutputPath(
+        const { finalOutputDir, escapedPath } = await resolveDumpOutputPath(
           adapter,
           parsed.outputDir,
           parsed.outputUrl,

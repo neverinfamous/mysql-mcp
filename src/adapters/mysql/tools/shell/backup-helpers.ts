@@ -9,21 +9,21 @@ import {
   MySQLMcpError,
   ErrorCategory,
 } from "../../../../types/index.js";
-import { assertSafeIoPath } from "../../../../utils/security-utils.js";
+import { assertSafeIoPathAsync } from "../../../../utils/security-utils.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { escapeForJS, mapHostPathToContainer } from "./common.js";
 
 /** Validate output directory path against ALLOWED_IO_ROOTS and map to container path. */
-export function resolveDumpOutputPath(
+export async function resolveDumpOutputPath(
   adapter: MySQLAdapter,
   outputDir: string | undefined,
   outputUrl: string | undefined,
-): { finalOutputDir: string; escapedPath: string } {
+): Promise<{ finalOutputDir: string; escapedPath: string }> {
   const finalOutputDir = outputDir ?? outputUrl;
   if (!finalOutputDir) {
     throw new ValidationError("outputDir or outputUrl is required");
   }
-  assertSafeIoPath(finalOutputDir, adapter.getAllowedIoRoots(), false);
+  await assertSafeIoPathAsync(finalOutputDir, adapter.getAllowedIoRoots(), false);
   const resolvedPath = mapHostPathToContainer(finalOutputDir).replace(/\\/g, "/");
   return { finalOutputDir, escapedPath: escapeForJS(resolvedPath) };
 }

@@ -11,7 +11,7 @@ import {
   MySQLMcpError,
   ErrorCategory,
 } from "../../../../types/index.js";
-import { assertSafeIoPath } from "../../../../utils/security-utils.js";
+import { assertSafeIoPathAsync } from "../../../../utils/security-utils.js";
 import { parseShellJsonLine } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
@@ -67,7 +67,7 @@ export async function resolveDumpDirectory(
   adapter: MySQLAdapter,
   finalInputDir: string,
 ): Promise<string> {
-  assertSafeIoPath(finalInputDir, adapter.getAllowedIoRoots(), false);
+  await assertSafeIoPathAsync(finalInputDir, adapter.getAllowedIoRoots(), false);
   const hostResolvedPath = resolve(finalInputDir);
   try {
     const stat = await fs.stat(hostResolvedPath);

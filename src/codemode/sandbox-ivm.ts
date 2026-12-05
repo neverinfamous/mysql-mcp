@@ -13,9 +13,8 @@ import { DEFAULT_SECURITY_CONFIG, type SandboxResult } from "./types.js";
 import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
 import { isRecord, isAsyncFn } from "../utils/type-guards.js";
 import {
-  BIND_MANIFEST_CLOSURE,
-  SANDBOX_CONSOLE_ATTACH_CLOSURE,
-  SANDBOX_SETUP_CLOSURE,
+  SANDBOX_ATTACH_AND_BIND_CLOSURE,
+  SANDBOX_SETUP_AND_BIND_CLOSURE,
   SANDBOX_SNAPSHOT_CODE,
 } from "./sandbox-ivm-bootstrap.js";
 import {
@@ -210,6 +209,7 @@ function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
 interface CachedManifestRecord {
   groupCount: number;
   groupObjects: Map<string, object>;
+  groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
   topLevelCount: number;
   manifestJson: string;
 }
@@ -222,62 +222,99 @@ function rpcResultReplacer(_k: string, v: unknown): unknown {
   return v;
 }
 
-function collectDispatchManifest(apiBindings: Record<string, unknown>): {
-  groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
-  topLevelDispatch: Map<string, (...args: unknown[]) => Promise<unknown>>;
-  manifestJson: string;
+function findCachedGroupManifest(apiBindings: Record<string, unknown>): {
+  firstGroupObj: object | null;
+  cachedCandidate: CachedManifestRecord | undefined;
 } {
-  const groupDispatch = new Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>();
-  const topLevelDispatch = new Map<string, (...args: unknown[]) => Promise<unknown>>();
-  const manifestGroups: Record<string, string[]> = {};
-  const manifestTopLevel: string[] = [];
-  const groupObjects = new Map<string, object>();
   let firstGroupObj: object | null = null;
   let cachedCandidate: CachedManifestRecord | undefined;
-  let cacheMatches = false;
+  let groupCount = 0;
+  let topLevelCount = 0;
 
-  for (const [groupName, groupValue] of Object.entries(apiBindings)) {
+  for (const groupName in apiBindings) {
+    if (!Object.hasOwn(apiBindings, groupName)) continue;
+    const groupValue = apiBindings[groupName];
     if (isRecord(groupValue)) {
-      groupObjects.set(groupName, groupValue);
+      groupCount++;
       if (firstGroupObj === null) {
         firstGroupObj = groupValue;
         cachedCandidate = manifestJsonCache.get(firstGroupObj);
-        cacheMatches = cachedCandidate !== undefined;
       }
-      if (cacheMatches && cachedCandidate?.groupObjects.get(groupName) !== groupValue) {
-        cacheMatches = false;
+      if (cachedCandidate?.groupObjects.get(groupName) !== groupValue) {
+        cachedCandidate = undefined;
       }
-      const entry = getOrBuildGroupEntry(groupValue);
-      groupDispatch.set(groupName, entry.methods);
-      manifestGroups[groupName] = entry.methodNames;
     } else if (isAsyncFn(groupValue)) {
-      topLevelDispatch.set(groupName, groupValue);
-      manifestTopLevel.push(groupName);
+      topLevelCount++;
     }
   }
+
   if (
-    cacheMatches &&
-    cachedCandidate?.groupCount === groupDispatch.size &&
-    cachedCandidate.topLevelCount === manifestTopLevel.length
+    cachedCandidate?.groupCount === groupCount &&
+    cachedCandidate.topLevelCount === topLevelCount
   ) {
+    return { firstGroupObj, cachedCandidate };
+  }
+  return { firstGroupObj, cachedCandidate: undefined };
+}
+
+function collectDispatchManifest(apiBindings: Record<string, unknown>): {
+  groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
+  manifestJson: string;
+} {
+  const directCached = manifestJsonCache.get(apiBindings);
+  if (directCached !== undefined) {
     return {
-      groupDispatch,
-      topLevelDispatch,
+      groupDispatch: directCached.groupDispatch,
+      manifestJson: directCached.manifestJson,
+    };
+  }
+
+  const { firstGroupObj, cachedCandidate } = findCachedGroupManifest(apiBindings);
+  if (cachedCandidate !== undefined) {
+    manifestJsonCache.set(apiBindings, cachedCandidate);
+    return {
+      groupDispatch: cachedCandidate.groupDispatch,
       manifestJson: cachedCandidate.manifestJson,
     };
   }
+
+  const sysSchemaRef = Object.hasOwn(apiBindings, "sysschema")
+    ? apiBindings["sysschema"]
+    : undefined;
+  const groupDispatch = new Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>();
+  const manifestGroups: Record<string, string[]> = {};
+  const manifestTopLevel: string[] = [];
+  const groupObjects = new Map<string, object>();
+
+  for (const groupName in apiBindings) {
+    if (!Object.hasOwn(apiBindings, groupName)) continue;
+    const groupValue = apiBindings[groupName];
+    if (isRecord(groupValue)) {
+      groupObjects.set(groupName, groupValue);
+      const entry = getOrBuildGroupEntry(groupValue);
+      groupDispatch.set(groupName, entry.methods);
+      if (!(groupName === "sys" && groupValue === sysSchemaRef)) {
+        manifestGroups[groupName] = entry.methodNames;
+      }
+    } else if (isAsyncFn(groupValue)) {
+      manifestTopLevel.push(groupName);
+    }
+  }
+
   const manifestJson = JSON.stringify({ groups: manifestGroups, topLevel: manifestTopLevel });
+  const record: CachedManifestRecord = {
+    groupCount: groupDispatch.size,
+    groupObjects,
+    groupDispatch,
+    topLevelCount: manifestTopLevel.length,
+    manifestJson,
+  };
+  manifestJsonCache.set(apiBindings, record);
   if (firstGroupObj !== null) {
-    manifestJsonCache.set(firstGroupObj, {
-      groupCount: groupDispatch.size,
-      groupObjects,
-      topLevelCount: manifestTopLevel.length,
-      manifestJson,
-    });
+    manifestJsonCache.set(firstGroupObj, record);
   }
   return {
     groupDispatch,
-    topLevelDispatch,
     manifestJson,
   };
 }
@@ -285,11 +322,13 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
 async function bindApiToIsolate(
   ivmLib: typeof ivm,
   context: ivm.Context,
+  logRef: ivm.Reference<unknown>,
+  hasSnapshot: boolean,
   apiBindings: Record<string, unknown>,
   refCleanup: ivm.Reference<unknown>[],
   abortSignal: AbortSignal,
 ): Promise<void> {
-  const { groupDispatch, topLevelDispatch, manifestJson } = collectDispatchManifest(apiBindings);
+  const { groupDispatch, manifestJson } = collectDispatchManifest(apiBindings);
   const runInCallerContext = AsyncLocalStorage.snapshot();
 
   let rpcCount = 0;
@@ -302,10 +341,11 @@ async function bindApiToIsolate(
             message: `RateLimitError: QuotaExceededError: Maximum number of host tool calls (${String(MAX_RPC_CALLS)}) exceeded (attempted call ${String(rpcCount)}).`,
           });
         }
-        const fn =
+        const rawFn =
           groupName === ""
-            ? topLevelDispatch.get(methodName)
+            ? (Object.hasOwn(apiBindings, methodName) ? apiBindings[methodName] : undefined)
             : groupDispatch.get(groupName)?.get(methodName);
+        const fn = isAsyncFn(rawFn) ? rawFn : undefined;
         if (!fn) {
           return JSON.stringify({
             __isHostError: true,
@@ -317,7 +357,16 @@ async function bindApiToIsolate(
         const revived = argsJson.includes('"Buffer"') ? reviveBuffers(parsedArgs) : parsedArgs;
         const revivedArgs: unknown[] = Array.isArray(revived) ? revived : [];
         const res = await runInCallerContext(() => fn(...revivedArgs));
-        const jsonStr = JSON.stringify(res, rpcResultReplacer);
+        let jsonStr: string | undefined;
+        if (res instanceof Error) {
+          jsonStr = JSON.stringify(res, rpcResultReplacer);
+        } else {
+          try {
+            jsonStr = JSON.stringify(res);
+          } catch {
+            jsonStr = JSON.stringify(res, rpcResultReplacer);
+          }
+        }
 
         if (DEFAULT_DDL_DELAY_MS > 0 && shouldDelayAfterDdl(methodName, parsedArgs, res)) {
           await sleepWithAbort(DEFAULT_DDL_DELAY_MS, abortSignal);
@@ -333,7 +382,10 @@ async function bindApiToIsolate(
   );
   refCleanup.push(dispatchRef);
 
-  await context.evalClosure(BIND_MANIFEST_CLOSURE, [dispatchRef, manifestJson]);
+  await context.evalClosure(
+    hasSnapshot ? SANDBOX_ATTACH_AND_BIND_CLOSURE : SANDBOX_SETUP_AND_BIND_CLOSURE,
+    [logRef, dispatchRef, manifestJson],
+  );
 }
 
 function createSanitizedLogReference(
@@ -395,11 +447,7 @@ export async function executeMysqlIsolate(
     isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb, ...(snapshot !== null ? { snapshot } : {}) });
     context = await isolate.createContext();
     logRef = createSanitizedLogReference(ivmLib, logs);
-    await context.evalClosure(
-      snapshot !== null ? SANDBOX_CONSOLE_ATTACH_CLOSURE : SANDBOX_SETUP_CLOSURE,
-      [logRef],
-    );
-    await bindApiToIsolate(ivmLib, context, apiBindings, refCleanup, abortController.signal);
+    await bindApiToIsolate(ivmLib, context, logRef, snapshot !== null, apiBindings, refCleanup, abortController.signal);
     script = await isolate.compileScript(wrappedSource, { filename: `code-mode-${crypto.randomUUID()}.js` });
     const isolateRes = await runIsolateScriptWithTimeout(script, context, effectiveTimeout, cpuTimeoutMs);
     metricsSnapshot = await readIsolateMetricsSafely(isolate);

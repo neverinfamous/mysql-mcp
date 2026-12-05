@@ -21,6 +21,8 @@ import { validateAstOrError } from "./ast-validator.js";
 const GROUP_NAME_REGEX = /^[a-zA-Z0-9_]+$/;
 const MAX_ACCUMULATED_LOGS = 2000;
 
+const validatedFrozenBindings = new WeakSet();
+
 export class CodeModeSandbox {
   private readonly options: Required<SandboxOptions>;
   private disposed = false;
@@ -39,7 +41,12 @@ export class CodeModeSandbox {
   }
 
   private validateApiBindings(apiBindings: Record<string, unknown>): SandboxResult | null {
-    for (const groupName of Object.keys(apiBindings)) {
+    const frozen = Object.isFrozen(apiBindings);
+    if (frozen && validatedFrozenBindings.has(apiBindings)) {
+      return null;
+    }
+    for (const groupName in apiBindings) {
+      if (!Object.hasOwn(apiBindings, groupName)) continue;
       if (
         !GROUP_NAME_REGEX.test(groupName) ||
         groupName === "__proto__" ||
@@ -55,6 +62,9 @@ export class CodeModeSandbox {
           metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
         };
       }
+    }
+    if (frozen) {
+      validatedFrozenBindings.add(apiBindings);
     }
     return null;
   }

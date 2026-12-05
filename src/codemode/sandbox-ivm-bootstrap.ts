@@ -26,6 +26,7 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeJsonParse = JSON.parse;
   const nativeObjectKeys = Object.keys;
   const nativeDefineProperty = Object.defineProperty;
+  const nativeObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
   const nativeString = String;
   const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
   const SENSITIVE_KEY_RE =
@@ -60,7 +61,7 @@ ${SANDBOX_POLYFILLS_JS}
       }
       if (typeof v === "bigint") return nativeString(v);
       if (v instanceof Error) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
-      if (this && this[k] instanceof Uint8Array) {
+      if (typeof v === "object" && v !== null && this && this[k] instanceof Uint8Array) {
         return { type: "Buffer", data: nativeArrayFrom(this[k]) };
       }
       if (typeof v === "string" && redactSensitive) {
@@ -382,18 +383,22 @@ ${SANDBOX_POLYFILLS_JS}
   };
   nativeDefineProperty(globalThis, "wrapResult", { value: wrapResultFn, writable: false, configurable: false, enumerable: false });
 
-  const wrapPromiseFn = function(promise, methodName) {
-    return new NativeProxy(promise, {
-      get(target, prop) {
-        if (prop === "then") return target.then.bind(target);
-        if (prop === "catch") return target.catch.bind(target);
-        if (prop === "finally") return target.finally.bind(target);
-        if (typeof prop === "string" && !PROMISE_PASSTHROUGH.has(prop)) {
-          throw new Error("Attempted to access property '" + prop + "' on a Promise object. Did you forget to 'await' the tool call? (e.g. const result = await mysql.group." + methodName + "(...))");
-        }
-        return Reflect.get(target, prop);
+  const promiseMethodNames = new WeakMap();
+  const promiseProxyHandler = {
+    get(target, prop) {
+      if (prop === "then") return target.then.bind(target);
+      if (prop === "catch") return target.catch.bind(target);
+      if (prop === "finally") return target.finally.bind(target);
+      if (typeof prop === "string" && !PROMISE_PASSTHROUGH.has(prop)) {
+        const methodName = promiseMethodNames.get(target) || "method";
+        throw new Error("Attempted to access property '" + prop + "' on a Promise object. Did you forget to 'await' the tool call? (e.g. const result = await mysql.group." + methodName + "(...))");
       }
-    });
+      return Reflect.get(target, prop);
+    }
+  };
+  const wrapPromiseFn = function(promise, methodName) {
+    promiseMethodNames.set(promise, methodName);
+    return new NativeProxy(promise, promiseProxyHandler);
   };
   nativeDefineProperty(globalThis, "wrapPromise", { value: wrapPromiseFn, writable: false, configurable: false, enumerable: false });
 
@@ -402,20 +407,17 @@ ${SANDBOX_MANIFEST_BINDER_JS}
 
 export const SANDBOX_SNAPSHOT_CODE = `"use strict";\n${SANDBOX_BOOTSTRAP_BODY}\n`;
 
-export const SANDBOX_CONSOLE_ATTACH_CLOSURE = `
+export const SANDBOX_ATTACH_AND_BIND_CLOSURE = `
   "use strict";
   globalThis.__installConsole($0);
   delete globalThis.__installConsole;
+  globalThis.__bindMysqlManifest($1, $2);
 `;
 
-export const SANDBOX_SETUP_CLOSURE = `
+export const SANDBOX_SETUP_AND_BIND_CLOSURE = `
   "use strict";
 ${SANDBOX_BOOTSTRAP_BODY}
   globalThis.__installConsole($0);
   delete globalThis.__installConsole;
-`;
-
-export const BIND_MANIFEST_CLOSURE = `
-  "use strict";
-  globalThis.__bindMysqlManifest($0, $1);
+  globalThis.__bindMysqlManifest($1, $2);
 `;

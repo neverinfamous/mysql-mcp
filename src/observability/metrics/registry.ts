@@ -22,7 +22,11 @@ import type { Histogram, Counter } from "@opentelemetry/api";
 import { ToolMetric, ResourceMetric, CacheMetric, RedisMetric } from "./models.js";
 import type { JsonlState, PoolStats, MetricSummary, ResourceMetricSummary } from "./types.js";
 import { loadHistoricalAsync } from "./historical/index.js";
-import { formatPrometheus } from "./prometheus.js";
+import {
+  formatPrometheusHttpBlock,
+  formatPrometheusPrefix,
+  formatPrometheusRuntimeBlocks,
+} from "./prometheus.js";
 import { createOtelInstruments } from "./otel-instruments.js";
 
 // ---------------------------------------------------------------------------
@@ -83,6 +87,8 @@ export class MetricsRegistry {
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private readonly startedAt = Date.now();
   private poolStatsProvider: (() => PoolStats) | null = null;
+  private promPrefixCache: string | null = null;
+  private promHttpCache: string | null = null;
 
   // OTel instruments (no-op when no MeterProvider is registered)
   private otelToolDuration: Histogram | null = null;
@@ -97,30 +103,12 @@ export class MetricsRegistry {
     // Pre-register known resources so they emit 0 on startup.
     // This is required for Datadog's monotonic_diff to calculate the first increment (0 -> 1).
     const knownResources = [
-      "mysql://help",
-      "mysql://help/core",
-      "mysql://help/codemode",
-      "mysql://audit",
-      "mysql://metrics",
-      "mysql://schema",
-      "mysql://tables",
-      "mysql://variables",
-      "mysql://status",
-      "mysql://processlist",
-      "mysql://pool",
-      "mysql://capabilities",
-      "mysql://health",
-      "mysql://performance",
-      "mysql://indexes",
-      "mysql://replication",
-      "mysql://innodb",
-      "mysql://events",
-      "mysql://sysschema",
-      "mysql://locks",
-      "mysql://cluster",
-      "mysql://spatial",
-      "mysql://docstore",
-      "mysql://insights",
+      "mysql://help", "mysql://help/core", "mysql://help/codemode", "mysql://audit",
+      "mysql://metrics", "mysql://schema", "mysql://tables", "mysql://variables",
+      "mysql://status", "mysql://processlist", "mysql://pool", "mysql://capabilities",
+      "mysql://health", "mysql://performance", "mysql://indexes", "mysql://replication",
+      "mysql://innodb", "mysql://events", "mysql://sysschema", "mysql://locks",
+      "mysql://cluster", "mysql://spatial", "mysql://docstore", "mysql://insights",
     ];
     for (const uri of knownResources) {
       this.resources.set(uri, new ResourceMetric());
@@ -186,9 +174,15 @@ export class MetricsRegistry {
       this.jsonlState,
       this.systemDb,
       this.lastPercentileUpdate,
-    ).finally(() => {
-      this.historicalLoadInFlight = false;
-    });
+    )
+      .then((changed) => {
+        if (changed) {
+          this.promPrefixCache = null;
+        }
+      })
+      .finally(() => {
+        this.historicalLoadInFlight = false;
+      });
   }
 
   private startFlushTimer(): void {
@@ -336,6 +330,7 @@ export class MetricsRegistry {
     }
     metric.record(durationMs, success, tokens, completionTokens, errorType, errorCategory);
     this.localActivityVersion++;
+    this.promPrefixCache = null;
 
     const attributes = { tool: toolName, success: String(success) };
     this.otelToolDuration?.record(durationMs / 1000, attributes);
@@ -353,6 +348,7 @@ export class MetricsRegistry {
     }
     metric.record(bytes);
     this.localActivityVersion++;
+    this.promPrefixCache = null;
 
     if (this.auditLogger) {
       this.auditLogger.log({
@@ -374,6 +370,7 @@ export class MetricsRegistry {
   recordCacheHit(): void {
     this.cache.recordHit();
     this.localActivityVersion++;
+    this.promPrefixCache = null;
     if (!this.systemDb && this.auditLogger) {
       this.auditLogger.log({
         timestamp: new Date().toISOString(),
@@ -393,6 +390,7 @@ export class MetricsRegistry {
   recordCacheMiss(): void {
     this.cache.recordMiss();
     this.localActivityVersion++;
+    this.promPrefixCache = null;
     if (!this.systemDb && this.auditLogger) {
       this.auditLogger.log({
         timestamp: new Date().toISOString(),
@@ -411,36 +409,44 @@ export class MetricsRegistry {
 
   setCacheItems(items: number): void {
     this.cache.items = items;
+    this.promPrefixCache = null;
   }
 
   recordCacheEviction(): void {
     this.cache.evictions++;
+    this.promPrefixCache = null;
   }
 
   recordRedisRateLimitExceeded(): void {
     this.redis.recordRateLimitExceeded();
+    this.promPrefixCache = null;
   }
 
   recordRedisFallback(): void {
     this.redis.recordFallback();
+    this.promPrefixCache = null;
   }
 
   recordRedisLuaEvalLatency(durationMs: number): void {
     this.redis.recordLuaEvalLatency(durationMs);
+    this.promPrefixCache = null;
   }
 
   setRedisConnected(state: boolean): void {
     this.redis.setConnected(state);
+    this.promPrefixCache = null;
   }
 
   recordHttpError(statusCode: number): void {
     const key = String(statusCode);
     this.httpErrors[key] = (this.httpErrors[key] ?? 0) + 1;
+    this.promHttpCache = null;
   }
 
   recordHttpTransportBytes(rx: number, tx: number): void {
     this.httpRxBytes += rx;
     this.httpTxBytes += tx;
+    this.promHttpCache = null;
   }
 
   // ---------------------------------------------------------------------------
@@ -468,17 +474,17 @@ export class MetricsRegistry {
   }
 
   toPrometheus(): string {
-    return formatPrometheus(
-      this.tools,
-      this.resources,
-      this.cache,
-      this.redis,
-      this.httpErrors,
-      this.httpRxBytes,
-      this.httpTxBytes,
-      this.poolStatsProvider,
-      this.jsonlState.poolStatsByPid,
-      this.startedAt,
+    this.promPrefixCache ??= formatPrometheusPrefix(this.tools, this.resources, this.cache, this.redis);
+    this.promHttpCache ??= formatPrometheusHttpBlock(this.httpErrors, this.httpRxBytes, this.httpTxBytes);
+    return (
+      this.promPrefixCache +
+      "\n" +
+      formatPrometheusRuntimeBlocks(
+        this.promHttpCache,
+        this.poolStatsProvider,
+        this.jsonlState.poolStatsByPid,
+        this.startedAt,
+      )
     );
   }
 }

@@ -7,6 +7,7 @@ vi.mock("../../utils/logger.js", () => ({
     debug: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
+    isLevelEnabled: vi.fn().mockReturnValue(true),
   },
 }));
 

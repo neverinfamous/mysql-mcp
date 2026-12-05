@@ -12,7 +12,7 @@ import {
   type ToolDefinition,
   type RequestContext,
 } from "../../../../types/index.js";
-import { assertSafeIoPath } from "../../../../utils/security-utils.js";
+import { assertSafeIoPathAsync } from "../../../../utils/security-utils.js";
 import { validateWhereClause } from "../../../../utils/validators.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
@@ -54,7 +54,7 @@ export function createShellExportTableTool(
         if (!finalOutputPath) {
           throw new ValidationError("outputPath or outputUrl is required");
         }
-        assertSafeIoPath(finalOutputPath, adapter.getAllowedIoRoots());
+        await assertSafeIoPathAsync(finalOutputPath, adapter.getAllowedIoRoots());
 
         const targetDir = path.dirname(path.resolve(finalOutputPath));
         try {

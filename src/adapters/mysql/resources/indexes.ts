@@ -39,11 +39,19 @@ const UNUSED_INDEXES_SQL = `
     AND count_star = 0
 `;
 
+interface DuplicateCandidate {
+  indexName: string;
+  tableName: string;
+  columnName: string;
+  colCount: number;
+}
+
 function detectPotentialDuplicates(
   indexRows: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {
   const indexColCounts = new Map<string, number>();
-  const leadingGroups = new Map<string, { indexName: string; tableName: string; columnName: string }[]>();
+  const leadingGroups = new Map<string, DuplicateCandidate[]>();
+  const seenGroupItems = new Set<string>();
 
   for (const row of indexRows) {
     const tableName = getString(row, "table_name");
@@ -56,13 +64,15 @@ function detectPotentialDuplicates(
 
     if (Number(row["seq_in_index"]) === 1 && columnName) {
       const leadKey = `${tableName}\0${columnName}`;
-      let list = leadingGroups.get(leadKey);
-      if (!list) {
-        list = [];
-        leadingGroups.set(leadKey, list);
-      }
-      if (!list.some((item) => item.indexName === indexName)) {
-        list.push({ indexName, tableName, columnName });
+      const seenKey = `${leadKey}\0${indexName}`;
+      if (!seenGroupItems.has(seenKey)) {
+        seenGroupItems.add(seenKey);
+        let list = leadingGroups.get(leadKey);
+        if (!list) {
+          list = [];
+          leadingGroups.set(leadKey, list);
+        }
+        list.push({ indexName, tableName, columnName, colCount: 0 });
       }
     }
   }
@@ -70,10 +80,12 @@ function detectPotentialDuplicates(
   const duplicates: Record<string, unknown>[] = [];
   for (const group of leadingGroups.values()) {
     if (group.length < 2) continue;
+    for (const item of group) {
+      item.colCount = indexColCounts.get(`${item.tableName}\0${item.indexName}`) ?? 0;
+    }
     group.sort(
       (a, b) =>
-        (indexColCounts.get(`${b.tableName}\0${b.indexName}`) ?? 0) -
-          (indexColCounts.get(`${a.tableName}\0${a.indexName}`) ?? 0) ||
+        b.colCount - a.colCount ||
         INDEX_NAME_COLLATOR.compare(a.indexName, b.indexName),
     );
     const dominant = group[0];
@@ -92,11 +104,32 @@ function detectPotentialDuplicates(
   return duplicates;
 }
 
-async function handleIndexesResource(
+const INDEXES_CACHE_TTL_MS = 30_000;
+
+interface CachedIndexesEntry {
+  expiresAt: number;
+  data?: Record<string, unknown>;
+  inflight?: Promise<Record<string, unknown>>;
+  listenerAttached?: boolean;
+}
+
+const indexesResourceCache = new WeakMap<MySQLAdapter, CachedIndexesEntry>();
+
+async function queryIndexesOverview(
   adapter: MySQLAdapter,
-): Promise<Record<string, unknown>> {
-  const [dbResult, indexResult, unusedIndexes] = await Promise.all([
-    adapter.executeReadQuery("SELECT DATABASE() as db"),
+): Promise<{ cacheable: boolean; payload: Record<string, unknown> }> {
+  const configuredDb =
+    typeof adapter.getDefaultDatabase === "function"
+      ? adapter.getDefaultDatabase()
+      : undefined;
+  const dbPromise = configuredDb
+    ? Promise.resolve(configuredDb)
+    : adapter
+        .executeReadQuery("SELECT DATABASE() as db")
+        .then((res) => (res.rows?.[0] ? getString(res.rows[0], "db") : ""));
+
+  const [database, indexResult, unusedIndexes] = await Promise.all([
+    dbPromise,
     adapter.executeReadQuery(INDEX_STATS_SQL),
     adapter.executeReadQuery(UNUSED_INDEXES_SQL).then(
       (res) => res.rows ?? [],
@@ -109,23 +142,64 @@ async function handleIndexesResource(
     ),
   ]);
 
-  const dbRow = dbResult.rows?.[0];
-  const database = dbRow ? getString(dbRow, "db") : "";
-
   if (!database) {
-    return { error: "No database selected" };
+    return { cacheable: false, payload: { error: "No database selected" } };
   }
 
   const indexRows = indexResult.rows ?? [];
   const duplicateIndexes = detectPotentialDuplicates(indexRows);
 
   return {
-    database,
-    total_indexes: indexRows.length,
-    indexes: indexRows,
-    unused_indexes: unusedIndexes,
-    potential_duplicates: duplicateIndexes,
+    cacheable: true,
+    payload: {
+      database,
+      total_indexes: indexRows.length,
+      indexes: indexRows,
+      unused_indexes: unusedIndexes,
+      potential_duplicates: duplicateIndexes,
+    },
   };
+}
+
+async function handleIndexesResource(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  let entry = indexesResourceCache.get(adapter);
+  const now = Date.now();
+  if (entry?.data !== undefined && now < entry.expiresAt) {
+    return entry.data;
+  }
+  if (entry?.inflight !== undefined) {
+    return entry.inflight;
+  }
+  if (!entry) {
+    entry = { expiresAt: 0 };
+    indexesResourceCache.set(adapter, entry);
+  }
+  if (!entry.listenerAttached && typeof adapter.on === "function") {
+    entry.listenerAttached = true;
+    adapter.on("schemaChanged", () => {
+      const current = indexesResourceCache.get(adapter);
+      if (current) delete current.data;
+    });
+  }
+  const activeEntry = entry;
+  const inflight = queryIndexesOverview(adapter).then(
+    ({ cacheable, payload }) => {
+      if (cacheable) {
+        activeEntry.data = payload;
+        activeEntry.expiresAt = Date.now() + INDEXES_CACHE_TTL_MS;
+      }
+      delete activeEntry.inflight;
+      return payload;
+    },
+    (err: unknown) => {
+      delete activeEntry.inflight;
+      throw err;
+    },
+  );
+  activeEntry.inflight = inflight;
+  return inflight;
 }
 
 export function createIndexesResource(

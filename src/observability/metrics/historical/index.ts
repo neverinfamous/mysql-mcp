@@ -31,8 +31,8 @@ export async function loadHistoricalAsync(
   jsonlState: JsonlState,
   systemDb: SystemDb | null,
   lastPercentileUpdate: { value: number },
-): Promise<void> {
-  if (!systemDb) return;
+): Promise<boolean> {
+  if (!systemDb) return false;
 
   let db: SqliteDbHandle | null = null;
   try {
@@ -44,24 +44,32 @@ export async function loadHistoricalAsync(
   let parsedLiveRows: LiveMetricRow[] = [];
   let baselines: SnapshotBaselines = createEmptyBaselines();
   let since = "1970-01-01T00:00:00.000Z";
+  let changed = false;
 
   if (db) {
     const sqliteData = loadSqliteSnapshotsAndLive(db, tools);
     parsedLiveRows = sqliteData.parsedLiveRows;
     baselines = sqliteData.baselines;
     since = sqliteData.since;
-    applyLiveDeltas(parsedLiveRows, tools, baselines);
-    applyCategoryDeltas(sqliteData.parsedLiveCategoryRows, tools, baselines);
-    loadSqlitePercentilesAndAssets(
-      db,
-      tools,
-      resources,
-      cache,
-      lastPercentileUpdate,
-      baselines.calls.size,
-      parsedLiveRows.length,
-      since,
-    );
+    if (sqliteData.changed) {
+      applyLiveDeltas(parsedLiveRows, tools, baselines);
+      applyCategoryDeltas(sqliteData.parsedLiveCategoryRows, tools, baselines);
+      changed = true;
+    }
+    if (
+      loadSqlitePercentilesAndAssets(
+        db,
+        tools,
+        resources,
+        cache,
+        lastPercentileUpdate,
+        baselines.calls.size,
+        parsedLiveRows.length,
+        since,
+      )
+    ) {
+      changed = true;
+    }
   }
 
   const isMemoryDb = systemDb?.isMemoryDb ?? false;
@@ -70,8 +78,10 @@ export async function loadHistoricalAsync(
     if (fallback.liveRows.length > 0 && (fallback.consumed || tools.size === 0)) {
       applyLiveDeltas(fallback.liveRows, tools, baselines);
       applyCategoryDeltas(fallback.categoryRows, tools, baselines);
+      changed = true;
     }
   }
+  return changed;
 }
 
 /**

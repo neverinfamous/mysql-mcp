@@ -1,8 +1,6 @@
 import { z } from "zod";
 import {
-  hasValidWgs84WktCoords,
   isValidSrid,
-  isValidWKT,
   parseSpatialNumber,
   preprocessSpatialFor,
   validateWKT,
@@ -92,35 +90,38 @@ export const BufferSchema = z
           data.segments !== undefined ? parseSpatialNumber(data.segments) : 8,
       })),
   )
-  .refine(
-    (data) =>
-      !data.geometry.toUpperCase().includes("EMPTY") &&
-      isValidWKT(data.geometry),
-    {
-      message:
-        "geometry must be a valid WKT string (e.g. POINT(1 1)). EMPTY geometries are not supported.",
-    },
-  )
-  .refine(
-    (data) => {
-      if (data.srid === 4326) {
-        const g = data.geometry.trim().toUpperCase();
-        return g.startsWith("POINT") || g.startsWith("MULTIPOINT");
+  .superRefine((data, ctx) => {
+    const checkWgs84 = data.srid === 4326;
+    const wktCheck = data.geometry.toUpperCase().includes("EMPTY")
+      ? null
+      : validateWKT(data.geometry, checkWgs84);
+    if (!wktCheck?.valid) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "geometry must be a valid WKT string (e.g. POINT(1 1)). EMPTY geometries are not supported.",
+      });
+      return;
+    }
+    if (checkWgs84) {
+      const g = data.geometry.trim().toUpperCase();
+      if (!g.startsWith("POINT") && !g.startsWith("MULTIPOINT")) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "MySQL only supports ST_Buffer for POINT and MULTIPOINT geometries when using geographic SRS (SRID 4326). Use SRID 0 (Cartesian) for other geometries.",
+        });
+        return;
       }
-      return true;
-    },
-    {
-      message:
-        "MySQL only supports ST_Buffer for POINT and MULTIPOINT geometries when using geographic SRS (SRID 4326). Use SRID 0 (Cartesian) for other geometries.",
-    },
-  )
-  .refine(
-    (data) => data.srid !== 4326 || hasValidWgs84WktCoords(data.geometry),
-    {
-      message:
-        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
-    },
-  )
+      if (!wktCheck.validWgs84) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+        });
+      }
+    }
+  })
   .refine((data) => Number.isFinite(data.distance), {
     message: "distance must be a valid number",
   })
@@ -176,9 +177,6 @@ export const TransformSchema = z
         toSrid: parseSpatialNumber(data.toSrid),
       })),
   )
-  .refine((data) => isValidWKT(data.geometry), {
-    message: "geometry must be a valid WKT string (e.g. POINT(1 1))",
-  })
   .refine((data) => isValidSrid(data.fromSrid), {
     message: "fromSrid must be a valid positive integer (0 to 4294967295)",
   })
@@ -189,16 +187,24 @@ export const TransformSchema = z
     message:
       "ST_Transform requires both fromSrid and toSrid to be non-zero (geographic or projected coordinate systems). Cartesian (0) is not supported.",
   })
-  .refine(
-    (data) =>
-      data.fromSrid !== 4326 ||
-      !data.geometry ||
-      hasValidWgs84WktCoords(data.geometry),
-    {
-      message:
-        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
-    },
-  );
+  .superRefine((data, ctx) => {
+    const checkWgs84 = data.fromSrid === 4326;
+    const wktCheck = validateWKT(data.geometry, checkWgs84);
+    if (!wktCheck.valid) {
+      ctx.addIssue({
+        code: "custom",
+        message: "geometry must be a valid WKT string (e.g. POINT(1 1))",
+      });
+      return;
+    }
+    if (checkWgs84 && data.geometry && !wktCheck.validWgs84) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+      });
+    }
+  });
 
 export const GeoJSONSchemaBase = z.object({
   geometry: z
@@ -229,14 +235,23 @@ export const GeoJSONSchemaStrict = z
         srid: z.unknown().optional(),
       })
       .strict()
-      .transform((data) => ({
-        geometry: data.geometry,
-        geoJson:
-          typeof data.geoJson === "object" && data.geoJson !== null
-            ? JSON.stringify(data.geoJson)
-            : data.geoJson,
-        srid: data.srid !== undefined ? parseSpatialNumber(data.srid) : 4326,
-      })),
+      .transform((data) => {
+        let geoJsonStr: string | undefined;
+        if (typeof data.geoJson === "object" && data.geoJson !== null) {
+          geoJsonStr = JSON.stringify(data.geoJson);
+          lastParsedGeoJson = {
+            raw: geoJsonStr,
+            parsed: toRecord(data.geoJson),
+          };
+        } else {
+          geoJsonStr = data.geoJson;
+        }
+        return {
+          geometry: data.geometry,
+          geoJson: geoJsonStr,
+          srid: data.srid !== undefined ? parseSpatialNumber(data.srid) : 4326,
+        };
+      }),
   )
   .refine((data) => isValidSrid(data.srid), {
     message: "srid must be a valid positive integer (0 to 4294967295)",
@@ -254,42 +269,60 @@ const VALID_GEOJSON_TYPES = new Set([
   "FeatureCollection",
 ]);
 
-function validateGeoJsonParsed(
-  rawJson: string,
-): Record<string, unknown> | null {
+let lastParsedGeoJson: { raw: string; parsed: Record<string, unknown> } | null = null;
+
+/**
+ * Parse a GeoJSON string into a record, reusing the most recently validated parse result.
+ */
+export function parseGeoJsonCached(rawJson: string): Record<string, unknown> | null {
   if (rawJson.trim() === "") return null;
+  if (lastParsedGeoJson !== null && lastParsedGeoJson.raw === rawJson) {
+    return lastParsedGeoJson.parsed;
+  }
   try {
-    const parsed = toRecord(JSON.parse(rawJson));
-    if (typeof parsed !== "object" || parsed === null || !("type" in parsed)) {
+    const parsed = JSON.parse(rawJson) as unknown;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       return null;
     }
-    const type = parsed["type"];
-    if (typeof type !== "string" || !VALID_GEOJSON_TYPES.has(type)) {
-      return null;
-    }
-    if (
-      [
-        "Point",
-        "LineString",
-        "Polygon",
-        "MultiPoint",
-        "MultiLineString",
-        "MultiPolygon",
-      ].includes(type)
-    ) {
-      if (!("coordinates" in parsed) || !Array.isArray(parsed["coordinates"])) {
-        return null;
-      }
-      if (type === "Point" && parsed["coordinates"].length < 2) return null;
-    } else if (type === "GeometryCollection") {
-      if (!("geometries" in parsed) || !Array.isArray(parsed["geometries"])) {
-        return null;
-      }
-    }
-    return parsed;
+    const rec = toRecord(parsed);
+    lastParsedGeoJson = { raw: rawJson, parsed: rec };
+    return rec;
   } catch {
     return null;
   }
+}
+
+function validateGeoJsonParsed(
+  rawJson: string,
+): Record<string, unknown> | null {
+  const parsed = parseGeoJsonCached(rawJson);
+  if (parsed === null || !("type" in parsed)) {
+    return null;
+  }
+  const type = parsed["type"];
+  if (typeof type !== "string" || !VALID_GEOJSON_TYPES.has(type)) {
+    return null;
+  }
+  if (
+    [
+      "Point",
+      "LineString",
+      "Polygon",
+      "MultiPoint",
+      "MultiLineString",
+      "MultiPolygon",
+    ].includes(type)
+  ) {
+    if (!("coordinates" in parsed) || !Array.isArray(parsed["coordinates"])) {
+      return null;
+    }
+    if (type === "Point" && parsed["coordinates"].length < 2) return null;
+  } else if (type === "GeometryCollection") {
+    if (!("geometries" in parsed) || !Array.isArray(parsed["geometries"])) {
+      return null;
+    }
+  }
+  return parsed;
 }
 
 export const GeoJSONSchema = GeoJSONSchemaStrict.refine(

@@ -17,7 +17,7 @@ import {
   type ToolDefinition,
   type RequestContext,
 } from "../../../../types/index.js";
-import { assertSafeIoPath } from "../../../../utils/security-utils.js";
+import { assertSafeIoPathAsync } from "../../../../utils/security-utils.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
   ShellLoadDumpInputSchema,
@@ -171,7 +171,7 @@ export function createShellRunScriptTool(
         }
 
         if (scriptPath) {
-          assertSafeIoPath(scriptPath, adapter.getAllowedIoRoots(), false);
+          await assertSafeIoPathAsync(scriptPath, adapter.getAllowedIoRoots(), false);
           try {
             const stat = await fs.stat(scriptPath);
             if (!stat.isFile()) throw new Error("not a file");

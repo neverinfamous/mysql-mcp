@@ -5,6 +5,7 @@ import {
   isValidWKT,
   parseSpatialNumber,
   preprocessSpatialFor,
+  validateWKT,
 } from "./setup.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
@@ -270,17 +271,6 @@ export const ContainsSchema = z
     message: "polygon (WKT) must be a non-empty string",
   })
   .refine(
-    (data) => {
-      if (!isValidWKT(data.polygon)) return false;
-      const type = data.polygon.trim().toUpperCase();
-      return type.startsWith("POLYGON") || type.startsWith("MULTIPOLYGON");
-    },
-    {
-      message:
-        "polygon must be a valid POLYGON or MULTIPOLYGON WKT string (e.g. POLYGON((...)))",
-    },
-  )
-  .refine(
     (data) =>
       Number.isFinite(data.limit) &&
       Number.isInteger(data.limit) &&
@@ -291,16 +281,26 @@ export const ContainsSchema = z
   .refine((data) => isValidSrid(data.srid), {
     message: "srid must be a valid positive integer (0 to 4294967295)",
   })
-  .refine(
-    (data) =>
-      data.srid !== 4326 ||
-      !data.polygon ||
-      hasValidWgs84WktCoords(data.polygon),
-    {
-      message:
-        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
-    },
-  );
+  .superRefine((data, ctx) => {
+    const checkWgs84 = data.srid === 4326;
+    const wktCheck = validateWKT(data.polygon, checkWgs84);
+    const upper = data.polygon.trim().toUpperCase();
+    if (!wktCheck.valid || (!upper.startsWith("POLYGON") && !upper.startsWith("MULTIPOLYGON"))) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "polygon must be a valid POLYGON or MULTIPOLYGON WKT string (e.g. POLYGON((...)))",
+      });
+      return;
+    }
+    if (checkWgs84 && data.polygon && !wktCheck.validWgs84) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+      });
+    }
+  });
 
 export const WithinSchemaBase = z.object({
   table: z.unknown().optional().describe("Table name"),
@@ -360,9 +360,6 @@ export const WithinSchema = z
   .refine((data) => data.geometry.trim() !== "", {
     message: "geometry (WKT) must be a non-empty string",
   })
-  .refine((data) => isValidWKT(data.geometry), {
-    message: "geometry must be a valid WKT string (e.g. POINT(1 1))",
-  })
   .refine(
     (data) =>
       Number.isFinite(data.limit) &&
@@ -374,13 +371,21 @@ export const WithinSchema = z
   .refine((data) => isValidSrid(data.srid), {
     message: "srid must be a valid positive integer (0 to 4294967295)",
   })
-  .refine(
-    (data) =>
-      data.srid !== 4326 ||
-      !data.geometry ||
-      hasValidWgs84WktCoords(data.geometry),
-    {
-      message:
-        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
-    },
-  );
+  .superRefine((data, ctx) => {
+    const checkWgs84 = data.srid === 4326;
+    const wktCheck = validateWKT(data.geometry, checkWgs84);
+    if (!wktCheck.valid) {
+      ctx.addIssue({
+        code: "custom",
+        message: "geometry must be a valid WKT string (e.g. POINT(1 1))",
+      });
+      return;
+    }
+    if (checkWgs84 && data.geometry && !wktCheck.validWgs84) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+      });
+    }
+  });

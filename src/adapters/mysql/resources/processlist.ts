@@ -21,7 +21,9 @@ export function createProcesslistResource(
       priority: 0.8,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      const result = await adapter.executeReadQuery("SHOW FULL PROCESSLIST");
+      const result = await adapter.executeReadQuery(
+        "SELECT ID AS Id, USER AS User, HOST AS Host, DB AS db, COMMAND AS Command, TIME AS Time, STATE AS State, LEFT(INFO, 1000) AS Info FROM information_schema.PROCESSLIST LIMIT 200",
+      );
       return { processes: result.rows ?? [] };
     },
   };

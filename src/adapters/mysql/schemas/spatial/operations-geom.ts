@@ -5,6 +5,7 @@ import {
   isValidWKT,
   parseSpatialNumber,
   preprocessSpatialFor,
+  validateWKT,
 } from "./setup.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
@@ -304,31 +305,29 @@ export const IntersectionSchema = z
         srid: data.srid !== undefined ? parseSpatialNumber(data.srid) : 0,
       })),
   )
-  .refine(
-    (data) => {
-      if (
-        data.geometry1.toUpperCase().includes("EMPTY") ||
-        data.geometry2.toUpperCase().includes("EMPTY")
-      ) {
-        return false;
-      }
-      return isValidWKT(data.geometry1) && isValidWKT(data.geometry2);
-    },
-    {
-      message:
-        "both geometries must be valid WKT strings (e.g. POINT(1 1)). EMPTY geometries are not supported.",
-    },
-  )
   .refine((data) => isValidSrid(data.srid), {
     message: "srid must be a valid positive integer (0 to 4294967295)",
   })
-  .refine(
-    (data) =>
-      data.srid !== 4326 ||
-      (hasValidWgs84WktCoords(data.geometry1) &&
-        hasValidWgs84WktCoords(data.geometry2)),
-    {
-      message:
-        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
-    },
-  );
+  .superRefine((data, ctx) => {
+    const hasEmpty =
+      data.geometry1.toUpperCase().includes("EMPTY") ||
+      data.geometry2.toUpperCase().includes("EMPTY");
+    const checkWgs84 = data.srid === 4326;
+    const c1 = hasEmpty ? null : validateWKT(data.geometry1, checkWgs84);
+    const c2 = hasEmpty ? null : validateWKT(data.geometry2, checkWgs84);
+    if (c1 === null || c2 === null || !c1.valid || !c2.valid) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "both geometries must be valid WKT strings (e.g. POINT(1 1)). EMPTY geometries are not supported.",
+      });
+      return;
+    }
+    if (checkWgs84 && (!c1.validWgs84 || !c2.validWgs84)) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+      });
+    }
+  });

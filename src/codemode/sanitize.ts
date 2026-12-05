@@ -164,6 +164,27 @@ export function sanitizeValueCow(
   return sanitizeRecordCow(val, ancestors, budget);
 }
 
+const MAX_KEY_META_CACHE = 2000;
+const keyMetaCache = new Map<string, { keyBytes: number; isSensitiveKey: boolean }>();
+
+function getKeySanitizeMeta(key: string): { keyBytes: number; isSensitiveKey: boolean } {
+  const cached = keyMetaCache.get(key);
+  if (cached !== undefined) return cached;
+  const meta = {
+    keyBytes: estimateJsonStringBytes(key) + 1,
+    isSensitiveKey:
+      key !== "" &&
+      !SAFE_RESULT_TOKEN_KEYS.has(key) &&
+      RESULT_SENSITIVE_KEY_PATTERN.test(key),
+  };
+  if (keyMetaCache.size >= MAX_KEY_META_CACHE) {
+    const oldest = keyMetaCache.keys().next().value;
+    if (oldest !== undefined) keyMetaCache.delete(oldest);
+  }
+  keyMetaCache.set(key, meta);
+  return meta;
+}
+
 function sanitizeRecordCow(
   val: Record<string, unknown>,
   ancestors: Set<object>,
@@ -182,12 +203,8 @@ function sanitizeRecordCow(
       if (orig === undefined) {
         continue;
       }
-      const keyBytes = estimateJsonStringBytes(key) + 1;
-      const isSensitive =
-        key !== "" &&
-        !SAFE_RESULT_TOKEN_KEYS.has(key) &&
-        RESULT_SENSITIVE_KEY_PATTERN.test(key) &&
-        orig !== null;
+      const { keyBytes, isSensitiveKey } = getKeySanitizeMeta(key);
+      const isSensitive = isSensitiveKey && orig !== null;
       const sepBytes = first ? 0 : 1;
       if (isSensitive) {
         first = false;

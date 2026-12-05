@@ -15,7 +15,7 @@ import { getRequiredScope } from "../auth/scope-map.js";
 import { isRecord } from "../utils/type-guards.js";
 import { estimateTokens, estimateObjectTokens } from "../utils/tokens.js";
 import { metrics } from "../observability/metrics/index.js";
-import { findSuggestion, heuristicCategorize } from "../utils/error-suggestions.js";
+import { classifyErrorMessage } from "../utils/error-suggestions.js";
 
 /**
  * Audit interceptor interface — used by `DatabaseAdapter.registerTool()`.
@@ -42,15 +42,8 @@ function classifyErrorDetails(errorMessage: string): {
   errorType: string;
   errorCategory: string;
 } {
-  const match = findSuggestion(errorMessage);
-  let errorType = match?.code;
-  let errorCategory: string | undefined = match?.category;
-  if (!errorType || !errorCategory) {
-    const fallback = heuristicCategorize(errorMessage);
-    errorType = errorType ?? fallback.type;
-    errorCategory = errorCategory ?? fallback.category;
-  }
-  return { errorType, errorCategory };
+  const { type, category } = classifyErrorMessage(errorMessage);
+  return { errorType: type, errorCategory: category };
 }
 
 function extractResultFailure(result: unknown): {

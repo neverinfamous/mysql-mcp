@@ -49,6 +49,9 @@ export class PayloadTooLargeError extends Error {
   }
 }
 
+let cachedExpectedToken = "";
+let cachedExpectedHash: Buffer | null = null;
+
 /**
  * Constant-time Bearer token comparison using SHA-256 digests so
  * neither token length nor prefix bytes leak via timing side-channels.
@@ -66,10 +69,13 @@ export function verifyBearerToken(
     return false;
   }
   const providedHash = createHash("sha256").update(provided, "utf8").digest();
-  const expectedHash = createHash("sha256")
-    .update(expectedToken, "utf8")
-    .digest();
-  return timingSafeEqual(providedHash, expectedHash);
+  if (cachedExpectedHash === null || cachedExpectedToken !== expectedToken) {
+    cachedExpectedToken = expectedToken;
+    cachedExpectedHash = createHash("sha256")
+      .update(expectedToken, "utf8")
+      .digest();
+  }
+  return timingSafeEqual(providedHash, cachedExpectedHash);
 }
 
 // =============================================================================

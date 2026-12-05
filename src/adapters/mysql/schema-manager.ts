@@ -168,6 +168,7 @@ export class SchemaManager {
       // Clone cached table objects before attaching columns so listTables() cache stays immutable
       const realTables: TableInfo[] = [];
       const views: TableInfo[] = [];
+      const realTableNames = new Set<string>();
       for (const table of cachedTables) {
         const enriched: TableInfo = {
           ...table,
@@ -177,13 +178,19 @@ export class SchemaManager {
           views.push(enriched);
         } else if (enriched.type === "table") {
           realTables.push(enriched);
+          realTableNames.add(enriched.name);
         }
       }
+
+      const filteredIndexes =
+        realTableNames.size > 0
+          ? indexes.filter((idx) => realTableNames.has(idx.tableName))
+          : indexes;
 
       const schemaInfo: SchemaInfo = {
         tables: realTables,
         views,
-        indexes,
+        indexes: filteredIndexes,
       };
       this.setCache(cacheKey, schemaInfo);
       return schemaInfo;
@@ -202,18 +209,15 @@ export class SchemaManager {
     return this.runCoalesced(cacheKey, isIndexInfoArray, async () => {
       const result = await this.executor.executeQuery(`
             SELECT 
-                s.TABLE_NAME as tableName,
-                s.INDEX_NAME as name,
-                s.NON_UNIQUE as nonUnique,
-                s.COLUMN_NAME as columnName,
-                s.INDEX_TYPE as type,
-                s.CARDINALITY as cardinality
-            FROM information_schema.STATISTICS s
-            INNER JOIN information_schema.TABLES t 
-                ON s.TABLE_SCHEMA = t.TABLE_SCHEMA AND s.TABLE_NAME = t.TABLE_NAME
-            WHERE s.TABLE_SCHEMA = DATABASE()
-              AND t.TABLE_TYPE = 'BASE TABLE'
-            ORDER BY s.TABLE_NAME, s.INDEX_NAME, s.SEQ_IN_INDEX
+                TABLE_NAME as tableName,
+                INDEX_NAME as name,
+                NON_UNIQUE as nonUnique,
+                COLUMN_NAME as columnName,
+                INDEX_TYPE as type,
+                CARDINALITY as cardinality
+            FROM information_schema.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE()
+            ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
         `);
 
       const indexMap = new Map<string, IndexInfo>();

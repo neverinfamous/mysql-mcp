@@ -370,13 +370,12 @@ export function createWriteQueryTool(adapter: MySQLAdapter): ToolDefinition {
           transactionId,
         );
 
-        const cleanQueryCache = stripLeadingSqlComments(query).toUpperCase();
         if (
-          cleanQueryCache.startsWith("CREATE") ||
-          cleanQueryCache.startsWith("DROP") ||
-          cleanQueryCache.startsWith("ALTER") ||
-          cleanQueryCache.startsWith("RENAME") ||
-          cleanQueryCache.startsWith("TRUNCATE")
+          cleanQueryValidation.startsWith("CREATE") ||
+          cleanQueryValidation.startsWith("DROP") ||
+          cleanQueryValidation.startsWith("ALTER") ||
+          cleanQueryValidation.startsWith("RENAME") ||
+          cleanQueryValidation.startsWith("TRUNCATE")
         ) {
           adapter.clearSchemaCache();
         }

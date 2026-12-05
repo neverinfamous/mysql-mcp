@@ -194,15 +194,23 @@ function ingestJsonlContent(
   jsonlState: JsonlState,
   since: string,
 ): void {
-  for (const line of content.split("\n")) {
-    if (line === "") continue;
-    try {
-      const entry: unknown = JSON.parse(line);
-      if (!isRecord(entry)) continue;
-      processJsonlEntry(entry, jsonlState, since);
-    } catch {
-      // Ignore malformed individual lines
+  const len = content.length;
+  let pos = 0;
+  while (pos < len) {
+    const nlIdx = content.indexOf("\n", pos);
+    const lineEnd = nlIdx === -1 ? len : nlIdx;
+    if (lineEnd > pos) {
+      const line = content.slice(pos, lineEnd);
+      try {
+        const entry: unknown = JSON.parse(line);
+        if (isRecord(entry)) {
+          processJsonlEntry(entry, jsonlState, since);
+        }
+      } catch {
+        // Ignore malformed individual lines
+      }
     }
+    pos = nlIdx === -1 ? len : nlIdx + 1;
   }
 }
 
@@ -213,6 +221,8 @@ interface JsonlFallbackSnapshotCache {
   since: string;
   liveRows: LiveMetricRow[];
   categoryRows: LiveCategoryRow[];
+  syncedResources: Map<string, ResourceMetric>;
+  syncedCache: CacheMetric;
 }
 
 const jsonlSnapshotCache = new WeakMap<JsonlState, JsonlFallbackSnapshotCache>();
@@ -336,7 +346,11 @@ function buildSnapshotFromState(
 ): { liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[]; consumed: boolean } {
   const cached = jsonlSnapshotCache.get(jsonlState);
   if (!consumed && cached?.since === since) {
-    applyJsonlResourceStats(jsonlState, resources, cache);
+    if (cached.syncedResources !== resources || cached.syncedCache !== cache) {
+      applyJsonlResourceStats(jsonlState, resources, cache);
+      cached.syncedResources = resources;
+      cached.syncedCache = cache;
+    }
     return { liveRows: cached.liveRows, categoryRows: cached.categoryRows, consumed: false };
   }
 
@@ -358,8 +372,10 @@ function buildSnapshotFromState(
       categoryRows.push({ tool, category: cat, cat_errors: count });
     }
   }
-  jsonlSnapshotCache.set(jsonlState, { since, liveRows, categoryRows });
   applyJsonlResourceStats(jsonlState, resources, cache);
+  jsonlSnapshotCache.set(jsonlState, {
+    since, liveRows, categoryRows, syncedResources: resources, syncedCache: cache,
+  });
   return { liveRows, categoryRows, consumed };
 }
 
@@ -370,13 +386,10 @@ async function skipOversizedLineAsync(
   fileSize: number,
 ): Promise<number | null> {
   if (scanOffset >= fileSize) return null;
-  const skipToRead = Math.min(buffer.length, fileSize - scanOffset);
-  const { bytesRead } = await handle.read(buffer, 0, skipToRead, scanOffset);
+  const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, fileSize - scanOffset), scanOffset);
   if (bytesRead <= 0) return null;
   const nlIdx = buffer.subarray(0, bytesRead).indexOf(0x0a);
-  if (nlIdx !== -1) {
-    return scanOffset + nlIdx + 1;
-  }
+  if (nlIdx !== -1) return scanOffset + nlIdx + 1;
   return skipOversizedLineAsync(handle, buffer, scanOffset + bytesRead, fileSize);
 }
 
@@ -390,14 +403,9 @@ async function parseJsonlChunkedAsync(
   try {
     handle = await open(jsonlPath, "r");
     const fileStat = await handle.stat();
-    if (fileStat.size < jsonlState.offset) {
-      jsonlState.offset = 0;
-    }
+    if (fileStat.size < jsonlState.offset) jsonlState.offset = 0;
     if (fileStat.size <= jsonlState.offset) return false;
-
-    const buffer = Buffer.allocUnsafe(
-      Math.min(MAX_JSONL_CHUNK_BYTES, fileStat.size - jsonlState.offset),
-    );
+    const buffer = Buffer.allocUnsafe(Math.min(MAX_JSONL_CHUNK_BYTES, fileStat.size - jsonlState.offset));
     const readLoop = async (): Promise<boolean> => {
       if (!handle || jsonlState.offset >= fileStat.size) return consumedAny;
       const toRead = Math.min(buffer.length, fileStat.size - jsonlState.offset);

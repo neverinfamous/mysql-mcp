@@ -49,6 +49,19 @@ function buildIndexRecommendationResponse(
     }
   }
 
+  let redundant = 0;
+  let missingFk = 0;
+  let unindexedLarge = 0;
+  let composite = 0;
+  let heuristic = 0;
+  for (const f of findings) {
+    if (f.type === "redundant") redundant++;
+    else if (f.type === "missing_fk_index") missingFk++;
+    else if (f.type === "unindexed_large_table") unindexedLarge++;
+    else if (f.type === "composite") composite++;
+    else if (f.type === "heuristic") heuristic++;
+  }
+
   const response = {
     success: true,
     data: {
@@ -56,13 +69,11 @@ function buildIndexRecommendationResponse(
       existingIndexes,
       findings,
       summary: {
-        redundant: findings.filter((f) => f.type === "redundant").length,
-        missingFk: findings.filter((f) => f.type === "missing_fk_index").length,
-        unindexedLarge: findings.filter(
-          (f) => f.type === "unindexed_large_table",
-        ).length,
-        composite: findings.filter((f) => f.type === "composite").length,
-        heuristic: findings.filter((f) => f.type === "heuristic").length,
+        redundant,
+        missingFk,
+        unindexedLarge,
+        composite,
+        heuristic,
         total: findings.length,
       },
       recommendations: legacyRecommendations,

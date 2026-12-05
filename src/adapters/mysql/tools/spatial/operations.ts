@@ -32,6 +32,7 @@ import {
   SpatialGeoJSONOutputSchema,
 } from "../../schemas/spatial.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { parseGeoJsonCached } from "../../schemas/spatial/operations-transform.js";
 import { validateSrid, parseGeoJsonResult } from "./helpers.js";
 
 // =============================================================================
@@ -264,24 +265,13 @@ function parseGeoJsonWithSrid(geoJson: string): {
   embeddedSrid: number | undefined;
   parsedGeoJson: unknown;
 } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(geoJson);
-  } catch {
+  const parsed = parseGeoJsonCached(geoJson);
+  if (parsed === null) {
     return { embeddedSrid: undefined, parsedGeoJson: undefined };
   }
-  const crs =
-    typeof parsed === "object" && parsed !== null && "crs" in parsed
-      ? parsed.crs
-      : undefined;
-  const properties =
-    typeof crs === "object" && crs !== null && "properties" in crs
-      ? crs.properties
-      : undefined;
-  const crsName =
-    typeof properties === "object" && properties !== null && "name" in properties
-      ? properties.name
-      : undefined;
+  const crs = parsed["crs"];
+  const properties = isRecord(crs) ? crs["properties"] : undefined;
+  const crsName = isRecord(properties) ? properties["name"] : undefined;
   const match = typeof crsName === "string" ? /EPSG:{1,2}(\d+)/i.exec(crsName) : null;
   const embeddedSrid = match?.[1] ? parseInt(match[1], 10) : undefined;
   return { embeddedSrid, parsedGeoJson: parsed };

@@ -38,7 +38,7 @@ export function createShellDumpInstanceTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = ShellDumpInstanceInputSchema.parse(params);
-        const { finalOutputDir, escapedPath } = resolveDumpOutputPath(
+        const { finalOutputDir, escapedPath } = await resolveDumpOutputPath(
           adapter,
           parsed.outputDir,
           parsed.outputUrl,

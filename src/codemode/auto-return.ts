@@ -48,15 +48,26 @@ function canContinueWithCallOrIndex(lastToken: string): boolean {
   return !TRAILING_CONT_KEYWORDS.has(lastToken);
 }
 
-function skipString(code: string, start: number, quote: string): number {
+const MAX_AUTO_RETURN_CACHE = 500;
+const autoReturnCache = new Map<string, string>();
+
+function isSpaceCode(code: number): boolean {
+  return code === 32 || (code >= 9 && code <= 13) || code === 160 || code === 65279 || code === 8232 || code === 8233;
+}
+
+function isIdentStartCode(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 36;
+}
+
+function skipString(code: string, start: number, quoteCode: number): number {
   let i = start + 1;
   while (i < code.length) {
-    const c = code.charAt(i);
-    if (c === "\\") {
+    const c = code.charCodeAt(i);
+    if (c === 92) {
       i += 2;
       continue;
     }
-    if (c === quote) {
+    if (c === quoteCode) {
       return i + 1;
     }
     i += 1;
@@ -66,8 +77,8 @@ function skipString(code: string, start: number, quote: string): number {
 
 function findNextLineBreak(code: string, fromIdx: number): number {
   for (let i = fromIdx; i < code.length; i++) {
-    const c = code.charAt(i);
-    if (c === "\n" || c === "\r" || c === "\u2028" || c === "\u2029") {
+    const c = code.charCodeAt(i);
+    if (c === 10 || c === 13 || c === 8232 || c === 8233) {
       return i;
     }
   }
@@ -79,19 +90,19 @@ function skipTemplateLiteral(code: string, start: number): number {
   const braceDepth: number[] = [];
   let tplTracker = createJsRegexTracker();
   while (i < code.length) {
-    const c = code.charAt(i);
-    const next = code.charAt(i + 1);
-    if (c === "\\") {
+    const codeUnit = code.charCodeAt(i);
+    const nextUnit = code.charCodeAt(i + 1);
+    if (codeUnit === 92) {
       i += 2;
       continue;
     }
     if (braceDepth.length > 0) {
       const top = braceDepth.length - 1;
       const cur = braceDepth[top] ?? 1;
-      if (c === "{") {
+      if (codeUnit === 123) {
         braceDepth[top] = cur + 1;
         trackJsToken(tplTracker, "{");
-      } else if (c === "}") {
+      } else if (codeUnit === 125) {
         if (cur <= 1) {
           braceDepth.pop();
           tplTracker = createJsRegexTracker();
@@ -99,41 +110,41 @@ function skipTemplateLiteral(code: string, start: number): number {
           braceDepth[top] = cur - 1;
           trackJsToken(tplTracker, "}");
         }
-      } else if (c === "'" || c === '"') {
-        i = skipString(code, i, c);
+      } else if (codeUnit === 39 || codeUnit === 34) {
+        i = skipString(code, i, codeUnit);
         trackJsToken(tplTracker, "_LIT_");
         continue;
-      } else if (c === "`") {
+      } else if (codeUnit === 96) {
         i = skipTemplateLiteral(code, i);
         trackJsToken(tplTracker, "_LIT_");
         continue;
-      } else if (c === "/" && next === "/") {
+      } else if (codeUnit === 47 && nextUnit === 47) {
         const nl = findNextLineBreak(code, i + 2);
         i = nl === -1 ? code.length : nl + 1;
         continue;
-      } else if (c === "/" && next === "*") {
+      } else if (codeUnit === 47 && nextUnit === 42) {
         const end = code.indexOf("*/", i + 2);
         i = end === -1 ? code.length : end + 2;
         continue;
-      } else if (c === "/" && isRegexAtTracker(tplTracker)) {
-        i = copyRegexLiteral(code, i).nextPos;
+      } else if (codeUnit === 47 && isRegexAtTracker(tplTracker)) {
+        i = copyRegexLiteral(code, i, false).nextPos;
         trackJsToken(tplTracker, "_REGEX_");
         continue;
-      } else if (/\s/.test(c)) {
+      } else if (isSpaceCode(codeUnit)) {
         // whitespace ignored
       } else {
-        const { token, step } = consumeIdentifierOrOp(code, i, c, next);
-        trackJsToken(tplTracker, token);
-        i += step;
+        const consumed = consumeIdentifierOrOp(code, i, codeUnit, nextUnit);
+        trackJsToken(tplTracker, consumed.token);
+        i += consumed.step;
         continue;
       }
       i += 1;
       continue;
     }
-    if (c === "`") {
+    if (codeUnit === 96) {
       return i + 1;
     }
-    if (c === "$" && next === "{") {
+    if (codeUnit === 36 && nextUnit === 123) {
       braceDepth.push(1);
       tplTracker = createJsRegexTracker();
       i += 2;
@@ -161,13 +172,13 @@ function peekNextCodeStart(
   }
   let i = start;
   while (i < code.length) {
-    const ch = code.charAt(i);
-    const next = code.charAt(i + 1);
-    if (/\s/.test(ch)) {
+    const codeUnit = code.charCodeAt(i);
+    const nextUnit = code.charCodeAt(i + 1);
+    if (isSpaceCode(codeUnit)) {
       i += 1;
       continue;
     }
-    if (ch === "/" && next === "/") {
+    if (codeUnit === 47 && nextUnit === 47) {
       const nl = findNextLineBreak(code, i + 2);
       if (nl === -1) {
         if (memo) {
@@ -180,7 +191,7 @@ function peekNextCodeStart(
       i = nl + 1;
       continue;
     }
-    if (ch === "/" && next === "*") {
+    if (codeUnit === 47 && nextUnit === 42) {
       const end = code.indexOf("*/", i + 2);
       if (end === -1) {
         if (memo) {
@@ -242,22 +253,30 @@ function isNewlineContinuation(
 
 const IDENT_TOKEN_STICKY_RE = /[A-Za-z0-9_$]+/y;
 
+const reusableIdentToken = { token: "", step: 1 };
+
 function consumeIdentifierOrOp(
   code: string,
   i: number,
-  ch: string,
-  next: string,
+  codeUnit: number,
+  nextUnit: number,
 ): { token: string; step: number } {
-  if (/[A-Za-z_$]/.test(ch)) {
+  if (isIdentStartCode(codeUnit)) {
     IDENT_TOKEN_STICKY_RE.lastIndex = i;
     const match = IDENT_TOKEN_STICKY_RE.exec(code);
-    const token = match ? match[0] : ch;
-    return { token, step: token.length };
+    const token = match ? match[0] : code.charAt(i);
+    reusableIdentToken.token = token;
+    reusableIdentToken.step = token.length;
+    return reusableIdentToken;
   }
-  if ((ch === "+" && next === "+") || (ch === "-" && next === "-") || (ch === "=" && next === ">")) {
-    return { token: ch + next, step: 2 };
+  if ((codeUnit === 43 && nextUnit === 43) || (codeUnit === 45 && nextUnit === 45) || (codeUnit === 61 && nextUnit === 62)) {
+    reusableIdentToken.token = codeUnit === 43 ? "++" : codeUnit === 45 ? "--" : "=>";
+    reusableIdentToken.step = 2;
+    return reusableIdentToken;
   }
-  return { token: ch, step: 1 };
+  reusableIdentToken.token = code.charAt(i);
+  reusableIdentToken.step = 1;
+  return reusableIdentToken;
 }
 
 interface HeaderTrackState {
@@ -387,48 +406,50 @@ function findLastStatementStart(code: string): {
     hasTrailingSemicolon = false;
   };
   while (i < code.length) {
-    const ch = code.charAt(i), next = code.charAt(i + 1);
-    if (ch === "'" || ch === '"' || ch === "`") {
+    const codeUnit = code.charCodeAt(i), nextUnit = code.charCodeAt(i + 1);
+    if (codeUnit === 39 || codeUnit === 34 || codeUnit === 96) {
       commitBoundary();
-      i = ch === "`" ? skipTemplateLiteral(code, i) : skipString(code, i, ch);
-      updateHeaderOnToken(hdr, ch, lastToken, depth);
-      lastToken = ch;
+      i = codeUnit === 96 ? skipTemplateLiteral(code, i) : skipString(code, i, codeUnit);
+      const tok = codeUnit === 39 ? "'" : codeUnit === 34 ? '"' : "`";
+      updateHeaderOnToken(hdr, tok, lastToken, depth);
+      lastToken = tok;
       trackJsToken(tracker, "_LIT_");
-    } else if (ch === "/" && next === "/") {
+    } else if (codeUnit === 47 && nextUnit === 47) {
       const nl = findNextLineBreak(code, i + 2);
       if (nl === -1) break;
       i = nl;
-    } else if (ch === "/" && next === "*") {
+    } else if (codeUnit === 47 && nextUnit === 42) {
       const { commentEnd, boundary } = scanBlockComment(code, i, depth, hdr.waitingBody, hdr.justEndedDoWhile, lastToken, tracker, nextCodeMemo);
       if (boundary !== -1) pendingBoundary = boundary;
       i = commentEnd;
-    } else if (ch === "/" && isRegexAtTracker(tracker)) {
+    } else if (codeUnit === 47 && isRegexAtTracker(tracker)) {
       commitBoundary();
-      i = copyRegexLiteral(code, i).nextPos;
+      i = copyRegexLiteral(code, i, false).nextPos;
       updateHeaderOnToken(hdr, "/", lastToken, depth);
       lastToken = "/";
       trackJsToken(tracker, "_REGEX_");
-    } else if (ch === ";" || ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
-      if (depth === 0 && (ch === ";" || (!hdr.waitingBody && !isNewlineContinuation(code, i, lastToken, tracker, hdr.justEndedDoWhile, nextCodeMemo)))) {
-        if (ch === ";") {
+    } else if (codeUnit === 59 || codeUnit === 10 || codeUnit === 13 || codeUnit === 8232 || codeUnit === 8233) {
+      const isSemi = codeUnit === 59;
+      if (depth === 0 && (isSemi || (!hdr.waitingBody && !isNewlineContinuation(code, i, lastToken, tracker, hdr.justEndedDoWhile, nextCodeMemo)))) {
+        if (isSemi) {
           hdr.waitingBody = false;
           hdr.justEndedDoWhile = false;
           hasTrailingSemicolon = true;
         }
         pendingBoundary = i;
       }
-      if (ch === ";") {
+      if (isSemi) {
         lastToken = ";";
         trackJsToken(tracker, ";");
       }
       i += 1;
-    } else if (/\s/.test(ch)) {
+    } else if (isSpaceCode(codeUnit)) {
       i += 1;
     } else {
       commitBoundary();
-      if (ch === "{" || ch === "[" || ch === "(") depth += 1;
-      else if ((ch === "}" || ch === "]" || ch === ")") && depth > 0) depth -= 1;
-      const { token, step } = consumeIdentifierOrOp(code, i, ch, next);
+      if (codeUnit === 123 || codeUnit === 91 || codeUnit === 40) depth += 1;
+      else if ((codeUnit === 125 || codeUnit === 93 || codeUnit === 41) && depth > 0) depth -= 1;
+      const { token, step } = consumeIdentifierOrOp(code, i, codeUnit, nextUnit);
       updateHeaderOnToken(hdr, token, lastToken, depth);
       lastToken = token;
       trackJsToken(tracker, token);
@@ -443,27 +464,36 @@ function findLastStatementStart(code: string): {
  * implicit `return`, enabling the IIFE wrapper to propagate the value.
  */
 export function transformAutoReturn(code: string): string {
+  const cached = autoReturnCache.get(code);
+  if (cached !== undefined) {
+    autoReturnCache.delete(code);
+    autoReturnCache.set(code, cached);
+    return cached;
+  }
+
   const trimmed = code.trimEnd();
-  if (!trimmed) return code;
+  let transformed = code;
+  if (trimmed) {
+    const { splitIndex, hasTrailingSemicolon } = findLastStatementStart(trimmed);
+    if (!hasTrailingSemicolon) {
+      const lastStmt = (
+        splitIndex >= 0 ? trimmed.slice(splitIndex + 1) : trimmed
+      ).trim();
 
-  const { splitIndex, hasTrailingSemicolon } = findLastStatementStart(trimmed);
-  if (hasTrailingSemicolon) {
-    return code;
+      const lastStmtCode = peekNextCodeStart(lastStmt, 0, 32);
+      if (lastStmt && lastStmtCode && !NON_RETURNABLE.test(lastStmtCode)) {
+        transformed =
+          splitIndex >= 0
+            ? `${trimmed.slice(0, splitIndex + 1)}\nreturn ${lastStmt}`
+            : `return ${trimmed}`;
+      }
+    }
   }
 
-  const lastStmt = (
-    splitIndex >= 0 ? trimmed.slice(splitIndex + 1) : trimmed
-  ).trim();
-
-  const lastStmtCode = peekNextCodeStart(lastStmt, 0, 32);
-  if (!lastStmt || !lastStmtCode || NON_RETURNABLE.test(lastStmtCode)) {
-    return code;
+  if (autoReturnCache.size >= MAX_AUTO_RETURN_CACHE) {
+    const oldestKey = autoReturnCache.keys().next().value;
+    if (oldestKey !== undefined) autoReturnCache.delete(oldestKey);
   }
-
-  if (splitIndex >= 0) {
-    const before = trimmed.slice(0, splitIndex + 1);
-    return `${before}\nreturn ${lastStmt}`;
-  }
-
-  return `return ${trimmed}`;
+  autoReturnCache.set(code, transformed);
+  return transformed;
 }

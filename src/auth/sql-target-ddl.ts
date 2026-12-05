@@ -36,11 +36,28 @@ export function isTargetIdent(tok: SqlToken | undefined): tok is SqlToken {
   return true;
 }
 
-export function skipParenGroup(tokens: SqlToken[], startIdx: number): number {
-  if (tokens[startIdx]?.kind !== "lparen") return startIdx;
+export type ScanNestedFn = (
+  nestedStart: number,
+  nestedEnd: number,
+  targets: ResourceTarget[],
+) => void;
+
+export function skipParenGroup(
+  tokens: SqlToken[],
+  startIdx: number,
+  parenClose?: Int32Array,
+  endIdx = tokens.length,
+): number {
+  if (tokens[startIdx]?.kind !== "lparen" || startIdx >= endIdx) return startIdx;
+  if (parenClose !== undefined) {
+    const closeIdx = parenClose[startIdx];
+    if (closeIdx !== undefined && closeIdx >= 0 && closeIdx < endIdx) {
+      return closeIdx + 1;
+    }
+  }
   let depth = 1;
   let i = startIdx + 1;
-  while (i < tokens.length && depth > 0) {
+  while (i < endIdx && depth > 0) {
     if (tokens[i]?.kind === "lparen") depth++;
     else if (tokens[i]?.kind === "rparen") depth--;
     i++;
@@ -64,33 +81,48 @@ export function parseQualifiedIdent(
   return { target: { table: first.value }, nextIdx: idx + 1 };
 }
 
-function skipIndexHints(tokens: SqlToken[], startIdx: number): number {
+function skipIndexHints(
+  tokens: SqlToken[],
+  startIdx: number,
+  endIdx: number,
+  parenClose: Int32Array,
+): number {
   let i = startIdx + 2;
-  if (isKw(tokens[i], "FOR")) {
+  if (i < endIdx && isKw(tokens[i], "FOR")) {
     i++;
-    if (isKw(tokens[i], "JOIN")) {
+    if (i < endIdx && isKw(tokens[i], "JOIN")) {
       i++;
     } else if (
+      i + 1 < endIdx &&
       (isKw(tokens[i], "ORDER") || isKw(tokens[i], "GROUP")) &&
       isKw(tokens[i + 1], "BY")
     ) {
       i += 2;
     }
   }
-  if (tokens[i]?.kind === "lparen") i = skipParenGroup(tokens, i);
+  if (i < endIdx && tokens[i]?.kind === "lparen") {
+    i = skipParenGroup(tokens, i, parenClose, endIdx);
+  }
   return i;
 }
 
-function skipTableModifiers(tokens: SqlToken[], startIdx: number): number {
+function skipTableModifiers(
+  tokens: SqlToken[],
+  startIdx: number,
+  endIdx: number,
+  parenClose: Int32Array,
+): number {
   let i = startIdx;
-  while (i < tokens.length) {
-    if (isKw(tokens[i], "PARTITION") && tokens[i + 1]?.kind === "lparen") {
-      i = skipParenGroup(tokens, i + 1);
+  while (i < endIdx) {
+    if (isKw(tokens[i], "PARTITION") && i + 1 < endIdx && tokens[i + 1]?.kind === "lparen") {
+      i = skipParenGroup(tokens, i + 1, parenClose, endIdx);
       continue;
     }
-    if (isKw(tokens[i], "AS") && isIdentToken(tokens[i + 1])) {
+    if (isKw(tokens[i], "AS") && i + 1 < endIdx && isIdentToken(tokens[i + 1])) {
       i += 2;
-      if (tokens[i]?.kind === "lparen") i = skipParenGroup(tokens, i);
+      if (i < endIdx && tokens[i]?.kind === "lparen") {
+        i = skipParenGroup(tokens, i, parenClose, endIdx);
+      }
       continue;
     }
     const cur = tokens[i];
@@ -100,14 +132,17 @@ function skipTableModifiers(tokens: SqlToken[], startIdx: number): number {
       !(cur.kind === "word" && MODIFIER_STOP_WORDS.has(cur.upper))
     ) {
       i++;
-      if (tokens[i]?.kind === "lparen") i = skipParenGroup(tokens, i);
+      if (i < endIdx && tokens[i]?.kind === "lparen") {
+        i = skipParenGroup(tokens, i, parenClose, endIdx);
+      }
       continue;
     }
     if (
+      i + 1 < endIdx &&
       (isKw(cur, "USE") || isKw(cur, "IGNORE") || isKw(cur, "FORCE")) &&
       (isKw(tokens[i + 1], "INDEX") || isKw(tokens[i + 1], "KEY"))
     ) {
-      i = skipIndexHints(tokens, i);
+      i = skipIndexHints(tokens, i, endIdx, parenClose);
       continue;
     }
     break;
@@ -118,51 +153,57 @@ function skipTableModifiers(tokens: SqlToken[], startIdx: number): number {
 const SUBQUERY_START_KW = new Set(["SELECT", "WITH", "VALUES", "SHOW", "TABLE"]);
 
 function scanParenTableGroup(
-  inner: SqlToken[],
+  tokens: SqlToken[],
+  startIdx: number,
+  endIdx: number,
+  parenClose: Int32Array,
   targets: ResourceTarget[],
-  scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
+  scanNested: ScanNestedFn,
 ): void {
-  let k = 0;
-  while (k < inner.length && inner[k]?.kind === "lparen") k++;
-  const firstTok = inner[k];
+  let k = startIdx;
+  while (k < endIdx && tokens[k]?.kind === "lparen") k++;
+  const firstTok = k < endIdx ? tokens[k] : undefined;
   if (firstTok?.kind === "word" && SUBQUERY_START_KW.has(firstTok.upper)) {
-    scanNested(inner, targets);
+    scanNested(startIdx, endIdx, targets);
     return;
   }
-  const next = scanTableCommaList(inner, 0, targets, scanNested);
-  if (next < inner.length) {
-    scanNested(inner.slice(next), targets);
+  const next = scanTableCommaList(tokens, startIdx, endIdx, parenClose, targets, scanNested);
+  if (next < endIdx) {
+    scanNested(next, endIdx, targets);
   }
 }
 
 export function scanTableCommaList(
   tokens: SqlToken[],
   startIdx: number,
+  endIdx: number,
+  parenClose: Int32Array,
   targets: ResourceTarget[],
-  scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
+  scanNested: ScanNestedFn,
 ): number {
   let i = startIdx;
-  while (i < tokens.length) {
+  while (i < endIdx) {
     if (isKw(tokens[i], "LATERAL")) i++;
+    if (i >= endIdx) break;
     const curTok = tokens[i];
     if (curTok?.kind === "lparen") {
-      const end = skipParenGroup(tokens, i);
+      const end = skipParenGroup(tokens, i, parenClose, endIdx);
       const sliceEnd = tokens[end - 1]?.kind === "rparen" ? end - 1 : end;
-      scanParenTableGroup(tokens.slice(i + 1, sliceEnd), targets, scanNested);
+      scanParenTableGroup(tokens, i + 1, sliceEnd, parenClose, targets, scanNested);
       i = end;
-    } else if (isIdentToken(curTok) && tokens[i + 1]?.kind === "lparen") {
-      const end = skipParenGroup(tokens, i + 1);
+    } else if (isIdentToken(curTok) && i + 1 < endIdx && tokens[i + 1]?.kind === "lparen") {
+      const end = skipParenGroup(tokens, i + 1, parenClose, endIdx);
       const sliceEnd = tokens[end - 1]?.kind === "rparen" ? end - 1 : end;
-      scanNested(tokens.slice(i + 2, sliceEnd), targets);
+      scanNested(i + 2, sliceEnd, targets);
       i = end;
     } else {
       const parsed = parseQualifiedIdent(tokens, i);
-      if (parsed === undefined) break;
+      if (parsed === undefined || parsed.nextIdx > endIdx) break;
       targets.push(parsed.target);
       i = parsed.nextIdx;
     }
-    i = skipTableModifiers(tokens, i);
-    if (tokens[i]?.kind !== "comma") break;
+    i = skipTableModifiers(tokens, i, endIdx, parenClose);
+    if (i >= endIdx || tokens[i]?.kind !== "comma") break;
     i++;
   }
   return i;
@@ -226,8 +267,10 @@ function skipCreateModifiers(tokens: SqlToken[], startIdx: number, isCreate: boo
 export function handleDdlKeyword(
   tokens: SqlToken[],
   idx: number,
+  endIdx: number,
+  parenClose: Int32Array,
   targets: ResourceTarget[],
-  scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
+  scanNested: ScanNestedFn,
 ): number | undefined {
   const isCreate = isKw(tokens[idx], "CREATE");
   let i = skipCreateModifiers(tokens, idx + 1, isCreate);
@@ -258,7 +301,7 @@ export function handleDdlKeyword(
   if (isKw(tokens[i], "TABLE") || isKw(tokens[i], "VIEW")) {
     const isDrop = isKw(tokens[idx], "DROP");
     i = skipOptionalIfExists(tokens, i + 1);
-    if (isDrop) return scanTableCommaList(tokens, i, targets, scanNested);
+    if (isDrop) return scanTableCommaList(tokens, i, endIdx, parenClose, targets, scanNested);
     const parsed = parseQualifiedIdent(tokens, i);
     if (parsed !== undefined) {
       targets.push(parsed.target);

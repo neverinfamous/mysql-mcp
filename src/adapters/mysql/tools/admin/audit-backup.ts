@@ -287,9 +287,14 @@ async function fetchLiveObjectDdl(
 
     let dbRes = currentSchema;
     if (dbRes === undefined) {
-      const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db")).rows?.[0];
-      const dbName = dbRow?.["db"];
-      dbRes = typeof dbName === "string" ? dbName : "mysql";
+      const defaultDb = adapter.getDefaultDatabase?.();
+      if (defaultDb) {
+        dbRes = defaultDb;
+      } else {
+        const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db")).rows?.[0];
+        const dbName = dbRow?.["db"];
+        dbRes = typeof dbName === "string" ? dbName : "mysql";
+      }
     }
 
     const escapedDb = escapeIdentifier(dbRes);

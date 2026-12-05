@@ -11,7 +11,7 @@ import {
   MySQLMcpError,
   ErrorCategory,
 } from "../../../../types/index.js";
-import { assertSafeIoPath } from "../../../../utils/security-utils.js";
+import { assertSafeIoPathAsync } from "../../../../utils/security-utils.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { cleanShellStderr, escapeForJS, mapHostPathToContainer } from "./common.js";
 
@@ -27,7 +27,7 @@ export async function resolveTransferInputFile(
   if (!finalInputPath) {
     throw new ValidationError("inputPath or inputUrl is required");
   }
-  assertSafeIoPath(finalInputPath, adapter.getAllowedIoRoots(), validateExtension);
+  await assertSafeIoPathAsync(finalInputPath, adapter.getAllowedIoRoots(), validateExtension);
 
   const hostResolvedPath = path.resolve(finalInputPath);
   try {

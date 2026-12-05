@@ -86,10 +86,10 @@ async function executeClusterRouterStatus(
       }));
       const staleCount = routers.filter((r) => r.isStale).length;
 
-      const parsed = ClusterRouterStatusOutputSchema.parse({
+      const parsed = {
         success: true,
         data: { routers, count: routers.length, staleCount },
-      });
+      };
       return withTokenEstimate(parsed);
     }
 
@@ -108,10 +108,10 @@ async function executeClusterRouterStatus(
     const routers = (result.rows ?? []).map(formatFullRouterRow);
     const staleCount = routers.filter((r) => r.isStale).length;
 
-    const parsed = ClusterRouterStatusOutputSchema.parse({
+    const parsed = {
       success: true,
       data: { routers, count: routers.length, staleCount },
-    });
+    };
     return withTokenEstimate(parsed);
   } catch (error) {
     const baseError = formatMysqlError(error);

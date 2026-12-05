@@ -241,28 +241,9 @@ export const CreateTableSchemaBase = z.object({
   table: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for name"),
   tableName: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for name"),
   columns: z
-    .preprocess(
-      (val: unknown) => {
-        if (typeof val === "string") {
-          try {
-            const parsed: unknown = JSON.parse(val);
-            return Array.isArray(parsed)
-              ? Array.from<unknown>(parsed)
-              : [{ name: val, type: "VARCHAR(255)" }];
-          } catch {
-            return [{ name: val, type: "VARCHAR(255)" }];
-          }
-        } else if (
-          typeof val === "object" &&
-          val !== null &&
-          !Array.isArray(val)
-        ) {
-          return [val];
-        }
-        return val;
-      },
-      z.array(
-        z.object({
+    .array(
+      z
+        .object({
           name: z.string().min(1, "Column name cannot be empty").max(64).describe("Column name"),
           type: z
             .string()
@@ -291,9 +272,10 @@ export const CreateTableSchemaBase = z.object({
             .optional()
             .describe("Unique constraint"),
           comment: z.string().max(1024).optional().describe("Column comment"),
-        }).strict(),
-      ).max(200),
+        })
+        .strict(),
     )
+    .max(200)
     .optional()
     .describe(
       "Column definitions. Anti-Hallucination Hint: Must be an array of objects (e.g. [{name: 'id', type: 'INT'}]), not a key-value object.",
@@ -327,42 +309,45 @@ export const CreateTableSchemaBase = z.object({
 
 export const CreateTableSchema = z
   .preprocess(preprocessCreateTableParams, CreateTableSchemaBase)
-  .superRefine((data, ctx) => {
-    const checkBool = (val: unknown, path: (string | number)[]): void => {
-      if (val !== undefined && typeof coerceStrictBoolean(val, true) !== "boolean") {
+  .transform((data, ctx) => {
+    const parseBool = (
+      val: unknown,
+      path: (string | number)[],
+      defaultVal: boolean,
+    ): boolean => {
+      if (val === undefined) return defaultVal;
+      const coerced = coerceStrictBoolean(val, true);
+      if (typeof coerced !== "boolean") {
         ctx.addIssue({
           code: "custom",
           path,
           message: "Invalid boolean string; expected true/false",
         });
+        return defaultVal;
       }
+      return coerced;
     };
-    checkBool(data.ifNotExists, ["ifNotExists"]);
-    data.columns?.forEach((c, idx) => {
-      checkBool(c.nullable, ["columns", idx, "nullable"]);
-      checkBool(c.primaryKey, ["columns", idx, "primaryKey"]);
-      checkBool(c.autoIncrement, ["columns", idx, "autoIncrement"]);
-      checkBool(c.unique, ["columns", idx, "unique"]);
-    });
-  })
-  .transform((data) => {
-    const columns = data.columns?.map((c) => {
-      const nullable = coerceStrictBoolean(c.nullable, true);
-      const primaryKey = coerceStrictBoolean(c.primaryKey, true);
-      const autoIncrement = coerceStrictBoolean(c.autoIncrement, true);
-      const unique = coerceStrictBoolean(c.unique, true);
-      return {
-        name: c.name,
-        type: c.type,
-        ...(c.default !== undefined ? { default: c.default } : {}),
-        ...(c.comment !== undefined ? { comment: c.comment } : {}),
-        nullable: typeof nullable === "boolean" ? nullable : true,
-        primaryKey: typeof primaryKey === "boolean" ? primaryKey : false,
-        autoIncrement: typeof autoIncrement === "boolean" ? autoIncrement : false,
-        unique: typeof unique === "boolean" ? unique : false,
-      };
-    });
-    const ifNotExistsRaw = coerceStrictBoolean(data.ifNotExists, true);
+
+    const ifNotExistsRaw =
+      data.ifNotExists !== undefined
+        ? parseBool(data.ifNotExists, ["ifNotExists"], false)
+        : undefined;
+
+    const columns = data.columns?.map((c, idx) => ({
+      name: c.name,
+      type: c.type,
+      ...(c.default !== undefined ? { default: c.default } : {}),
+      ...(c.comment !== undefined ? { comment: c.comment } : {}),
+      nullable: parseBool(c.nullable, ["columns", idx, "nullable"], true),
+      primaryKey: parseBool(c.primaryKey, ["columns", idx, "primaryKey"], false),
+      autoIncrement: parseBool(
+        c.autoIncrement,
+        ["columns", idx, "autoIncrement"],
+        false,
+      ),
+      unique: parseBool(c.unique, ["columns", idx, "unique"], false),
+    }));
+
     return {
       name: data.name ?? data.table ?? data.tableName ?? "",
       ...(columns !== undefined ? { columns } : {}),
@@ -370,7 +355,7 @@ export const CreateTableSchema = z
       ...(data.charset !== undefined ? { charset: data.charset } : {}),
       ...(data.collate !== undefined ? { collate: data.collate } : {}),
       ...(data.comment !== undefined ? { comment: data.comment } : {}),
-      ...(typeof ifNotExistsRaw === "boolean" ? { ifNotExists: ifNotExistsRaw } : {}),
+      ...(ifNotExistsRaw !== undefined ? { ifNotExists: ifNotExistsRaw } : {}),
     };
   })
   .refine((data) => data.name !== "", {

@@ -2,8 +2,8 @@ import type { MySQLAdapter } from "../../adapters/mysql/mysql-adapter/index.js";
 import type { ToolDefinition } from "../../types/index.js";
 import type { AuditInterceptor } from "../../audit/interceptor.js";
 import { METHOD_ALIASES } from "./constants/index.js";
-import { normalizeParams } from "./params.js";
-import { runInReadonlyContext } from "../readonly-context.js";
+import { normalizeParams, resolveParamConfig } from "./params.js";
+import { isReadonlyContextActive, runInReadonlyContext } from "../readonly-context.js";
 import { formatHandlerErrorResponse } from "../../adapters/mysql/tools/core/error-helpers.js";
 
 import { z } from "zod";
@@ -58,9 +58,10 @@ function createToolMethodWrapper(
   const schema: z.ZodType = isZodType(tool.inputSchema)
     ? tool.inputSchema
     : z.object(toRawShape(tool.inputSchema));
+  const paramConfig = resolveParamConfig(methodName, groupName);
 
   return async (...args: unknown[]) => {
-    const normalizedParams = normalizeParams(methodName, args, groupName) ?? {};
+    const normalizedParams = normalizeParams(methodName, args, groupName, paramConfig) ?? {};
     const context = adapter.createContext();
     context.isCodeMode = true;
 
@@ -70,8 +71,10 @@ function createToolMethodWrapper(
         return formatHandlerErrorResponse(validationResult.error);
       }
 
+      const needsReadonlyWrapper = isReadonly && !isReadonlyContextActive();
+
       if (!auditInterceptor) {
-        return isReadonly
+        return needsReadonlyWrapper
           ? await runInReadonlyContext(true, () =>
               tool.handler(normalizedParams, context),
             )
@@ -87,7 +90,7 @@ function createToolMethodWrapper(
           { logAs: "mysql_execute_code" },
         );
 
-      return isReadonly
+      return needsReadonlyWrapper
         ? await runInReadonlyContext(true, executeWithAudit)
         : await executeWithAudit();
     } catch (err) {

@@ -254,12 +254,14 @@ function buildValidatedCodemodeBindings(
     if (!isRo) {
       wrapCachedTxBindings(bindings);
     }
+    bindings["reportProgress"] = createReportProgressBinding(undefined);
     let totalMethods = 0;
     for (const group of Object.values(bindings)) {
       if (typeof group === "object" && group !== null) {
         totalMethods += Object.keys(group).length;
       }
     }
+    Object.freeze(bindings);
     cached = { toolsRef, auditRef, bindings, totalMethods };
     if (!adapterCache) {
       adapterCache = {};
@@ -269,6 +271,10 @@ function buildValidatedCodemodeBindings(
   }
 
   if (cached.totalMethods === 0) return null;
+
+  if (context.progressToken === undefined) {
+    return cached.bindings;
+  }
 
   return {
     ...cached.bindings,
@@ -472,16 +478,12 @@ return results;
   };
 }
 
-/**
- * Get all Code Mode tools
- */
+/** Get all Code Mode tools. */
 export function getCodeModeTools(adapter: MySQLAdapter): ToolDefinition[] {
   return [createExecuteCodeTool(adapter)];
 }
 
-/**
- * Cleanup Code Mode resources (call on server shutdown)
- */
+/** Cleanup Code Mode resources (call on server shutdown). */
 export function cleanupCodeMode(): void {
   poolInitPromise = null;
   if (sandboxPool) {

@@ -42,7 +42,7 @@ async function checkJsonPaths(
   escapedPathArgs: string,
 ): Promise<{ existingPaths: number; totalRows: number; hasCheckRow: boolean }> {
   const safeCol = escapeIdentifier(column);
-  const checkSql = `SELECT SUM(CASE WHEN JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) THEN JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${escapedPathArgs}) ELSE 0 END) as existing_paths, COUNT(*) as total_rows FROM ${escapeQualifiedTable(table)} WHERE ${where}`;
+  const checkSql = `SELECT SUM(CASE WHEN JSON_VALID(\`${safeCol}\`) THEN JSON_CONTAINS_PATH(\`${safeCol}\`, 'one', ${escapedPathArgs}) ELSE 0 END) as existing_paths, COUNT(*) as total_rows FROM ${escapeQualifiedTable(table)} WHERE ${where}`;
   const checkResult = await adapter.executeReadQuery(checkSql);
   const firstRow = checkResult.rows?.[0];
   return {
@@ -185,7 +185,7 @@ export function createJsonInsertTool(adapter: MySQLAdapter): ToolDefinition {
         const safeCol = escapeIdentifier(column);
         const jsonValue = validateJsonString(value);
         const escapedPath = escape(path);
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_INSERT(COALESCE(\`${safeCol}\`, '{}'), ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where}) AND (\`${safeCol}\` IS NULL OR NOT JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) OR NOT JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${escapedPath}))`;
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_INSERT(COALESCE(\`${safeCol}\`, '{}'), ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where}) AND (\`${safeCol}\` IS NULL OR NOT JSON_VALID(\`${safeCol}\`) OR NOT JSON_CONTAINS_PATH(\`${safeCol}\`, 'one', ${escapedPath}))`;
         return await executePathMutationWithFallback(
           adapter,
           sql,
@@ -227,7 +227,7 @@ export function createJsonReplaceTool(adapter: MySQLAdapter): ToolDefinition {
         const safeCol = escapeIdentifier(column);
         const jsonValue = validateJsonString(value);
         const escapedPath = escape(path);
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REPLACE(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where}) AND JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) AND JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${escapedPath})`;
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REPLACE(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where}) AND JSON_VALID(\`${safeCol}\`) AND JSON_CONTAINS_PATH(\`${safeCol}\`, 'one', ${escapedPath})`;
         return await executePathMutationWithFallback(
           adapter,
           sql,
@@ -268,7 +268,7 @@ export function createJsonRemoveTool(adapter: MySQLAdapter): ToolDefinition {
 
         const pathArgs = paths.map((p) => escape(p)).join(", ");
         const safeCol = escapeIdentifier(column);
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REMOVE(\`${safeCol}\`, ${pathArgs}) WHERE (${where}) AND JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) AND JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${pathArgs})`;
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REMOVE(\`${safeCol}\`, ${pathArgs}) WHERE (${where}) AND JSON_VALID(\`${safeCol}\`) AND JSON_CONTAINS_PATH(\`${safeCol}\`, 'one', ${pathArgs})`;
         return await executePathMutationWithFallback(
           adapter,
           sql,
@@ -313,7 +313,7 @@ export function createJsonArrayAppendTool(
         const safeCol = escapeIdentifier(column);
         const jsonValue = validateJsonString(value);
         const escapedPath = escape(path);
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_ARRAY_APPEND(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where}) AND JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) AND JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${escapedPath})`;
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_ARRAY_APPEND(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where}) AND JSON_VALID(\`${safeCol}\`) AND JSON_CONTAINS_PATH(\`${safeCol}\`, 'one', ${escapedPath})`;
         return await executePathMutationWithFallback(
           adapter,
           sql,

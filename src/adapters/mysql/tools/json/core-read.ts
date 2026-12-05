@@ -64,7 +64,7 @@ export function createJsonExtractTool(adapter: MySQLAdapter): ToolDefinition {
         }
 
         const safeCol = escapeIdentifier(column);
-        let sql = `SELECT CASE WHEN JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) THEN JSON_EXTRACT(CAST(\`${safeCol}\` AS CHAR), ${escape(path)}) ELSE NULL END as extracted_value FROM ${escapeQualifiedTable(table)}`;
+        let sql = `SELECT CASE WHEN JSON_VALID(\`${safeCol}\`) THEN JSON_EXTRACT(\`${safeCol}\`, ${escape(path)}) ELSE NULL END as extracted_value FROM ${escapeQualifiedTable(table)}`;
         if (where) {
           sql += ` WHERE ${where}`;
         }
@@ -114,8 +114,8 @@ export function createJsonContainsTool(adapter: MySQLAdapter): ToolDefinition {
         const limitClause = ` LIMIT ${String(limit ?? 50)}`;
 
         const sql = path
-          ? `SELECT * FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) = 1 AND JSON_CONTAINS(CAST(\`${safeCol}\` AS CHAR), ${escape(jsonValue)}, ${escape(path)})${whereClause}${limitClause}`
-          : `SELECT * FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) = 1 AND JSON_CONTAINS(CAST(\`${safeCol}\` AS CHAR), ${escape(jsonValue)})${whereClause}${limitClause}`;
+          ? `SELECT * FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${safeCol}\`) = 1 AND JSON_CONTAINS(\`${safeCol}\`, ${escape(jsonValue)}, ${escape(path)})${whereClause}${limitClause}`
+          : `SELECT * FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${safeCol}\`) = 1 AND JSON_CONTAINS(\`${safeCol}\`, ${escape(jsonValue)})${whereClause}${limitClause}`;
 
         const result = await adapter.executeReadQuery(sql);
         return withTokenEstimate({
@@ -159,7 +159,7 @@ export function createJsonKeysTool(adapter: MySQLAdapter): ToolDefinition {
         const whereClause = where ? `WHERE ${where}` : "";
         const safeCol = escapeIdentifier(column);
 
-        const sql = `SELECT CASE WHEN JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) THEN JSON_KEYS(CAST(\`${safeCol}\` AS CHAR), ${escape(jsonPath)}) ELSE NULL END as json_keys FROM ${escapeQualifiedTable(table)} ${whereClause} HAVING json_keys IS NOT NULL LIMIT 1`;
+        const sql = `SELECT CASE WHEN JSON_VALID(\`${safeCol}\`) THEN JSON_KEYS(\`${safeCol}\`, ${escape(jsonPath)}) ELSE NULL END as json_keys FROM ${escapeQualifiedTable(table)} ${whereClause} HAVING json_keys IS NOT NULL LIMIT 1`;
 
         const result = await adapter.executeReadQuery(sql);
 

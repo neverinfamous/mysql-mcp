@@ -145,8 +145,8 @@ function computeMaskedResult(
   if (type === "email") {
     return { masked: maskEmailValue(value, maskChar) };
   }
-  const digits = value.replace(/\D/g, "");
   if (type === "phone") {
+    const digits = value.replace(/\D/g, "");
     if (digits.length <= 4) {
       return {
         masked: maskChar.repeat(value.length),
@@ -159,6 +159,7 @@ function computeMaskedResult(
     };
   }
   if (type === "ssn") {
+    const digits = value.replace(/\D/g, "");
     if (digits.length < 9) {
       return {
         masked: maskChar.repeat(value.length),
@@ -171,6 +172,7 @@ function computeMaskedResult(
     };
   }
   if (type === "credit_card") {
+    const digits = value.replace(/\D/g, "");
     if (digits.length <= 8) {
       return {
         masked: maskChar.repeat(value.length),

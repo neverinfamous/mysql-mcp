@@ -131,12 +131,14 @@ export async function verifyPartitionTarget(
   adapter: MySQLAdapter,
   table: string,
   database?: string,
+  includePartitionMethod = false,
 ): Promise<
   | {
       ok: true;
       tableRef: string;
       dbFilter: string;
       checkParams: string[];
+      partitionMethod?: string;
     }
   | { ok: false; errorResponse: unknown }
 > {
@@ -146,8 +148,12 @@ export async function verifyPartitionTarget(
     validateIdentifier(database, "database");
   }
 
-  const dbFilter = database ? "?" : "DATABASE()";
-  const checkParams = database ? [database, table] : [table];
+  const dbFilter = hasDatabase ? "?" : "DATABASE()";
+  const checkParams = hasDatabase ? [database, table] : [table];
+  const tableQuery = includePartitionMethod
+    ? `SELECT t.TABLE_NAME, (SELECT p.PARTITION_METHOD FROM information_schema.PARTITIONS p WHERE p.TABLE_SCHEMA = t.TABLE_SCHEMA AND p.TABLE_NAME = t.TABLE_NAME LIMIT 1) AS PARTITION_METHOD FROM information_schema.TABLES t WHERE t.TABLE_SCHEMA = ${dbFilter} AND t.TABLE_NAME = ?`
+    : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ${dbFilter} AND TABLE_NAME = ?`;
+
   const [dbCheck, tableCheck] = await Promise.all([
     hasDatabase
       ? adapter.executeReadQuery(
@@ -155,10 +161,7 @@ export async function verifyPartitionTarget(
           [database],
         )
       : Promise.resolve(null),
-    adapter.executeReadQuery(
-      `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ${dbFilter} AND TABLE_NAME = ?`,
-      checkParams,
-    ),
+    adapter.executeReadQuery(tableQuery, checkParams),
   ]);
 
   if (hasDatabase && (!dbCheck?.rows || dbCheck.rows.length === 0)) {
@@ -167,7 +170,8 @@ export async function verifyPartitionTarget(
       errorResponse: buildValidationFailure(`Database '${database}' does not exist`),
     };
   }
-  if (!tableCheck.rows || tableCheck.rows.length === 0) {
+  const firstRow = tableCheck.rows?.[0];
+  if (!firstRow) {
     return {
       ok: false,
       errorResponse: buildValidationFailure(`Table '${table}' does not exist`),
@@ -178,7 +182,19 @@ export async function verifyPartitionTarget(
     ? `\`${escapeIdentifier(database)}\`.\`${escapeIdentifier(table)}\``
     : `\`${escapeIdentifier(table)}\``;
 
-  return { ok: true, tableRef, dbFilter, checkParams };
+  let partitionMethod: string | undefined;
+  if (includePartitionMethod) {
+    const rawMethod = firstRow["PARTITION_METHOD"] ?? firstRow["partition_method"];
+    partitionMethod = typeof rawMethod === "string" ? rawMethod.toUpperCase() : "RANGE";
+  }
+
+  return {
+    ok: true,
+    tableRef,
+    dbFilter,
+    checkParams,
+    ...(partitionMethod !== undefined ? { partitionMethod } : {}),
+  };
 }
 
 export async function resolveExistingPartitionMethod(

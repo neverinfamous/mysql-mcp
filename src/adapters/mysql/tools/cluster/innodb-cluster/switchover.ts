@@ -118,7 +118,7 @@ async function executeClusterSwitchover(
       : null;
 
     const firstCandidate = candidates[0];
-    const parsed = ClusterSwitchoverOutputSchema.parse({
+    return withTokenEstimate({
       success: true,
       data: {
         currentPrimary,
@@ -140,7 +140,6 @@ async function executeClusterSwitchover(
               : undefined,
       },
     });
-    return withTokenEstimate(parsed);
   } catch (error) {
     return formatHandlerErrorResponse(error);
   }

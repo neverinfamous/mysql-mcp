@@ -127,9 +127,12 @@ export function registerAuditResource(
       }
 
       metrics.recordResourceRead("mysql://audit");
-      const recent = await auditLogger.recent(100);
-      const backupStats =
-        backupManager !== null ? await backupManager.getStats() : undefined;
+      const [recent, backupStats] = await Promise.all([
+        auditLogger.recent(100),
+        backupManager !== null
+          ? backupManager.getStats()
+          : Promise.resolve(undefined),
+      ]);
 
       let tokenEstimate = 0;
       let errors = 0;

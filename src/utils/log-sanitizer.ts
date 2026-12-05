@@ -171,18 +171,22 @@ function sanitizeRecordEntries(
       break;
     }
     const cleanValue =
-      !SAFE_TOKEN_KEYS_RE.test(key) &&
-      SENSITIVE_KEY_SUBSTRING_RE.test(key) &&
       val !== undefined &&
-      val !== null
+      val !== null &&
+      SENSITIVE_KEY_SUBSTRING_RE.test(key) &&
+      !SAFE_TOKEN_KEYS_RE.test(key)
         ? "[REDACTED]"
         : sanitizeLogValueInternal(val, state, depth + 1);
-    Object.defineProperty(sanitized, key, {
-      value: cleanValue,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    if (key === "__proto__") {
+      Object.defineProperty(sanitized, key, {
+        value: cleanValue,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      sanitized[key] = cleanValue;
+    }
   }
   return sanitized;
 }
