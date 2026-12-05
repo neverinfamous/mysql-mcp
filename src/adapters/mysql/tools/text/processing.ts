@@ -275,7 +275,7 @@ export function createSubstringTool(adapter: MySQLAdapter): ToolDefinition {
           length !== undefined ? [start, length] : [start];
 
         if (where !== undefined) {
-          sql += ` WHERE ${where}`;
+          sql += ` WHERE (${where})`;
         }
         const queryLimit = Math.min(limit ?? 50, 500);
         sql += ` LIMIT ${queryLimit}`;
@@ -336,7 +336,7 @@ export function createConcatTool(adapter: MySQLAdapter): ToolDefinition {
         const queryParams: unknown[] = [separator];
 
         if (where !== undefined) {
-          sql += ` WHERE ${where}`;
+          sql += ` WHERE (${where})`;
         }
         const queryLimit = Math.min(limit ?? 50, 500);
         sql += ` LIMIT ${queryLimit}`;
@@ -400,7 +400,7 @@ export function createCollationConvertTool(
         const queryParams: unknown[] = [];
 
         if (where !== undefined) {
-          sql += ` WHERE ${where}`;
+          sql += ` WHERE (${where})`;
         }
         const queryLimit = Math.min(limit ?? 50, 500);
         sql += ` LIMIT ${queryLimit}`;

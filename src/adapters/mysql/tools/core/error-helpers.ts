@@ -98,7 +98,7 @@ export function stripErrorPrefix(msg: string): string {
  * ```
  */
 import { findSuggestion } from "../../../../utils/error-suggestions.js";
-import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { sanitizeLogText, sanitizeLogValue, stripControlCharsDeep } from "../../../../utils/log-sanitizer.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 
 const isZodError = (err: unknown): err is ZodError => {
@@ -194,6 +194,11 @@ export function withTokenEstimate(
       if (isRecord(safeDetails)) clean["details"] = safeDetails;
     }
     normalized = clean;
+  } else {
+    const stripped = stripControlCharsDeep(response);
+    if (isRecord(stripped)) {
+      normalized = stripped;
+    }
   }
   const tokenEstimate = Math.ceil(
     Buffer.byteLength(JSON.stringify(normalized), "utf8") / 4,

@@ -6,6 +6,7 @@ import type {
 import { ServerHealthSchema, ServerHealthSchemaBase, ServerHealthOutputSchema } from "../../../schemas/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 
 function parseStatusNumber(value: unknown): number | undefined {
   if (typeof value === "string") {
@@ -35,8 +36,8 @@ async function handleServerHealth(
           serverHealth: {
             connected: health.connected,
             latencyMs: health.latencyMs,
-            version: health.version,
-            error: health.error,
+            version: typeof health.version === "string" ? sanitizeLogText(health.version) : health.version,
+            error: typeof health.error === "string" ? sanitizeLogText(health.error) : health.error,
           },
           summary: true,
         },

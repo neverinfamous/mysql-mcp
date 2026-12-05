@@ -16,6 +16,7 @@ import {
 import { MySQLMcpError } from "../../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../../types/modules/error-types.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 import {
   fetchForeignKeys,
   fetchTableNodes,
@@ -137,11 +138,11 @@ async function executeTopologicalSort(
       const parts = name.split(".");
       const deps = dependsOn.get(name);
       return {
-        table: parts[1] ?? name,
-        schema: parts[0] ?? "mysql",
+        table: sanitizeLogText(parts[1] ?? name),
+        schema: sanitizeLogText(parts[0] ?? "mysql"),
         level: levelMap.get(name) ?? 0,
         ...(deps && deps.size > 0
-          ? { dependencies: [...deps].sort() }
+          ? { dependencies: [...deps].sort().map((d) => sanitizeLogText(d)) }
           : {}),
       };
     });

@@ -25,6 +25,7 @@ import {
   resolveMigrationTargetAndExists,
 } from "./helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
 function formatAppliedAt(val: unknown): string {
   if (val instanceof Date) return val.toISOString();
@@ -127,11 +128,13 @@ async function fetchMigrationStatusData(
   ]);
   const statsRow = (statsResult.rows ?? [])[0] ?? {};
   const latestRow = (latestResult.rows ?? [])[0];
-  const sourceSystems = (systemsResult.rows ?? []).map((r) => getString(r, "source_system"));
+  const sourceSystems = (systemsResult.rows ?? []).map((r) =>
+    sanitizeLogText(getString(r, "source_system")),
+  );
 
   return {
     initialized: true,
-    latestVersion: latestRow != null ? (getString(latestRow, "version")) : null,
+    latestVersion: latestRow != null ? sanitizeLogText(getString(latestRow, "version")) : null,
     latestAppliedAt: latestRow != null ? formatAppliedAt(latestRow["applied_at"]) : null,
     counts: {
       total: toFiniteNumber(statsRow["total"]) ?? 0,

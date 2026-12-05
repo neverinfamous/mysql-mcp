@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -120,10 +120,7 @@ export function cleanSysRow(row: Record<string, unknown>): Record<string, unknow
       value !== null
     ) {
       cleaned[key] =
-        (key === "waiting_query" || key === "blocking_query" || key === "query") &&
-        typeof value === "string"
-          ? sanitizeLogText(value)
-          : value;
+        typeof value === "string" ? sanitizeLogText(value) : sanitizeLogValue(value);
     }
   }
   return cleaned;
@@ -258,7 +255,7 @@ async function handleSysSchemaStats(
       data: {
         tableStatistics: (tableStats.rows ?? []).map(cleanSysRow),
         indexStatistics: (indexStats.rows ?? []).map(cleanSysRow),
-        autoIncrementStatus: autoIncStats.rows ?? [],
+        autoIncrementStatus: sanitizeLogValue(autoIncStats.rows ?? []),
         tableStatisticsCount: (tableStats.rows ?? []).length,
         indexStatisticsCount: (indexStats.rows ?? []).length,
         autoIncrementStatusCount: (autoIncStats.rows ?? []).length,

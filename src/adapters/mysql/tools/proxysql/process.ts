@@ -15,7 +15,9 @@ import {
   ProxySQLProcessListOutputSchema,
 } from "../../schemas/proxysql.js";
 import { proxySQLQuery, redactSensitiveVariables } from "./utils.js";
-import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { redactSqlCredentials } from "../../../../utils/sql-secret-redactor.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 
 export function createProxySQLUsersTool(): ToolDefinition {
   return {
@@ -180,9 +182,14 @@ export function createProxySQLProcessListTool(): ToolDefinition {
           undefined,
           [maxRows],
         );
-        const sanitizedRows = rows.map((r) =>
-          typeof r["info"] === "string" ? { ...r, info: sanitizeLogText(r["info"]) } : r,
-        );
+        const sanitizedRows = rows.map((r) => {
+          const withRedactedInfo =
+            typeof r["info"] === "string"
+              ? { ...r, info: redactSqlCredentials(r["info"]) }
+              : r;
+          const sanitized = sanitizeLogValue(withRedactedInfo);
+          return isRecord(sanitized) ? sanitized : withRedactedInfo;
+        });
         return withTokenEstimate({
           success: true,
           data: {

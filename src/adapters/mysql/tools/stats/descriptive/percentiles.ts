@@ -12,6 +12,7 @@ import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, 
 import { PercentilesOutputSchema } from "../../../schemas/stats.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { toFiniteNumber } from "../../../../../utils/type-guards.js";
+import { sanitizeLogValue } from "../../../../../utils/log-sanitizer.js";
 import { PercentilesSchemaBase, PercentilesSchema } from "./schemas.js";
 
 async function handlePercentiles(
@@ -88,7 +89,7 @@ async function handlePercentiles(
       data: {
         column,
         totalCount,
-        percentiles: Object.fromEntries(entries),
+        percentiles: sanitizeLogValue(Object.fromEntries(entries)),
       },
     });
   } catch (error) {

@@ -125,7 +125,7 @@ describe("Admin Backup Tools", () => {
       );
 
       const call = mockAdapter.executeReadQuery.mock.calls[1][0];
-      expect(call).toContain('WHERE status = "active"');
+      expect(call).toContain('WHERE (status = "active")');
     });
 
     it("should handle NULL values in SQL export", async () => {

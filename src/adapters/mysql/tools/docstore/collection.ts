@@ -326,8 +326,8 @@ async function handleCollectionInfo(
     const indexSize = stats && typeof stats === "object" && "Index_length" in stats ? (toFiniteNumber(stats["Index_length"]) ?? 0) : 0;
 
     const indexes = (keysResult.rows ?? []).map((r) => ({
-      INDEX_NAME: r["Key_name"],
-      COLUMN_NAME: r["Column_name"],
+      INDEX_NAME: typeof r["Key_name"] === "string" ? sanitizeLogText(r["Key_name"]) : r["Key_name"],
+      COLUMN_NAME: typeof r["Column_name"] === "string" ? sanitizeLogText(r["Column_name"]) : r["Column_name"],
       SEQ_IN_INDEX: r["Seq_in_index"],
       NON_UNIQUE: r["Non_unique"],
     }));
@@ -335,7 +335,7 @@ async function handleCollectionInfo(
     return withTokenEstimate({
       success: true,
       data: {
-        collection,
+        collection: sanitizeLogText(collection),
         info: { rowCount, dataSize, indexSize, indexes },
       },
     });

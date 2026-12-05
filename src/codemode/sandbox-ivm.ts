@@ -323,31 +323,54 @@ async function bindApiToIsolate(
   );
 }
 
+const ALLOWED_SANDBOX_LOG_LEVELS = new Set(["LOG", "INFO", "WARN", "ERROR", "DEBUG"]);
+const MAX_SANDBOX_LOG_ARGS = 32;
+
 function createSanitizedLogReference(
   ivmLib: typeof ivm,
   logs: string[],
 ): ivm.Reference<unknown> {
-  return new ivmLib.Reference((level: string, ...args: unknown[]) => {
+  return new ivmLib.Reference((level: unknown, ...args: unknown[]) => {
     if (logs.length >= MAX_LOG_ENTRIES) {
       if (logs.length === MAX_LOG_ENTRIES) {
         logs.push("[WARN] Log output limit exceeded; remaining logs truncated");
       }
       return;
     }
-    const rawMsg =
-      args.length === 1 && typeof args[0] === "string"
-        ? args[0]
-        : args
-            .map((a) =>
-              typeof a === "object" && a !== null ? JSON.stringify(a) : String(a),
-            )
-            .join(" ");
-    const safeMsg = sanitizeLogText(
+    const rawLevel = typeof level === "string" ? level.trim().toUpperCase() : "LOG";
+    const safeLevel = ALLOWED_SANDBOX_LOG_LEVELS.has(rawLevel) ? rawLevel : "LOG";
+    const boundedArgs = args.slice(0, MAX_SANDBOX_LOG_ARGS);
+    const parts: string[] = [];
+    let totalLen = 0;
+    for (const arg of boundedArgs) {
+      let piece: string;
+      if (typeof arg === "string") {
+        piece = arg;
+      } else if (typeof arg === "object" && arg !== null) {
+        try {
+          piece = JSON.stringify(arg) ?? "[unserializable]";
+        } catch {
+          piece = "[unserializable]";
+        }
+      } else {
+        piece = String(arg);
+      }
+      parts.push(piece);
+      totalLen += piece.length + 1;
+      if (totalLen > MAX_LOG_LINE_LENGTH + 32) break;
+    }
+    const rawMsg = parts.join(" ");
+    const cappedMsg =
       rawMsg.length > MAX_LOG_LINE_LENGTH
         ? `${rawMsg.slice(0, MAX_LOG_LINE_LENGTH)}...[TRUNCATED]`
-        : rawMsg,
+        : rawMsg;
+    const formatted = safeLevel === "LOG" ? cappedMsg : `[${safeLevel}] ${cappedMsg}`;
+    const sanitized = sanitizeLogText(formatted);
+    logs.push(
+      sanitized.length > MAX_LOG_LINE_LENGTH + 32
+        ? `${sanitized.slice(0, MAX_LOG_LINE_LENGTH)}...[TRUNCATED]`
+        : sanitized,
     );
-    logs.push(level === "LOG" ? safeMsg : `[${level}] ${safeMsg}`);
   });
 }
 

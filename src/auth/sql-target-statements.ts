@@ -220,6 +220,10 @@ function handleLockOrCallKeyword(
     }
     return undefined;
   }
+  if (isKw(tokens[i], "LOCK") && isKw(tokens[i + 1], "INSTANCE")) {
+    state.hasDynamicOrGlobal = true;
+    return i + 2;
+  }
   if (isKw(tokens[i], "LOCK") && (isKw(tokens[i + 1], "TABLES") || isKw(tokens[i + 1], "TABLE"))) {
     let k = i + 2;
     while (k < tokens.length) {
@@ -274,6 +278,7 @@ const GLOBAL_STMT_START_KEYWORDS = new Set([
   "CLONE",
   "BINLOG",
   "XA",
+  "UNLOCK",
 ]);
 
 const GLOBAL_DDL_OBJECT_KEYWORDS = new Set([
@@ -360,7 +365,9 @@ function checkGlobalOrPrivilegeStmt(
   if (
     atStmtStart &&
     ((isKw(tokens[i], "START") || isKw(tokens[i], "STOP")) &&
-      (isKw(nextTok, "REPLICA") || isKw(nextTok, "SLAVE"))) ||
+      (isKw(nextTok, "REPLICA") ||
+        isKw(nextTok, "SLAVE") ||
+        (nextTok?.kind === "word" && nextTok.upper === "GROUP_REPLICATION"))) ||
     (atStmtStart &&
       isKw(tokens[i], "CHANGE") &&
       (isKw(nextTok, "REPLICATION") || isKw(nextTok, "MASTER")))

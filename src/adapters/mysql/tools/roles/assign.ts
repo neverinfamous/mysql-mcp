@@ -18,6 +18,7 @@ import {
   validateMySQLUserHost,
 } from "../../../../utils/validators.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 function nonEmptyRoleStr(val: string | undefined): string | undefined {
   return val !== undefined && val !== "" ? val : undefined;
@@ -443,7 +444,14 @@ async function executeUserRoles(adapter: MySQLAdapter, params: unknown): Promise
       );
     }
 
-    return withTokenEstimate({ success: true, data: { user, host, roles: result.rows ?? [] } });
+    return withTokenEstimate({
+      success: true,
+      data: {
+        user: sanitizeLogText(user),
+        host: sanitizeLogText(host),
+        roles: sanitizeLogValue(result.rows ?? []),
+      },
+    });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }

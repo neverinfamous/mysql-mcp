@@ -8,6 +8,7 @@ import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type { ToolDefinition, RequestContext } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 export const RoleListSchemaBase = z.object({
   pattern: z.string().max(128).optional().describe("Filter pattern (LIKE syntax)"),
@@ -64,7 +65,7 @@ export function getRoleListTool(adapter: MySQLAdapter): ToolDefinition {
         }
         const result = await adapter.executeReadQuery(query, args);
         const data = {
-          roles: result.rows ?? [],
+          roles: sanitizeLogValue(result.rows ?? []),
           count: result.rows?.length ?? 0,
         };
         return withTokenEstimate({ success: true, data });

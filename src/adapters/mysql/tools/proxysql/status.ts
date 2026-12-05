@@ -13,6 +13,7 @@ import {
   ProxySQLMemoryStatsOutputSchema,
 } from "../../schemas/proxysql.js";
 import { proxySQLQuery, redactSensitiveVariables } from "./utils.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 const PROXYSQL_SUMMARY_METRICS: ReadonlySet<string> = new Set([
   "ProxySQL_Uptime",
@@ -56,7 +57,7 @@ async function executeProxySQLStatus(params: unknown): Promise<unknown> {
     const versionRow = versionRows[0];
     const version =
       typeof versionRow?.["variable_value"] === "string"
-        ? versionRow["variable_value"]
+        ? sanitizeLogText(versionRow["variable_value"])
         : "unknown";
 
     const uptimeRow = rows.find(
@@ -64,7 +65,7 @@ async function executeProxySQLStatus(params: unknown): Promise<unknown> {
     );
     const uptime =
       typeof uptimeRow?.["Variable_Value"] === "string"
-        ? uptimeRow["Variable_Value"]
+        ? sanitizeLogText(uptimeRow["Variable_Value"])
         : "0";
 
     const stats = summary
@@ -83,7 +84,7 @@ async function executeProxySQLStatus(params: unknown): Promise<unknown> {
         summary,
         version,
         uptime,
-        stats,
+        stats: sanitizeLogValue(stats),
         totalVarsAvailable: rows.length,
       },
     });
@@ -152,8 +153,11 @@ export function createProxySQLRuntimeStatusTool(): ToolDefinition {
             success: true,
             data: {
               summary: true,
-              version: versionRow?.["variable_value"] ?? "unknown",
-              adminVariables: filteredVars,
+              version:
+                typeof versionRow?.["variable_value"] === "string"
+                  ? sanitizeLogText(versionRow["variable_value"])
+                  : "unknown",
+              adminVariables: sanitizeLogValue(filteredVars),
               totalAdminVarsAvailable: redactedVars.length,
             },
           });
@@ -163,8 +167,11 @@ export function createProxySQLRuntimeStatusTool(): ToolDefinition {
           success: true,
           data: {
             summary: false,
-            version: versionRow?.["variable_value"] ?? "unknown",
-            adminVariables: redactedVars,
+            version:
+              typeof versionRow?.["variable_value"] === "string"
+                ? sanitizeLogText(versionRow["variable_value"])
+                : "unknown",
+            adminVariables: sanitizeLogValue(redactedVars),
             totalAdminVarsAvailable: redactedVars.length,
           },
         });
@@ -199,7 +206,7 @@ export function createProxySQLMemoryStatsTool(): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            memoryStats: rows,
+            memoryStats: sanitizeLogValue(rows),
             count: rows.length,
           },
         });

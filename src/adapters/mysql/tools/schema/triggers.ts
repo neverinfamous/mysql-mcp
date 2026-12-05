@@ -159,7 +159,7 @@ export function createCreateTriggerTool(adapter: MySQLAdapter): ToolDefinition {
         }
         validateQualifiedIdentifier(parsedParams.table, "table");
         validateQualifiedIdentifier(name, "trigger");
-        validateSqlSafety(parsedParams.body, false);
+        validateSqlSafety(parsedParams.body, false, { isStoredBody: true });
         await Promise.all([
           assertTriggerSchemaExists(adapter, targetSchema),
           assertTriggerTableExists(adapter, parsedParams.table, targetSchema),

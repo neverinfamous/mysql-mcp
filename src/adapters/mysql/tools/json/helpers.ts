@@ -60,7 +60,7 @@ export function createJsonGetTool(adapter: MySQLAdapter): ToolDefinition {
         validateIdentifier(column, "column");
         validateWhereClause(where);
 
-        const sql = `SELECT is_valid, CASE WHEN is_valid = 0 THEN NULL ELSE JSON_EXTRACT(col_val, ?) END as value FROM (SELECT \`${column}\` as col_val, JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1) as _sub`;
+        const sql = `SELECT is_valid, CASE WHEN is_valid = 0 THEN NULL ELSE JSON_EXTRACT(col_val, ?) END as value FROM (SELECT \`${column}\` as col_val, JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE (${where}) LIMIT 1) as _sub`;
         const result = await adapter.executeReadQuery(sql, [path]);
 
         let response;
@@ -142,7 +142,7 @@ export function createJsonUpdateTool(adapter: MySQLAdapter): ToolDefinition {
 
         // Execute UPDATE directly first (single round-trip on the common success path);
         // use CONVERT(? USING utf8mb4) so JSON_SET interprets the parameter as JSON, not a string.
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${column}\` = JSON_SET(COALESCE(\`${column}\`, '{}'), ?, CAST(CONVERT(? USING utf8mb4) AS JSON)) WHERE ${where}`;
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${column}\` = JSON_SET(COALESCE(\`${column}\`, '{}'), ?, CAST(CONVERT(? USING utf8mb4) AS JSON)) WHERE (${where})`;
 
         let result;
         try {
@@ -163,7 +163,7 @@ export function createJsonUpdateTool(adapter: MySQLAdapter): ToolDefinition {
 
         if (result.rowsAffected === 0) {
           // Verify whether the row is missing or contains invalid JSON vs a no-op identical value
-          const checkSql = `SELECT JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
+          const checkSql = `SELECT JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE (${where}) LIMIT 1`;
           const checkResult = await adapter.executeReadQuery(checkSql, []);
 
           if (!checkResult.rows || checkResult.rows.length === 0) {

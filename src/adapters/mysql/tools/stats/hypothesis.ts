@@ -19,6 +19,7 @@ import { verifyNumericColumnOrResponse, resolveStatsTableAndColumns } from "./nu
 import { calculateTTestPValue, calculateZTestPValue } from "./math-utils.js";
 import { TTestOutputSchema } from "../../schemas/stats.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 import {
   validateWhereClause,
   coerceStrictNumber,
@@ -365,7 +366,7 @@ async function executeGroupedHypothesisTest(
   const sql = `SELECT \`${groupBy}\` as group_key, COUNT(\`${column}\`) as n, AVG(\`${column}\`) as mean, STDDEV_SAMP(\`${column}\`) as stddev FROM ${fullTableName} ${whereClause} GROUP BY \`${groupBy}\` ORDER BY \`${groupBy}\``;
   const result = await adapter.executeReadQuery(sql);
   const groups = (result.rows ?? []).map((row) => ({
-    groupKey: row["group_key"],
+    groupKey: sanitizeLogValue(row["group_key"]),
     results: calculateOneSampleTestResults(
       toFiniteNumber(row["n"]) ?? 0,
       toFiniteNumber(row["mean"]) ?? 0,

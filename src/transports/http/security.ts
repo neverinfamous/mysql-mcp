@@ -240,8 +240,8 @@ function matchCorsOrigin(origin: string, pattern: string): string | undefined {
     const suffix = pattern.slice(1); // ".example.com"
     if (origin.endsWith(suffix) && origin.length > suffix.length) {
       const prefix = origin.slice(0, origin.length - suffix.length);
-      // Strictly validate the prefix (protocol + subdomains) to break the taint chain
-      if (/^https?:\/\/[a-zA-Z0-9-.]+$/.test(prefix)) {
+      // Require HTTPS and valid RFC-1035 subdomain label(s) on wildcard origins
+      if (/^https:\/\/(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)*[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(prefix)) {
         return `${prefix}${suffix}`;
       }
     }

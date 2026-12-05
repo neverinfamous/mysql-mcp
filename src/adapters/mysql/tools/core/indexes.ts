@@ -16,6 +16,7 @@ import { MySQLMcpError } from "../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 import { isValidId, escapeId } from "./tables.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 const VALID_INDEX_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 
@@ -44,7 +45,7 @@ export function createGetIndexesTool(adapter: MySQLAdapter): ToolDefinition {
         }
         return withTokenEstimate({
           success: true,
-          data: { exists: true, indexes },
+          data: { exists: true, indexes: sanitizeLogValue(indexes) },
         });
       } catch (err) {
         return formatHandlerErrorResponse(err);

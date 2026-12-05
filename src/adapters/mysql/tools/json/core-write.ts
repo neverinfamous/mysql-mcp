@@ -42,7 +42,7 @@ async function checkJsonPaths(
   escapedPathArgs: string,
 ): Promise<{ existingPaths: number; totalRows: number; hasCheckRow: boolean }> {
   const safeCol = escapeIdentifier(column);
-  const checkSql = `SELECT SUM(CASE WHEN JSON_VALID(\`${safeCol}\`) THEN JSON_CONTAINS_PATH(\`${safeCol}\`, 'one', ${escapedPathArgs}) ELSE 0 END) as existing_paths, COUNT(*) as total_rows FROM ${escapeQualifiedTable(table)} WHERE ${where}`;
+  const checkSql = `SELECT SUM(CASE WHEN JSON_VALID(\`${safeCol}\`) THEN JSON_CONTAINS_PATH(\`${safeCol}\`, 'one', ${escapedPathArgs}) ELSE 0 END) as existing_paths, COUNT(*) as total_rows FROM ${escapeQualifiedTable(table)} WHERE (${where})`;
   const checkResult = await adapter.executeReadQuery(checkSql);
   const firstRow = checkResult.rows?.[0];
   return {
@@ -146,7 +146,7 @@ export function createJsonSetTool(adapter: MySQLAdapter): ToolDefinition {
 
         const safeCol = escapeIdentifier(column);
         const jsonValue = validateJsonString(value);
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_SET(COALESCE(\`${safeCol}\`, '{}'), ${escape(path)}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_SET(COALESCE(\`${safeCol}\`, '{}'), ${escape(path)}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where})`;
 
         const result = await adapter.executeWriteQuery(sql);
         return withTokenEstimate({

@@ -136,7 +136,7 @@ describe("Text Processing Tools", () => {
       );
 
       const call = mockAdapter.executeReadQuery.mock.calls[0][0];
-      expect(call).toContain("WHERE id > 100");
+      expect(call).toContain("WHERE (id > 100)");
     });
   });
 
@@ -175,7 +175,7 @@ describe("Text Processing Tools", () => {
       );
 
       const call = mockAdapter.executeReadQuery.mock.calls[0][0];
-      expect(call).toContain("WHERE active = 1");
+      expect(call).toContain("WHERE (active = 1)");
     });
   });
 
@@ -236,7 +236,7 @@ describe("Text Processing Tools", () => {
       );
 
       const call = mockAdapter.executeReadQuery.mock.calls[0][0];
-      expect(call).toContain("WHERE id < 1000");
+      expect(call).toContain("WHERE (id < 1000)");
     });
   });
 

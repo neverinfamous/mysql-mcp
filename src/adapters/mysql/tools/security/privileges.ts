@@ -21,6 +21,8 @@ import { ValidationError } from "../../../../types/modules/errors.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { escapeIdentifier, coerceStrictBoolean } from "../../../../utils/validators.js";
 import { format } from "mysql2";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { redactSqlCredentials } from "../../../../utils/sql-secret-redactor.js";
 
 const UserPrivilegesSchemaBase = z.object({
   user: z
@@ -182,15 +184,17 @@ async function buildUserPrivilegeRecord(
   summary: boolean,
   roleMap: Map<string, string[]>,
 ): Promise<Record<string, unknown>> {
-  const userName = String(userRow["User"]);
-  const userHost = String(userRow["Host"]);
+  const userName = sanitizeLogText(String(userRow["User"]));
+  const userHost = sanitizeLogText(String(userRow["Host"]));
   const grantsResult = await adapter.rawQuery(
-    `SHOW GRANTS FOR \`${escapeIdentifier(userName)}\`@\`${escapeIdentifier(userHost)}\``,
+    `SHOW GRANTS FOR \`${escapeIdentifier(String(userRow["User"]))}\`@\`${escapeIdentifier(String(userRow["Host"]))}\``,
   );
   const grants = (grantsResult.rows ?? []).map((r) =>
-    String(Object.values(r)[0]),
+    sanitizeLogText(redactSqlCredentials(String(Object.values(r)[0]))),
   );
-  const roles = includeRoles ? (roleMap.get(`${userName}@${userHost}`) ?? []) : [];
+  const roles = (includeRoles ? (roleMap.get(`${String(userRow["User"])}@${String(userRow["Host"])}`) ?? []) : []).map(
+    (role) => sanitizeLogText(role),
+  );
 
   if (summary) {
     return summarizeGrants(grants, roles, userName, userHost, userRow);
@@ -198,7 +202,7 @@ async function buildUserPrivilegeRecord(
   return {
     user: userName,
     host: userHost,
-    authPlugin: userRow["authPlugin"],
+    authPlugin: sanitizeLogValue(userRow["authPlugin"]),
     accountLocked: userRow["accountLocked"] === "Y",
     passwordExpired: userRow["passwordExpired"] === "Y",
     grants,

@@ -3,7 +3,7 @@
  */
 
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 /** [INTENT] Coerce an arbitrary row value into a formatter input without assertions. */
 function toFormatInput(value: unknown): string | number | null {
@@ -73,10 +73,7 @@ export function cleanLatencyRow(
     if (key === "total_latency" || key === "avg_latency") {
       return formatTime(toFormatInput(value));
     }
-    if (key === "query" && typeof value === "string") {
-      return sanitizeLogText(value);
-    }
-    return value;
+    return typeof value === "string" ? sanitizeLogText(value) : sanitizeLogValue(value);
   });
 }
 
@@ -96,7 +93,7 @@ export function cleanIOMetricRow(
     ) {
       return formatBytes(toFormatInput(value));
     }
-    return value;
+    return typeof value === "string" ? sanitizeLogText(value) : sanitizeLogValue(value);
   });
 }
 

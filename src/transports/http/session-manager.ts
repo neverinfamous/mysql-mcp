@@ -23,6 +23,7 @@ export interface ManagedSession {
   createdAt: number;
   lastActivity: number;
   inFlightRequests: number;
+  ownerKey?: string;
 }
 
 const MAX_SESSIONS = 1000;
@@ -47,6 +48,7 @@ export class SessionManager {
   register(
     sessionId: string,
     transport: NodeStreamableHTTPServerTransport,
+    ownerKey?: string,
   ): void {
     if (!this.sessions.has(sessionId) && this.sessions.size >= MAX_SESSIONS) {
       throw new Error(`Maximum active HTTP sessions reached (${String(MAX_SESSIONS)})`);
@@ -58,6 +60,7 @@ export class SessionManager {
       createdAt: now,
       lastActivity: now,
       inFlightRequests: 0,
+      ...(ownerKey !== undefined ? { ownerKey } : {}),
     });
     logger.debug("HTTP session registered", { sessionId });
   }

@@ -24,7 +24,17 @@ export interface ScopeAuthorizationResult {
   reason?: string;
 }
 
-const RESTRICTED_WITHOUT_SQL_PARSER = new Set<string>(["mysql_execute_code"]);
+const RESTRICTED_WITHOUT_SQL_PARSER = new Set<string>([
+  "mysql_execute_code",
+  "mysql_show_processlist",
+  "mysql_query_stats",
+  "mysql_slow_queries",
+  "mysql_binlog_events",
+  "mysql_role_list",
+  "mysql_role_grants",
+  "mysql_user_roles",
+  "mysql_scheduler_status",
+]);
 
 function checkTargetScope(
   grantedScopes: string[],

@@ -166,7 +166,7 @@ describe("Security Audit Pass 148 Regressions", () => {
     it("D6-H1: blocks USE <db> in validateSqlSafety while allowing USE INDEX hints", () => {
       expect(() => validateSqlSafety("USE secret_db", false)).toThrow(/USE statements/);
       expect(() => validateSqlSafety("INSERT INTO pub VALUES (1); USE secret_db", false)).toThrow(
-        /USE statements/,
+        /USE statements|Multiple statements separated by semicolons/,
       );
       expect(() =>
         validateSqlSafety("SELECT * FROM pub USE INDEX (idx_name)", true),

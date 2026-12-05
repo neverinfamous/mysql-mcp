@@ -477,7 +477,7 @@ ${SANDBOX_FORMAT_LOG_JS}
 ${SANDBOX_MANIFEST_BINDER_JS}
 `;
 
-export const SANDBOX_SNAPSHOT_CODE = `"use strict";\n${SANDBOX_BOOTSTRAP_BODY}\n`;
+export const SANDBOX_SNAPSHOT_CODE = `"use strict";\n(() => {\n${SANDBOX_BOOTSTRAP_BODY}\n})();\n`;
 
 export const SANDBOX_ATTACH_AND_BIND_CLOSURE = `
   "use strict";

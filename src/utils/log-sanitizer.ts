@@ -17,13 +17,13 @@ const JSON_QUOTED_SECRET_RE =
   /"([a-zA-Z0-9_.-]{1,64})"\s*:\s*(?:"((?:[^"\\]|\\.)*)(?:"|$)|(-?\d+(?:\.\d+)?))/g;
 
 const KV_SECRET_RE =
-  /(^|[\s,{;(?&])(['"]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))\2\s*([=:])\s*(?:"(?:""|\\[^\r\n]|[^"\\\r\n])*(?:"|$)|'(?:''|\\[^\r\n]|[^'\\\r\n])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
+  /(^|[\s,{;(?&])(['"]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))\2\s*([=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
 
 const AUTH_HEADER_SECRET_RE =
-  /(^|[\s,{;(])(['"]?)(authorization)\2\s*([:=])\s*(?:"(?:""|\\[^\r\n]|[^"\\\r\n])*(?:"|$)|'(?:''|\\[^\r\n]|[^'\\\r\n])*(?:'|$)|([A-Za-z][A-Za-z0-9_-]{1,31})[ \t]+[^\s,;'"\r\n&][^\r\n,;}\r\n&]{0,10000}|([^\s,;'"}\r\n&]{1,10000}))/gi;
+  /(^|[\s,{;(?&])(['"]?)((?:[a-zA-Z0-9-]+-)?authorization)\2\s*([:=])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|([A-Za-z][A-Za-z0-9_-]{1,31})[ \t]+[^\s,;'"\r\n&][^\r\n,;}&]{0,10000}|([^\s,;'"}\r\n&]{1,10000}))/gi;
 
 const URL_SCHEME_PREFIX_RE =
-  /\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\/\/$/i;
+  /\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb\+srv|mongodb|amqp|https?|ftp):\/\/$/i;
 
 const PORT_NUM_RE = /^\d{1,5}$/;
 
@@ -88,7 +88,10 @@ function scanUrlPasswordSpan(
       firstDelim !== -1 &&
       lastAt > firstDelim &&
       PORT_NUM_RE.test(str.slice(passStart, firstDelim)) &&
-      ((firstQueryOrHash !== -1 && lastAt > firstQueryOrHash) || str.charAt(lastAt - 1) === "/")
+      ((firstSlash !== -1 &&
+        firstQueryOrHash !== -1 &&
+        lastAt > firstQueryOrHash) ||
+        (firstSlash !== -1 && lastAt === firstSlash + 1))
     ) {
       return { redactEnd: -1 };
     }
@@ -115,7 +118,7 @@ function redactUrlCredentials(str: string): string {
     const schemeEnd = str.indexOf("://", searchFrom);
     if (schemeEnd === -1) break;
     const afterScheme = schemeEnd + 3;
-    const prefixStart = Math.max(0, schemeEnd - 12);
+    const prefixStart = Math.max(0, schemeEnd - 16);
     if (!URL_SCHEME_PREFIX_RE.test(str.slice(prefixStart, afterScheme))) {
       searchFrom = afterScheme;
       continue;
@@ -451,6 +454,26 @@ export function redactSensitiveVariableMap(
   for (const [k, v] of Object.entries(vars)) {
     const safeKey = sanitizeLogText(k);
     out[safeKey] = SENSITIVE_VAR_NAME_RE.test(k) ? "********" : sanitizeLogText(v);
+  }
+  return out;
+}
+
+export function stripControlCharsDeep(value: unknown, depth = 0): unknown {
+  if (depth > 12) return value;
+  if (typeof value === "string") {
+    if (!value.includes(ESC_CHAR) && !hasControlOrNewlineExceptTab(value)) return value;
+    const noAnsi = value.includes(ESC_CHAR) ? value.replace(ANSI_ESCAPE_RE, "") : value;
+    return noAnsi.replace(STRIP_CONTROL_RE, "").replace(/[\u2028\u2029]/g, "\n");
+  }
+  if (Array.isArray(value)) return value.map((item) => stripControlCharsDeep(item, depth + 1));
+  if (!isRecord(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    const cleanKey =
+      typeof k === "string" && (k.includes(ESC_CHAR) || hasControlOrNewlineExceptTab(k))
+        ? k.replace(ANSI_ESCAPE_RE, "").replace(STRIP_CONTROL_RE, "")
+        : k;
+    out[cleanKey] = stripControlCharsDeep(v, depth + 1);
   }
   return out;
 }

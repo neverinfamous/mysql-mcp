@@ -214,7 +214,7 @@ async function handleExportTable(
 
     let sql = `SELECT * FROM \`${table}\``;
     if (where) {
-      sql += ` WHERE ${where}`;
+      sql += ` WHERE (${where})`;
     }
     if (limit !== undefined) {
       sql += ` LIMIT ${limit}`;

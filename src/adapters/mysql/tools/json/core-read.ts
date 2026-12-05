@@ -66,7 +66,7 @@ export function createJsonExtractTool(adapter: MySQLAdapter): ToolDefinition {
         const safeCol = escapeIdentifier(column);
         let sql = `SELECT CASE WHEN JSON_VALID(\`${safeCol}\`) THEN JSON_EXTRACT(\`${safeCol}\`, ${escape(path)}) ELSE NULL END as extracted_value FROM ${escapeQualifiedTable(table)}`;
         if (where) {
-          sql += ` WHERE ${where}`;
+          sql += ` WHERE (${where})`;
         }
 
         const appliedLimit = limit ?? 50;

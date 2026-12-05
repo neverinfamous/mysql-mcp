@@ -10,6 +10,7 @@ import {
   ProxySQLConnectionPoolOutputSchema,
 } from "../../schemas/proxysql.js";
 import { proxySQLQuery } from "./utils.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 export function createProxySQLServersTool(): ToolDefinition {
   return {
@@ -42,7 +43,7 @@ export function createProxySQLServersTool(): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            servers: rows,
+            servers: sanitizeLogValue(rows),
             count: rows.length,
           },
         });
@@ -84,7 +85,7 @@ export function createProxySQLConnectionPoolTool(): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            connectionPools: rows,
+            connectionPools: sanitizeLogValue(rows),
             count: rows.length,
           },
         });

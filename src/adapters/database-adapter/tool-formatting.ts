@@ -12,7 +12,7 @@ import { metrics } from "../../observability/metrics/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
 import { isRecord } from "../../utils/type-guards.js";
-import { sanitizeLogText, sanitizeLogValue } from "../../utils/log-sanitizer.js";
+import { sanitizeLogText, sanitizeLogValue, stripControlCharsDeep } from "../../utils/log-sanitizer.js";
 import type { ToolDefinition } from "../../types/index.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
 
@@ -181,6 +181,9 @@ export function formatSuccessToolResult(
         if (isRecord(safeDetails)) sanitized["details"] = safeDetails;
       }
       payload = sanitized;
+    } else {
+      const stripped = stripControlCharsDeep(result);
+      if (isRecord(stripped)) payload = stripped;
     }
     const { text: finalText, tokenEstimate } = serializeWithTokenEstimate(
       payload,

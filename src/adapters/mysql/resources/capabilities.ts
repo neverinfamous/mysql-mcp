@@ -4,6 +4,7 @@
  * Provides server version, available features, and tool categories.
  */
 import { getString } from "../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -49,7 +50,7 @@ async function queryCapabilitiesPayload(
   );
   const versionRow = versionResult.rows?.[0];
   const version = versionRow
-    ? getString(versionRow, "version", "unknown")
+    ? sanitizeLogText(getString(versionRow, "version", "unknown"))
     : "unknown";
   const majorVersion = parseInt(version.split(".")[0] ?? "0", 10) || 0;
 

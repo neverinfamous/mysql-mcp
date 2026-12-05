@@ -100,7 +100,12 @@ function readQuotedLit(str: string, start: number, allowUnclosedAtEof = false): 
   return allowUnclosedAtEof ? { end: len } : null;
 }
 
-function skipPluginIdentifier(str: string, start: number, maxLen = str.length): number | null {
+function skipPluginIdentifier(
+  str: string,
+  start: number,
+  maxLen = str.length,
+  stopAtSemi = false,
+): number | null {
   const ch = str.charAt(start);
   const stopAt = Math.min(str.length, start + maxLen);
   if (ch === QUOTE_CHAR_BACKTICK || ch === QUOTE_CHAR_SINGLE || ch === QUOTE_CHAR_DOUBLE) {
@@ -118,7 +123,7 @@ function skipPluginIdentifier(str: string, start: number, maxLen = str.length): 
         }
         return i + 1;
       }
-      if (cur === "\r" || cur === "\n") return null;
+      if (cur === "\r" || cur === "\n" || (stopAtSemi && cur === ";")) return null;
       i++;
     }
     return null;
@@ -232,15 +237,20 @@ function scanSetPasswordForTarget(
   let cur = startCur;
   while (cur < limit) {
     const ch = str.charAt(cur);
-    if (ch === "=" || ch === ";" || ch === "\r" || ch === "\n") break;
+    if (ch === "=" || ch === ";") break;
     if (ch !== QUOTE_CHAR_SINGLE && ch !== QUOTE_CHAR_DOUBLE && ch !== QUOTE_CHAR_BACKTICK) {
       cur++;
       continue;
     }
-    const end = skipPluginIdentifier(str, cur, limit - cur);
+    const end = skipPluginIdentifier(str, cur, limit - cur, true);
     if (end === null) {
       let failEnd = cur + 1;
-      while (failEnd < limit && str.charAt(failEnd) !== "\r" && str.charAt(failEnd) !== "\n") {
+      while (
+        failEnd < limit &&
+        str.charAt(failEnd) !== ";" &&
+        str.charAt(failEnd) !== "\r" &&
+        str.charAt(failEnd) !== "\n"
+      ) {
         failEnd++;
       }
       return { ok: false, scannedTo: failEnd };

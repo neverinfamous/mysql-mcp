@@ -15,7 +15,10 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
-import { checkSchemaExists } from "./helpers.js";
+import { checkSchemaExists, isTableAllowedByAuthScope } from "./helpers.js";
+import { getAuthContext } from "../../../../auth/auth-context.js";
+import { hasDatabaseScope } from "../../../../auth/scopes.js";
+import { hasResourceScopeRestrictions } from "../../../../auth/scope-enforcement.js";
 import {
   SchemaSnapshotSchemaBase,
   SchemaSnapshotSchema,
@@ -51,6 +54,17 @@ function cleanValue(obj: unknown): unknown {
     return res;
   }
   return obj;
+}
+
+function filterSnapshotSectionRows(
+  res: QueryResult | null,
+  predicate: (row: Record<string, unknown>) => boolean,
+): QueryResult | null {
+  if (res === null) return null;
+  return {
+    ...res,
+    rows: (res.rows ?? []).filter(predicate),
+  };
 }
 
 function stripNulls(
@@ -234,13 +248,42 @@ async function executeSchemaSnapshot(
       qp,
     );
 
-    const tablesResult = sectionResults[0];
+    const authCtx = getAuthContext();
+    const strField = (r: Record<string, unknown>, k: string): string => {
+      const v = r[k];
+      return typeof v === "string" ? v : "";
+    };
+    const filteredSectionResults: SnapshotTuple =
+      authCtx !== undefined && hasResourceScopeRestrictions(authCtx.scopes)
+        ? [
+            filterSnapshotSectionRows(sectionResults[0], (r) =>
+              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "name")),
+            ),
+            filterSnapshotSectionRows(sectionResults[1], (r) =>
+              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "name")),
+            ),
+            filterSnapshotSectionRows(sectionResults[2], (r) =>
+              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "table_name")),
+            ),
+            filterSnapshotSectionRows(sectionResults[3], (r) =>
+              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "table_name")),
+            ),
+            filterSnapshotSectionRows(sectionResults[4], (r) =>
+              hasDatabaseScope(authCtx.scopes, strField(r, "schema_name")),
+            ),
+            filterSnapshotSectionRows(sectionResults[5], (r) =>
+              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "table_name")),
+            ),
+          ]
+        : sectionResults;
+
+    const tablesResult = filteredSectionResults[0];
     if (!parsed.compact && tablesResult?.rows && tablesResult.rows.length > 0) {
       const colsResult = await fetchTableColumns(adapter, tablesResult.rows);
       attachTableColumns(tablesResult.rows, colsResult);
     }
 
-    const data = assembleSnapshotData(sectionResults, limit);
+    const data = assembleSnapshotData(filteredSectionResults, limit);
     return withTokenEstimate({ success: true, data });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);

@@ -46,7 +46,7 @@ const SPATIAL_SWAP_NESTED_KEYS = [
   "spatialColumn",
 ] as const;
 const WKT_PREFIX_RE =
-  /^\s*(?:SRID\s*=\s*\d+\s*;\s*)?(?:MULTI)?(?:POINT|LINESTRING|POLYGON|GEOMETRYCOLLECTION)\b/i;
+  /^\s*(?:SRID\s*=\s*\d+\s*;\s*)?(?:MULTI)?(?:POINT|LINESTRING|POLYGON|GEOMETRYCOLLECTION|GEOMETRY)\b/i;
 
 const DB_ARG_KEYS = [
   "database",
@@ -114,7 +114,7 @@ const PURE_SQL_TOOLS = new Set([
   "mysql_transaction_rollback",
 ]);
 
-const MAX_JSON_UNWRAP_CHARS = 100_000;
+const MAX_JSON_UNWRAP_CHARS = 1_048_576;
 const MAX_SQL_SCOPE_CHARS = 200_000;
 
 function tryUnwrapJsonString(raw: string, depth: number): unknown {

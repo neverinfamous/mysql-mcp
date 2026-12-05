@@ -2,6 +2,7 @@ import type { ToolDefinition } from "../../../../types/modules/tools.js";
 import type { RequestContext } from "../../../../types/index.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-helpers.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 import { READ_ONLY, WRITE, ADMIN } from "../../../../utils/annotations.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
@@ -236,7 +237,7 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
           data: {
             optimized: true,
             table: validated.table,
-            result: rows
+            result: sanitizeLogValue(rows),
           }
         });
       } catch (e) {

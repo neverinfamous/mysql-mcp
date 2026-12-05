@@ -203,15 +203,20 @@ export function createSchedulerStatusTool(adapter: MySQLAdapter): ToolDefinition
         ]);
 
         const schedulerStatus = statusResult.rows?.[0];
+        const rawStatusVal = schedulerStatus?.["Value"];
+        const safeSchedulerStatus =
+          typeof rawStatusVal === "string"
+            ? sanitizeLogValue(rawStatusVal)
+            : "UNKNOWN";
 
         return withTokenEstimate({
           success: true,
           data: {
-            schedulerEnabled: schedulerStatus?.["Value"] === "ON",
-            schedulerStatus: schedulerStatus?.["Value"] ?? "UNKNOWN",
-            status: schedulerStatus?.["Value"] ?? "UNKNOWN",
-            eventCounts: countResult.rows ?? [],
-            recentlyExecuted: recentResult.rows ?? [],
+            schedulerEnabled: rawStatusVal === "ON",
+            schedulerStatus: safeSchedulerStatus,
+            status: safeSchedulerStatus,
+            eventCounts: sanitizeLogValue(countResult.rows ?? []),
+            recentlyExecuted: sanitizeLogValue(recentResult.rows ?? []),
           },
         });
       } catch (error: unknown) {

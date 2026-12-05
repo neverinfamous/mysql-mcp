@@ -22,6 +22,8 @@ import { hasResourceScopeRestrictions } from "../../../../auth/scope-enforcement
 import { hasDatabaseScope, hasTableScope } from "../../../../auth/scopes.js";
 import { InsufficientScopeError } from "../../../../auth/errors.js";
 import { escapeIdentifier, parseQualifiedTable } from "../../../../utils/validators.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { redactSqlCredentials } from "../../../../utils/sql-secret-redactor.js";
 import { progressFactory } from "../../../../progress/index.js";
 import {
   AuditListBackupsOutputSchema,
@@ -187,7 +189,7 @@ export function createAuditListBackupsTool(
         return withTokenEstimate({
           success: true,
           data: {
-            backups: filtered.slice(0, limit),
+            backups: sanitizeLogValue(filtered.slice(0, limit)),
             total: filtered.length,
           }
         });
@@ -292,8 +294,8 @@ export function createAuditRestoreBackupTool(
             success: true,
             data: {
               dryRun: true,
-              sql: combinedSql,
-              metadata: snapshot.metadata,
+              sql: sanitizeLogText(redactSqlCredentials(combinedSql)),
+              metadata: sanitizeLogValue(snapshot.metadata),
             }
           });
         }
@@ -429,9 +431,9 @@ export function createAuditDiffBackupTool(
         return withTokenEstimate({
           success: true,
           data: {
-            snapshotDdl: snapshot.ddl,
-            liveDdl,
-            metadata: snapshot.metadata,
+            snapshotDdl: sanitizeLogText(redactSqlCredentials(snapshot.ddl)),
+            liveDdl: sanitizeLogText(redactSqlCredentials(liveDdl)),
+            metadata: sanitizeLogValue(snapshot.metadata),
           }
         });
       } catch (err) {

@@ -3,7 +3,7 @@
  *
  * Replication status, lag monitoring, and GTID information.
  */
-import { getString, isMysqlSyntaxError } from "../../../utils/type-guards.js";
+import { getString, isMysqlSyntaxError, isRecord } from "../../../utils/type-guards.js";
 import { logger } from "../../../utils/logger.js";
 import { sanitizeLogText, sanitizeLogValue } from "../../../utils/log-sanitizer.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
@@ -102,7 +102,7 @@ function formatReplicaStatus(
   replicaStatus: Record<string, unknown> | null,
 ): Record<string, unknown> | null {
   if (!replicaStatus) return null;
-  return {
+  const formatted: Record<string, unknown> = {
     source_host: replicaStatus["Source_Host"] ?? replicaStatus["Master_Host"],
     source_port: replicaStatus["Source_Port"] ?? replicaStatus["Master_Port"],
     io_running: replicaStatus["Replica_IO_Running"] ?? replicaStatus["Slave_IO_Running"],
@@ -116,6 +116,8 @@ function formatReplicaStatus(
     relay_log_file: replicaStatus["Relay_Log_File"],
     relay_log_pos: replicaStatus["Relay_Log_Pos"],
   };
+  const sanitized = sanitizeLogValue(formatted);
+  return isRecord(sanitized) ? sanitized : formatted;
 }
 
 async function handleReplicationResource(

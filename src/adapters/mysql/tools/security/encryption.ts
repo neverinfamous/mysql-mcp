@@ -112,8 +112,8 @@ export function createSecuritySSLStatusTool(
           success: true,
           data: {
             sslEnabled: str(status["Ssl_cipher"]) !== "",
-            currentCipher: str(status["Ssl_cipher"], "None"),
-            sslVersion: str(status["Ssl_version"], "N/A"),
+            currentCipher: sanitizeLogText(str(status["Ssl_cipher"], "None")),
+            sslVersion: sanitizeLogText(str(status["Ssl_version"], "N/A")),
             serverCertVerification: false, // Unknown in recent versions via variables
             configuration: {
               sslCa: sanitizeLogText(str(variables["ssl_ca"])),
@@ -124,8 +124,8 @@ export function createSecuritySSLStatusTool(
               ),
             },
             sessionStats: {
-              acceptedConnects: str(status["Ssl_accepts"], "0"),
-              finishedConnects: str(status["Ssl_finished_accepts"], "0"),
+              acceptedConnects: sanitizeLogText(str(status["Ssl_accepts"], "0")),
+              finishedConnects: sanitizeLogText(str(status["Ssl_finished_accepts"], "0")),
             },
           },
         });
@@ -254,14 +254,19 @@ async function handlePasswordValidate(
       "SHOW VARIABLES LIKE 'validate_password%'",
     );
 
-    const policy: Record<string, unknown> = Object.fromEntries(
+    const policy: Record<string, string> = Object.fromEntries(
       (policyResult.rows ?? []).map((r) => {
         const record = r;
         const varName =
           typeof record["Variable_name"] === "string"
-            ? record["Variable_name"]
+            ? sanitizeLogText(record["Variable_name"])
             : "";
-        return [varName, record["Value"]];
+        const rawVal = record["Value"];
+        const varVal =
+          typeof rawVal === "string" || typeof rawVal === "number" || typeof rawVal === "boolean"
+            ? sanitizeLogText(String(rawVal))
+            : "";
+        return [varName, varVal];
       }),
     );
 

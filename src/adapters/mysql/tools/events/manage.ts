@@ -68,7 +68,7 @@ export function createEventCreateTool(adapter: MySQLAdapter): ToolDefinition {
 
         validateIdentifier(name, "event");
         validateEventSchedule(schedule);
-        validateSqlSafety(body, false);
+        validateSqlSafety(body, false, { isStoredBody: true });
 
         if (ifNotExists) {
           const existsCheck = await adapter.executeQuery(
@@ -154,7 +154,7 @@ export function createEventAlterTool(adapter: MySQLAdapter): ToolDefinition {
           clauses.push(`COMMENT '${escapeSqlStringLiteral(comment)}'`);
         }
         if (body !== undefined && body !== "") {
-          validateSqlSafety(body, false);
+          validateSqlSafety(body, false, { isStoredBody: true });
           clauses.push(`DO ${body}`);
         }
         if (clauses.length === 0) {

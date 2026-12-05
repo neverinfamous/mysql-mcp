@@ -6,8 +6,8 @@ import type {
 import { ReplicationStatusSchema, ReplicationStatusSchemaBase, ReplicationStatusOutputSchema } from "../../../schemas/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
-import { isMysqlSyntaxError } from "../../../../../utils/type-guards.js";
-import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
+import { isMysqlSyntaxError, isRecord } from "../../../../../utils/type-guards.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../../utils/log-sanitizer.js";
 
 function buildReplicationResult(
   rows: Record<string, unknown>[] | undefined,
@@ -30,11 +30,13 @@ function buildReplicationResult(
       sanitizedFirst[k] = sanitizeLogText(sanitizedFirst[k]);
     }
   }
+  const sanitized = sanitizeLogValue(sanitizedFirst);
+  const safeRow = isRecord(sanitized) ? sanitized : sanitizedFirst;
   return withTokenEstimate({
     success: true,
     data: {
       configured: true,
-      status: summary ? extractSummary(sanitizedFirst) : sanitizedFirst,
+      status: summary ? extractSummary(safeRow) : safeRow,
       ...(summary ? { summary: true } : {}),
     },
   });

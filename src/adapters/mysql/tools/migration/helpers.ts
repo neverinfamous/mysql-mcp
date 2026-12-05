@@ -353,15 +353,17 @@ export function formatRecord(row: Record<string, unknown>): FormattedRecord {
       : ((typeof appliedAt === "string" ? appliedAt : null) ?? "");
   const rawDescription = getOptionalString(row, "description");
   const rawErrorInfo = getOptionalString(row, "error_information");
+  const rawAppliedBy = getOptionalString(row, "applied_by");
+  const rawSourceSystem = getOptionalString(row, "source_system");
   return {
     id: getNumber(row, "id"),
     version: sanitizeLogText(getString(row, "version")),
     description: rawDescription !== undefined ? sanitizeLogText(rawDescription) : null,
     appliedAt: appliedAtStr,
-    appliedBy: getOptionalString(row, "applied_by") ?? null,
-    migrationHash: getString(row, "migration_hash"),
-    sourceSystem: getOptionalString(row, "source_system") ?? null,
-    status: getString(row, "status"),
+    appliedBy: rawAppliedBy !== undefined ? sanitizeLogText(rawAppliedBy) : null,
+    migrationHash: sanitizeLogText(getString(row, "migration_hash")),
+    sourceSystem: rawSourceSystem !== undefined ? sanitizeLogText(rawSourceSystem) : null,
+    status: sanitizeLogText(getString(row, "status")),
     ...(row["error_information"] !== undefined
       ? {
           errorInformation: rawErrorInfo !== undefined ? sanitizeLogText(rawErrorInfo) : null,

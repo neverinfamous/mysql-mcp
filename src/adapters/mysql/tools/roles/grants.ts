@@ -17,6 +17,8 @@ import {
   validateMySQLPrivilege,
 } from "../../../../utils/validators.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { redactSqlCredentials } from "../../../../utils/sql-secret-redactor.js";
 
 function nonEmptyRoleStr(val: string | undefined): string | undefined {
   return val !== undefined && val !== "" ? val : undefined;
@@ -151,11 +153,13 @@ async function executeRoleGrants(
     const result = grantsSettled.value;
     const grants = (result.rows ?? []).map((r) => {
       const firstVal = Object.values(r)[0];
-      return typeof firstVal === "string" || typeof firstVal === "number" || typeof firstVal === "boolean"
-        ? String(firstVal)
-        : "";
+      const raw =
+        typeof firstVal === "string" || typeof firstVal === "number" || typeof firstVal === "boolean"
+          ? String(firstVal)
+          : "";
+      return sanitizeLogText(redactSqlCredentials(raw));
     });
-    return withTokenEstimate({ success: true, data: { role, grants, exists: true } });
+    return withTokenEstimate({ success: true, data: { role: sanitizeLogText(role), grants, exists: true } });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }

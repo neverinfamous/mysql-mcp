@@ -77,14 +77,42 @@ async function parseJsonBodyOrRespond(
   }
 }
 
+function getSessionOwnerKey(authContext?: AuthenticatedContext): string | undefined {
+  if (!authContext?.authenticated || authContext.claims === undefined) {
+    return undefined;
+  }
+  const sub = typeof authContext.claims.sub === "string" ? authContext.claims.sub.trim() : "";
+  const clientId =
+    typeof authContext.claims.client_id === "string"
+      ? authContext.claims.client_id.trim()
+      : "";
+  if (sub === "" && clientId === "") return undefined;
+  return JSON.stringify([sub, clientId]);
+}
+
+function isSessionOwnerAuthorized(
+  session: NonNullable<ReturnType<SessionManager["get"]>>,
+  authContext?: AuthenticatedContext,
+): boolean {
+  if (session.ownerKey === undefined) return true;
+  return getSessionOwnerKey(authContext) === session.ownerKey;
+}
+
 function handleStreamableDelete(
   res: ServerResponse,
   sessionManager: SessionManager,
   sessionId: string | undefined,
+  authContext?: AuthenticatedContext,
   onSessionClose?: (sessionId: string) => void,
 ): void {
   if (sessionId !== undefined && sessionId !== "") {
-    if (sessionManager.get(sessionId)) {
+    const existing = sessionManager.get(sessionId);
+    if (existing) {
+      if (!isSessionOwnerAuthorized(existing, authContext)) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Forbidden: Session belongs to a different principal" }, id: null }));
+        return;
+      }
       void sessionManager.close(sessionId);
       onSessionClose?.(sessionId);
     }
@@ -104,6 +132,7 @@ function validatePostSession(
   res: ServerResponse,
   sessionManager: SessionManager,
   sessionId: string,
+  authContext?: AuthenticatedContext,
 ): ReturnType<SessionManager["get"]> | null {
   const session = sessionManager.get(sessionId);
   if (!session) {
@@ -113,6 +142,11 @@ function validatePostSession(
       -32000,
       "Bad Request: Session not found or invalid session ID",
     );
+    return null;
+  }
+  if (!isSessionOwnerAuthorized(session, authContext)) {
+    res.writeHead(403, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Forbidden: Session belongs to a different principal" }, id: null }));
     return null;
   }
   if (!(session.transport instanceof NodeStreamableHTTPServerTransport)) {
@@ -145,7 +179,7 @@ async function dispatchToSessionTransport(
   body?: unknown,
   prevalidatedSession?: ReturnType<SessionManager["get"]>,
 ): Promise<void> {
-  const session = prevalidatedSession ?? validatePostSession(res, sessionManager, sessionId);
+  const session = prevalidatedSession ?? validatePostSession(res, sessionManager, sessionId, authContext);
   if (!session || !(session.transport instanceof NodeStreamableHTTPServerTransport)) {
     return;
   }
@@ -181,7 +215,7 @@ async function handleInitializePost(
   const newTransport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: () => generatedSessionId,
   });
-  sessionManager.register(generatedSessionId, newTransport);
+  sessionManager.register(generatedSessionId, newTransport, getSessionOwnerKey(authContext));
 
   newTransport.onclose = () => {
     const sid = newTransport.sessionId ?? generatedSessionId;
@@ -223,7 +257,7 @@ async function handleStreamablePost(
 ): Promise<void> {
   const hasSessionId = sessionId !== undefined && sessionId !== "";
   const prevalidatedSession = hasSessionId
-    ? validatePostSession(res, sessionManager, sessionId)
+    ? validatePostSession(res, sessionManager, sessionId, authContext)
     : undefined;
   if (hasSessionId && prevalidatedSession === null) {
     return;
@@ -278,7 +312,7 @@ export async function handleStreamableRequest(
   const sessionId = typeof rawSessionId === "string" ? rawSessionId : undefined;
 
   if (req.method === "DELETE") {
-    handleStreamableDelete(res, sessionManager, sessionId, options?.onSessionClose);
+    handleStreamableDelete(res, sessionManager, sessionId, authContext, options?.onSessionClose);
     return;
   }
 

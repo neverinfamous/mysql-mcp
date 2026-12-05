@@ -4,6 +4,11 @@ import {
   READ_ONLY_KEYWORDS,
   WRITE_KEYWORDS,
 } from "./constants.js";
+import {
+  POOLED_SESSION_STATE_KEYWORDS,
+  hasContentAfterTopLevelSemicolon,
+  isCreateTemporaryTable,
+} from "./sql-safety-helpers.js";
 
 const WRITE_KEYWORD_SET: ReadonlySet<string> = new Set(WRITE_KEYWORDS);
 
@@ -330,14 +335,12 @@ function validateReadOnlyTopLevelTokens(
   firstKeyword: string,
   sanitizedSql: string,
 ): void {
-  const topLevelTokens = extractTopLevelTokens(sanitizedSql);
-
-  const semiIdx = topLevelTokens.indexOf(";");
-  if (semiIdx !== -1 && semiIdx < topLevelTokens.length - 1) {
+  if (hasContentAfterTopLevelSemicolon(sanitizedSql)) {
     throw new ValidationError(
       "Query contains potentially dangerous patterns",
     );
   }
+  const topLevelTokens = extractTopLevelTokens(sanitizedSql);
 
   if (firstKeyword === "WITH") {
     let hasReadTarget = false;
@@ -408,7 +411,11 @@ function enforceReadOnlyQuery(
 /**
  * Validate query for safety (SQL injection prevention & read-only enforcement).
  */
-export function validateSqlSafety(sql: string, isReadOnly: boolean): void {
+export function validateSqlSafety(
+  sql: string,
+  isReadOnly: boolean,
+  options?: { isStoredBody?: boolean },
+): void {
   if (!sql || typeof sql !== "string") {
     throw new ValidationError("Query must be a non-empty string");
   }
@@ -438,18 +445,26 @@ export function validateSqlSafety(sql: string, isReadOnly: boolean): void {
       "USE statements are not allowed on shared pooled connections; use database-qualified table names instead.",
     );
   }
-  if (sanitized.includes(";")) {
-    const topTokens = extractTopLevelTokens(sanitized);
-    for (let idx = 0; idx < topTokens.length - 1; idx++) {
-      if (topTokens[idx] === ";" && topTokens[idx + 1] === "USE") {
-        throw new ValidationError(
-          "USE statements are not allowed on shared pooled connections; use database-qualified table names instead.",
-        );
-      }
-    }
-  }
 
   if (isReadOnly) {
     enforceReadOnlyQuery(sanitized);
+  }
+
+  if (!options?.isStoredBody) {
+    if (hasContentAfterTopLevelSemicolon(sanitized)) {
+      throw new ValidationError(
+        "Multiple statements separated by semicolons are not allowed on pooled connections.",
+      );
+    }
+    if (POOLED_SESSION_STATE_KEYWORDS.has(firstKeyword)) {
+      throw new ValidationError(
+        `${firstKeyword} statements are not allowed on shared pooled connections.`,
+      );
+    }
+    if (firstKeyword === "CREATE" && isCreateTemporaryTable(extractTopLevelTokens(sanitized))) {
+      throw new ValidationError(
+        "CREATE TEMPORARY TABLE statements are not allowed on shared pooled connections.",
+      );
+    }
   }
 }

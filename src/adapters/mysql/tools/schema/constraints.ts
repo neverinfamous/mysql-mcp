@@ -17,6 +17,7 @@ import {
 import { BaseOutputSchema } from "../../schemas/output-schemas.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { parseQualifiedTable } from "../../../../utils/validators.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 const ListConstraintsSchemaBase = z.object({
   table: z.string().max(130).optional().describe("Table name"),
@@ -173,7 +174,7 @@ async function executeListConstraints(
     return withTokenEstimate({
       success: true,
       data: {
-        constraints: result.rows ?? [],
+        constraints: sanitizeLogValue(result.rows ?? []),
         count: result.rows?.length ?? 0,
       },
     });

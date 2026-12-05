@@ -49,7 +49,7 @@ describe("JSON Helper Tools", () => {
       const call1 = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call1).toContain("JSON_VALID");
       expect(call1).toContain("JSON_EXTRACT");
-      expect(call1).toContain("WHERE `id` = 1");
+      expect(call1).toContain("WHERE (`id` = 1)");
       // Value is parsed from JSON string
       expect(result.data.value).toEqual({ a: 1 });
     });

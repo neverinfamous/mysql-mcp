@@ -8,8 +8,9 @@ import {
   BufferPoolStatsSchemaBase,
   BufferPoolStatsSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { sanitizeLogValue } from "../../../../../utils/log-sanitizer.js";
 
 export function createBufferPoolStatsTool(
   adapter: MySQLAdapter,
@@ -40,14 +41,10 @@ export function createBufferPoolStatsTool(
          FROM information_schema.INNODB_BUFFER_POOL_STATS`,
         );
 
-        const response = {
+        return withTokenEstimate({
           success: true,
-          data: { bufferPoolStats: result.rows ?? [] },
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
+          data: { bufferPoolStats: sanitizeLogValue(result.rows ?? []) },
+        });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }
