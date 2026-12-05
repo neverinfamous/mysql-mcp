@@ -8,7 +8,7 @@ export async function setup() {
     return;
   }
 
-  const url = process.env.REDIS_URL || "redis://192.168.55.39:6379";
+  const url = process.env.REDIS_URL || "redis://127.0.0.1:6379";
   let host = "localhost";
   let port = 6379;
   

@@ -32,15 +32,25 @@ vi.mock("../../transports/http/index.js", () => ({
 }));
 
 // Mock OAuth dependencies
-vi.mock("../auth/oauth-resource-server.js", () => ({
+vi.mock("../../auth/oauth-resource-server.js", () => ({
   OAuthResourceServer: class MockOAuthResourceServer {
-    constructor(_config: any) {}
+    constructor(_config: unknown) {}
   },
 }));
 
-vi.mock("../auth/token-validator.js", () => ({
+vi.mock("../../auth/token-validator.js", () => ({
   TokenValidator: class MockTokenValidator {
-    constructor(_config: any) {}
+    constructor(_config: unknown) {}
+  },
+}));
+
+// Mock SystemDb so lifecycle unit tests do not initialize real on-disk SQLite databases
+vi.mock("../../observability/system-db.js", () => ({
+  SystemDb: class MockSystemDb {
+    init = vi.fn().mockResolvedValue(undefined);
+    close = vi.fn();
+    isInitialized = vi.fn().mockReturnValue(false);
+    getDb = vi.fn().mockReturnValue(null);
   },
 }));
 
