@@ -77,13 +77,17 @@ export class TransactionManager {
     destroy = false,
   ): void {
     try {
-      const destroyFn: unknown = destroy ? Reflect.get(connection, "destroy") : undefined;
-      if (destroy && typeof destroyFn === "function") {
-        Reflect.apply(destroyFn, connection, []);
-      } else if (typeof this.adapter.pool?.releaseConnection === "function") {
-        this.adapter.pool.releaseConnection(connection);
+      if (destroy && typeof this.adapter.pool?.destroyConnection === "function") {
+        this.adapter.pool.destroyConnection(connection);
       } else {
-        connection.release();
+        const destroyFn: unknown = destroy ? Reflect.get(connection, "destroy") : undefined;
+        if (destroy && typeof destroyFn === "function") {
+          Reflect.apply(destroyFn, connection, []);
+        } else if (typeof this.adapter.pool?.releaseConnection === "function") {
+          this.adapter.pool.releaseConnection(connection);
+        } else {
+          connection.release();
+        }
       }
     } catch {
       // Ignore release/destroy errors

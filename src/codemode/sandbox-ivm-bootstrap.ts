@@ -51,7 +51,7 @@ ${SANDBOX_POLYFILLS_JS}
   };
   const SAFE_TOKEN_KEYS_RE = pinRegex(/^(?:token_?estimate|tokens|tokenizer)$/i);
   const SENSITIVE_KEY_RE = pinRegex(
-    /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i,
+    /password|passwd|pwd|authentication_string|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i,
   );
 
   const strSlice = (s, start, end) => nativeApply(nativeStrSlice, s, [start, end]);

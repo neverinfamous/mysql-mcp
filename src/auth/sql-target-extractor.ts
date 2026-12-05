@@ -13,6 +13,7 @@ import {
   parseQualifiedName,
 } from "./sql-lexer.js";
 import {
+  isIdentToken,
   isKw,
   parseQualifiedIdent,
   scanTableCommaList,
@@ -310,6 +311,22 @@ function scanTokenRange(
     );
     if (nextDml !== undefined) {
       i = nextDml;
+      continue;
+    }
+    const dbTok = tokens[i];
+    const dotTok = tokens[i + 1];
+    const fnTok = tokens[i + 2];
+    const lparenTok = tokens[i + 3];
+    const prevIsDot = i > startIdx && tokens[i - 1]?.kind === "dot";
+    if (
+      !prevIsDot &&
+      isIdentToken(dbTok) &&
+      dotTok?.kind === "dot" &&
+      isIdentToken(fnTok) &&
+      lparenTok?.kind === "lparen"
+    ) {
+      targets.push({ database: dbTok.value });
+      i += 3;
       continue;
     }
     i++;

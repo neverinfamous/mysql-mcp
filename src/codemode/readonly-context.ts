@@ -250,14 +250,14 @@ export function isReadOnlyMysqlStatement(sql: string): boolean {
 
   const core = unwrapOuterParentheses(trimmed);
 
-  if (/^(?:SHOW|DESCRIBE|DESC)\b/i.test(core) || /^CHECK\s+TABLE\b/i.test(core)) {
+  if (/^SHOW\b/i.test(core) || /^CHECK\s+TABLE\b/i.test(core)) {
     return !MUTATING_SELECT_TAIL.test(core);
   }
 
-  if (/^EXPLAIN\b/i.test(core)) {
-    if (/^EXPLAIN\s+ANALYZE\b/i.test(core)) {
+  if (/^(?:EXPLAIN|DESCRIBE|DESC)\b/i.test(core)) {
+    if (/^(?:EXPLAIN|DESCRIBE|DESC)\s+ANALYZE\b/i.test(core)) {
       const tail = core
-        .replace(/^EXPLAIN\s+ANALYZE(?:\s+FORMAT\s*=\s*(?:TREE|JSON|TRADITIONAL))?\s+/i, "")
+        .replace(/^(?:EXPLAIN|DESCRIBE|DESC)\s+ANALYZE(?:\s+FORMAT\s*=\s*(?:TREE|JSON|TRADITIONAL))?\s+/i, "")
         .trim();
       return (
         !MUTATING_DML_OR_DDL.test(tail) &&

@@ -5,7 +5,7 @@
  */
 
 import { getString, getNumber, getOptionalString } from "../../../../utils/type-guards.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { escapeSinglePercent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { createHash } from "node:crypto";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
@@ -40,7 +40,7 @@ export function makeMigrationResponse<T extends Record<string, unknown>>(
   if (normalized["success"] === false) {
     if (typeof normalized["error"] === "string") {
       Object.assign(normalized, {
-        error: sanitizeLogText(normalized["error"]).replace(/%/g, "%%"),
+        error: escapeSinglePercent(sanitizeLogText(normalized["error"])),
       });
     }
     if (typeof normalized["suggestion"] === "string") {

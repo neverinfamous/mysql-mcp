@@ -316,7 +316,11 @@ function tryRedactSetPassword(
 }
 
 function tryRedactAssignPassword(str: string, wordEnd: number, spans: [number, number][]): number | null {
-  const eqPos = skipSqlGap(str, wordEnd);
+  let afterKey = wordEnd;
+  if (str.charAt(afterKey) === QUOTE_CHAR_BACKTICK) {
+    afterKey++;
+  }
+  const eqPos = skipSqlGap(str, afterKey);
   if (str.charAt(eqPos) !== "=") return null;
   const valPos = skipSqlGap(str, eqPos + 1);
   const target = findPasswordClauseLiteral(str, valPos, false);

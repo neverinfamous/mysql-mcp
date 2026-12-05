@@ -43,7 +43,7 @@ import {
   DESTRUCTIVE,
 } from "../../../../utils/annotations.js";
 import { progressFactory } from "../../../../progress/index.js";
-import { escapeQualifiedTable } from "../../../../utils/validators.js";
+import { escapeQualifiedTable, ValidationError } from "../../../../utils/validators.js";
 import {
   checkTablesExist,
   formatMaintenanceResult,
@@ -267,18 +267,19 @@ export function createFlushTablesTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { tables, withReadLock, forExport } = FlushTablesSchema.parse(params);
-        const lockSuffix = withReadLock ? " WITH READ LOCK" : forExport ? " FOR EXPORT" : "";
+        if (withReadLock || forExport) {
+          throw new ValidationError(
+            "FLUSH TABLES WITH READ LOCK and FOR EXPORT acquire session-scoped locks that cannot be safely held or released across pooled connections.",
+          );
+        }
 
         if (tables && tables.length > 0) {
           const check = await checkTablesExist(adapter, tables);
           if (check.notFound.length > 0) {
-            const validTables =
-              withReadLock || forExport
-                ? []
-                : tables.filter((t) => check.foundTables.has(t));
+            const validTables = tables.filter((t) => check.foundTables.has(t));
             if (validTables.length > 0) {
               const validList = validTables.map(escapeQualifiedTable).join(", ");
-              await adapter.executeQuery(`FLUSH TABLES ${validList}${lockSuffix}`);
+              await adapter.executeQuery(`FLUSH TABLES ${validList}`);
             }
             return withTokenEstimate({
               success: false,
@@ -294,9 +295,9 @@ export function createFlushTablesTool(adapter: MySQLAdapter): ToolDefinition {
           }
 
           const tableList = tables.map(escapeQualifiedTable).join(", ");
-          await adapter.executeQuery(`FLUSH TABLES ${tableList}${lockSuffix}`);
+          await adapter.executeQuery(`FLUSH TABLES ${tableList}`);
         } else {
-          await adapter.executeQuery(`FLUSH TABLES${lockSuffix}`);
+          await adapter.executeQuery("FLUSH TABLES");
         }
 
         return withTokenEstimate({ success: true, data: {} });

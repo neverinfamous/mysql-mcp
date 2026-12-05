@@ -563,5 +563,38 @@ describe("Shell Data Transfer Tools", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("stdout error message only");
     });
+
+    it("A10-L1: forwards adapter.getDefaultDatabase() as schema when schema arg is omitted", async () => {
+      setupMockSpawn(
+        JSON.stringify({ success: true, result: { imported: 1 } }),
+        "",
+        0,
+      );
+      mockAdapter.getDefaultDatabase = vi.fn().mockReturnValue("appdb");
+
+      const importTable = createShellImportTableTool(mockAdapter);
+      await importTable.handler(
+        { inputPath: "/tmp/users.csv", table: "users" },
+        mockContext,
+      );
+      const tableArgs = mockSpawn.mock.calls[0]?.[1] as string[] | undefined;
+      expect(tableArgs?.join(" ")).toContain('schema: "appdb"');
+
+      setupMockSpawn(
+        JSON.stringify({ success: true, result: { imported: 1 } }),
+        "",
+        0,
+      );
+      const importJson = createShellImportJSONTool(mockAdapter);
+      await importJson.handler(
+        { inputPath: "/tmp/docs.json", collection: "docs" },
+        mockContext,
+      );
+      const jsonStdin = mockSpawn.mock.results[1]?.value?.stdin?.write?.mock?.calls?.[1]?.[0] as
+        | string
+        | undefined;
+      const jsonArgs = mockSpawn.mock.calls[1]?.[1] as string[] | undefined;
+      expect(`${jsonArgs?.join(" ") ?? ""} ${jsonStdin ?? ""}`).toContain('schema: "appdb"');
+    });
   });
 });

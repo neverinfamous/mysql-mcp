@@ -12,7 +12,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../../core/error-helpers.js";
-import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
+import { escapeSinglePercent, sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 export function createTableStatsTool(adapter: MySQLAdapter): ToolDefinition {
@@ -54,7 +54,7 @@ export function createTableStatsTool(adapter: MySQLAdapter): ToolDefinition {
         if (!result.rows || result.rows.length === 0) {
           return withTokenEstimate({
             success: false,
-            error: `Table '${sanitizeLogText(table)}' does not exist`.replace(/%/g, "%%"),
+            error: escapeSinglePercent(`Table '${sanitizeLogText(table)}' does not exist`),
             code: "TABLE_NOT_FOUND",
             category: "resource",
             suggestion: "Verify the table name exists in the target database.",

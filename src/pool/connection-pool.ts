@@ -285,6 +285,23 @@ export class ConnectionPool {
   }
 
   /**
+   * Destroy a dirty connection instead of returning it to the pool, decrementing active count.
+   */
+  destroyConnection(connection: PoolConnection): void {
+    try {
+      const destroyFn: unknown = Reflect.get(connection, "destroy");
+      if (typeof destroyFn === "function") {
+        Reflect.apply(destroyFn, connection, []);
+      } else {
+        connection.release();
+      }
+      this.stats.active = Math.max(0, this.stats.active - 1);
+    } catch (error) {
+      logger.error("Error destroying connection", { error: String(error) });
+    }
+  }
+
+  /**
    * Execute a query using a pooled connection
    * Returns full result tuple [rows, fields] for compatibility with rawQuery
    */
