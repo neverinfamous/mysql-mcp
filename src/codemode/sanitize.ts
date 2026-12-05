@@ -340,6 +340,8 @@ function makeTruncatedResult(
   };
 }
 
+const EMPTY_ANCESTORS_SET = new Set<object>();
+
 export function sanitizeResultWithBytes(
   result: unknown,
   maxResultSize: number,
@@ -347,11 +349,12 @@ export function sanitizeResultWithBytes(
   knownByteLength?: number,
 ): { value: unknown; byteLength: number } {
   try {
+    const ancestors = fromParsedJson ? EMPTY_ANCESTORS_SET : new Set<object>();
     if (knownByteLength !== undefined) {
       if (knownByteLength > maxResultSize) {
         return makeTruncatedResult(result, knownByteLength, maxResultSize);
       }
-      const sanitized = sanitizeValueCow(result, new Set(), undefined, fromParsedJson);
+      const sanitized = sanitizeValueCow(result, ancestors, undefined, fromParsedJson);
       if (sanitized.omit) {
         return { value: result, byteLength: 4 };
       }
@@ -366,7 +369,7 @@ export function sanitizeResultWithBytes(
       return { value: sanitized.value, byteLength: actualBytes };
     }
     const budget: ByteBudget = { bytes: 0, maxBytes: maxResultSize };
-    const sanitized = sanitizeValueCow(result, new Set(), budget, fromParsedJson);
+    const sanitized = sanitizeValueCow(result, ancestors, budget, fromParsedJson);
     if (sanitized.omit) {
       return { value: result, byteLength: 4 };
     }

@@ -42,10 +42,10 @@ function buildReverseAdjacency(
 function collectConnectedNodes(
   targetName: string,
   adjacency: Map<string, string[]>,
+  reverseAdjacency: Map<string, string[]>,
 ): Set<string> {
   const connected = new Set<string>([targetName]);
   const queue = [targetName];
-  const reverseAdjacency = buildReverseAdjacency(adjacency);
 
   let head = 0;
   while (head < queue.length) {
@@ -66,7 +66,7 @@ function collectConnectedNodes(
 
 function computeNodeDepths(
   rootTables: string[],
-  adjacency: Map<string, string[]>,
+  reverseAdjacency: Map<string, string[]>,
   maxDepth: number,
 ): Map<string, number> {
   const nodeDepth = new Map<string, number>();
@@ -74,7 +74,6 @@ function computeNodeDepths(
     nodeDepth.set(root, 0);
   }
 
-  const reverseAdjacency = buildReverseAdjacency(adjacency);
   let currentLevel = [...rootTables];
   let depth = 0;
   while (currentLevel.length > 0 && depth < maxDepth) {
@@ -101,9 +100,12 @@ function filterDependencyNodes(
   table: string | undefined,
   maxDepthFilter: number | undefined,
 ): void {
-  if (table) {
+  const needsDepth = maxDepthFilter !== undefined && maxDepthFilter >= 0;
+  const reverseAdjacency = table || needsDepth ? buildReverseAdjacency(adjacency) : undefined;
+
+  if (table && reverseAdjacency) {
     const targetName = qualifiedName(schema, table);
-    const connected = collectConnectedNodes(targetName, adjacency);
+    const connected = collectConnectedNodes(targetName, adjacency, reverseAdjacency);
     for (const node of [...allNodes]) {
       if (!connected.has(node)) {
         allNodes.delete(node);
@@ -111,8 +113,8 @@ function filterDependencyNodes(
     }
   }
 
-  if (maxDepthFilter !== undefined && maxDepthFilter >= 0) {
-    const nodeDepth = computeNodeDepths(rootTables, adjacency, maxDepthFilter);
+  if (needsDepth && reverseAdjacency) {
+    const nodeDepth = computeNodeDepths(rootTables, reverseAdjacency, maxDepthFilter);
     for (const node of [...allNodes]) {
       const d = nodeDepth.get(node);
       if (d === undefined || d > maxDepthFilter) {

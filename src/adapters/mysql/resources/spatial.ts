@@ -91,10 +91,11 @@ export function createSpatialResource(
       const activeEntry = entry;
       const inflight = querySpatialOverview(adapter).then(
         (data) => {
-          activeEntry.data = data;
+          const frozen = Object.freeze(data);
+          activeEntry.data = frozen;
           activeEntry.expiresAt = Date.now() + SPATIAL_CACHE_TTL_MS;
           delete activeEntry.inflight;
-          return data;
+          return frozen;
         },
         (err: unknown) => {
           delete activeEntry.inflight;

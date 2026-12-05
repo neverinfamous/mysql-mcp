@@ -99,10 +99,11 @@ async function fetchDocstoreOverview(
   const activeEntry = entry;
   const inflight = queryDocstoreOverview(adapter).then(
     (data) => {
-      activeEntry.data = data;
+      const frozen = Object.freeze(data);
+      activeEntry.data = frozen;
       activeEntry.expiresAt = Date.now() + RESOURCE_CACHE_TTL_MS;
       delete activeEntry.inflight;
-      return data;
+      return frozen;
     },
     (err: unknown) => {
       delete activeEntry.inflight;

@@ -97,10 +97,10 @@ export function attachByteTracking(
         Reflect.apply(chunk, res, []);
       });
     }
-    if (typeof encodingOrCb === "function") {
-      return origEnd(chunk, encodingOrCb);
-    }
     if (encodingOrCb !== undefined) {
+      if (typeof encodingOrCb === "function") {
+        return origEnd(chunk, encodingOrCb);
+      }
       return cb !== undefined
         ? origEnd(chunk, encodingOrCb, cb)
         : origEnd(chunk, encodingOrCb);

@@ -95,9 +95,11 @@ async function executeIndexRecommendation(
     const { table, queries, includeRedundant, includeUnindexed } =
       IndexRecommendationSchema.parse(params);
 
+    let singleTableColumns: Map<string, string[]> | undefined;
     if (table) {
       try {
-        await validateTable(adapter, table);
+        const colNames = await validateTable(adapter, table);
+        singleTableColumns = new Map([[table, colNames]]);
       } catch (err: unknown) {
         return formatHandlerErrorResponse(err);
       }
@@ -126,7 +128,7 @@ async function executeIndexRecommendation(
               indexesByTable,
               table,
               warnings,
-              bulkMeta?.columnsByTable,
+              bulkMeta?.columnsByTable ?? singleTableColumns,
             ),
       ]);
     findings.push(...fkFindings, ...unindexedFindings, ...queryOrHeuristicFindings);

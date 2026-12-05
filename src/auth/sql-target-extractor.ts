@@ -45,8 +45,8 @@ const EMPTY_INT32 = new Int32Array(0);
 
 function analyzeTokens(tokens: SqlToken[]): SqlTokenAnalysis {
   const len = tokens.length;
-  const nonTableFromMask = new Uint8Array(len);
-  const parenClose = new Int32Array(len).fill(-1);
+  let nonTableFromMask: Uint8Array | null = null;
+  let parenClose: Int32Array | null = null;
   const parenMaskStack: boolean[] = [];
   const parenIdxStack: number[] = [];
 
@@ -64,6 +64,10 @@ function analyzeTokens(tokens: SqlToken[]): SqlTokenAnalysis {
       parenMaskStack.length = 0;
       parenIdxStack.length = 0;
     } else if (tok.kind === "lparen") {
+      if (parenClose === null) {
+        nonTableFromMask = new Uint8Array(len);
+        parenClose = new Int32Array(len).fill(-1);
+      }
       const prev = i > 0 ? tokens[i - 1] : undefined;
       parenMaskStack.push(
         prev?.kind === "word" && NON_TABLE_FROM_FUNCTIONS.has(prev.upper),
@@ -72,8 +76,9 @@ function analyzeTokens(tokens: SqlToken[]): SqlTokenAnalysis {
     } else if (tok.kind === "rparen") {
       if (parenMaskStack.length > 0) parenMaskStack.pop();
       const openIdx = parenIdxStack.pop();
-      if (openIdx !== undefined) parenClose[openIdx] = i;
+      if (openIdx !== undefined && parenClose !== null) parenClose[openIdx] = i;
     } else if (
+      nonTableFromMask !== null &&
       isKw(tok, "FROM") &&
       parenMaskStack.length > 0 &&
       parenMaskStack[parenMaskStack.length - 1] === true
@@ -81,7 +86,11 @@ function analyzeTokens(tokens: SqlToken[]): SqlTokenAnalysis {
       nonTableFromMask[i] = 1;
     }
   }
-  return { hasDynamicSql: false, nonTableFromMask, parenClose };
+  return {
+    hasDynamicSql: false,
+    nonTableFromMask: nonTableFromMask ?? EMPTY_UINT8,
+    parenClose: parenClose ?? EMPTY_INT32,
+  };
 }
 
 function isOnDuplicateKeyUpdate(tokens: SqlToken[], idx: number): boolean {

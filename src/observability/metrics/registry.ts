@@ -344,7 +344,7 @@ export class MetricsRegistry {
     this.localActivityVersion++;
     this.promPrefixCache = null;
 
-    if (this.auditLogger) {
+    if (this.auditLogger && (!this.systemDb || this.auditLogger.config.auditReads)) {
       this.auditLogger.log({
         timestamp: new Date().toISOString(),
         requestId: "resource",

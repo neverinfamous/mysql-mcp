@@ -27,7 +27,7 @@ export function createFulltextBooleanTool(
     annotations: READ_ONLY,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { table, columns, query, maxLength, limit, includeFacets, cursor } =
+        const { table, columns, query, maxLength, limit, includeFacets, cursor, select } =
           FulltextBooleanSchema.parse(params);
         return await executeFulltextQuery(adapter, {
           table,
@@ -39,6 +39,7 @@ export function createFulltextBooleanTool(
           defaultLimit: 5,
           includeFacets,
           cursor,
+          select,
         });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);

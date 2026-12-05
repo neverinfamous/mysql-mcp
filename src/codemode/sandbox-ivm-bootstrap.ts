@@ -30,6 +30,7 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeJsonParse = JSON.parse;
   const nativeObjectKeys = Object.keys;
   const nativeDefineProperty = Object.defineProperty;
+  const nativeDefineProperties = Object.defineProperties;
   const nativeObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
   const nativeString = String;
   const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
@@ -39,6 +40,7 @@ ${SANDBOX_POLYFILLS_JS}
   const strSlice = (s, start, end) => nativeApply(nativeStrSlice, s, [start, end]);
   const strReplace = (s, pat, rep) => nativeApply(nativeStrReplace, s, [pat, rep]);
   const regexTest = (re, s) => nativeApply(nativeRegexTest, re, [s]);
+  const callCharCodeAt = nativeFnCall.bind(nativeStrCharCodeAt);
   const callArrayPop = nativeFnCall.bind(nativeArrayPop);
   const callArrayPush = nativeFnCall.bind(nativeArrayPush);
   const CRED_URI_RE =
@@ -95,11 +97,11 @@ ${SANDBOX_POLYFILLS_JS}
   const utf8ByteLength = function(str, maxLimit) {
     let bytes = 0;
     for (let i = 0; i < str.length; i++) {
-      const code = nativeFnCall.call(nativeStrCharCodeAt, str, i);
+      const code = callCharCodeAt(str, i);
       if (code < 0x80) bytes += 1;
       else if (code < 0x800) bytes += 2;
       else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
-        const next = nativeFnCall.call(nativeStrCharCodeAt, str, i + 1);
+        const next = callCharCodeAt(str, i + 1);
         if (next >= 0xdc00 && next <= 0xdfff) {
           bytes += 4;
           i++;
@@ -233,23 +235,23 @@ ${SANDBOX_POLYFILLS_JS}
       return globalThis.Buffer.from(obj.data);
     }
     let revived = null;
-    for (const k in obj) {
+    const keys = nativeObjectKeys(obj);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
       if (k === "__proto__") continue;
-      if (nativeApply(nativeHasOwn, obj, [k])) {
-        const orig = obj[k];
-        const next = reviveSandboxBuffers(orig);
-        if (next !== orig) {
-          if (revived === null) {
-            revived = {};
-            for (const copyKey in obj) {
-              if (copyKey === "__proto__" || copyKey === k) continue;
-              if (nativeApply(nativeHasOwn, obj, [copyKey])) {
-                revived[copyKey] = obj[copyKey];
-              }
+      const orig = obj[k];
+      const next = reviveSandboxBuffers(orig);
+      if (next !== orig) {
+        if (revived === null) {
+          revived = {};
+          for (let j = 0; j < keys.length; j++) {
+            const copyKey = keys[j];
+            if (copyKey !== "__proto__" && copyKey !== k) {
+              revived[copyKey] = obj[copyKey];
             }
           }
-          revived[k] = next;
         }
+        revived[k] = next;
       }
     }
     return revived === null ? obj : revived;

@@ -26,7 +26,7 @@ export function createFulltextSearchTool(
     annotations: READ_ONLY,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { table, columns, query, mode, maxLength, limit, includeFacets, cursor } =
+        const { table, columns, query, mode, maxLength, limit, includeFacets, cursor, select } =
           FulltextSearchSchema.parse(params);
         const matchModeModifier =
           mode === "BOOLEAN"
@@ -44,6 +44,7 @@ export function createFulltextSearchTool(
           defaultLimit: 5,
           includeFacets,
           cursor,
+          select,
         });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);

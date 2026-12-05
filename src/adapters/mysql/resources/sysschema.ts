@@ -84,12 +84,13 @@ async function handleSysSchemaResource(
   const activeEntry = entry;
   const inflight = querySysSchemaOverview(adapter).then(
     ({ cacheable, payload }) => {
+      const result = cacheable ? Object.freeze(payload) : payload;
       if (cacheable) {
-        activeEntry.data = payload;
+        activeEntry.data = result;
         activeEntry.expiresAt = Date.now() + SYSSCHEMA_CACHE_TTL_MS;
       }
       delete activeEntry.inflight;
-      return payload;
+      return result;
     },
     (err: unknown) => {
       delete activeEntry.inflight;

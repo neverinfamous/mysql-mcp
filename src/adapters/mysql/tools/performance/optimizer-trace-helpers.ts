@@ -196,6 +196,15 @@ function collectTraceDecisions(parsed: unknown, decisions: TraceSummaryDecision[
   }
 }
 
+function extractTraceSummaryFromParsed(
+  parsed: unknown,
+  query: string,
+): TraceSummaryResult {
+  const decisions: TraceSummaryDecision[] = [];
+  collectTraceDecisions(parsed, decisions);
+  return { success: true, data: { query, decisions } };
+}
+
 /**
  * Extract key optimization decisions from full optimizer trace for summary mode.
  */
@@ -222,7 +231,7 @@ export function extractTraceSummary(
 
   try {
     const parsed: unknown = JSON.parse(traceStr);
-    collectTraceDecisions(parsed, decisions);
+    return extractTraceSummaryFromParsed(parsed, query);
   } catch {
     return {
       success: false,
@@ -230,7 +239,6 @@ export function extractTraceSummary(
       data: { query, decisions },
     };
   }
-  return { success: true, data: { query, decisions } };
 }
 
 const PRUNED_TRACE_KEYS = new Set([
@@ -294,14 +302,24 @@ export function deepCleanTrace(obj: unknown, depth = 0): unknown {
   return Object.keys(res).length > 0 ? res : undefined;
 }
 
-export function parseTraceRows(rows: unknown[]): unknown[] {
-  return rows.map((r) => {
+function parseTraceRowsInternal(rows: unknown[]): {
+  cleanedRows: unknown[];
+  hasFirstParsed: boolean;
+  firstParsed: unknown;
+} {
+  let hasFirstParsed = false;
+  let firstParsed: unknown;
+  const cleanedRows = rows.map((r, idx) => {
     if (typeof r !== "object" || r === null || !("TRACE" in r)) return r;
     const traceRow: Record<string, unknown> = isRecord(r) ? r : {};
     const rawTrace = traceRow["TRACE"];
     if (typeof rawTrace !== "string") return r;
     try {
       const parsed: unknown = JSON.parse(rawTrace);
+      if (idx === 0) {
+        hasFirstParsed = true;
+        firstParsed = parsed;
+      }
       const newRow: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(r)) {
         if (k === "TRACE") {
@@ -322,6 +340,11 @@ export function parseTraceRows(rows: unknown[]): unknown[] {
       return r;
     }
   });
+  return { cleanedRows, hasFirstParsed, firstParsed };
+}
+
+export function parseTraceRows(rows: unknown[]): unknown[] {
+  return parseTraceRowsInternal(rows).cleanedRows;
 }
 
 /**
@@ -346,31 +369,52 @@ export function buildTraceResponse(
     return { ...response, metrics: { tokenEstimate } };
   }
 
-  let trace: unknown = Array.isArray(rows) ? parseTraceRows(rows) : rows;
-  let truncated = false;
-  if (
-    Buffer.byteLength(JSON.stringify(trace ?? null), "utf8") > MAX_TRACE_BYTES
-  ) {
-    truncated = true;
-    const summaryFallback = Array.isArray(rows)
-      ? rows.filter(
-          (r): r is Record<string, unknown> =>
-            typeof r === "object" && r !== null && !Array.isArray(r),
-        )
-      : undefined;
-    trace = {
+  let parsedInfo: ReturnType<typeof parseTraceRowsInternal> | undefined;
+  let trace: unknown;
+  if (Array.isArray(rows)) {
+    parsedInfo = parseTraceRowsInternal(rows);
+    trace = parsedInfo.cleanedRows;
+  } else {
+    trace = rows;
+  }
+  const serializedTrace = JSON.stringify(trace ?? null);
+  const traceBytes = Buffer.byteLength(serializedTrace, "utf8");
+  if (traceBytes > MAX_TRACE_BYTES) {
+    let summaryFallback: TraceSummaryResult;
+    if (parsedInfo?.hasFirstParsed) {
+      summaryFallback = extractTraceSummaryFromParsed(parsedInfo.firstParsed, query);
+    } else {
+      const traceRows = Array.isArray(rows)
+        ? rows.filter(
+            (r): r is Record<string, unknown> =>
+              typeof r === "object" && r !== null && !Array.isArray(r),
+          )
+        : undefined;
+      summaryFallback = extractTraceSummary(traceRows, query);
+    }
+    const truncatedTrace = {
       _truncated: true,
       maxBytes: MAX_TRACE_BYTES,
-      summary:
-        extractTraceSummary(summaryFallback, query).data?.decisions ?? [],
+      summary: summaryFallback.data?.decisions ?? [],
     };
+    const response = {
+      success: true,
+      data: { query, trace: truncatedTrace, _truncated: true },
+    };
+    const tokenEstimate = Math.ceil(
+      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+    );
+    return { ...response, metrics: { tokenEstimate } };
   }
-  const response = {
+  const envelopePrefixBytes = 28 + Buffer.byteLength(JSON.stringify(query), "utf8") + 9;
+  const responseBytes =
+    trace === undefined
+      ? Buffer.byteLength(JSON.stringify({ success: true, data: { query } }), "utf8")
+      : envelopePrefixBytes + traceBytes + 2;
+  const tokenEstimate = Math.ceil(responseBytes / 4);
+  return {
     success: true,
-    data: { query, trace, ...(truncated ? { _truncated: true } : {}) },
+    data: { query, trace },
+    metrics: { tokenEstimate },
   };
-  const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-  );
-  return { ...response, metrics: { tokenEstimate } };
 }

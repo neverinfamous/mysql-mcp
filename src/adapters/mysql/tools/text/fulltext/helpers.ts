@@ -207,9 +207,14 @@ function buildFulltextSql(
   limit: number | undefined,
   defaultLimit: number,
   offset: number,
+  select?: string[],
 ): { sql: string; finalLimit: number } {
   const finalLimit = limit !== undefined && limit > 0 ? limit : defaultLimit;
-  let sql = `WITH cte AS (SELECT *, ${matchClause} as relevance${
+  const selectClause =
+    select && select.length > 0
+      ? select.map((col) => `\`${escapeIdentifier(col)}\``).join(", ")
+      : "*";
+  let sql = `WITH cte AS (SELECT ${selectClause}, ${matchClause} as relevance${
     includeFacets ? ", COUNT(*) OVER () AS _total_count" : ""
   } FROM ${escapeQualifiedTable(table)} WHERE ${matchClause}) SELECT * FROM cte ORDER BY relevance DESC LIMIT ${Math.floor(finalLimit)}`;
   if (offset > 0) sql += ` OFFSET ${offset}`;
@@ -235,10 +240,16 @@ function prepareFulltextQueryData(
   limit: number | undefined,
   defaultLimit: number,
   cursor: string | undefined,
+  select?: string[],
 ): { sanitizedQuery: string; matchClause: string; sql: string; finalLimit: number; offset: number } | null {
   validateQualifiedIdentifier(table, "table");
   for (const col of columns) {
     validateIdentifier(col, "column");
+  }
+  if (select) {
+    for (const col of select) {
+      validateIdentifier(col, "column");
+    }
   }
   const sanitizedQuery = sanitizeFulltextQuery(query);
   if (!sanitizedQuery) return null;
@@ -253,6 +264,7 @@ function prepareFulltextQueryData(
     limit,
     defaultLimit,
     offset,
+    select,
   );
   return { sanitizedQuery, matchClause, sql, finalLimit, offset };
 }
@@ -292,30 +304,17 @@ export async function executeFulltextQuery(
     includeFacets: boolean;
     cursor: string | undefined;
     omitEmptyFacets?: boolean;
+    select?: string[] | undefined;
   },
 ): Promise<unknown> {
   const {
-    table,
-    columns,
-    query,
-    matchModeModifier,
-    maxLength,
-    limit,
-    defaultLimit,
-    includeFacets,
-    cursor,
-    omitEmptyFacets = false,
+    table, columns, query, matchModeModifier, maxLength,
+    limit, defaultLimit, includeFacets, cursor, omitEmptyFacets = false, select,
   } = options;
 
   const prepared = prepareFulltextQueryData(
-    table,
-    columns,
-    query,
-    matchModeModifier,
-    includeFacets,
-    limit,
-    defaultLimit,
-    cursor,
+    table, columns, query, matchModeModifier,
+    includeFacets, limit, defaultLimit, cursor, select,
   );
   if (!prepared) {
     return withTokenEstimate({ success: true, data: { rows: [], count: 0 } });

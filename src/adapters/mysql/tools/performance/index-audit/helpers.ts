@@ -34,12 +34,13 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
-/** Ensure the table exists if one was specifically requested */
-export async function validateTable(adapter: MySQLAdapter, table: string): Promise<void> {
+/** Ensure the table exists if one was specifically requested and return its column names */
+export async function validateTable(adapter: MySQLAdapter, table: string): Promise<string[]> {
   const tableInfo = await adapter.describeTable(table);
   if (!tableInfo.columns || tableInfo.columns.length === 0) {
     throw new ValidationError(`Table '${table}' does not exist`);
   }
+  return tableInfo.columns.map((c) => c.name);
 }
 
 export interface BulkDatabaseMetadata {

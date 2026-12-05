@@ -155,10 +155,11 @@ async function handleInnodbResource(
   const activeEntry = entry;
   const inflight = queryInnodbResource(adapter, activeEntry).then(
     (data) => {
-      activeEntry.data = data;
+      const frozen = Object.freeze(data);
+      activeEntry.data = frozen;
       activeEntry.expiresAt = Date.now() + INNODB_CACHE_TTL_MS;
       delete activeEntry.inflight;
-      return data;
+      return frozen;
     },
     (err: unknown) => {
       delete activeEntry.inflight;

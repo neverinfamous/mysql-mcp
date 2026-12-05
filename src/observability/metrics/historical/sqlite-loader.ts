@@ -228,7 +228,9 @@ function applySnapshotBaselines(
       tools.set(row.tool, metric);
     }
     metric.calls = Math.max(metric.calls, row.max_calls);
-    metric.errors["historical"] = Math.max(metric.errors["historical"] ?? 0, row.max_errors);
+    if (row.max_errors > 0) {
+      metric.errors["historical"] = Math.max(metric.errors["historical"] ?? 0, row.max_errors);
+    }
     metric.tokens = Math.max(metric.tokens, row.max_tokens);
     metric.completionTokens = Math.max(metric.completionTokens ?? 0, row.max_completion_tokens);
     metric.loaded_p50 = row.p50;
@@ -367,16 +369,14 @@ function refreshSqlitePercentiles(
   if (now - lastPercentileUpdate.value <= 15_000) return;
   lastPercentileUpdate.value = now;
 
-  if (tools.size > 0) {
-    let allLocal = true;
-    for (const metric of tools.values()) {
-      if (!metric.hasLocalActivity()) {
-        allLocal = false;
-        break;
-      }
+  let needsPercentiles = false;
+  for (const metric of tools.values()) {
+    if (!metric.hasLocalActivity() && metric.calls > 0) {
+      needsPercentiles = true;
+      break;
     }
-    if (allLocal) return;
   }
+  if (!needsPercentiles) return;
 
   const percentileRows = getLoaderStatements(db).percentiles.all();
 

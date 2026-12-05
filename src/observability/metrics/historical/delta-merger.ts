@@ -33,10 +33,13 @@ export function applyLiveDeltas(
     const completionTokensBaseline = baselines.completionTokens.get(row.tool) ?? 0;
 
     metric.calls = Math.max(metric.calls, callsBaseline + row.live_calls);
-    metric.errors["historical"] = Math.max(
+    const histErrors = Math.max(
       metric.errors["historical"] ?? 0,
       errorsBaseline + row.live_errors,
     );
+    if (histErrors > 0) {
+      metric.errors["historical"] = histErrors;
+    }
     metric.tokens = Math.max(metric.tokens, tokensBaseline + row.live_tokens);
     metric.completionTokens = Math.max(
       metric.completionTokens,
@@ -103,8 +106,8 @@ export function applyCategoryDeltas(
           break;
         }
       }
-      if (hasOtherErrKey || metric.errors["historical"] === undefined) {
-        metric.errors = { historical };
+      if (hasOtherErrKey) {
+        metric.errors = historical > 0 ? { historical } : {};
       }
     }
   }

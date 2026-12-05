@@ -5,7 +5,7 @@
  */
 
 import * as fs from "fs";
-import { open } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { classifyErrorMessage } from "../../../utils/error-suggestions.js";
 import { isRecord } from "../../../utils/type-guards.js";
 import { logger } from "../../../utils/logger.js";
@@ -404,6 +404,9 @@ async function parseJsonlChunkedAsync(
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   let consumedAny = false;
   try {
+    const preStat = await stat(jsonlPath);
+    if (preStat.size < jsonlState.offset) jsonlState.offset = 0;
+    if (preStat.size <= jsonlState.offset) return false;
     handle = await open(jsonlPath, "r");
     const fileStat = await handle.stat();
     if (fileStat.size < jsonlState.offset) jsonlState.offset = 0;

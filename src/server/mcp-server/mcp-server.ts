@@ -138,12 +138,10 @@ export class McpServer {
     }
     registerAuditResource(this.server, this.auditLogger, this.backupManager);
 
-    if (auditConfig.logPath.trim().toLowerCase() !== "stderr") {
-      const isExporter =
-        this.config.metricsExport === "prometheus" || this.config.metricsExport === true;
-      const dbPath = isExporter
-        ? ":memory:"
-        : auditConfig.logPath.replace(/\.jsonl$/, "") + ".sqlite";
+    const isExporter =
+      this.config.metricsExport === "prometheus" || this.config.metricsExport === true;
+    if (!isExporter && auditConfig.logPath.trim().toLowerCase() !== "stderr") {
+      const dbPath = auditConfig.logPath.replace(/\.jsonl$/, "") + ".sqlite";
       const db = new SystemDb({ dbPath });
       this.systemDb = db;
       metrics.setSystemDb(db);

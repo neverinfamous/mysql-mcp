@@ -150,10 +150,11 @@ async function handleHealthResource(
   const activeEntry = entry;
   const inflight = queryHealthResource(adapter, activeEntry).then(
     (data) => {
-      activeEntry.data = data;
+      const frozen = Object.freeze(data);
+      activeEntry.data = frozen;
       activeEntry.expiresAt = Date.now() + HEALTH_CACHE_TTL_MS;
       delete activeEntry.inflight;
-      return data;
+      return frozen;
     },
     (err: unknown) => {
       delete activeEntry.inflight;

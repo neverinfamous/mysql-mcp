@@ -75,7 +75,6 @@ type SnapshotTuple = [
   QueryResult | null,
   QueryResult | null,
   QueryResult | null,
-  QueryResult | null,
 ];
 
 function querySnapshotSection(
@@ -109,8 +108,28 @@ async function fetchSnapshotSections(
     querySnapshotSection(adapter, includeAll || sections.has("constraints"), `SELECT CONSTRAINT_NAME AS name, TABLE_NAME AS table_name, TABLE_SCHEMA AS schema_name, CONSTRAINT_TYPE AS type FROM information_schema.TABLE_CONSTRAINTS WHERE 1=1 ${schemaExclude} ${schemaWhere} ORDER BY TABLE_SCHEMA, TABLE_NAME, CONSTRAINT_NAME ${limitClause}`, qp),
     querySnapshotSection(adapter, includeAll || sections.has("functions"), `SELECT ROUTINE_SCHEMA AS schema_name, ROUTINE_NAME AS name, ROUTINE_TYPE AS type, DATA_TYPE AS return_type, SQL_DATA_ACCESS AS volatility, ${compact ? "NULL" : "ROUTINE_DEFINITION"} AS definition FROM information_schema.ROUTINES WHERE 1=1 ${rExcl} ${rWhere} ORDER BY ROUTINE_SCHEMA, ROUTINE_NAME ${limitClause}`, qp),
     querySnapshotSection(adapter, includeAll || sections.has("triggers"), `SELECT TRIGGER_NAME AS name, EVENT_OBJECT_TABLE AS table_name, TRIGGER_SCHEMA AS schema_name, ACTION_TIMING AS timing, EVENT_MANIPULATION AS events, ${compact ? "NULL" : "ACTION_STATEMENT"} AS definition FROM information_schema.TRIGGERS WHERE 1=1 ${tExcl} ${tWhere} ORDER BY TRIGGER_SCHEMA, EVENT_OBJECT_TABLE, TRIGGER_NAME ${limitClause}`, qp),
-    querySnapshotSection(adapter, fetchTables && !compact, `SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY FROM information_schema.COLUMNS WHERE 1=1 ${schemaExclude} ${schemaWhere} ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION`, qp),
   ]);
+}
+
+async function fetchTableColumns(
+  adapter: MySQLAdapter,
+  tableRows: Record<string, unknown>[],
+): Promise<QueryResult | null> {
+  const placeholders: string[] = [];
+  const params: string[] = [];
+  for (const row of tableRows) {
+    const schemaName = row["schema_name"];
+    const tableName = row["name"];
+    if (typeof schemaName === "string" && typeof tableName === "string") {
+      placeholders.push("(?, ?)");
+      params.push(schemaName, tableName);
+    }
+  }
+  if (placeholders.length === 0) return null;
+  return adapter.executeReadQuery(
+    `SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY FROM information_schema.COLUMNS WHERE (TABLE_SCHEMA, TABLE_NAME) IN (${placeholders.join(", ")}) ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION`,
+    params,
+  );
 }
 
 function attachTableColumns(
@@ -215,8 +234,9 @@ async function executeSchemaSnapshot(
     );
 
     const tablesResult = sectionResults[0];
-    if (!parsed.compact && tablesResult?.rows) {
-      attachTableColumns(tablesResult.rows, sectionResults[6]);
+    if (!parsed.compact && tablesResult?.rows && tablesResult.rows.length > 0) {
+      const colsResult = await fetchTableColumns(adapter, tablesResult.rows);
+      attachTableColumns(tablesResult.rows, colsResult);
     }
 
     const data = assembleSnapshotData(sectionResults, limit);

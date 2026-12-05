@@ -27,7 +27,7 @@ export function createFulltextExpandTool(
     annotations: READ_ONLY,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { table, columns, query, maxLength, limit, includeFacets, cursor } =
+        const { table, columns, query, maxLength, limit, includeFacets, cursor, select } =
           FulltextExpandSchema.parse(params);
         return await executeFulltextQuery(adapter, {
           table,
@@ -40,6 +40,7 @@ export function createFulltextExpandTool(
           includeFacets,
           cursor,
           omitEmptyFacets: true,
+          select,
         });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);

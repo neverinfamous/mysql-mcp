@@ -326,23 +326,10 @@ function extractFirstKeyword(sql: string): string {
   return i > start ? sql.slice(start, i).toUpperCase() : "";
 }
 
-function enforceReadOnlyQuery(
+function validateReadOnlyTopLevelTokens(
+  firstKeyword: string,
   sanitizedSql: string,
 ): void {
-  const firstKeyword = extractFirstKeyword(sanitizedSql);
-
-  if (WRITE_KEYWORD_SET.has(firstKeyword)) {
-    throw new ValidationError(
-      `Read-only mode: ${firstKeyword} statements are not allowed`,
-    );
-  }
-
-  if (!firstKeyword || !READ_ONLY_KEYWORDS.has(firstKeyword)) {
-    throw new ValidationError(
-      `Read-only mode: ${firstKeyword || "unknown"} statements are not allowed`,
-    );
-  }
-
   const topLevelTokens = extractTopLevelTokens(sanitizedSql);
 
   const semiIdx = topLevelTokens.indexOf(";");
@@ -380,6 +367,32 @@ function enforceReadOnlyQuery(
         );
       }
     }
+  }
+}
+
+function enforceReadOnlyQuery(
+  sanitizedSql: string,
+): void {
+  const firstKeyword = extractFirstKeyword(sanitizedSql);
+
+  if (WRITE_KEYWORD_SET.has(firstKeyword)) {
+    throw new ValidationError(
+      `Read-only mode: ${firstKeyword} statements are not allowed`,
+    );
+  }
+
+  if (!firstKeyword || !READ_ONLY_KEYWORDS.has(firstKeyword)) {
+    throw new ValidationError(
+      `Read-only mode: ${firstKeyword || "unknown"} statements are not allowed`,
+    );
+  }
+
+  if (
+    firstKeyword === "WITH" ||
+    firstKeyword === "EXPLAIN" ||
+    sanitizedSql.includes(";")
+  ) {
+    validateReadOnlyTopLevelTokens(firstKeyword, sanitizedSql);
   }
 
   if (

@@ -111,6 +111,7 @@ export function createGroupApi(
   tools: ToolDefinition[],
   auditInterceptor?: AuditInterceptor | null,
   isReadonly = false,
+  includeHelp = true,
 ): Record<string, (...args: unknown[]) => Promise<unknown>> {
   const api: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
 
@@ -138,20 +139,22 @@ export function createGroupApi(
     }
   }
 
-  // Add help method for this group
-  let cachedHelp: {
-    success: true;
-    data: { methods: string[] };
-    metrics: { tokenEstimate: number };
-  } | null = null;
-  api["help"] = () => {
-    cachedHelp ??= {
-      success: true,
-      data: { methods: Object.keys(api) },
-      metrics: { tokenEstimate: 20 },
+  if (includeHelp) {
+    // Add help method for this group
+    let cachedHelp: {
+      success: true;
+      data: { methods: string[] };
+      metrics: { tokenEstimate: number };
+    } | null = null;
+    api["help"] = () => {
+      cachedHelp ??= {
+        success: true,
+        data: { methods: Object.keys(api) },
+        metrics: { tokenEstimate: 20 },
+      };
+      return Promise.resolve(cachedHelp);
     };
-    return Promise.resolve(cachedHelp);
-  };
+  }
 
   return api;
 }

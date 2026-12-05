@@ -1,25 +1,12 @@
-import type {
-  QueryResult,
-  TableInfo,
-  SchemaInfo,
-  IndexInfo,
-  ColumnInfo,
-} from "../../types/index.js";
+import type { QueryResult, TableInfo, SchemaInfo, IndexInfo, ColumnInfo } from "../../types/index.js";
 import { metrics } from "../../observability/metrics/index.js";
 import {
-  escapeIdentifier,
-  escapeLikeLiteral,
-  escapeQualifiedTable,
-  parseQualifiedTable,
-  validateQualifiedIdentifier,
+  escapeIdentifier, escapeLikeLiteral, escapeQualifiedTable,
+  parseQualifiedTable, validateQualifiedIdentifier,
 } from "../../utils/validators.js";
 import {
-  getOptionalDate,
-  getOptionalString,
-  getString,
-  isOneOf,
-  isRecord,
-  toFiniteNumber,
+  getOptionalDate, getOptionalString, getString,
+  isOneOf, isRecord, toFiniteNumber,
 } from "../../utils/type-guards.js";
 
 export interface QueryExecutor {
@@ -457,10 +444,14 @@ export class SchemaManager {
     if (isIndexInfoArray(cached)) return cached;
 
     if (isDefaultDbTable) {
-      const allIndexes = this.getCached(`all_indexes:${dbNs}`);
+      const allKey = `all_indexes:${dbNs}`;
+      let allIndexes = this.getCached(allKey);
+      if (!isIndexInfoArray(allIndexes)) {
+        const pendingAll = this.inflight.get(allKey);
+        if (pendingAll !== undefined) allIndexes = await pendingAll;
+      }
       if (isIndexInfoArray(allIndexes)) {
-        const bareTable =
-          dotIdx === -1 ? tableName : tableName.slice(dotIdx + 1);
+        const bareTable = dotIdx === -1 ? tableName : tableName.slice(dotIdx + 1);
         const filtered = allIndexes.filter((idx) => idx.tableName === bareTable);
         this.setCache(cacheKey, filtered);
         return filtered;

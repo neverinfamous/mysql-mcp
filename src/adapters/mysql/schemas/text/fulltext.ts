@@ -134,6 +134,7 @@ export const FulltextSearchSchemaBase = z.object({
     .describe(
       "Opaque cursor for pagination (use nextCursor from previous response)",
     ),
+  select: z.array(z.string()).optional().describe("Optional list of columns to return instead of SELECT *"),
 });
 
 export const FulltextSearchSchema = z
@@ -157,6 +158,7 @@ export const FulltextSearchSchema = z
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).optional(),
       includeFacets: z.boolean().optional().default(false),
       cursor: z.string().max(512).optional(),
+      select: z.array(z.string().max(64)).max(64).optional(),
     }).strict(),
   )
   .transform((data) => ({
@@ -168,6 +170,7 @@ export const FulltextSearchSchema = z
     limit: data.limit,
     includeFacets: data.includeFacets,
     cursor: data.cursor,
+    select: data.select,
   }))
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",
@@ -255,6 +258,7 @@ export const FulltextBooleanSchemaBase = z.object({
     .describe(
       "Opaque cursor for pagination (use nextCursor from previous response)",
     ),
+  select: z.array(z.string()).optional().describe("Optional list of columns to return instead of SELECT *"),
 });
 
 export const FulltextBooleanSchema = z
@@ -274,6 +278,7 @@ export const FulltextBooleanSchema = z
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).optional(),
       includeFacets: z.boolean().optional().default(false),
       cursor: z.string().max(512).optional(),
+      select: z.array(z.string().max(64)).max(64).optional(),
     }).strict(),
   )
   .transform((data) => ({
@@ -284,6 +289,7 @@ export const FulltextBooleanSchema = z
     limit: data.limit,
     includeFacets: data.includeFacets,
     cursor: data.cursor,
+    select: data.select,
   }))
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",
@@ -332,6 +338,7 @@ export const FulltextExpandSchemaBase = z.object({
     .describe(
       "Opaque cursor for pagination (use nextCursor from previous response)",
     ),
+  select: z.array(z.string()).optional().describe("Optional list of columns to return instead of SELECT *"),
 });
 
 export const FulltextExpandSchema = z
@@ -351,6 +358,7 @@ export const FulltextExpandSchema = z
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).optional(),
       includeFacets: z.boolean().optional().default(false),
       cursor: z.string().max(512).optional(),
+      select: z.array(z.string().max(64)).max(64).optional(),
     }).strict(),
   )
   .transform((data) => ({
@@ -361,6 +369,7 @@ export const FulltextExpandSchema = z
     limit: data.limit,
     includeFacets: data.includeFacets,
     cursor: data.cursor,
+    select: data.select,
   }))
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",

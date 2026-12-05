@@ -292,38 +292,27 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
   globalThis.__bindMysqlManifest = function(dispatchRef, manifestJson) {
     const manifest = nativeJsonParse(manifestJson);
     const NativeBuf = globalThis.Buffer;
-    const isPlainJsonArg = (v, depth) => {
-      if (v === null || typeof v !== "object") return typeof v !== "bigint";
-      if (depth > 8) return false;
-      if (v instanceof Error || (v instanceof Uint8Array && !(NativeBuf && v instanceof NativeBuf))) {
-        return false;
-      }
-      if (nativeArrayIsArray(v)) {
-        for (let i = 0; i < v.length; i++) {
-          if (!isPlainJsonArg(v[i], depth + 1)) return false;
+    const fastRpcArgReplacer = function(k, v) {
+      if (typeof v === "bigint") return nativeString(v);
+      if (typeof v === "object" && v !== null) {
+        if (v instanceof Error) return { name: v.name, message: v.message };
+        if (this && this[k] instanceof Uint8Array && !(NativeBuf && this[k] instanceof NativeBuf)) {
+          return { type: "Buffer", data: nativeArrayFrom(this[k]) };
         }
-        return true;
       }
-      const keys = nativeObjectKeys(v);
-      for (let i = 0; i < keys.length; i++) {
-        if (!isPlainJsonArg(v[keys[i]], depth + 1)) return false;
-      }
-      return true;
+      return v;
     };
     const makeMethod = (groupName, methodName) => (...args) => {
       let argsJson = "[]";
       if (args.length === 1 && typeof args[0] === "string") {
         argsJson = "[" + nativeJsonStringify(args[0]) + "]";
       } else if (args.length > 0) {
-        let serialized;
-        if (isPlainJsonArg(args, 0)) {
-          try {
-            serialized = nativeJsonStringify(args);
-          } catch {
-            serialized = undefined;
-          }
+        let safeStr;
+        try {
+          safeStr = nativeJsonStringify(args, fastRpcArgReplacer);
+        } catch {
+          safeStr = globalThis.__safe_stringify(args, false);
         }
-        const safeStr = serialized !== undefined ? serialized : globalThis.__safe_stringify(args, false);
         argsJson = safeStr === undefined ? "[]" : safeStr;
       }
       const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], {
@@ -340,66 +329,42 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       });
       return globalThis.wrapPromise(promise, methodName);
     };
-    const bindAlias = (target, snake, getFn) => {
-      if (snake !== undefined) {
-        nativeDefineProperty(target, snake, {
-          enumerable: false,
-          configurable: false,
-          get: getFn,
-        });
-      }
-    };
     const makeLazyGroup = (groupName, methodSpecs) => {
       const group = {};
+      const props = {};
       for (let i = 0; i < methodSpecs.length; i++) {
         const spec = methodSpecs[i];
         const methodName = typeof spec === "string" ? spec : spec[0];
         const snake = typeof spec === "string" ? undefined : spec[1];
         let cached;
         const getFn = () => {
-          if (cached === undefined) {
-            cached = makeMethod(groupName, methodName);
-          }
+          if (cached === undefined) cached = makeMethod(groupName, methodName);
           return cached;
         };
-        nativeDefineProperty(group, methodName, {
-          enumerable: true,
-          configurable: false,
-          get: getFn,
-        });
-        bindAlias(group, snake, getFn);
+        props[methodName] = { enumerable: true, configurable: false, get: getFn };
+        if (snake !== undefined) props[snake] = { enumerable: false, configurable: false, get: getFn };
       }
+      nativeDefineProperties(group, props);
       return Object.freeze(group);
     };
 
     const rawMysql = {};
+    const mysqlProps = {};
     const groupAliases = manifest.groupAliases || {};
     const groupNames = nativeObjectKeys(manifest.groups);
     for (let i = 0; i < groupNames.length; i++) {
       const groupName = groupNames[i];
       let cachedGroup;
       const getGroup = () => {
-        if (cachedGroup === undefined) {
-          cachedGroup = makeLazyGroup(groupName, manifest.groups[groupName]);
-        }
+        if (cachedGroup === undefined) cachedGroup = makeLazyGroup(groupName, manifest.groups[groupName]);
         return cachedGroup;
       };
-      nativeDefineProperty(rawMysql, groupName, {
-        enumerable: true,
-        configurable: false,
-        get: getGroup,
-      });
-      bindAlias(rawMysql, groupAliases[groupName], getGroup);
+      mysqlProps[groupName] = { enumerable: true, configurable: false, get: getGroup };
+      const groupAlias = groupAliases[groupName];
+      if (groupAlias !== undefined) mysqlProps[groupAlias] = { enumerable: false, configurable: false, get: getGroup };
     }
-    if (manifest.hasSysAlias) {
-      const sysSchemaDesc = nativeObjectGetOwnPropertyDescriptor(rawMysql, "sysschema");
-      if (sysSchemaDesc && sysSchemaDesc.get) {
-        nativeDefineProperty(rawMysql, "sys", {
-          enumerable: true,
-          configurable: false,
-          get: sysSchemaDesc.get,
-        });
-      }
+    if (manifest.hasSysAlias && mysqlProps.sysschema) {
+      mysqlProps.sys = { enumerable: true, configurable: false, get: mysqlProps.sysschema.get };
     }
     for (let i = 0; i < manifest.topLevel.length; i++) {
       const spec = manifest.topLevel[i];
@@ -407,18 +372,13 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       const snake = typeof spec === "string" ? undefined : spec[1];
       let cachedFn;
       const getTopFn = () => {
-        if (cachedFn === undefined) {
-          cachedFn = makeMethod("", topName);
-        }
+        if (cachedFn === undefined) cachedFn = makeMethod("", topName);
         return cachedFn;
       };
-      nativeDefineProperty(rawMysql, topName, {
-        enumerable: true,
-        configurable: false,
-        get: getTopFn,
-      });
-      bindAlias(rawMysql, snake, getTopFn);
+      mysqlProps[topName] = { enumerable: true, configurable: false, get: getTopFn };
+      if (snake !== undefined) mysqlProps[snake] = { enumerable: false, configurable: false, get: getTopFn };
     }
+    nativeDefineProperties(rawMysql, mysqlProps);
     const frozenMysql = Object.freeze(rawMysql);
     nativeDefineProperty(globalThis, "mysql", {
       value: frozenMysql,

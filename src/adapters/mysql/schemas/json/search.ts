@@ -23,6 +23,7 @@ export const JsonContainsSchemaBase = z.object({
   columnName: z.unknown().optional().describe("Alias for column"),
   idColumn: z.unknown().optional().describe("Alias for where (used with rowId)"),
   rowId: z.unknown().optional().describe("Alias for where (used with idColumn)"),
+  select: z.array(z.string()).optional().describe("Optional list of column names to project instead of SELECT *"),
 });
 
 export const JsonContainsSchema = z
@@ -46,6 +47,7 @@ export const JsonContainsSchema = z
       query: z.string().max(10_000).optional(),
       condition: z.string().max(10_000).optional(),
       columnName: z.string().max(64).optional(),
+      select: z.array(z.string().max(64)).max(64).optional(),
     }).strict(),
   )
   .transform((data) => ({
@@ -55,6 +57,7 @@ export const JsonContainsSchema = z
     path: ensureJsonPath(data.path),
     where: (data.where ?? data.filter ?? data.query ?? data.sql ?? data.condition ?? "").trim(),
     limit: data.limit,
+    select: data.select,
   }))
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",

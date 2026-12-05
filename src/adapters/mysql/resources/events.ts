@@ -75,10 +75,11 @@ async function handleEventsResource(
   const activeEntry = entry;
   const inflight = queryEventsOverview(adapter).then(
     (data) => {
-      activeEntry.data = data;
+      const frozen = Object.freeze(data);
+      activeEntry.data = frozen;
       activeEntry.expiresAt = Date.now() + EVENTS_CACHE_TTL_MS;
       delete activeEntry.inflight;
-      return data;
+      return frozen;
     },
     (err: unknown) => {
       delete activeEntry.inflight;

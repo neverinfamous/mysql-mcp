@@ -99,13 +99,20 @@ export function createJsonContainsTool(adapter: MySQLAdapter): ToolDefinition {
     annotations: READ_ONLY,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { table, column, value, path, where, limit } =
+        const { table, column, value, path, where, limit, select } =
           JsonContainsSchema.parse(params);
 
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         if (where) {
           validateWhereClause(where);
+        }
+        let selectClause = "*";
+        if (select && select.length > 0) {
+          for (const col of select) {
+            validateIdentifier(col, "column");
+          }
+          selectClause = select.map((col) => `\`${escapeIdentifier(col)}\``).join(", ");
         }
 
         const jsonValue = validateJsonString(value);
@@ -114,8 +121,8 @@ export function createJsonContainsTool(adapter: MySQLAdapter): ToolDefinition {
         const limitClause = ` LIMIT ${String(limit ?? 50)}`;
 
         const sql = path
-          ? `SELECT * FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${safeCol}\`) = 1 AND JSON_CONTAINS(\`${safeCol}\`, ${escape(jsonValue)}, ${escape(path)})${whereClause}${limitClause}`
-          : `SELECT * FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${safeCol}\`) = 1 AND JSON_CONTAINS(\`${safeCol}\`, ${escape(jsonValue)})${whereClause}${limitClause}`;
+          ? `SELECT ${selectClause} FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${safeCol}\`) = 1 AND JSON_CONTAINS(\`${safeCol}\`, ${escape(jsonValue)}, ${escape(path)})${whereClause}${limitClause}`
+          : `SELECT ${selectClause} FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${safeCol}\`) = 1 AND JSON_CONTAINS(\`${safeCol}\`, ${escape(jsonValue)})${whereClause}${limitClause}`;
 
         const result = await adapter.executeReadQuery(sql);
         return withTokenEstimate({

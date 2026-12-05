@@ -186,12 +186,13 @@ async function handleIndexesResource(
   const activeEntry = entry;
   const inflight = queryIndexesOverview(adapter).then(
     ({ cacheable, payload }) => {
+      const result = cacheable ? Object.freeze(payload) : payload;
       if (cacheable) {
-        activeEntry.data = payload;
+        activeEntry.data = result;
         activeEntry.expiresAt = Date.now() + INDEXES_CACHE_TTL_MS;
       }
       delete activeEntry.inflight;
-      return payload;
+      return result;
     },
     (err: unknown) => {
       delete activeEntry.inflight;

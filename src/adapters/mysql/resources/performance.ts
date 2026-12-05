@@ -148,12 +148,13 @@ async function handlePerformanceResource(
   const activeEntry = entry;
   const inflight = queryPerformanceResource(adapter).then(
     ({ cacheable, payload }) => {
+      const result = cacheable ? Object.freeze(payload) : payload;
       if (cacheable) {
-        activeEntry.data = payload;
+        activeEntry.data = result;
         activeEntry.expiresAt = Date.now() + PERF_CACHE_TTL_MS;
       }
       delete activeEntry.inflight;
-      return payload;
+      return result;
     },
     (err: unknown) => {
       delete activeEntry.inflight;

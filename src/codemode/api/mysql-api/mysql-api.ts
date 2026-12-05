@@ -84,7 +84,7 @@ export class MysqlApi {
         }
         return stubGroup;
       }
-      return createGroupApi(adapter, name, groupTools, audit, ro);
+      return createGroupApi(adapter, name, groupTools, audit, ro, false);
     };
 
     this.core = buildGroup("core");
