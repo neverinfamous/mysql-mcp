@@ -297,5 +297,30 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
     expect(response.messages).toBeDefined();
     const text = (response.messages[0].content as Record<string, unknown>).text as string;
     expect(text).toContain("observability");
+    expect(text).toContain("Datadog");
+  });
+
+  test("should support prompt arguments and reject nonexistent prompt", async () => {
+    const repResp = await client.getPrompt({
+      name: "mysql_setup_replication",
+      arguments: { type: "group" },
+    });
+    const repText = (repResp.messages[0].content as Record<string, unknown>).text as string;
+    expect(repText.toLowerCase()).toContain("group");
+
+    await expect(
+      client.getPrompt({ name: "nonexistent-prompt", arguments: {} }),
+    ).rejects.toThrow();
+
+    // Missing optional/required args should be handled cleanly without crashing the server
+    try {
+      const fallback = await client.getPrompt({
+        name: "mysql_query_builder",
+        arguments: {},
+      });
+      expect(Array.isArray(fallback.messages)).toBe(true);
+    } catch (err) {
+      expect(err).toBeInstanceOf(Error);
+    }
   });
 });

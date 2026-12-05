@@ -86,19 +86,10 @@ mysql-mcp/
 ├── examples/ (58 files)                    # Observability, deployment, and client configuration examples
 ├── releases/ (18 files)                    # Release notes archive
 ├── scripts/                                # Verification, generation, and smoke test scripts
-│   ├── lib/ (1 file)                       # Annotation audit rules and allowlists for test-tool-annotations.mjs
 │   ├── generate-server-instructions.ts     # Compiles markdown help into server-instructions.ts
 │   ├── generate-social.mjs                 # Playwright social preview image generator
 │   ├── README.md                           # Cluster management and script usage guide
-│   ├── test-cli-sessions.mjs               # CLI session persistence verification script
-│   ├── test-progress.mjs                   # MCP progress notification verification script
-│   ├── test-prompts.mjs                    # MCP prompt registration and argument smoke test
-│   ├── test-sessions.mjs                   # HTTP transport session lifecycle smoke test
-│   ├── test-subscriptions-sdk.mjs          # Resource subscription SDK verification script
-│   ├── test-tool-annotations.mjs           # Tool annotation policy verification script
-│   ├── test-zod-errors.mjs                 # Zod structured error formatting check
-│   ├── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
-│   └── verify-schemas.mjs                  # JSON schema & Zod contract verification script
+│   └── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
 │   ├── __tests__/ (15 files)               # Co-located adapter, CLI, and core unit tests

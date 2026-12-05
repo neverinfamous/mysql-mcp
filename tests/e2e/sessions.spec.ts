@@ -17,6 +17,15 @@ test.describe("Session Lifecycle", () => {
   test("should initialize a session and return session ID", async ({
     request,
   }) => {
+    const healthBeforeRes = await request.get("/health");
+    expect(healthBeforeRes.status()).toBe(200);
+    const healthBefore = (await healthBeforeRes.json()) as {
+      status: string;
+      activeSessions?: number;
+    };
+    expect(healthBefore.status).toBe("healthy");
+    const baselineSessions = healthBefore.activeSessions ?? 0;
+
     const response = await request.post("/mcp", {
       headers: {
         Accept: "application/json, text/event-stream",
@@ -40,6 +49,15 @@ test.describe("Session Lifecycle", () => {
     sessionId = response.headers()["mcp-session-id"]!;
     expect(sessionId).toBeDefined();
     expect(sessionId.length).toBeGreaterThan(0);
+
+    const healthAfterRes = await request.get("/health");
+    expect(healthAfterRes.status()).toBe(200);
+    const healthAfter = (await healthAfterRes.json()) as {
+      activeSessions?: number;
+    };
+    expect(healthAfter.activeSessions).toBeGreaterThanOrEqual(
+      baselineSessions + 1,
+    );
   });
 
   test("should accept requests with valid session ID", async ({ request }) => {
@@ -111,6 +129,11 @@ test.describe("Session Lifecycle", () => {
     const freshSessionId = initResponse.headers()["mcp-session-id"]!;
     expect(freshSessionId).toBeDefined();
 
+    const healthBeforeDelete = (await (
+      await request.get("/health")
+    ).json()) as { activeSessions?: number };
+    const activeBeforeDelete = healthBeforeDelete.activeSessions ?? 1;
+
     const response = await request.delete("/mcp", {
       headers: {
         "mcp-session-id": freshSessionId,
@@ -119,5 +142,17 @@ test.describe("Session Lifecycle", () => {
 
     // DELETE returns 200 or 204
     expect([200, 204]).toContain(response.status());
+
+    await expect
+      .poll(
+        async () => {
+          const h = (await (await request.get("/health")).json()) as {
+            activeSessions?: number;
+          };
+          return h.activeSessions ?? 0;
+        },
+        { timeout: 3000, intervals: [50] },
+      )
+      .toBeLessThan(activeBeforeDelete);
   });
 });

@@ -1,5 +1,4 @@
 import { test, expect } from "@playwright/test";
-import { setTimeout as delay } from "node:timers/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { randomUUID } from "node:crypto";
 import { BASE_URL, skipIfSuperReadOnly } from "./helpers.js";
@@ -18,12 +17,15 @@ test.describe("E2E MCP Subscriptions", () => {
       { name: "playwright-subscription-test", version: "1.0.0" },
       { capabilities: {} },
     );
-    
-    client.setNotificationHandler('notifications/resources/updated', (notification) => {
-      if (notification.params.uri) {
-        receivedNotifications.push(notification.params.uri);
-      }
-    });
+
+    client.setNotificationHandler(
+      "notifications/resources/updated",
+      (notification) => {
+        if (notification.params.uri) {
+          receivedNotifications.push(notification.params.uri);
+        }
+      },
+    );
 
     await client.connect(transport);
   });
@@ -36,64 +38,121 @@ test.describe("E2E MCP Subscriptions", () => {
     receivedNotifications = [];
   });
 
-  test("should successfully subscribe to mysql://schema", async () => {
-    // Should resolve without error
+  test("should subscribe to supported resource URIs and reject unsupported URIs", async () => {
     await client.subscribeResource({ uri: "mysql://schema" });
+    await client.subscribeResource({ uri: "mysql://tables" });
+    await client.subscribeResource({ uri: "mysql://health" });
+    await client.unsubscribeResource({ uri: "mysql://health" });
+
+    for (const invalidUri of [
+      "mysql://nonexistent",
+      "mysql://meta",
+      "mysql://help",
+      "mysql://invalid_uri",
+    ]) {
+      await expect(
+        client.subscribeResource({ uri: invalidUri }),
+      ).rejects.toThrow();
+    }
   });
 
-  test("should fail to subscribe to unsupported uri", async () => {
-    await expect(client.subscribeResource({ uri: "mysql://nonexistent" })).rejects.toThrow();
-  });
-
-  test("should receive resource update notification on schema change", async () => {
+  test("should receive resource update notifications across CREATE, ALTER, and DROP", async () => {
     await skipIfSuperReadOnly(client);
-    // We are subscribed to mysql://schema. Let's trigger a schema change.
     const tableName = `test_e2e_sub_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
-    
-    // Create a temporary table to trigger clearSchemaCache and emit schemaChanged
-    await client.callTool({
-      name: "mysql_write_query",
-      arguments: {
-        query: `CREATE TABLE ${tableName} (id INT PRIMARY KEY)`,
-      },
-    });
+    const tableUri = `mysql://table/${tableName}`;
+    const expectedUris = ["mysql://schema", "mysql://tables", tableUri];
 
-    // Wait briefly for notification to arrive
-    await delay(500);
+    await client.subscribeResource({ uri: "mysql://schema" });
+    await client.subscribeResource({ uri: "mysql://tables" });
+    await client.subscribeResource({ uri: tableUri });
 
-    expect(receivedNotifications).toContain("mysql://schema");
+    try {
+      // CREATE
+      receivedNotifications = [];
+      await client.callTool({
+        name: "mysql_write_query",
+        arguments: {
+          query: `CREATE TABLE ${tableName} (id INT PRIMARY KEY)`,
+        },
+      });
+      await expect
+        .poll(() => [...new Set(receivedNotifications)].sort(), {
+          timeout: 3000,
+          intervals: [50],
+        })
+        .toEqual([...expectedUris].sort());
 
-    // Clean up
-    await client.callTool({
-      name: "mysql_write_query",
-      arguments: {
-        query: `DROP TABLE IF EXISTS ${tableName}`,
-      },
-    });
+      // ALTER
+      receivedNotifications = [];
+      await client.callTool({
+        name: "mysql_write_query",
+        arguments: {
+          query: `ALTER TABLE ${tableName} ADD COLUMN sub_test TEXT`,
+        },
+      });
+      await expect
+        .poll(() => [...new Set(receivedNotifications)].sort(), {
+          timeout: 3000,
+          intervals: [50],
+        })
+        .toEqual([...expectedUris].sort());
+
+      // DROP
+      receivedNotifications = [];
+      await client.callTool({
+        name: "mysql_write_query",
+        arguments: {
+          query: `DROP TABLE IF EXISTS ${tableName}`,
+        },
+      });
+      await expect
+        .poll(() => [...new Set(receivedNotifications)].sort(), {
+          timeout: 3000,
+          intervals: [50],
+        })
+        .toEqual([...expectedUris].sort());
+    } finally {
+      await client.unsubscribeResource({ uri: tableUri }).catch(() => {});
+      await client
+        .callTool({
+          name: "mysql_write_query",
+          arguments: { query: `DROP TABLE IF EXISTS ${tableName}` },
+        })
+        .catch(() => {});
+    }
   });
 
-  test("should successfully unsubscribe from mysql://schema", async () => {
+  test("should stop mysql://schema notifications after unsubscribe while keeping mysql://tables", async () => {
+    await skipIfSuperReadOnly(client);
+    await client.subscribeResource({ uri: "mysql://tables" });
     await client.unsubscribeResource({ uri: "mysql://schema" });
     receivedNotifications = [];
 
     const tableName = `test_e2e_sub_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
-    await client.callTool({
-      name: "mysql_write_query",
-      arguments: {
-        query: `CREATE TABLE ${tableName} (id INT PRIMARY KEY)`,
-      },
-    });
+    try {
+      await client.callTool({
+        name: "mysql_write_query",
+        arguments: {
+          query: `CREATE TABLE ${tableName} (id INT PRIMARY KEY)`,
+        },
+      });
 
-    await delay(500);
+      await expect
+        .poll(() => receivedNotifications.includes("mysql://tables"), {
+          timeout: 3000,
+          intervals: [50],
+        })
+        .toBe(true);
 
-    // Should NOT receive notification
-    expect(receivedNotifications).not.toContain("mysql://schema");
-
-    await client.callTool({
-      name: "mysql_write_query",
-      arguments: {
-        query: `DROP TABLE IF EXISTS ${tableName}`,
-      },
-    });
+      expect(receivedNotifications).not.toContain("mysql://schema");
+    } finally {
+      await client.unsubscribeResource({ uri: "mysql://tables" }).catch(() => {});
+      await client
+        .callTool({
+          name: "mysql_write_query",
+          arguments: { query: `DROP TABLE IF EXISTS ${tableName}` },
+        })
+        .catch(() => {});
+    }
   });
 });

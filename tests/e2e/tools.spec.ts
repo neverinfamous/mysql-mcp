@@ -25,6 +25,12 @@ test.describe("E2E Tool Execution (via MCP SDK Client)", () => {
     const toolNames = listResponse.tools.map((t) => t.name);
     expect(toolNames).toContain("mysql_list_tables");
     expect(toolNames).toContain("mysql_read_query");
+
+    // Verify protocol-level outputSchema across all listed tools (migrated from verify-schemas.mjs)
+    const missingOutputSchema = listResponse.tools
+      .filter((t) => !("outputSchema" in t))
+      .map((t) => t.name);
+    expect(missingOutputSchema).toEqual([]);
   });
 
   test("should execute a read tool successfully (mysql_list_tables)", async () => {

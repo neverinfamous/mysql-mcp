@@ -21,7 +21,7 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "pnpm exec tsx test-server/infrastructure/scripts/cleanup-ports.ts && playwright test",
     "test:badges": "tsx test-server/infrastructure/scripts/update-badges.ts",
-    "test:zod": "node scripts/test-zod-errors.mjs",
+    "test:zod": "vitest run src/__tests__/zod-boundary.test.ts",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run build && pnpm run test:coverage && pnpm run test:e2e && pnpm run test:badges",
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
     "generate:instructions": "tsx scripts/generate-server-instructions.ts",

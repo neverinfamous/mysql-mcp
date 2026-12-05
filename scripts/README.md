@@ -85,12 +85,12 @@ node test-server/infrastructure/scripts/reset-database.mjs --Cluster
 ```
 
 
-### `test-zod-errors.mjs`
+### `test:zod` (Vitest Zod Boundary Suite)
 
-Starts the server with `--tool-filter +all`. Retrieves schemas for every registered tool. Tests tools with malformed inputs. Ensures `McpServer` interceptor catches Zod parsing exceptions. Formats errors into `VALIDATION_ERROR` payloads. Prevents raw `-32602` SDK errors from leaking to clients.
+`src/__tests__/zod-boundary.test.ts` registers all tools over `InMemoryTransport`, validates `inputSchema` integrity, and sends invalid Zod types to every tool to ensure `VALIDATION_ERROR` payloads never leak raw `-32602` JSON-RPC errors.
 
 ```bash
-node scripts/test-zod-errors.mjs
+pnpm run test:zod
 ```
 
 ### Filter-aware instructions
@@ -101,63 +101,17 @@ node scripts/test-zod-errors.mjs
 pnpm exec vitest run src/server/mcp-server/__tests__/filter-instructions.test.ts
 ```
 
-### `test-prompts.mjs`
+### Migrated Vitest & Playwright Verification Suites
 
-Tests the prompt generation engine (`prompts/get`). Requests every configured prompt with varying parameters. Validates output messages are populated correctly.
+The legacy `scripts/test-*.mjs` and `scripts/verify-schemas.mjs` scripts have been migrated into the Vitest and Playwright test suites:
 
-```bash
-node scripts/test-prompts.mjs
-```
-
-### `test-tool-annotations.mjs`
-
-Validates tools have correct `openWorldHint` annotations in the `tools/list` response. For example, `true` for web tools, `false` for local database tools.
-
-```bash
-node scripts/test-tool-annotations.mjs
-```
-
-### `test-progress.mjs`
-
-Validates long-running tools correctly emit `notifications/progress` events. This includes `mysql_read_query`, Code Mode (`mysql_execute_code`), maintenance, and backups.
-
-```bash
-node scripts/test-progress.mjs
-```
-
-### `test-sessions.mjs`
-
-Starts server with HTTP transport and establishes a Streamable HTTP session via the MCP v2 stateless architecture. Validates session lifecycle and explicit teardown. Ensures `activeSessions` metric accuracy on `/health`.
-
-```bash
-node scripts/test-sessions.mjs
-```
-
-### `test-cli-sessions.mjs`
-
-Tests compiled CLI entrypoint (`dist/cli.js`). Ensures it establishes HTTP sessions and handles calls. Validates it terminates sessions and updates metrics.
-
-```bash
-node scripts/test-cli-sessions.mjs
-```
-
-
-
-### `test-subscriptions-sdk.mjs`
-
-Tests the `resources/subscribe` feature using the official `@modelcontextprotocol/sdk` client.
-
-```bash
-node scripts/test-subscriptions-sdk.mjs
-```
-
-### `verify-schemas.mjs`
-
-Validates standard database tools properly expose `outputSchema` at protocol level. Allows clients to introspect structured responses.
-
-```bash
-node scripts/verify-schemas.mjs
-```
+- **Tool annotations & `outputSchema` parity**: `pnpm exec vitest run src/__tests__/tool-annotations.test.ts`
+- **Zod boundary contract (`test:zod`)**: `pnpm run test:zod`
+- **Prompts (`prompts/get`)**: `pnpm exec playwright test tests/e2e/prompts.spec.ts`
+- **Progress notifications & chunk streaming**: `pnpm exec playwright test tests/e2e/progress.spec.ts`
+- **HTTP session lifecycle & `/health` `activeSessions`**: `pnpm exec playwright test tests/e2e/sessions.spec.ts`
+- **Resource subscriptions**: `pnpm exec playwright test tests/e2e/subscriptions.spec.ts`
+- **Wire `outputSchema` & tool execution**: `pnpm exec playwright test tests/e2e/tools.spec.ts`
 
 ### `test-server/infrastructure/scripts/teardown.ts`
 
