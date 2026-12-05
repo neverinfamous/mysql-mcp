@@ -232,10 +232,6 @@ export class AuditLogger {
       process.stderr.write(`[AUDIT] Entry sanitization failed: ${message}\n`);
       return;
     }
-
-    if (this.buffer.length >= BUFFER_HIGH_WATER) {
-      void this.flush();
-    }
   }
 
   setSystemDb(systemDb: SystemDb): void {

@@ -346,7 +346,7 @@ export function loadSqliteSnapshotsAndLive(
       }
       dbMap.set(db, { ...watermarks, since, baselines });
     }
-    changed = true;
+    changed = !isIncrementalAudit || parsedLiveRows.length > 0 || parsedLiveCategoryRows.length > 0;
   } catch (err) {
     logger.warn("Failed to load historical metrics from SQLite", { error: err instanceof Error ? err.message : String(err) });
   }
@@ -358,10 +358,18 @@ export function acknowledgeLocalSnapshotWrite(
   db: SqliteDbHandle,
   tools: Map<string, ToolMetric>,
   newSnapshotId: number,
+  resources?: Map<string, ResourceMetric>,
+  newCacheId = 0,
+  newResourceId = 0,
 ): void {
-  const prev = toolWatermarksCache.get(tools)?.get(db);
-  if (prev !== undefined && newSnapshotId > prev.snapshotId) {
-    prev.snapshotId = newSnapshotId;
+  const prevTools = toolWatermarksCache.get(tools)?.get(db);
+  if (prevTools !== undefined && newSnapshotId > prevTools.snapshotId) {
+    prevTools.snapshotId = newSnapshotId;
+  }
+  const prevAssets = resources !== undefined ? assetWatermarksCache.get(resources)?.get(db) : undefined;
+  if (prevAssets !== undefined) {
+    if (newCacheId > prevAssets.cacheId) prevAssets.cacheId = newCacheId;
+    if (newResourceId > prevAssets.resourceId) prevAssets.resourceId = newResourceId;
   }
 }
 
@@ -476,17 +484,10 @@ export function loadSqlitePercentilesAndAssets(
     }
     if (wm !== null) {
       if (!resMap) {
-        resMap = new WeakMap<
-          SqliteDbHandle,
-          { auditId: number; cacheId: number; resourceId: number }
-        >();
+        resMap = new WeakMap();
         assetWatermarksCache.set(resources, resMap);
       }
-      resMap.set(db, {
-        auditId: wm.auditId,
-        cacheId: wm.cacheId,
-        resourceId: wm.resourceId,
-      });
+      resMap.set(db, { auditId: wm.auditId, cacheId: wm.cacheId, resourceId: wm.resourceId });
     }
   } catch (err) {
     logger.warn("Failed to load historical percentiles/cache metrics", {

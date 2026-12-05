@@ -19,6 +19,7 @@ import {
   type HttpTransportConfig,
 } from "../../transports/http/types.js";
 import { buildAllowedHosts } from "../../transports/http/server/allowed-hosts.js";
+import { extractRequestPathname } from "../../transports/http/server/http-transport.js";
 import {
   registerAuditResource,
   registerDynamicTableResource,
@@ -216,10 +217,8 @@ function handleStdioMetricsHttpRequest(
     return;
   }
 
-  let pathname: string;
-  try {
-    pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-  } catch {
+  const pathname = extractRequestPathname(req.url, "localhost");
+  if (pathname === null) {
     metrics.recordHttpError(400);
     res.writeHead(400);
     res.end("Bad request");

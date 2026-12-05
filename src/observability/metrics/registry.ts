@@ -58,6 +58,14 @@ function getSnapshotStatements(db: SnapshotDbHandle): SnapshotWriteStatements {
   return cached;
 }
 
+function maxRowId(current: number, runRes: unknown): number {
+  if (runRes !== null && typeof runRes === "object" && "lastInsertRowid" in runRes) {
+    const rowId = Number(runRes.lastInsertRowid);
+    if (rowId > current) return rowId;
+  }
+  return current;
+}
+
 export class MetricsRegistry {
   private tools = new Map<string, ToolMetric>();
   private resources = new Map<string, ResourceMetric>();
@@ -206,6 +214,8 @@ export class MetricsRegistry {
     const { toolStmt, cacheStmt, resourceStmt } = getSnapshotStatements(db);
     const tx: Transaction<() => void> = db.transaction(() => {
       let maxSnapshotId = 0;
+      let maxCacheId = 0;
+      let maxResourceId = 0;
       for (const [name, metric] of this.tools.entries()) {
         if (this.lastFlushedToolVersion.get(name) === metric.version) continue;
         const summary = metric.getSummary();
@@ -217,21 +227,17 @@ export class MetricsRegistry {
         this.lastFlushedToolVersion.set(name, metric.version);
         const catJson = JSON.stringify(metric.errorCategories);
         const errJson = JSON.stringify(metric.errors);
-        const runRes: unknown = toolStmt.run(
+        maxSnapshotId = maxRowId(maxSnapshotId, toolStmt.run(
           timestamp, name, summary.calls, totalErrors,
           summary.p50, summary.p95, summary.p99,
           summary.tokens, summary.completionTokens, catJson, errJson,
-        );
-        if (runRes !== null && typeof runRes === "object" && "lastInsertRowid" in runRes) {
-          const rowId = Number(runRes.lastInsertRowid);
-          if (rowId > maxSnapshotId) maxSnapshotId = rowId;
-        }
+        ));
       }
       if (this.lastFlushedCacheVersion !== this.cache.version) {
         this.lastFlushedCacheVersion = this.cache.version;
         const cacheSummary = this.cache.getSummary();
         if (cacheSummary.hits > 0 || cacheSummary.misses > 0) {
-          cacheStmt.run(timestamp, cacheSummary.hits, cacheSummary.misses);
+          maxCacheId = maxRowId(maxCacheId, cacheStmt.run(timestamp, cacheSummary.hits, cacheSummary.misses));
         }
       }
       for (const [uri, metric] of this.resources.entries()) {
@@ -239,10 +245,10 @@ export class MetricsRegistry {
         const summary = metric.getSummary();
         this.lastFlushedResourceVersion.set(uri, metric.version);
         if (summary.reads === 0 && summary.readBytes === 0) continue;
-        resourceStmt.run(timestamp, uri, summary.reads, summary.readBytes);
+        maxResourceId = maxRowId(maxResourceId, resourceStmt.run(timestamp, uri, summary.reads, summary.readBytes));
       }
-      if (maxSnapshotId > 0) {
-        acknowledgeLocalSnapshotWrite(db, this.tools, maxSnapshotId);
+      if (maxSnapshotId > 0 || maxCacheId > 0 || maxResourceId > 0) {
+        acknowledgeLocalSnapshotWrite(db, this.tools, maxSnapshotId, this.resources, maxCacheId, maxResourceId);
       }
     });
     tx();

@@ -50,7 +50,7 @@ const MALFORMED_URL_JSON = JSON.stringify({ error: "Bad Request: Malformed URL" 
  */
 const SIMPLE_PATHNAME_RE = /^\/[^\s\\?#]*$/;
 
-function extractRequestPathname(
+export function extractRequestPathname(
   rawUrl: string | undefined,
   hostHeader: string | undefined,
 ): string | null {
