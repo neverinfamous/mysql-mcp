@@ -63,9 +63,11 @@ export function createSpatialPointTool(adapter: MySQLAdapter): ToolDefinition {
 
         const wkt = `POINT(${String(longitude)} ${String(latitude)})`;
         const result = await adapter.executeReadQuery(
-          `WITH _proxy_bypass AS (SELECT 1) SELECT ST_AsText(ST_GeomFromText(?, ?, 'axis-order=long-lat'), 'axis-order=long-lat') as wkt,
-                        ST_AsGeoJSON(ST_GeomFromText(?, ?, 'axis-order=long-lat'), 5) as geoJson`,
-          [wkt, srid, wkt, srid],
+          `WITH geom AS (SELECT ST_GeomFromText(?, ?, 'axis-order=long-lat') AS g)
+           SELECT ST_AsText(g, 'axis-order=long-lat') as wkt,
+                  ST_AsGeoJSON(g, 5) as geoJson
+           FROM geom`,
+          [wkt, srid],
         );
 
         const row = result.rows?.[0];
@@ -137,10 +139,12 @@ export function createSpatialPolygonTool(
         }
 
         const result = await adapter.executeReadQuery(
-          `WITH _proxy_bypass AS (SELECT 1) SELECT ST_AsText(ST_GeomFromText(?, ?, 'axis-order=long-lat'), 'axis-order=long-lat') as wkt,
-                        ST_AsGeoJSON(ST_GeomFromText(?, ?, 'axis-order=long-lat'), 5) as geoJson,
-                        ST_Area(ST_GeomFromText(?, ?, 'axis-order=long-lat')) as area`,
-          [wkt, srid, wkt, srid, wkt, srid],
+          `WITH geom AS (SELECT ST_GeomFromText(?, ?, 'axis-order=long-lat') AS g)
+           SELECT ST_AsText(g, 'axis-order=long-lat') as wkt,
+                  ST_AsGeoJSON(g, 5) as geoJson,
+                  ST_Area(g) as area
+           FROM geom`,
+          [wkt, srid],
         );
 
         const row = result.rows?.[0];

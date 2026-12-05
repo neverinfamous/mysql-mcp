@@ -5,6 +5,7 @@
  * with access to all MySQL tools via the mysql.* API.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { isRecord, isAsyncFn } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
@@ -121,13 +122,21 @@ function extractTxIdArg(args: unknown[]): string | undefined {
   return undefined;
 }
 
+interface TxTrackingContext {
+  readonly adapter: MySQLAdapter;
+  readonly executionTxIds: Set<string>;
+  ended: boolean;
+}
+
+const txTrackingStorage = new AsyncLocalStorage<TxTrackingContext>();
+
 function wrapTxMethod(
   fn: (...args: unknown[]) => Promise<unknown>,
   methodName: string,
-  executionTxIds: Set<string>,
-  wrappedMap: WeakMap<(...args: unknown[]) => Promise<unknown>, (...args: unknown[]) => Promise<unknown>>,
-  adapter: MySQLAdapter,
-  isExecutionEnded: () => boolean,
+  wrappedMap: WeakMap<
+    (...args: unknown[]) => Promise<unknown>,
+    (...args: unknown[]) => Promise<unknown>
+  >,
 ): (...args: unknown[]) => Promise<unknown> {
   const existing = wrappedMap.get(fn);
   if (existing !== undefined) {
@@ -137,20 +146,27 @@ function wrapTxMethod(
   if (TX_BEGIN_METHODS.has(methodName)) {
     wrapped = async (...args: unknown[]): Promise<unknown> => {
       const res = await fn(...args);
-      if (isRecord(res)) {
+      const txStore = txTrackingStorage.getStore();
+      if (txStore !== undefined && isRecord(res)) {
         const data = res["data"];
         if (isRecord(data)) {
           const txId = data["transactionId"];
           if (typeof txId === "string" && txId !== "") {
-            if (isExecutionEnded()) {
-              void adapter.rollbackTransaction(txId).catch((rbErr: unknown) => {
-                logger.warning("Failed to rollback late-started codemode transaction", {
-                  txId,
-                  error: rbErr instanceof Error ? rbErr.message : String(rbErr),
+            if (txStore.ended) {
+              void txStore.adapter
+                .rollbackTransaction(txId)
+                .catch((rbErr: unknown) => {
+                  logger.warning(
+                    "Failed to rollback late-started codemode transaction",
+                    {
+                      txId,
+                      error:
+                        rbErr instanceof Error ? rbErr.message : String(rbErr),
+                    },
+                  );
                 });
-              });
             } else {
-              executionTxIds.add(txId);
+              txStore.executionTxIds.add(txId);
             }
           }
         }
@@ -160,9 +176,12 @@ function wrapTxMethod(
   } else {
     wrapped = async (...args: unknown[]): Promise<unknown> => {
       const res = await fn(...args);
-      const txId = extractTxIdArg(args);
-      if (txId !== undefined) {
-        executionTxIds.delete(txId);
+      const txStore = txTrackingStorage.getStore();
+      if (txStore !== undefined) {
+        const txId = extractTxIdArg(args);
+        if (txId !== undefined) {
+          txStore.executionTxIds.delete(txId);
+        }
       }
       return res;
     };
@@ -171,12 +190,7 @@ function wrapTxMethod(
   return wrapped;
 }
 
-function trackExecutionTransactions(
-  bindings: Record<string, unknown>,
-  executionTxIds: Set<string>,
-  adapter: MySQLAdapter,
-  isExecutionEnded: () => boolean,
-): void {
+function wrapCachedTxBindings(bindings: Record<string, unknown>): void {
   const wrappedMap = new WeakMap<
     (...args: unknown[]) => Promise<unknown>,
     (...args: unknown[]) => Promise<unknown>
@@ -185,14 +199,7 @@ function trackExecutionTransactions(
     for (const key of keys) {
       const fn = obj[key];
       if (isAsyncFn(fn)) {
-        obj[key] = wrapTxMethod(
-          fn,
-          key,
-          executionTxIds,
-          wrappedMap,
-          adapter,
-          isExecutionEnded,
-        );
+        obj[key] = wrapTxMethod(fn, key, wrappedMap);
       }
     }
   };
@@ -244,6 +251,9 @@ function buildValidatedCodemodeBindings(
   if (cached?.toolsRef !== toolsRef || cached.auditRef !== auditRef) {
     const mysqlApi = createMysqlApi(adapter, isRo);
     const bindings = mysqlApi.createSandboxBindings();
+    if (!isRo) {
+      wrapCachedTxBindings(bindings);
+    }
     let totalMethods = 0;
     for (const group of Object.values(bindings)) {
       if (typeof group === "object" && group !== null) {
@@ -260,12 +270,10 @@ function buildValidatedCodemodeBindings(
 
   if (cached.totalMethods === 0) return null;
 
-  const perRequestBindings: Record<string, unknown> = { ...cached.bindings };
-  if (isRecord(perRequestBindings["transactions"])) {
-    perRequestBindings["transactions"] = { ...perRequestBindings["transactions"] };
-  }
-  perRequestBindings["reportProgress"] = createReportProgressBinding(context.progressToken);
-  return perRequestBindings;
+  return {
+    ...cached.bindings,
+    reportProgress: createReportProgressBinding(context.progressToken),
+  };
 }
 
 function finalizeCodemodeResult(
@@ -372,25 +380,26 @@ async function runExecuteCode(
       });
     }
 
-    const executionTxIds = new Set<string>();
-    let executionEnded = false;
-    trackExecutionTransactions(
-      bindings,
-      executionTxIds,
+    const txContext: TxTrackingContext = {
       adapter,
-      () => executionEnded,
-    );
+      executionTxIds: new Set<string>(),
+      ended: false,
+    };
 
     const normalizedCode = validation.normalizedCode ?? code;
     const execOptions = { skipAstValidation: true };
     let result;
     try {
-      result = readonly === true
-        ? await runInReadonlyContext(true, () => pool.execute(normalizedCode, bindings, timeout, execOptions))
-        : await pool.execute(normalizedCode, bindings, timeout, execOptions);
+      result = await txTrackingStorage.run(txContext, () =>
+        readonly === true
+          ? runInReadonlyContext(true, () =>
+              pool.execute(normalizedCode, bindings, timeout, execOptions),
+            )
+          : pool.execute(normalizedCode, bindings, timeout, execOptions),
+      );
     } finally {
-      executionEnded = true;
-      await cleanupExecutionTransactions(adapter, executionTxIds);
+      txContext.ended = true;
+      await cleanupExecutionTransactions(adapter, txContext.executionTxIds);
     }
 
     return finalizeCodemodeResult(normalizedCode, result, readonly, clientId, security);

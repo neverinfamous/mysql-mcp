@@ -211,6 +211,25 @@ const MUTATING_SELECT_TAIL =
 const MUTATING_DML_OR_DDL =
   /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|TRUNCATE|RENAME|GRANT|REVOKE|SET|CALL|LOAD|DO|HANDLER|FLUSH|KILL|OPTIMIZE|REPAIR|ANALYZE|RESET|PURGE|START\s+TRANSACTION|BEGIN|COMMIT|ROLLBACK|SAVEPOINT|LOCK\s+TABLES|UNLOCK\s+TABLES)\b/i;
 
+function isSemicolonOrSpace(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  if (code <= 32 || code === 59) return true;
+  if (code <= 127) return false;
+  return /\s/.test(ch);
+}
+
+function trimSemicolonsAndWhitespace(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && isSemicolonOrSpace(value[start] ?? "")) {
+    start++;
+  }
+  while (end > start && isSemicolonOrSpace(value[end - 1] ?? "")) {
+    end--;
+  }
+  return start === 0 && end === value.length ? value : value.slice(start, end);
+}
+
 /**
  * Conservative read-only SQL check for MySQL adapter barrier defense-in-depth.
  */
@@ -220,10 +239,7 @@ export function isReadOnlyMysqlStatement(sql: string): boolean {
     return false;
   }
 
-  const trimmed = lexed.normalized
-    .replace(/^[;\s]+/, "")
-    .replace(/[;\s]+$/, "")
-    .trim();
+  const trimmed = trimSemicolonsAndWhitespace(lexed.normalized);
   if (trimmed === "") {
     return true;
   }

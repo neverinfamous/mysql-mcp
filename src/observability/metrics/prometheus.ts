@@ -23,6 +23,14 @@ interface PrecomputedResourceEntry {
  * Escape a Prometheus label value per the OpenMetrics / Prometheus text format specification.
  */
 export function escapePromLabel(value: string): string {
+  if (
+    !value.includes("\\") &&
+    !value.includes("\n") &&
+    !value.includes("\r") &&
+    !value.includes('"')
+  ) {
+    return value;
+  }
   return value
     .replace(/\\/g, "\\\\")
     .replace(/\r?\n/g, "\\n")

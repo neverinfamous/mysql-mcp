@@ -23,8 +23,8 @@ export class ToolMetric {
   public tokens = 0;
   public completionTokens = 0;
   public version = 0;
-  // Circular buffer for latency samples
-  private samples: number[] = new Array<number>(MAX_SAMPLES).fill(0);
+  // Circular buffer for latency samples (grown lazily up to MAX_SAMPLES)
+  private samples: number[] = [];
   private sampleIndex = 0;
   private sampleCount = 0;
   private cachedPercentiles: {
@@ -59,7 +59,11 @@ export class ToolMetric {
     this.completionTokens += completionTokens;
     this.version++;
 
-    this.samples[this.sampleIndex] = durationMs;
+    if (this.samples.length < MAX_SAMPLES) {
+      this.samples.push(durationMs);
+    } else {
+      this.samples[this.sampleIndex] = durationMs;
+    }
     this.sampleIndex = (this.sampleIndex + 1) % MAX_SAMPLES;
     if (this.sampleCount < MAX_SAMPLES) {
       this.sampleCount++;
@@ -205,8 +209,8 @@ export class RedisMetric {
   public fallbackToMemory = 0;
   public connected = false;
 
-  // Circular buffer for Lua eval latency samples
-  private samples: number[] = new Array<number>(MAX_SAMPLES).fill(0);
+  // Circular buffer for Lua eval latency samples (grown lazily up to MAX_SAMPLES)
+  private samples: number[] = [];
   private sampleIndex = 0;
   private sampleCount = 0;
   private cachedP95 = 0;
@@ -221,7 +225,11 @@ export class RedisMetric {
   }
 
   recordLuaEvalLatency(durationMs: number): void {
-    this.samples[this.sampleIndex] = durationMs;
+    if (this.samples.length < MAX_SAMPLES) {
+      this.samples.push(durationMs);
+    } else {
+      this.samples[this.sampleIndex] = durationMs;
+    }
     this.sampleIndex = (this.sampleIndex + 1) % MAX_SAMPLES;
     if (this.sampleCount < MAX_SAMPLES) {
       this.sampleCount++;

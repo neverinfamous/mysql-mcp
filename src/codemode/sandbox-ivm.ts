@@ -7,6 +7,7 @@
  */
 
 import * as crypto from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import type ivm from "isolated-vm";
 import { DEFAULT_SECURITY_CONFIG, type SandboxResult } from "./types.js";
 import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
@@ -230,12 +231,14 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   const topLevelDispatch = new Map<string, (...args: unknown[]) => Promise<unknown>>();
   const manifestGroups: Record<string, string[]> = {};
   const manifestTopLevel: string[] = [];
+  const groupObjects = new Map<string, object>();
   let firstGroupObj: object | null = null;
   let cachedCandidate: CachedManifestRecord | undefined;
   let cacheMatches = false;
 
   for (const [groupName, groupValue] of Object.entries(apiBindings)) {
     if (isRecord(groupValue)) {
+      groupObjects.set(groupName, groupValue);
       if (firstGroupObj === null) {
         firstGroupObj = groupValue;
         cachedCandidate = manifestJsonCache.get(firstGroupObj);
@@ -265,10 +268,6 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   }
   const manifestJson = JSON.stringify({ groups: manifestGroups, topLevel: manifestTopLevel });
   if (firstGroupObj !== null) {
-    const groupObjects = new Map<string, object>();
-    for (const [k, v] of Object.entries(apiBindings)) {
-      if (isRecord(v)) groupObjects.set(k, v);
-    }
     manifestJsonCache.set(firstGroupObj, {
       groupCount: groupDispatch.size,
       groupObjects,
@@ -291,6 +290,7 @@ async function bindApiToIsolate(
   abortSignal: AbortSignal,
 ): Promise<void> {
   const { groupDispatch, topLevelDispatch, manifestJson } = collectDispatchManifest(apiBindings);
+  const runInCallerContext = AsyncLocalStorage.snapshot();
 
   let rpcCount = 0;
   const dispatchRef = new ivmLib.Reference(
@@ -316,7 +316,7 @@ async function bindApiToIsolate(
         const parsedArgs: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
         const revived = argsJson.includes('"Buffer"') ? reviveBuffers(parsedArgs) : parsedArgs;
         const revivedArgs: unknown[] = Array.isArray(revived) ? revived : [];
-        const res = await fn(...revivedArgs);
+        const res = await runInCallerContext(() => fn(...revivedArgs));
         const jsonStr = JSON.stringify(res, rpcResultReplacer);
 
         if (DEFAULT_DDL_DELAY_MS > 0 && shouldDelayAfterDdl(methodName, parsedArgs, res)) {
@@ -375,7 +375,6 @@ export async function executeMysqlIsolate(
 ): Promise<SandboxResult & { logs: string[] }> {
   let isolate: ivm.Isolate | undefined;
   let context: ivm.Context | undefined;
-  let jail: ivm.Reference<Record<string, unknown>> | undefined;
   let logRef: ivm.Reference<unknown> | undefined;
   let script: ivm.Script | undefined;
   const refCleanup: ivm.Reference<unknown>[] = [];
@@ -395,7 +394,6 @@ export async function executeMysqlIsolate(
   try {
     isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb, ...(snapshot !== null ? { snapshot } : {}) });
     context = await isolate.createContext();
-    jail = context.global;
     logRef = createSanitizedLogReference(ivmLib, logs);
     await context.evalClosure(
       snapshot !== null ? SANDBOX_CONSOLE_ATTACH_CLOSURE : SANDBOX_SETUP_CLOSURE,
@@ -418,7 +416,7 @@ export async function executeMysqlIsolate(
     }
   } finally {
     abortController.abort();
-    if (isolate !== undefined) releaseIsolateResources(refCleanup, logRef, script, jail, context, isolate);
+    if (isolate !== undefined) releaseIsolateResources(refCleanup, logRef, script, undefined, context, isolate);
   }
 
   return {

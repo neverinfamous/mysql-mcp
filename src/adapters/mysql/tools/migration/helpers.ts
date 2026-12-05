@@ -125,10 +125,19 @@ export async function resolveMigrationTargetAndExists(
     return { targetSchema: database, qualifiedTable, tableExists };
   }
 
-  const resolved = await resolveMigrationTarget(adapter, database, false);
-  if ("errorResponse" in resolved) return resolved;
-  const tableExists = await trackingTableExists(adapter, resolved.targetSchema);
-  return { ...resolved, tableExists };
+  const combined = await adapter.executeReadQuery(
+    `SELECT DATABASE() AS db, EXISTS (
+      SELECT 1 FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+    ) AS table_exists`,
+    [TRACKING_TABLE],
+  );
+  const firstRow = (combined.rows ?? [])[0];
+  const targetSchema = (firstRow ? getString(firstRow, "db") : "") || "mysql";
+  const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
+  const tableExists =
+    firstRow?.["table_exists"] === 1 || firstRow?.["table_exists"] === true;
+  return { targetSchema, qualifiedTable, tableExists };
 }
 
 /**

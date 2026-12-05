@@ -140,36 +140,43 @@ export function createJsonUpdateTool(adapter: MySQLAdapter): ToolDefinition {
           jsonValue = JSON.stringify(value);
         }
 
-        // Pre-flight check: ensure at least one matching row exists and contains valid JSON or null
-        const checkSql = `SELECT JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
-        const checkResult = await adapter.executeReadQuery(checkSql);
-        if (!checkResult.rows || checkResult.rows.length === 0) {
-          throw new MySQLMcpError(
-            `No row found matching WHERE ${where}`,
-            "NOT_FOUND",
-            ErrorCategory.RESOURCE,
-          );
-        }
-        const isValid = checkResult.rows[0]?.["is_valid"];
-        // 0, false, "0" mean invalid JSON. null means the column is null.
-        if (isValid === 0 || isValid === "0" || isValid === false) {
-          throw new ValidationError(`Invalid JSON text in column \`${column}\`.`);
-        }
-
-        // Use CAST(CONVERT(? USING utf8mb4) AS JSON) to ensure the value is interpreted as JSON, not as a raw string
+        // Execute UPDATE directly first (single round-trip on the common success path);
+        // use CONVERT(? USING utf8mb4) so JSON_SET interprets the parameter as JSON, not a string.
         const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${column}\` = JSON_SET(COALESCE(\`${column}\`, '{}'), ?, CAST(CONVERT(? USING utf8mb4) AS JSON)) WHERE ${where}`;
 
-        const result = await adapter.executeWriteQuery(sql, [path, jsonValue]);
+        let result;
+        try {
+          result = await adapter.executeWriteQuery(sql, [path, jsonValue]);
+        } catch (writeErr: unknown) {
+          const msg =
+            writeErr instanceof Error ? writeErr.message : String(writeErr);
+          if (
+            msg.includes("Invalid JSON text") ||
+            msg.includes("ER_INVALID_JSON_TEXT")
+          ) {
+            throw new ValidationError(
+              `Invalid JSON text in column \`${column}\`.`,
+            );
+          }
+          throw writeErr;
+        }
+
         if (result.rowsAffected === 0) {
-          // Verify if row actually exists but value was identical
-          const checkSql = `SELECT 1 FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
+          // Verify whether the row is missing or contains invalid JSON vs a no-op identical value
+          const checkSql = `SELECT JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
           const checkResult = await adapter.executeReadQuery(checkSql, []);
-          
+
           if (!checkResult.rows || checkResult.rows.length === 0) {
             throw new MySQLMcpError(
               `No row found matching WHERE ${where}`,
               "NOT_FOUND",
               ErrorCategory.RESOURCE,
+            );
+          }
+          const isValid = checkResult.rows[0]?.["is_valid"];
+          if (isValid === 0 || isValid === "0" || isValid === false) {
+            throw new ValidationError(
+              `Invalid JSON text in column \`${column}\`.`,
             );
           }
         }

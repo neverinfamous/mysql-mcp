@@ -87,7 +87,7 @@ ${SANDBOX_POLYFILLS_JS}
     enumerable: false,
   });
 
-  const utf8ByteLength = function(str) {
+  const utf8ByteLength = function(str, maxLimit) {
     let bytes = 0;
     for (let i = 0; i < str.length; i++) {
       const code = nativeFnCall.call(nativeStrCharCodeAt, str, i);
@@ -98,11 +98,17 @@ ${SANDBOX_POLYFILLS_JS}
         if (next >= 0xdc00 && next <= 0xdfff) {
           bytes += 4;
           i++;
+          if (maxLimit !== undefined && bytes > maxLimit) {
+            return bytes;
+          }
           continue;
         }
         bytes += 3;
       } else {
         bytes += 3;
+      }
+      if (maxLimit !== undefined && bytes > maxLimit) {
+        return bytes;
       }
     }
     return bytes;
@@ -119,8 +125,20 @@ ${SANDBOX_POLYFILLS_JS}
     if (rawStr === undefined) {
       return { __isIsolateSuccess: true };
     }
-    if (rawStr.length > maxSize || rawStr.length * 3 > maxSize) {
-      const byteSize = utf8ByteLength(rawStr);
+    if (rawStr.length > maxSize) {
+      const previewSlice = redactPreviewStr(strSlice(rawStr, 0, 1000)) + "...";
+      return {
+        __isIsolateSuccess: true,
+        dataJson: nativeJsonStringify({
+          _truncated: true,
+          _originalSize: rawStr.length,
+          _maxSize: maxSize,
+          preview: previewSlice,
+        }),
+      };
+    }
+    if (rawStr.length * 3 > maxSize) {
+      const byteSize = utf8ByteLength(rawStr, maxSize);
       if (byteSize > maxSize) {
         const previewSlice = redactPreviewStr(strSlice(rawStr, 0, 1000)) + "...";
         return {

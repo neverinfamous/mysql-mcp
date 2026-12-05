@@ -33,12 +33,30 @@ async function handlePercentiles(
       assertNumericColumn(adapter, table, column),
     ]);
 
-    const countResult = await adapter.executeReadQuery(
-      `SELECT COUNT(*) as cnt FROM ${escapeQualifiedTable(table)} ${whereClause}`,
-    );
-    const totalCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? 0;
+    const uniquePercentiles = Array.from(new Set(percentiles));
+    const rnExpressions = uniquePercentiles
+      .map((p) => `FLOOR((${String(p)} * (total_count - 1)) / 100) + 1`)
+      .join(", ");
+    const query = `
+      WITH ordered AS (
+        SELECT \`${column}\` AS value,
+               ROW_NUMBER() OVER (ORDER BY \`${column}\`) AS rn,
+               COUNT(*) OVER () AS total_count
+        FROM ${escapeQualifiedTable(table)}
+        ${whereClause}
+      )
+      SELECT rn, value, total_count
+      FROM ordered
+      WHERE rn IN (${rnExpressions})
+    `;
+    const result = await adapter.executeReadQuery(query);
+    const resultRows = result.rows ?? [];
+    const totalCount =
+      toFiniteNumber(resultRows[0]?.["total_count"]) ??
+      toFiniteNumber(resultRows[0]?.["cnt"]) ??
+      0;
 
-    if (totalCount === 0) {
+    if (resultRows.length === 0 || totalCount === 0) {
       return withTokenEstimate({
         success: true,
         data: { column, totalCount: 0, percentiles: {} },
@@ -47,23 +65,8 @@ async function handlePercentiles(
 
     const targetRows = percentiles.map((p) => ({
       key: `p${String(p)}`,
-      rn: Math.floor((p / 100) * (totalCount - 1)) + 1,
+      rn: Math.floor((p * (totalCount - 1)) / 100) + 1,
     }));
-    const uniqueRns = Array.from(new Set(targetRows.map((t) => t.rn)));
-    const rnList = uniqueRns.map(String).join(", ");
-    const query = `
-      WITH ordered AS (
-        SELECT \`${column}\` AS value,
-               ROW_NUMBER() OVER (ORDER BY \`${column}\`) AS rn
-        FROM ${escapeQualifiedTable(table)}
-        ${whereClause}
-      )
-      SELECT rn, value
-      FROM ordered
-      WHERE rn IN (${rnList})
-    `;
-    const result = await adapter.executeReadQuery(query);
-    const resultRows = result.rows ?? [];
     const byRn = new Map<number, unknown>();
     for (const row of resultRows) {
       const rnVal = toFiniteNumber(row["rn"]);

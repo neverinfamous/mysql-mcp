@@ -42,6 +42,112 @@ export async function validateTable(adapter: MySQLAdapter, table: string): Promi
   }
 }
 
+export interface BulkDatabaseMetadata {
+  indexesByTable: Map<string, ExistingIndex[]>;
+  columnsByTable: Map<string, string[]>;
+}
+
+/**
+ * Bulk-fetch all user-created indexes and column names from information_schema in 2 parallel queries.
+ * Returns null if information_schema is unavailable/restricted or returns unshaped rows,
+ * allowing callers to fall back to SHOW TABLES + per-table inspection.
+ */
+function groupStatisticsRows(
+  statRows: Record<string, unknown>[],
+  indexesByTable: Map<string, ExistingIndex[]>,
+): void {
+  const groupedIndexes = new Map<string, ExistingIndex>();
+  for (const row of statRows) {
+    const table = row["TABLE_NAME"];
+    const indexName = row["INDEX_NAME"];
+    const colName = row["COLUMN_NAME"];
+    if (
+      typeof table !== "string" ||
+      typeof indexName !== "string" ||
+      typeof colName !== "string"
+    ) {
+      continue;
+    }
+    const groupKey = `${table}\0${indexName}`;
+    let entry = groupedIndexes.get(groupKey);
+    if (!entry) {
+      entry = {
+        name: indexName,
+        table,
+        columns: [],
+        unique: Number(row["NON_UNIQUE"] ?? 1) === 0,
+        type:
+          typeof row["INDEX_TYPE"] === "string" && row["INDEX_TYPE"] !== ""
+            ? row["INDEX_TYPE"]
+            : "BTREE",
+      };
+      groupedIndexes.set(groupKey, entry);
+      let tableList = indexesByTable.get(table);
+      if (!tableList) {
+        tableList = [];
+        indexesByTable.set(table, tableList);
+      }
+      tableList.push(entry);
+    }
+    entry.columns.push(colName);
+  }
+}
+
+export async function bulkFetchDatabaseMetadata(
+  adapter: MySQLAdapter,
+): Promise<BulkDatabaseMetadata | null> {
+  try {
+    const [statsRes, colsRes] = await Promise.all([
+      adapter.executeReadQuery(
+        `SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME, NON_UNIQUE, INDEX_TYPE
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE()
+         ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`,
+      ),
+      adapter.executeReadQuery(
+        `SELECT TABLE_NAME, COLUMN_NAME
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+         ORDER BY TABLE_NAME, ORDINAL_POSITION`,
+      ),
+    ]);
+
+    const statRows = statsRes.rows ?? [];
+    const colRows = colsRes.rows ?? [];
+    if (
+      (statRows.length > 0 && statRows[0]?.["TABLE_NAME"] === undefined) ||
+      (colRows.length > 0 && colRows[0]?.["TABLE_NAME"] === undefined)
+    ) {
+      return null;
+    }
+
+    const columnsByTable = new Map<string, string[]>();
+    const indexesByTable = new Map<string, ExistingIndex[]>();
+
+    for (const row of colRows) {
+      const table = row["TABLE_NAME"];
+      const col = row["COLUMN_NAME"];
+      if (typeof table !== "string" || typeof col !== "string") continue;
+      let cols = columnsByTable.get(table);
+      if (!cols) {
+        cols = [];
+        columnsByTable.set(table, cols);
+        indexesByTable.set(table, []);
+      }
+      cols.push(col);
+    }
+
+    groupStatisticsRows(statRows, indexesByTable);
+
+    return { indexesByTable, columnsByTable };
+  } catch (err: unknown) {
+    logger.debug(
+      `Bulk information_schema audit query unavailable, falling back: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
+  }
+}
+
 /** Get all user-created indexes grouped by table */
 export async function getAllUserIndexes(
   adapter: MySQLAdapter,
@@ -273,6 +379,51 @@ export async function detectUnindexedTables(
   return findings;
 }
 
+function evaluateHeuristicColumns(
+  table: string,
+  colNames: readonly string[],
+  indexesByTable: Map<string, ExistingIndex[]>,
+  findings: IndexFinding[],
+): void {
+  const tableIndexes = indexesByTable.get(table) ?? [];
+  const indexedColumns = new Set(tableIndexes.flatMap((i) => i.columns));
+
+  for (const colName of colNames) {
+    if (indexedColumns.has(colName)) continue;
+
+    let rationale = "";
+
+    if (colName.endsWith("_id") || colName === "id") {
+      rationale = "Foreign key or ID column often benefits from indexing";
+    } else if (
+      ["created_at", "updated_at", "date", "timestamp"].some((s) =>
+        colName.includes(s),
+      )
+    ) {
+      rationale = "Timestamp columns often used in range queries";
+    } else if (
+      colName === "status" ||
+      colName === "type" ||
+      colName === "category"
+    ) {
+      rationale = "Status/type columns often used in filtering";
+    }
+
+    if (rationale) {
+      findings.push({
+        type: "heuristic",
+        severity: "info",
+        table,
+        column: colName,
+        columns: [colName],
+        rationale,
+        suggestion: `Consider adding an index on \`${colName}\`.`,
+        createStatement: buildIndexCreateStatement(table, colName),
+      });
+    }
+  }
+}
+
 /**
  * Check 5: Legacy heuristic matching for column names
  * Used when no specific queries are provided.
@@ -282,6 +433,7 @@ export async function heuristicColumnRecommendations(
   indexesByTable: Map<string, ExistingIndex[]>,
   targetTable?: string,
   warnings?: string[],
+  columnsByTable?: Map<string, string[]>,
 ): Promise<IndexFinding[]> {
   const findings: IndexFinding[] = [];
 
@@ -289,48 +441,25 @@ export async function heuristicColumnRecommendations(
     ? [targetTable]
     : Array.from(indexesByTable.keys());
 
+  if (columnsByTable) {
+    for (const table of tablesToAnalyze) {
+      const colNames = columnsByTable.get(table);
+      if (!colNames) continue;
+      evaluateHeuristicColumns(table, colNames, indexesByTable, findings);
+    }
+    return findings;
+  }
+
   await mapWithConcurrency(tablesToAnalyze, MAX_AUDIT_CONCURRENCY, async (table) => {
     try {
       const tableInfo = await adapter.describeTable(table);
       if (!tableInfo.columns) return;
-
-      const tableIndexes = indexesByTable.get(table) ?? [];
-      const indexedColumns = new Set(tableIndexes.flatMap((i) => i.columns));
-
-      for (const col of tableInfo.columns) {
-        if (indexedColumns.has(col.name)) continue;
-
-        let rationale = "";
-
-        if (col.name.endsWith("_id") || col.name === "id") {
-          rationale = "Foreign key or ID column often benefits from indexing";
-        } else if (
-          ["created_at", "updated_at", "date", "timestamp"].some((s) =>
-            col.name.includes(s),
-          )
-        ) {
-          rationale = "Timestamp columns often used in range queries";
-        } else if (
-          col.name === "status" ||
-          col.name === "type" ||
-          col.name === "category"
-        ) {
-          rationale = "Status/type columns often used in filtering";
-        }
-
-        if (rationale) {
-          findings.push({
-            type: "heuristic",
-            severity: "info",
-            table,
-            column: col.name,
-            columns: [col.name],
-            rationale,
-            suggestion: `Consider adding an index on \`${col.name}\`.`,
-            createStatement: buildIndexCreateStatement(table, col.name),
-          });
-        }
-      }
+      evaluateHeuristicColumns(
+        table,
+        tableInfo.columns.map((c) => c.name),
+        indexesByTable,
+        findings,
+      );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       logger.warn("Failed to inspect table columns for heuristic index recommendations", {

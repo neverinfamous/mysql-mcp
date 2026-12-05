@@ -163,14 +163,18 @@ export function createVectorDeleteTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown) => {
       try {
         const validated = VectorDeleteSchema.parse(params);
-        await ensureVectorSupport(adapter);
-
         const table = sanitizeIdentifier(validated.table);
         validateQualifiedIdentifier(table, "table");
         const idCol = sanitizeIdentifier(validated.idColumn);
         validateIdentifier(idCol, "column");
 
-        const tableInfo = await adapter.describeTable(table);
+        const [supportOutcome, descOutcome] = await Promise.allSettled([
+          ensureVectorSupport(adapter),
+          adapter.describeTable(table),
+        ]);
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+        if (descOutcome.status === "rejected") throw descOutcome.reason;
+        const tableInfo = descOutcome.value;
 
         // Verify this is actually a vector table before allowing deletion
         const hasVector = tableInfo.columns?.some(c => 

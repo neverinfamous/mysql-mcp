@@ -33,33 +33,62 @@ const SINGLE_CHAR_KINDS: Record<string, SqlTokenKind> = {
   ";": "semi",
 };
 
+function flushChunk(
+  sql: string,
+  chunks: string[] | null,
+  chunkStart: number,
+  endIdx: number,
+  append?: string,
+): string[] {
+  const out = chunks ?? [];
+  if (endIdx > chunkStart) out.push(sql.slice(chunkStart, endIdx));
+  if (append !== undefined) out.push(append);
+  return out;
+}
+
 function readQuoted(
   sql: string,
   startIdx: number,
   quote: string,
+  skipValue = false,
 ): { value: string; nextIdx: number } {
   const len = sql.length;
   let i = startIdx + 1;
-  let out = "";
+  let chunkStart = i;
+  let chunks: string[] | null = null;
   while (i < len) {
     const ch = sql.charAt(i);
     if (ch === "\\" && quote !== "`") {
-      out += sql.slice(i, i + 2);
+      if (!skipValue) {
+        chunks = flushChunk(sql, chunks, chunkStart, i, sql.slice(i, i + 2));
+        chunkStart = i + 2;
+      }
+      i += 2;
+      continue;
+    }
+    if (ch === quote && i + 1 < len && sql.charAt(i + 1) === quote) {
+      if (!skipValue) {
+        chunks = flushChunk(sql, chunks, chunkStart, i, quote);
+        chunkStart = i + 2;
+      }
       i += 2;
       continue;
     }
     if (ch === quote) {
-      if (i + 1 < len && sql.charAt(i + 1) === quote) {
-        out += quote;
-        i += 2;
-        continue;
-      }
-      return { value: out, nextIdx: i + 1 };
+      i++;
+      break;
     }
-    out += ch;
     i++;
   }
-  return { value: out, nextIdx: i };
+  const endPos = i > startIdx + 1 && sql.charAt(i - 1) === quote ? i - 1 : i;
+  if (skipValue) {
+    return { value: "", nextIdx: i };
+  }
+  if (chunks === null) {
+    return { value: sql.slice(chunkStart, endPos), nextIdx: i };
+  }
+  chunks = flushChunk(sql, chunks, chunkStart, endPos);
+  return { value: chunks.join(""), nextIdx: i };
 }
 
 function skipLineComment(sql: string, startIdx: number): number {
@@ -178,7 +207,7 @@ export function tokenizeSql(sql: string): SqlToken[] {
       continue;
     }
     if (ch === "`" || ch === "'" || ch === '"') {
-      const res = readQuoted(sql, i, ch);
+      const res = readQuoted(sql, i, ch, ch === "'");
       const kind = ch === "`" ? "quotedId" : ch === "'" ? "string" : "dquote";
       tokens.push({ kind, value: res.value, upper: "" });
       i = res.nextIdx;

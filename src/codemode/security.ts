@@ -31,6 +31,7 @@ return current
 
 const SENSITIVE_KEY_PATTERN = /password|secret|token|key|auth|cred/i;
 const MAX_RATE_LIMIT_ENTRIES = 10000;
+const MAX_VALIDATED_CODE_CACHE = 500;
 const DEFAULT_BLOCKED_CS_RE = new RegExp(
   DEFAULT_SECURITY_CONFIG.blockedPatterns
     .filter((p) => !p.ignoreCase)
@@ -54,6 +55,7 @@ export class CodeModeSecurityManager {
     string,
     { count: number; resetTime: number }
   >();
+  private readonly validatedCodeCache = new Map<string, string>();
   private redisClient: RedisClientType | undefined;
   private readonly windowMs: number;
   private intervalHandle: NodeJS.Timeout | undefined;
@@ -103,6 +105,21 @@ export class CodeModeSecurityManager {
       return { valid: false, errors };
     }
 
+    const useDefaultPatterns =
+      this.config.blockedPatterns === DEFAULT_SECURITY_CONFIG.blockedPatterns;
+    if (useDefaultPatterns) {
+      const cachedNormalized = this.validatedCodeCache.get(code);
+      if (cachedNormalized !== undefined) {
+        this.validatedCodeCache.delete(code);
+        this.validatedCodeCache.set(code, cachedNormalized);
+        return {
+          valid: true,
+          errors: [],
+          normalizedCode: cachedNormalized,
+        };
+      }
+    }
+
     const normalizedCode = code.normalize("NFKC");
     const { preserveStrings: strippedCode, nonLiteral: nonLiteralCode } =
       stripJsCommentsBoth(normalizedCode);
@@ -138,6 +155,16 @@ export class CodeModeSecurityManager {
       if (astErr !== null) {
         errors.push(astErr.error ?? "AST validation failed");
       }
+    }
+
+    if (errors.length === 0 && useDefaultPatterns) {
+      if (this.validatedCodeCache.size >= MAX_VALIDATED_CODE_CACHE) {
+        const oldestKey = this.validatedCodeCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.validatedCodeCache.delete(oldestKey);
+        }
+      }
+      this.validatedCodeCache.set(code, normalizedCode);
     }
 
     return {

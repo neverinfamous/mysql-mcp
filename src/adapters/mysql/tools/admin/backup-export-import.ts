@@ -250,7 +250,7 @@ async function handleExportTable(
   }
 }
 
-function validateImportColumns(data: Record<string, unknown>[]): void {
+function validateImportColumns(data: Record<string, unknown>[]): string[] {
   const validatedColumns = new Set<string>();
   for (const row of data) {
     for (const colName of Object.keys(row)) {
@@ -260,6 +260,7 @@ function validateImportColumns(data: Record<string, unknown>[]): void {
       }
     }
   }
+  return [...validatedColumns];
 }
 
 async function handleImportData(
@@ -279,20 +280,13 @@ async function handleImportData(
       return withTokenEstimate({ success: true, data: { rowsInserted: 0 } });
     }
 
-    validateImportColumns(data);
+    const columnNames = validateImportColumns(data);
 
     let totalInserted = 0;
     const reporter = progressFactory.create(context.progressToken);
     reporter?.start(data.length, `Importing ${data.length} rows...`);
 
     try {
-      const columnSet = new Set<string>();
-      for (const row of data) {
-        for (const key of Object.keys(row)) {
-          columnSet.add(key);
-        }
-      }
-      const columnNames = [...columnSet];
       const columns = columnNames.map((c) => `\`${escapeIdentifier(c)}\``).join(", ");
       const rowPlaceholder = `(${columnNames.map(() => "?").join(", ")})`;
       const batchSize = 100;

@@ -217,20 +217,20 @@ export async function checkTableExists(
 ): Promise<void> {
   if (!tableFilter) return;
 
-  let currentSchema = schemaFilter;
-  if (!currentSchema) {
-    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
-      .rows?.[0];
-    currentSchema = typeof dbRow?.["db"] === "string" ? dbRow["db"] : "mysql";
-  }
-
   const result = await adapter.executeReadQuery(
-    `SELECT 1 FROM information_schema.TABLES WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?`,
-    [tableFilter, currentSchema],
+    `SELECT 1 FROM information_schema.TABLES WHERE TABLE_NAME = ? AND TABLE_SCHEMA = COALESCE(?, DATABASE()) LIMIT 1`,
+    [tableFilter, schemaFilter ?? null],
   );
   if (!result.rows || result.rows.length === 0) {
+    let resolvedSchema = schemaFilter;
+    if (!resolvedSchema) {
+      const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
+        .rows?.[0];
+      resolvedSchema =
+        typeof dbRow?.["db"] === "string" ? dbRow["db"] : "mysql";
+    }
     throw new ValidationError(
-      `Table '${currentSchema}.${tableFilter}' does not exist. Use mysql_list_tables to verify.`,
+      `Table '${resolvedSchema}.${tableFilter}' does not exist. Use mysql_list_tables to verify.`,
     );
   }
 }

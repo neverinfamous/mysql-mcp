@@ -7,7 +7,7 @@
 import type { Statement } from "better-sqlite3";
 import type { SystemDb } from "../../system-db.js";
 import { logger } from "../../../utils/logger.js";
-import { findSuggestion, heuristicCategorize } from "../../../utils/error-suggestions.js";
+import { classifyErrorMessage } from "../../../utils/error-suggestions.js";
 import { z } from "zod";
 import { isRecord } from "../../../utils/type-guards.js";
 import { ToolMetric, ResourceMetric } from "../models.js";
@@ -52,25 +52,6 @@ const LiveRowArraySchema = z.array(LiveRowSchema);
 const LiveErrorRowArraySchema = z.array(
   z.object({ tool: z.string(), error: z.string().nullable(), cnt: z.number() }),
 );
-const ERROR_CLASSIFY_CACHE = new Map<string, { category: string; type: string }>();
-const MAX_ERROR_CLASSIFY_CACHE = 2000;
-
-function classifyErrorMessage(rawError: string): { category: string; type: string } {
-  const key = rawError.length > 512 ? rawError.slice(0, 512) : rawError;
-  const cached = ERROR_CLASSIFY_CACHE.get(key);
-  if (cached !== undefined) return cached;
-  const match = findSuggestion(key);
-  const fallback = !match?.category || !match?.code ? heuristicCategorize(key) : undefined;
-  const resolved = {
-    category: match?.category ?? fallback?.category ?? "unknown",
-    type: match?.code ?? fallback?.type ?? "unknown",
-  };
-  if (ERROR_CLASSIFY_CACHE.size >= MAX_ERROR_CLASSIFY_CACHE) {
-    ERROR_CLASSIFY_CACHE.clear();
-  }
-  ERROR_CLASSIFY_CACHE.set(key, resolved);
-  return resolved;
-}
 const PercentileRowArraySchema = z.array(PercentileRowSchema);
 const CacheSnapshotRowArraySchema = z.array(CacheSnapshotRowSchema);
 const ResourceSnapshotRowArraySchema = z.array(ResourceSnapshotRowSchema);

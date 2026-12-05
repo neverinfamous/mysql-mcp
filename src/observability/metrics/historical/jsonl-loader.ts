@@ -6,7 +6,7 @@
 
 import * as fs from "fs";
 import { open } from "node:fs/promises";
-import { findSuggestion, heuristicCategorize } from "../../../utils/error-suggestions.js";
+import { classifyErrorMessage } from "../../../utils/error-suggestions.js";
 import { isRecord } from "../../../utils/type-guards.js";
 import { logger } from "../../../utils/logger.js";
 import { ResourceMetric } from "../models.js";
@@ -70,41 +70,25 @@ function recordJsonlErrorStats(
   stats: NonNullable<ReturnType<JsonlState["toolStats"]["get"]>>,
 ): void {
   stats.errors++;
-  const errStr =
-    typeof entry["error"] === "string" ? entry["error"] : "unknown error";
-  let eType =
-    typeof entry["errorType"] === "string" ? entry["errorType"] : undefined;
-  let eCat =
-    typeof entry["errorCategory"] === "string"
-      ? entry["errorCategory"]
-      : undefined;
+  const errStr = typeof entry["error"] === "string" ? entry["error"] : "unknown error";
+  let eType = typeof entry["errorType"] === "string" ? entry["errorType"] : undefined;
+  let eCat = typeof entry["errorCategory"] === "string" ? entry["errorCategory"] : undefined;
 
   if (!eType || !eCat) {
-    const match = findSuggestion(errStr);
-    if (match) {
-      eType = eType ?? match.code;
-      eCat = eCat ?? match.category;
-    }
-  }
-  if (!eType || !eCat) {
-    const fallback = heuristicCategorize(errStr);
-    eType = eType ?? fallback.type;
-    eCat = eCat ?? fallback.category;
+    const classified = classifyErrorMessage(errStr);
+    eType ??= classified.type;
+    eCat ??= classified.category;
   }
   const tKey = eType ?? "unknown";
   const cKey = eCat ?? "unknown";
-  const prevType = Object.hasOwn(stats.errorTypes, tKey)
-    ? stats.errorTypes[tKey]
-    : undefined;
+  const prevType = Object.hasOwn(stats.errorTypes, tKey) ? stats.errorTypes[tKey] : undefined;
   Object.defineProperty(stats.errorTypes, tKey, {
     value: (typeof prevType === "number" ? prevType : 0) + 1,
     enumerable: true,
     writable: true,
     configurable: true,
   });
-  const prevCat = Object.hasOwn(stats.errorCategories, cKey)
-    ? stats.errorCategories[cKey]
-    : undefined;
+  const prevCat = Object.hasOwn(stats.errorCategories, cKey) ? stats.errorCategories[cKey] : undefined;
   Object.defineProperty(stats.errorCategories, cKey, {
     value: (typeof prevCat === "number" ? prevCat : 0) + 1,
     enumerable: true,
@@ -167,10 +151,8 @@ function processJsonlEntry(
   jsonlState: JsonlState,
   since: string,
 ): void {
-  const category =
-    typeof entry["category"] === "string" ? entry["category"] : undefined;
-  const entryType =
-    typeof entry["type"] === "string" ? entry["type"] : undefined;
+  const category = typeof entry["category"] === "string" ? entry["category"] : undefined;
+  const entryType = typeof entry["type"] === "string" ? entry["type"] : undefined;
   const toolName =
     typeof entry["tool"] === "string"
       ? entry["tool"]
@@ -178,11 +160,9 @@ function processJsonlEntry(
         ? entry["name"]
         : undefined;
 
-  if (entryType !== "tool" && toolName === undefined) return;
-  if (toolName === undefined || toolName === "") return;
+  if ((entryType !== "tool" && toolName === undefined) || toolName === undefined || toolName === "") return;
 
-  const entryTimestamp =
-    typeof entry["timestamp"] === "string" ? entry["timestamp"] : undefined;
+  const entryTimestamp = typeof entry["timestamp"] === "string" ? entry["timestamp"] : undefined;
   if (entryTimestamp !== undefined && entryTimestamp <= since) return;
 
   if (category === "resource") {
@@ -200,21 +180,13 @@ function processJsonlEntry(
     errorCategories: {},
   };
 
-  if (typeof entry["durationMs"] === "number") {
-    recordRingDuration(stats.durations, entry["durationMs"]);
-  }
+  if (typeof entry["durationMs"] === "number") recordRingDuration(stats.durations, entry["durationMs"]);
   jsonlState.toolStats.set(toolName, stats);
   stats.calls++;
 
-  if (entry["success"] === false) {
-    recordJsonlErrorStats(entry, stats);
-  }
-  if (typeof entry["tokenEstimate"] === "number") {
-    stats.tokens += entry["tokenEstimate"];
-  }
-  if (typeof entry["completionTokens"] === "number") {
-    stats.completionTokens += entry["completionTokens"];
-  }
+  if (entry["success"] === false) recordJsonlErrorStats(entry, stats);
+  if (typeof entry["tokenEstimate"] === "number") stats.tokens += entry["tokenEstimate"];
+  if (typeof entry["completionTokens"] === "number") stats.completionTokens += entry["completionTokens"];
 }
 
 function ingestJsonlContent(
@@ -245,6 +217,24 @@ interface JsonlFallbackSnapshotCache {
 
 const jsonlSnapshotCache = new WeakMap<JsonlState, JsonlFallbackSnapshotCache>();
 
+function skipOversizedLineSync(
+  fd: number,
+  buffer: Buffer,
+  startOffset: number,
+  fileSize: number,
+): number | null {
+  let scanOffset = startOffset;
+  while (scanOffset < fileSize) {
+    const skipToRead = Math.min(buffer.length, fileSize - scanOffset);
+    const skipRead = fs.readSync(fd, buffer, 0, skipToRead, scanOffset);
+    if (skipRead <= 0) return null;
+    const nlIdx = buffer.subarray(0, skipRead).indexOf(0x0a);
+    if (nlIdx !== -1) return scanOffset + nlIdx + 1;
+    scanOffset += skipRead;
+  }
+  return null;
+}
+
 function parseJsonlChunked(
   jsonlPath: string,
   jsonlState: JsonlState,
@@ -255,9 +245,7 @@ function parseJsonlChunked(
   try {
     fd = fs.openSync(jsonlPath, "r");
     const stat = fs.fstatSync(fd);
-    if (stat.size < jsonlState.offset) {
-      jsonlState.offset = 0;
-    }
+    if (stat.size < jsonlState.offset) jsonlState.offset = 0;
     if (stat.size <= jsonlState.offset) return false;
 
     const buffer = Buffer.allocUnsafe(Math.min(MAX_JSONL_CHUNK_BYTES, stat.size - jsonlState.offset));
@@ -267,7 +255,13 @@ function parseJsonlChunked(
       if (bytesRead <= 0) break;
       const slice = buffer.subarray(0, bytesRead);
       const lastNewline = slice.lastIndexOf(0x0a);
-      if (lastNewline === -1) break;
+      if (lastNewline === -1) {
+        if (bytesRead < buffer.length) break;
+        const nextLineOffset = skipOversizedLineSync(fd, buffer, jsonlState.offset + bytesRead, stat.size);
+        if (nextLineOffset === null) break;
+        jsonlState.offset = nextLineOffset;
+        continue;
+      }
       jsonlState.offset += lastNewline + 1;
       ingestJsonlContent(slice.subarray(0, lastNewline).toString("utf8"), jsonlState, since);
       consumedAny = true;
@@ -339,11 +333,11 @@ function buildSnapshotFromState(
   cache: CacheMetric,
   since: string,
   consumed: boolean,
-): { liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[] } {
+): { liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[]; consumed: boolean } {
   const cached = jsonlSnapshotCache.get(jsonlState);
   if (!consumed && cached?.since === since) {
     applyJsonlResourceStats(jsonlState, resources, cache);
-    return { liveRows: cached.liveRows, categoryRows: cached.categoryRows };
+    return { liveRows: cached.liveRows, categoryRows: cached.categoryRows, consumed: false };
   }
 
   const liveRows: LiveMetricRow[] = [];
@@ -366,7 +360,24 @@ function buildSnapshotFromState(
   }
   jsonlSnapshotCache.set(jsonlState, { since, liveRows, categoryRows });
   applyJsonlResourceStats(jsonlState, resources, cache);
-  return { liveRows, categoryRows };
+  return { liveRows, categoryRows, consumed };
+}
+
+async function skipOversizedLineAsync(
+  handle: Awaited<ReturnType<typeof open>>,
+  buffer: Buffer,
+  scanOffset: number,
+  fileSize: number,
+): Promise<number | null> {
+  if (scanOffset >= fileSize) return null;
+  const skipToRead = Math.min(buffer.length, fileSize - scanOffset);
+  const { bytesRead } = await handle.read(buffer, 0, skipToRead, scanOffset);
+  if (bytesRead <= 0) return null;
+  const nlIdx = buffer.subarray(0, bytesRead).indexOf(0x0a);
+  if (nlIdx !== -1) {
+    return scanOffset + nlIdx + 1;
+  }
+  return skipOversizedLineAsync(handle, buffer, scanOffset + bytesRead, fileSize);
 }
 
 async function parseJsonlChunkedAsync(
@@ -394,7 +405,18 @@ async function parseJsonlChunkedAsync(
       if (bytesRead <= 0) return consumedAny;
       const slice = buffer.subarray(0, bytesRead);
       const lastNewline = slice.lastIndexOf(0x0a);
-      if (lastNewline === -1) return consumedAny;
+      if (lastNewline === -1) {
+        if (bytesRead < buffer.length) return consumedAny;
+        const nextLineOffset = await skipOversizedLineAsync(
+          handle,
+          buffer,
+          jsonlState.offset + bytesRead,
+          fileStat.size,
+        );
+        if (nextLineOffset === null) return consumedAny;
+        jsonlState.offset = nextLineOffset;
+        return readLoop();
+      }
       jsonlState.offset += lastNewline + 1;
       ingestJsonlContent(slice.subarray(0, lastNewline).toString("utf8"), jsonlState, since);
       consumedAny = true;
@@ -411,28 +433,41 @@ async function parseJsonlChunkedAsync(
   }
 }
 
+function logJsonlFallbackError(err: unknown): {
+  liveRows: LiveMetricRow[];
+  categoryRows: LiveCategoryRow[];
+  consumed: boolean;
+} {
+  const code = isRecord(err) ? err["code"] : undefined;
+  if (code !== "ENOENT") {
+    logger.warn("Historical JSONL metrics fallback failed", {
+      module: "SERVER",
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  return { liveRows: [], categoryRows: [], consumed: false };
+}
+
+function getAuditJsonlPath(): string | undefined {
+  const p = process.env["AUDIT_LOG_PATH"] ?? resolveAuditLogCliPath();
+  return p === undefined || p === "" || p.trim().toLowerCase() === "stderr" ? undefined : p;
+}
+
 export async function loadJsonlFallbackAsync(
   jsonlState: JsonlState,
   resources: Map<string, ResourceMetric>,
   cache: CacheMetric,
   since: string,
-): Promise<{ liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[] }> {
+): Promise<{ liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[]; consumed: boolean }> {
   try {
-    const jsonlPath = process.env["AUDIT_LOG_PATH"] ?? resolveAuditLogCliPath();
-    if (jsonlPath === undefined || jsonlPath === "" || jsonlPath.trim().toLowerCase() === "stderr") {
-      return { liveRows: [], categoryRows: [] };
+    const jsonlPath = getAuditJsonlPath();
+    if (jsonlPath === undefined) {
+      return { liveRows: [], categoryRows: [], consumed: false };
     }
     const consumed = await parseJsonlChunkedAsync(jsonlPath, jsonlState, since);
     return buildSnapshotFromState(jsonlState, resources, cache, since, consumed);
   } catch (err: unknown) {
-    const code = isRecord(err) ? err["code"] : undefined;
-    if (code !== "ENOENT") {
-      logger.warn("Historical JSONL metrics fallback failed", {
-        module: "SERVER",
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-    return { liveRows: [], categoryRows: [] };
+    return logJsonlFallbackError(err);
   }
 }
 
@@ -441,23 +476,15 @@ export function loadJsonlFallback(
   resources: Map<string, ResourceMetric>,
   cache: CacheMetric,
   since: string,
-): { liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[] } {
+): { liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[]; consumed: boolean } {
   try {
-    const jsonlPath = process.env["AUDIT_LOG_PATH"] ?? resolveAuditLogCliPath();
-    if (jsonlPath === undefined || jsonlPath === "" || jsonlPath.trim().toLowerCase() === "stderr") {
-      return { liveRows: [], categoryRows: [] };
+    const jsonlPath = getAuditJsonlPath();
+    if (jsonlPath === undefined) {
+      return { liveRows: [], categoryRows: [], consumed: false };
     }
-
     const consumed = parseJsonlChunked(jsonlPath, jsonlState, since);
     return buildSnapshotFromState(jsonlState, resources, cache, since, consumed);
   } catch (err: unknown) {
-    const code = isRecord(err) ? err["code"] : undefined;
-    if (code !== "ENOENT") {
-      logger.warn("Historical JSONL metrics fallback failed", {
-        module: "SERVER",
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-    return { liveRows: [], categoryRows: [] };
+    return logJsonlFallbackError(err);
   }
 }

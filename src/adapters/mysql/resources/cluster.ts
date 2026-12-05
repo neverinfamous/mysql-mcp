@@ -23,11 +23,28 @@ export function createClusterResource(
     },
     handler: async (_uri: string, _context: RequestContext) => {
       try {
-        // Check if Group Replication is enabled
-        const grStatusResult = await adapter.executeReadQuery(
-          "SHOW VARIABLES LIKE 'group_replication_group_name'",
-        );
-        const grRow = grStatusResult.rows?.[0];
+        // Fetch Group Replication group name and cluster members in parallel
+        const [grSettled, membersSettled] = await Promise.allSettled([
+          adapter.executeReadQuery(
+            "SHOW VARIABLES LIKE 'group_replication_group_name'",
+          ),
+          adapter.executeReadQuery(`
+                    SELECT 
+                        MEMBER_ID as id,
+                        MEMBER_HOST as host,
+                        MEMBER_PORT as port,
+                        MEMBER_STATE as state,
+                        MEMBER_ROLE as role,
+                        MEMBER_VERSION as version
+                    FROM performance_schema.replication_group_members
+                `),
+        ]);
+
+        if (grSettled.status === "rejected") {
+          throw grSettled.reason;
+        }
+
+        const grRow = grSettled.value.rows?.[0];
         const groupNameVal = grRow?.["Value"];
         const groupName =
           typeof groupNameVal === "string" ? groupNameVal : null;
@@ -39,19 +56,11 @@ export function createClusterResource(
           };
         }
 
-        // Get members
-        const membersResult = await adapter.executeReadQuery(`
-                    SELECT 
-                        MEMBER_ID as id,
-                        MEMBER_HOST as host,
-                        MEMBER_PORT as port,
-                        MEMBER_STATE as state,
-                        MEMBER_ROLE as role,
-                        MEMBER_VERSION as version
-                    FROM performance_schema.replication_group_members
-                `);
+        if (membersSettled.status === "rejected") {
+          throw membersSettled.reason;
+        }
 
-        const members = membersResult.rows ?? [];
+        const members = membersSettled.value.rows ?? [];
         const primaryRow = members.find((r) => r["role"] === "PRIMARY");
 
         return {

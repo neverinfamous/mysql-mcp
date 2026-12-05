@@ -78,60 +78,92 @@ export function isValidSrid(srid: number): boolean {
   );
 }
 
-export function isValidWKT(wkt: string): boolean {
-  if (!wkt || typeof wkt !== "string") return false;
+const WKT_PAIR_GLOBAL_RE =
+  /(?<![\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])/g;
+
+function checkWktCoordValidity(content: string, validateWgs84: boolean): {
+  pairCount: number;
+  allWgs84Valid: boolean;
+} {
+  WKT_PAIR_GLOBAL_RE.lastIndex = 0;
+  let pairCount = 0;
+  let allWgs84Valid = true;
+  let match = WKT_PAIR_GLOBAL_RE.exec(content);
+  while (match !== null) {
+    pairCount++;
+    if (validateWgs84) {
+      const [lonStr, latStr] = match[0].split(/\s+/);
+      const lon = Number(lonStr);
+      const lat = Number(latStr);
+      if (
+        !Number.isFinite(lon) ||
+        lon < -180 ||
+        lon > 180 ||
+        !Number.isFinite(lat) ||
+        lat < -90 ||
+        lat > 90
+      ) {
+        allWgs84Valid = false;
+      }
+    }
+    match = WKT_PAIR_GLOBAL_RE.exec(content);
+  }
+  return { pairCount, allWgs84Valid };
+}
+
+export function validateWKT(wkt: string, validateWgs84 = false): {
+  valid: boolean;
+  validWgs84: boolean;
+} {
+  if (!wkt || typeof wkt !== "string") return { valid: false, validWgs84: false };
   const t = wkt.trim().toUpperCase();
-  if (t.includes("EMPTY")) return false;
+  if (t.includes("EMPTY")) return { valid: false, validWgs84: false };
 
   const match = /^([A-Z]+)\s*\((.*)\)$/.exec(t);
-  if (!match?.[1] || match[2] === undefined) return false;
+  if (!match?.[1] || match[2] === undefined) return { valid: false, validWgs84: false };
 
   const type = match[1];
   const content = match[2];
-  if (!VALID_GEOMETRY_TYPES.has(type)) return false;
-  if (!/^[-\d.,\s()A-Za-z]*$/.test(content)) return false;
+  if (!VALID_GEOMETRY_TYPES.has(type)) return { valid: false, validWgs84: false };
+  if (!/^[-\d.,\s()A-Za-z]*$/.test(content)) return { valid: false, validWgs84: false };
 
   if (type === "POINT") {
-    return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(
-      content.trim(),
+    const trimmedContent = content.trim();
+    const ok = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(
+      trimmedContent,
     );
+    if (!ok) return { valid: false, validWgs84: false };
+    if (!validateWgs84) return { valid: true, validWgs84: true };
+    const { allWgs84Valid } = checkWktCoordValidity(trimmedContent, true);
+    return { valid: true, validWgs84: allWgs84Valid };
   }
 
-  const pairs = content.match(
-    /(?<![\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])/g,
-  );
-  if (!pairs || pairs.length === 0) return false;
-  if (type === "LINESTRING" && pairs.length < 2) return false;
+  const { pairCount, allWgs84Valid } = checkWktCoordValidity(content, validateWgs84);
+  if (pairCount === 0) return { valid: false, validWgs84: false };
+  if (type === "LINESTRING" && pairCount < 2) return { valid: false, validWgs84: false };
 
   if (type === "POLYGON" || type === "MULTIPOLYGON") {
-    if (pairs.length < 4) return false;
+    if (pairCount < 4) return { valid: false, validWgs84: false };
     if (!content.trim().startsWith("(") || !content.trim().endsWith(")")) {
-      return false;
+      return { valid: false, validWgs84: false };
     }
     const rings = content.split(/\)\s*,\s*\(/);
     for (let ring of rings) {
       ring = ring.replace(/[()]/g, "").trim();
       const points = ring.split(",").map((p) => p.trim());
-      if (points.length < 4) return false;
-      if (points[0] !== points[points.length - 1]) return false;
+      if (points.length < 4) return { valid: false, validWgs84: false };
+      if (points[0] !== points[points.length - 1]) return { valid: false, validWgs84: false };
     }
   }
-  return true;
+  return { valid: true, validWgs84: allWgs84Valid };
+}
+
+export function isValidWKT(wkt: string): boolean {
+  return validateWKT(wkt, false).valid;
 }
 
 export function hasValidWgs84WktCoords(wkt: string): boolean {
-  const matches = wkt.match(
-    /(?<![\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])/g,
-  );
-  if (!matches) return true;
-  for (const match of matches) {
-    const [lonStr, latStr] = match.split(/\s+/);
-    const lon = Number(lonStr);
-    const lat = Number(latStr);
-    if (!Number.isFinite(lon) || lon < -180 || lon > 180) return false;
-    if (!Number.isFinite(lat) || lat < -90 || lat > 90) return false;
-  }
-  return true;
+  return checkWktCoordValidity(wkt, true).allWgs84Valid;
 }
 
 export const SpatialColumnSchemaBase = z.object({

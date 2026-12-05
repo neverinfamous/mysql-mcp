@@ -36,7 +36,7 @@ async function assertTimeSeriesColumns(
   const colCheck = await adapter.executeReadQuery(
     `SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS 
      WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? 
-     AND LOWER(COLUMN_NAME) IN (LOWER(?), LOWER(?))`,
+     AND COLUMN_NAME IN (?, ?)`,
     schema
       ? [schema, parsedTableName, valueColumn, timeColumn]
       : [parsedTableName, valueColumn, timeColumn],

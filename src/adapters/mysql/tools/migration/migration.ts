@@ -26,14 +26,12 @@ import {
   MigrationApplyOutputSchema,
 } from "../../schemas/index.js";
 import {
-  TRACKING_TABLE,
   buildCreateTrackingTableSql,
-  ensureTrackingTable,
   checkDuplicateHash,
   hashMigrationSql,
   formatRecord,
   makeMigrationResponse,
-  resolveMigrationTarget,
+  resolveMigrationTargetAndExists,
 } from "./helpers.js";
 import { WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
 import { logger } from "../../../../utils/logger.js";
@@ -117,23 +115,11 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = MigrationInitSchema.parse(params);
-        const resolved = await resolveMigrationTarget(adapter, parsed.database);
+        const resolved = await resolveMigrationTargetAndExists(adapter, parsed.database);
         if ("errorResponse" in resolved) {
           return resolved.errorResponse;
         }
-        const { targetSchema, qualifiedTable } = resolved;
-
-        const check = await adapter.executeReadQuery(
-          `SELECT EXISTS (
-          SELECT 1 FROM information_schema.TABLES
-          WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
-        ) AS table_exists`,
-          [targetSchema, TRACKING_TABLE],
-        );
-        const firstRow = (check.rows ?? [])[0];
-        const existed =
-          firstRow?.["table_exists"] === 1 ||
-          firstRow?.["table_exists"] === true;
+        const { qualifiedTable, tableExists: existed } = resolved;
 
         let existingRecords = 0;
         if (!existed) {
@@ -163,6 +149,39 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
+async function ensureTrackingTableIfMissing(
+  adapter: MySQLAdapter,
+  qualifiedTable: string,
+  tableExists: boolean,
+): Promise<boolean> {
+  if (tableExists) return false;
+  await adapter.executeWriteQuery(buildCreateTrackingTableSql(qualifiedTable));
+  return true;
+}
+
+async function resolveMigrationHashForWrite(
+  adapter: MySQLAdapter,
+  qualifiedTable: string,
+  tableExists: boolean,
+  version: string,
+  migrationSql: string,
+  database: string | undefined,
+  resolved: { targetSchema: string; qualifiedTable: string },
+): Promise<
+  | { ok: true; migrationHash: string }
+  | { ok: false; errorResponse: unknown }
+> {
+  const created = await ensureTrackingTableIfMissing(adapter, qualifiedTable, tableExists);
+  if (created) {
+    return { ok: true, migrationHash: hashMigrationSql(migrationSql) };
+  }
+  const dupCheck = await checkDuplicateHash(adapter, version, migrationSql, database, resolved);
+  if (dupCheck.duplicateError) {
+    return { ok: false, errorResponse: dupCheck.duplicateError };
+  }
+  return { ok: true, migrationHash: dupCheck.migrationHash };
+}
+
 // =============================================================================
 // mysql_migration_record
 // =============================================================================
@@ -173,28 +192,23 @@ async function executeMigrationRecord(
 ): Promise<unknown> {
   try {
     const parsed = MigrationRecordSchema.parse(params);
-    const resolved = await resolveMigrationTarget(adapter, parsed.database);
+    const resolved = await resolveMigrationTargetAndExists(adapter, parsed.database);
     if ("errorResponse" in resolved) {
       return resolved.errorResponse;
     }
-    const { qualifiedTable } = resolved;
+    const { qualifiedTable, tableExists } = resolved;
 
-    const created = await ensureTrackingTable(adapter, parsed.database, resolved);
-
-    let migrationHash: string;
-    if (created) {
-      migrationHash = hashMigrationSql(parsed.migrationSql);
-    } else {
-      const dupCheck = await checkDuplicateHash(
-        adapter,
-        parsed.version,
-        parsed.migrationSql,
-        parsed.database,
-        resolved,
-      );
-      if (dupCheck.duplicateError) return dupCheck.duplicateError;
-      migrationHash = dupCheck.migrationHash;
-    }
+    const hashOutcome = await resolveMigrationHashForWrite(
+      adapter,
+      qualifiedTable,
+      tableExists,
+      parsed.version,
+      parsed.migrationSql,
+      parsed.database,
+      resolved,
+    );
+    if (!hashOutcome.ok) return hashOutcome.errorResponse;
+    const { migrationHash } = hashOutcome;
 
     const insertRes = await adapter.executeWriteQuery(
       `INSERT INTO ${qualifiedTable}
@@ -268,28 +282,23 @@ async function executeMigrationApply(
 ): Promise<unknown> {
   try {
     const parsed = MigrationApplySchema.parse(params);
-    const resolved = await resolveMigrationTarget(adapter, parsed.database);
+    const resolved = await resolveMigrationTargetAndExists(adapter, parsed.database);
     if ("errorResponse" in resolved) {
       return resolved.errorResponse;
     }
-    const { qualifiedTable } = resolved;
+    const { qualifiedTable, tableExists } = resolved;
 
-    const created = await ensureTrackingTable(adapter, parsed.database, resolved);
-
-    let migrationHash: string;
-    if (created) {
-      migrationHash = hashMigrationSql(parsed.migrationSql);
-    } else {
-      const dupCheck = await checkDuplicateHash(
-        adapter,
-        parsed.version,
-        parsed.migrationSql,
-        parsed.database,
-        resolved,
-      );
-      if (dupCheck.duplicateError) return dupCheck.duplicateError;
-      migrationHash = dupCheck.migrationHash;
-    }
+    const hashOutcome = await resolveMigrationHashForWrite(
+      adapter,
+      qualifiedTable,
+      tableExists,
+      parsed.version,
+      parsed.migrationSql,
+      parsed.database,
+      resolved,
+    );
+    if (!hashOutcome.ok) return hashOutcome.errorResponse;
+    const { migrationHash } = hashOutcome;
 
     // Do not wrap DDL in a transaction since MySQL DDL commits implicitly.
     try {

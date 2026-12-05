@@ -80,10 +80,20 @@ async function handleStatsSummary(
     }
     const { dbPart, tblPart, fullTableName } = resolved;
 
-    const [, targetColumns] = await Promise.all([
-      adapter.executeReadQuery(`SELECT 1 FROM ${fullTableName} LIMIT 1`),
-      resolveNumericColumns(adapter, dbPart, tblPart, parsed.columns),
-    ]);
+    let targetColumns: string[];
+    if (parsed.columns && parsed.columns.length > 0) {
+      targetColumns = await resolveNumericColumns(
+        adapter,
+        dbPart,
+        tblPart,
+        parsed.columns,
+      );
+    } else {
+      [, targetColumns] = await Promise.all([
+        adapter.executeReadQuery(`SELECT 1 FROM ${fullTableName} LIMIT 1`),
+        resolveNumericColumns(adapter, dbPart, tblPart, parsed.columns),
+      ]);
+    }
     if (targetColumns.length === 0) {
       return withTokenEstimate({ success: true, data: { table, summaries: [] } });
     }

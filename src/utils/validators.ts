@@ -176,18 +176,25 @@ function consumeBacktickIdent(
   start: number,
 ): { ident: string; nextPos: number } {
   let i = start + 1;
-  let ident = "";
+  let chunkStart = i;
+  let chunks: string[] | null = null;
   while (i < sql.length) {
     const c = sql.charAt(i);
     if (c === "`") {
       if (sql.charAt(i + 1) === "`") {
-        ident += "`";
+        chunks ??= [];
+        if (i > chunkStart) chunks.push(sql.slice(chunkStart, i));
+        chunks.push("`");
         i += 2;
+        chunkStart = i;
         continue;
       }
-      return { ident, nextPos: i + 1 };
+      if (chunks === null) {
+        return { ident: sql.slice(chunkStart, i), nextPos: i + 1 };
+      }
+      if (i > chunkStart) chunks.push(sql.slice(chunkStart, i));
+      return { ident: chunks.join(""), nextPos: i + 1 };
     }
-    ident += c;
     i += 1;
   }
   throw new ValidationError(
@@ -197,7 +204,8 @@ function consumeBacktickIdent(
 }
 
 function scanWhereSinglePass(trimmed: string): string {
-  let normalized = "";
+  const chunks: string[] = [];
+  let chunkStart = 0;
   let i = 0;
   const len = trimmed.length;
 
@@ -206,17 +214,21 @@ function scanWhereSinglePass(trimmed: string): string {
     const next = trimmed.charAt(i + 1);
 
     if (ch === "'" || ch === '"') {
+      if (i > chunkStart) chunks.push(trimmed.slice(chunkStart, i));
       i = consumeQuotedString(trimmed, i, ch);
-      normalized += "'__STR__'";
+      chunks.push("'__STR__'");
+      chunkStart = i;
       continue;
     }
 
     if (ch === "`") {
+      if (i > chunkStart) chunks.push(trimmed.slice(chunkStart, i));
       const parsed = consumeBacktickIdent(trimmed, i);
-      normalized += /^[a-zA-Z0-9_$]+$/.test(parsed.ident)
-        ? parsed.ident
-        : "`__ID__`";
+      chunks.push(
+        /^[a-zA-Z0-9_$]+$/.test(parsed.ident) ? parsed.ident : "`__ID__`",
+      );
       i = parsed.nextPos;
+      chunkStart = i;
       continue;
     }
 
@@ -231,11 +243,16 @@ function scanWhereSinglePass(trimmed: string): string {
       );
     }
 
-    normalized += ch;
     i += 1;
   }
 
-  return normalized;
+  if (chunks.length === 0) {
+    return trimmed;
+  }
+  if (chunkStart < len) {
+    chunks.push(trimmed.slice(chunkStart));
+  }
+  return chunks.join("");
 }
 
 /**

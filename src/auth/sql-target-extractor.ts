@@ -33,22 +33,30 @@ const NON_TABLE_FROM_FUNCTIONS = new Set([
   "EXTRACT", "TRIM", "SUBSTRING", "SUBSTR", "POSITION", "OVERLAY",
 ]);
 
-function isInsideNonTableFromFn(tokens: SqlToken[], fromIdx: number): boolean {
-  let depth = 0;
-  for (let i = fromIdx - 1; i >= 1; i--) {
-    if (tokens[i]?.kind === "rparen") {
-      depth++;
-    } else if (tokens[i]?.kind === "lparen") {
-      if (depth === 0) {
-        const fn = tokens[i - 1];
-        return fn?.kind === "word" && NON_TABLE_FROM_FUNCTIONS.has(fn.upper);
-      }
-      depth--;
-    } else if (tokens[i]?.kind === "semi") {
-      return false;
+function buildNonTableFromMask(tokens: SqlToken[]): Uint8Array {
+  const mask = new Uint8Array(tokens.length);
+  const parenStack: boolean[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (!tok) continue;
+    if (tok.kind === "semi") {
+      parenStack.length = 0;
+    } else if (tok.kind === "lparen") {
+      const prev = i > 0 ? tokens[i - 1] : undefined;
+      parenStack.push(
+        prev?.kind === "word" && NON_TABLE_FROM_FUNCTIONS.has(prev.upper),
+      );
+    } else if (tok.kind === "rparen") {
+      if (parenStack.length > 0) parenStack.pop();
+    } else if (
+      isKw(tok, "FROM") &&
+      parenStack.length > 0 &&
+      parenStack[parenStack.length - 1] === true
+    ) {
+      mask[i] = 1;
     }
   }
-  return false;
+  return mask;
 }
 
 function isOnDuplicateKeyUpdate(tokens: SqlToken[], idx: number): boolean {
@@ -107,12 +115,13 @@ function handleInsertOrIntoKeyword(
 function handleQueryDmlKeyword(
   tokens: SqlToken[],
   i: number,
+  nonTableFromMask: Uint8Array,
   targets: ResourceTarget[],
   scanNested: (nestedTokens: SqlToken[], targets: ResourceTarget[]) => void,
 ): number | undefined {
   const prev = i > 0 ? tokens[i - 1] : undefined;
 
-  if (isKw(tokens[i], "FROM") && !isInsideNonTableFromFn(tokens, i)) {
+  if (isKw(tokens[i], "FROM") && nonTableFromMask[i] !== 1) {
     return scanTableCommaList(tokens, i + 1, targets, scanNested);
   }
   if (isKw(tokens[i], "JOIN") || isKw(tokens[i], "STRAIGHT_JOIN")) {
@@ -188,6 +197,7 @@ function scanTokens(
   targets: ResourceTarget[],
   state: { hasDynamicOrGlobal: boolean },
 ): void {
+  const nonTableFromMask = buildNonTableFromMask(tokens);
   const scanNested = (nestedTokens: SqlToken[], nestedTargets: ResourceTarget[]): void =>
     scanTokens(nestedTokens, nestedTargets, state);
   let i = 0;
@@ -197,7 +207,7 @@ function scanTokens(
       i = nextStmt;
       continue;
     }
-    const nextDml = handleQueryDmlKeyword(tokens, i, targets, scanNested);
+    const nextDml = handleQueryDmlKeyword(tokens, i, nonTableFromMask, targets, scanNested);
     if (nextDml !== undefined) {
       i = nextDml;
       continue;

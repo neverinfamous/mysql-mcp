@@ -13,6 +13,7 @@ import { READ_ONLY } from "../../../../../utils/annotations.js";
 import type { IndexFinding } from "./types.js";
 import {
   validateTable,
+  bulkFetchDatabaseMetadata,
   getAllUserIndexes,
   detectRedundantIndexes,
   detectMissingFkIndexes,
@@ -91,7 +92,10 @@ async function executeIndexRecommendation(
       }
     }
 
-    const indexesByTable = await getAllUserIndexes(adapter, table);
+    const bulkMeta = !table ? await bulkFetchDatabaseMetadata(adapter) : null;
+    const indexesByTable = bulkMeta
+      ? bulkMeta.indexesByTable
+      : await getAllUserIndexes(adapter, table);
     const warnings: string[] = [];
     const findings: IndexFinding[] = [];
 
@@ -111,6 +115,7 @@ async function executeIndexRecommendation(
               indexesByTable,
               table,
               warnings,
+              bulkMeta?.columnsByTable,
             ),
       ]);
     findings.push(...fkFindings, ...unindexedFindings, ...queryOrHeuristicFindings);

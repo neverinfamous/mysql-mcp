@@ -61,6 +61,33 @@ export function applyCategoryDeltas(
   tools: Map<string, ToolMetric>,
   baselines: SnapshotBaselines,
 ): void {
+  if (tools.size === 0 && parsedLiveCategoryRows.length === 0) {
+    return;
+  }
+  if (
+    parsedLiveCategoryRows.length === 0 &&
+    baselines.categories.size === 0 &&
+    baselines.errors.size === 0
+  ) {
+    let hasClearableKeys = false;
+    for (const metric of tools.values()) {
+      if (Object.keys(metric.errorCategories).length > 0) {
+        hasClearableKeys = true;
+        break;
+      }
+      for (const errKey of Object.keys(metric.errors)) {
+        if (errKey !== "historical") {
+          hasClearableKeys = true;
+          break;
+        }
+      }
+      if (hasClearableKeys) break;
+    }
+    if (!hasClearableKeys) {
+      return;
+    }
+  }
+
   for (const [toolName, metric] of tools.entries()) {
     const catBaseline = baselines.categories.get(toolName) ?? {};
     metric.errorCategories = { ...catBaseline };

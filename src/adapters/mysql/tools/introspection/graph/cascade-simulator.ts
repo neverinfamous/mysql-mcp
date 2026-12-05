@@ -52,8 +52,9 @@ function traverseCascadeBfs(
   let blockingActions = 0;
   let setNullActions = 0;
 
-  while (queue.length > 0) {
-    const current = queue.shift();
+  let queueHead = 0;
+  while (queueHead < queue.length) {
+    const current = queue[queueHead++];
     if (current === undefined) break;
     const refs = referencedBy.get(current.tableName) ?? [];
 

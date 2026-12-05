@@ -179,12 +179,14 @@ function sanitizeRecordCow(
         return { value: cloned ?? val, bytes, omit: false };
       }
       const orig = val[key];
+      if (orig === undefined) {
+        continue;
+      }
       const keyBytes = estimateJsonStringBytes(key) + 1;
       const isSensitive =
         key !== "" &&
         !SAFE_RESULT_TOKEN_KEYS.has(key) &&
         RESULT_SENSITIVE_KEY_PATTERN.test(key) &&
-        orig !== undefined &&
         orig !== null;
       const sepBytes = first ? 0 : 1;
       if (isSensitive) {
@@ -193,6 +195,9 @@ function sanitizeRecordCow(
         if (budget) budget.bytes += sepBytes + keyBytes + 12;
         cloned ??= { ...val };
         cloned[key] = "[REDACTED]";
+        continue;
+      }
+      if (typeof orig === "function" || typeof orig === "symbol") {
         continue;
       }
       if (budget) budget.bytes += sepBytes + keyBytes;

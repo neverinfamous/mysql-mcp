@@ -64,31 +64,32 @@ function createToolMethodWrapper(
     const context = adapter.createContext();
     context.isCodeMode = true;
 
-    const validateAndExecute = async (): Promise<unknown> => {
+    try {
       const validationResult = schema.safeParse(normalizedParams);
       if (!validationResult.success) {
         return formatHandlerErrorResponse(validationResult.error);
       }
-      return await tool.handler(normalizedParams, context);
-    };
 
-    const runWithAudit = async (): Promise<unknown> => {
-      if (auditInterceptor) {
-        return await auditInterceptor.around(
+      if (!auditInterceptor) {
+        return isReadonly
+          ? await runInReadonlyContext(true, () =>
+              tool.handler(normalizedParams, context),
+            )
+          : await tool.handler(normalizedParams, context);
+      }
+
+      const executeWithAudit = (): Promise<unknown> =>
+        auditInterceptor.around(
           tool.name,
           normalizedParams,
           context.requestId,
-          validateAndExecute,
+          () => tool.handler(normalizedParams, context),
           { logAs: "mysql_execute_code" },
         );
-      }
-      return await validateAndExecute();
-    };
 
-    try {
       return isReadonly
-        ? await runInReadonlyContext(true, runWithAudit)
-        : await runWithAudit();
+        ? await runInReadonlyContext(true, executeWithAudit)
+        : await executeWithAudit();
     } catch (err) {
       return formatHandlerErrorResponse(err);
     }

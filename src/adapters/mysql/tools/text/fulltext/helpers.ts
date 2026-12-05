@@ -93,48 +93,59 @@ export async function collectFulltextFacets(
   sanitizedQuery: string,
   fallbackCount: number,
   omitEmptyFacets = false,
+  precomputedTotalCount?: number,
 ): Promise<{
   facets?: Record<string, number>;
   warnings?: string[];
   totalCount: number;
 }> {
-  let totalCount = fallbackCount;
+  let totalCount = precomputedTotalCount ?? fallbackCount;
   const facetCounts: Record<string, number> = {};
   const warnings: string[] = [];
 
   const escapedTable = escapeQualifiedTable(table);
-  const countSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE ${matchClause}) SELECT * FROM cte`;
+  const queries: Promise<void>[] = [];
 
-  await Promise.all([
-    adapter.executeReadQuery(countSql, [sanitizedQuery]).then(
-      (countResult) => {
-        totalCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? fallbackCount;
-      },
-      (err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        logger.warn("FULLTEXT facet count query failed; falling back to page count", {
-          table,
-          error: msg,
-        });
-        warnings.push(`Facet total count fell back to page length: ${msg}`);
-      },
-    ),
-    ...columns.map(async (col) => {
-      const safeCol = escapeIdentifier(col);
-      const facetSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE MATCH(\`${safeCol}\`) AGAINST(? ${matchModeModifier})) SELECT * FROM cte`;
-      try {
-        const facetResult = await adapter.executeReadQuery(facetSql, [sanitizedQuery]);
-        facetCounts[col] = toFiniteNumber(facetResult.rows?.[0]?.["cnt"]) ?? 0;
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.includes("FULLTEXT index") || msg.includes("ER_FT_MATCHING_KEY_NOT_FOUND")) {
-          warnings.push(`Facet skipped for '${col}': Requires individual FULLTEXT index`);
-        } else {
-          throw err;
+  if (precomputedTotalCount === undefined) {
+    const countSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE ${matchClause}) SELECT * FROM cte`;
+    queries.push(
+      adapter.executeReadQuery(countSql, [sanitizedQuery]).then(
+        (countResult) => {
+          totalCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? fallbackCount;
+        },
+        (err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          logger.warn("FULLTEXT facet count query failed; falling back to page count", {
+            table,
+            error: msg,
+          });
+          warnings.push(`Facet total count fell back to page length: ${msg}`);
+        },
+      ),
+    );
+  }
+
+  for (const col of columns) {
+    const safeCol = escapeIdentifier(col);
+    const facetSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE MATCH(\`${safeCol}\`) AGAINST(? ${matchModeModifier})) SELECT * FROM cte`;
+    queries.push(
+      (async () => {
+        try {
+          const facetResult = await adapter.executeReadQuery(facetSql, [sanitizedQuery]);
+          facetCounts[col] = toFiniteNumber(facetResult.rows?.[0]?.["cnt"]) ?? 0;
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg.includes("FULLTEXT index") || msg.includes("ER_FT_MATCHING_KEY_NOT_FOUND")) {
+            warnings.push(`Facet skipped for '${col}': Requires individual FULLTEXT index`);
+          } else {
+            throw err;
+          }
         }
-      }
-    }),
-  ]);
+      })(),
+    );
+  }
+
+  await Promise.all(queries);
 
   const facets: Record<string, number> | undefined =
     omitEmptyFacets && Object.keys(facetCounts).length === 0
@@ -182,6 +193,84 @@ export function formatFulltextSearchError(
   return formatHandlerErrorResponse(error);
 }
 
+function buildFulltextSql(
+  table: string,
+  matchClause: string,
+  includeFacets: boolean,
+  limit: number | undefined,
+  defaultLimit: number,
+  offset: number,
+): { sql: string; finalLimit: number } {
+  const finalLimit = limit !== undefined && limit > 0 ? limit : defaultLimit;
+  let sql = `WITH cte AS (SELECT *, ${matchClause} as relevance${
+    includeFacets ? ", COUNT(*) OVER () AS _total_count" : ""
+  } FROM ${escapeQualifiedTable(table)} WHERE ${matchClause}) SELECT * FROM cte ORDER BY relevance DESC LIMIT ${Math.floor(finalLimit)}`;
+  if (offset > 0) sql += ` OFFSET ${offset}`;
+  return { sql, finalLimit };
+}
+
+function stripTotalCountWindowCol(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  return rows.map((row) => {
+    const rest = { ...row };
+    Reflect.deleteProperty(rest, "_total_count");
+    return rest;
+  });
+}
+
+function prepareFulltextQueryData(
+  table: string,
+  columns: string[],
+  query: string,
+  matchModeModifier: string,
+  includeFacets: boolean,
+  limit: number | undefined,
+  defaultLimit: number,
+  cursor: string | undefined,
+): { sanitizedQuery: string; matchClause: string; sql: string; finalLimit: number; offset: number } | null {
+  validateQualifiedIdentifier(table, "table");
+  for (const col of columns) {
+    validateIdentifier(col, "column");
+  }
+  const sanitizedQuery = sanitizeFulltextQuery(query);
+  if (!sanitizedQuery) return null;
+
+  const offset = parseFulltextCursor(cursor);
+  const columnList = columns.map((c) => `\`${escapeIdentifier(c)}\``).join(", ");
+  const matchClause = `MATCH(${columnList}) AGAINST(? ${matchModeModifier})`;
+  const { sql, finalLimit } = buildFulltextSql(
+    table,
+    matchClause,
+    includeFacets,
+    limit,
+    defaultLimit,
+    offset,
+  );
+  return { sanitizedQuery, matchClause, sql, finalLimit, offset };
+}
+
+function extractFulltextPageData(
+  rawRows: Record<string, unknown>[],
+  columns: string[],
+  includeFacets: boolean,
+  maxLength: number | undefined,
+  finalLimit: number,
+  offset: number,
+): { data: Record<string, unknown>[]; totalFromWindow: number | null; nextCursor: string | undefined } {
+  const totalFromWindow =
+    includeFacets && rawRows.length > 0
+      ? toFiniteNumber(rawRows[0]?.["_total_count"])
+      : null;
+  const cleanedRows = includeFacets ? stripTotalCountWindowCol(rawRows) : rawRows;
+  const data = truncateRowValues(cleanedRows, columns, maxLength ?? 250);
+  const nextCursor =
+    data.length === finalLimit
+      ? Buffer.from(JSON.stringify({ offset: offset + finalLimit })).toString("base64")
+      : undefined;
+  return { data, totalFromWindow, nextCursor };
+}
+
 /** Shared execution pipeline for FULLTEXT natural, boolean, and expansion searches. */
 export async function executeFulltextQuery(
   adapter: MySQLAdapter,
@@ -211,32 +300,31 @@ export async function executeFulltextQuery(
     omitEmptyFacets = false,
   } = options;
 
-  validateQualifiedIdentifier(table, "table");
-  for (const col of columns) {
-    validateIdentifier(col, "column");
-  }
-
-  const sanitizedQuery = sanitizeFulltextQuery(query);
-  if (!sanitizedQuery) {
+  const prepared = prepareFulltextQueryData(
+    table,
+    columns,
+    query,
+    matchModeModifier,
+    includeFacets,
+    limit,
+    defaultLimit,
+    cursor,
+  );
+  if (!prepared) {
     return withTokenEstimate({ success: true, data: { rows: [], count: 0 } });
   }
-
-  const offset = parseFulltextCursor(cursor);
-  const columnList = columns.map((c) => `\`${escapeIdentifier(c)}\``).join(", ");
-  const matchClause = `MATCH(${columnList}) AGAINST(? ${matchModeModifier})`;
-
-  let sql = `WITH cte AS (SELECT *, ${matchClause} as relevance FROM ${escapeQualifiedTable(table)} WHERE ${matchClause}) SELECT * FROM cte ORDER BY relevance DESC`;
-  const finalLimit = limit !== undefined && limit > 0 ? limit : defaultLimit;
-  sql += ` LIMIT ${Math.floor(finalLimit)}`;
-  if (offset > 0) sql += ` OFFSET ${offset}`;
+  const { sanitizedQuery, matchClause, sql, finalLimit, offset } = prepared;
 
   try {
     const result = await adapter.executeReadQuery(sql, [sanitizedQuery, sanitizedQuery]);
-    const data = truncateRowValues(result.rows ?? [], columns, maxLength ?? 250);
-    const nextCursor =
-      data.length === finalLimit
-        ? Buffer.from(JSON.stringify({ offset: offset + finalLimit })).toString("base64")
-        : undefined;
+    const { data, totalFromWindow, nextCursor } = extractFulltextPageData(
+      result.rows ?? [],
+      columns,
+      includeFacets,
+      maxLength,
+      finalLimit,
+      offset,
+    );
 
     const facetInfo =
       includeFacets && data.length > 0
@@ -249,6 +337,7 @@ export async function executeFulltextQuery(
             sanitizedQuery,
             data.length,
             omitEmptyFacets,
+            totalFromWindow ?? undefined,
           )
         : { totalCount: data.length };
 

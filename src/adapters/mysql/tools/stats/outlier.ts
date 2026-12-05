@@ -146,20 +146,6 @@ async function handleStatsOutliers(
       );
     }
 
-    const countRes = await adapter.executeReadQuery(
-      `SELECT COUNT(\`${column}\`) AS cnt FROM ${fullTableName} ${whereClause}`,
-    );
-    const totalRows = toFiniteNumber(countRes.rows?.[0]?.["cnt"]) ?? 0;
-    if (totalRows < 3) {
-      return withTokenEstimate({
-        success: false,
-        code: "VALIDATION_ERROR",
-        category: "validation",
-        recoverable: false,
-        error: "Insufficient data to calculate outliers (minimum 3 rows required)",
-      });
-    }
-
     return withTokenEstimate(
       await detectIqrOutliers(
         adapter,
@@ -167,7 +153,6 @@ async function handleStatsOutliers(
         parsed.threshold ?? 1.5,
         limit,
         maxOutliers,
-        totalRows,
       ),
     );
   } catch (error) {
@@ -243,6 +228,20 @@ function buildEmptyZScoreResult(column: string): Record<string, unknown> {
   };
 }
 
+function extractOutlierValues(rows: readonly unknown[]): { value: number }[] {
+  const outliers: { value: number }[] = [];
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    const rawVal = row["outlier_value"];
+    if (rawVal === null || rawVal === undefined) continue;
+    const val = toFiniteNumber(rawVal);
+    if (val !== null) {
+      outliers.push({ value: val });
+    }
+  }
+  return outliers;
+}
+
 async function detectZScoreOutliers(
   adapter: MySQLAdapter,
   parts: QueryParts,
@@ -251,19 +250,24 @@ async function detectZScoreOutliers(
   maxOutliers: number,
 ): Promise<Record<string, unknown>> {
   const { table, column, whereClause } = parts;
-  const statsSql = `
-    SELECT
-      AVG(\`${column}\`) AS mean,
-      STDDEV_SAMP(\`${column}\`) AS stddev,
-      COUNT(\`${column}\`) AS total_count
-    FROM ${table}
-    ${whereClause}
+  const zWhereClause = whereClause
+    ? `${whereClause} AND \`${column}\` IS NOT NULL`
+    : `WHERE \`${column}\` IS NOT NULL`;
+  const zScoreSql = `
+    WITH base AS (SELECT \`${column}\` AS val FROM ${table} ${zWhereClause}),
+    stats AS (SELECT AVG(val) AS mean, STDDEV_SAMP(val) AS stddev, COUNT(*) AS total_count FROM base),
+    outliers AS (
+      SELECT b.val AS value FROM base b CROSS JOIN stats s
+      WHERE s.total_count >= 3 AND s.stddev IS NOT NULL AND s.stddev > 0
+        AND (b.val < s.mean - ${String(threshold)} * s.stddev OR b.val > s.mean + ${String(threshold)} * s.stddev)
+      ORDER BY ABS(b.val - s.mean) DESC LIMIT ${String(limit)}
+    )
+    SELECT s.mean, s.stddev, s.total_count, o.value AS outlier_value FROM stats s LEFT JOIN outliers o ON 1 = 1
   `;
-  const statsResult = await adapter.executeReadQuery(statsSql);
-  const statsRowRaw: unknown = statsResult.rows?.[0];
-  const statsRow = isRecord(statsRowRaw) ? statsRowRaw : undefined;
+  const rows = (await adapter.executeReadQuery(zScoreSql)).rows ?? [];
+  const firstRow = isRecord(rows[0]) ? rows[0] : undefined;
 
-  const totalRows = toFiniteNumber(statsRow?.["total_count"]) ?? 0;
+  const totalRows = toFiniteNumber(firstRow?.["total_count"]) ?? 0;
   if (totalRows < 3) {
     return {
       success: false,
@@ -274,12 +278,12 @@ async function detectZScoreOutliers(
     };
   }
 
-  if (statsRow?.["mean"] == null || statsRow["stddev"] == null) {
+  if (firstRow?.["mean"] == null || firstRow["stddev"] == null) {
     return buildEmptyZScoreResult(column);
   }
 
-  const mean = toFiniteNumber(statsRow["mean"]) ?? 0;
-  const stdDev = toFiniteNumber(statsRow["stddev"]) ?? 0;
+  const mean = toFiniteNumber(firstRow["mean"]) ?? 0;
+  const stdDev = toFiniteNumber(firstRow["stddev"]) ?? 0;
   if (stdDev === 0) {
     return {
       success: false,
@@ -292,18 +296,7 @@ async function detectZScoreOutliers(
 
   const lowerBound = mean - threshold * stdDev;
   const upperBound = mean + threshold * stdDev;
-  const outlierSql = `
-    SELECT \`${column}\` AS value
-    FROM ${table}
-    ${whereClause ? whereClause + " AND" : "WHERE"}
-      (\`${column}\` < ${String(lowerBound)} OR \`${column}\` > ${String(upperBound)})
-    ORDER BY ABS(\`${column}\` - ${String(mean)}) DESC
-    LIMIT ${String(limit)}
-  `;
-  const outlierResult = await adapter.executeReadQuery(outlierSql);
-  const allOutliers = (outlierResult.rows ?? []).map((row) => ({
-    value: toFiniteNumber(isRecord(row) ? row["value"] : undefined) ?? 0,
-  }));
+  const allOutliers = extractOutlierValues(rows);
 
   return buildOutlierPayload(
     "zscore",
@@ -319,75 +312,54 @@ async function detectZScoreOutliers(
 // IQR Detection
 // =============================================================================
 
-async function fetchQuartiles(
-  adapter: MySQLAdapter,
-  table: string,
-  column: string,
-  iqrWhereClause: string,
-  totalRows: number,
-): Promise<{ q1: number; q3: number }> {
-  const q1Rn = Math.floor(0.25 * (totalRows - 1)) + 1;
-  const q3Rn = Math.floor(0.75 * (totalRows - 1)) + 1;
-  const rnFilter = q1Rn === q3Rn ? String(q1Rn) : `${String(q1Rn)}, ${String(q3Rn)}`;
-  const query = `
-    WITH ordered AS (
-      SELECT \`${column}\` AS value,
-             ROW_NUMBER() OVER (ORDER BY \`${column}\`) AS rn
-      FROM ${table}
-      ${iqrWhereClause}
-    )
-    SELECT rn, value
-    FROM ordered
-    WHERE rn IN (${rnFilter})
-  `;
-  const result = await adapter.executeReadQuery(query);
-  let q1 = 0;
-  let q3 = 0;
-  for (const row of result.rows ?? []) {
-    const rn = toFiniteNumber(isRecord(row) ? row["rn"] : undefined);
-    const val = toFiniteNumber(isRecord(row) ? row["value"] : undefined) ?? 0;
-    if (rn === q1Rn) q1 = val;
-    if (rn === q3Rn) q3 = val;
-  }
-  return { q1, q3 };
-}
-
 async function detectIqrOutliers(
   adapter: MySQLAdapter,
   parts: QueryParts,
   multiplier: number,
   limit: number,
   maxOutliers: number,
-  totalRows: number,
 ): Promise<Record<string, unknown>> {
   const { table, column, whereClause } = parts;
   const iqrWhereClause = whereClause
     ? `${whereClause} AND \`${column}\` IS NOT NULL`
     : `WHERE \`${column}\` IS NOT NULL`;
 
-  if (totalRows === 0) {
+  const iqrSql = `
+    WITH ordered AS (
+      SELECT \`${column}\` AS value, ROW_NUMBER() OVER (ORDER BY \`${column}\`) AS rn, COUNT(*) OVER () AS total_rows
+      FROM ${table} ${iqrWhereClause}
+    ),
+    bounds AS (
+      SELECT MAX(total_rows) AS total_count,
+             MAX(CASE WHEN rn = FLOOR(0.25 * (total_rows - 1)) + 1 THEN value END) AS q1,
+             MAX(CASE WHEN rn = FLOOR(0.75 * (total_rows - 1)) + 1 THEN value END) AS q3
+      FROM ordered
+    ),
+    outliers AS (
+      SELECT o.value FROM ordered o CROSS JOIN bounds b
+      WHERE b.total_count >= 3
+        AND (o.value < b.q1 - ${String(multiplier)} * (b.q3 - b.q1) OR o.value > b.q3 + ${String(multiplier)} * (b.q3 - b.q1))
+      ORDER BY ABS(o.value - (b.q1 + b.q3) / 2) DESC LIMIT ${String(limit)}
+    )
+    SELECT b.total_count, b.q1, b.q3, o.value AS outlier_value FROM bounds b LEFT JOIN outliers o ON 1 = 1
+  `;
+  const rows = (await adapter.executeReadQuery(iqrSql)).rows ?? [];
+  const firstRow = isRecord(rows[0]) ? rows[0] : undefined;
+  const totalRows = toFiniteNumber(firstRow?.["total_count"]) ?? 0;
+
+  if (totalRows < 3) {
     return {
-      success: true,
-      data: {
-        method: "iqr",
-        column,
-        outlierCount: 0,
-        totalCount: 0,
-        stats: { q1: 0, q3: 0, iqr: 0, lowerBound: 0, upperBound: 0 },
-        outliers: [],
-      },
+      success: false,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      recoverable: false,
+      error: "Insufficient data to calculate outliers (minimum 3 rows required)",
     };
   }
 
-  const { q1, q3 } = await fetchQuartiles(
-    adapter,
-    table,
-    column,
-    iqrWhereClause,
-    totalRows,
-  );
-
-  if (Number.isNaN(q1) || Number.isNaN(q3)) {
+  const q1 = toFiniteNumber(firstRow?.["q1"]);
+  const q3 = toFiniteNumber(firstRow?.["q3"]);
+  if (q1 === null || q3 === null || Number.isNaN(q1) || Number.isNaN(q3)) {
     return {
       success: false,
       code: "VALIDATION_ERROR",
@@ -400,19 +372,7 @@ async function detectIqrOutliers(
   const iqr = q3 - q1;
   const lowerBound = q1 - multiplier * iqr;
   const upperBound = q3 + multiplier * iqr;
-
-  const outlierSql = `
-    SELECT \`${column}\` AS value
-    FROM ${table}
-    ${iqrWhereClause} AND
-      (\`${column}\` < ${String(lowerBound)} OR \`${column}\` > ${String(upperBound)})
-    ORDER BY ABS(\`${column}\` - ${String((q1 + q3) / 2)}) DESC
-    LIMIT ${String(limit)}
-  `;
-  const outlierResult = await adapter.executeReadQuery(outlierSql);
-  const allOutliers = (outlierResult.rows ?? []).map((row) => ({
-    value: toFiniteNumber(isRecord(row) ? row["value"] : undefined) ?? 0,
-  }));
+  const allOutliers = extractOutlierValues(rows);
 
   const truncated = allOutliers.length > maxOutliers;
   const outliers = truncated ? allOutliers.slice(0, maxOutliers) : allOutliers;

@@ -73,16 +73,26 @@ async function executeJsonStats(
     const statsQuery = `
       SELECT 
           COUNT(*) as total_rows,
-          SUM(CASE WHEN \`${column}\` IS NULL THEN 1 ELSE 0 END) as null_count,
-          SUM(CASE WHEN \`${column}\` IS NOT NULL AND JSON_VALID(\`${column}\`) != 1 THEN 1 ELSE 0 END) as invalid_count,
-          AVG(CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_LENGTH(\`${column}\`) ELSE NULL END) as avg_length,
-          MAX(CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_LENGTH(\`${column}\`) ELSE NULL END) as max_length,
-          MIN(CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_LENGTH(\`${column}\`) ELSE NULL END) as min_length,
-          AVG(CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_DEPTH(\`${column}\`) ELSE NULL END) as avg_depth,
-          MAX(CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_DEPTH(\`${column}\`) ELSE NULL END) as max_depth,
-          AVG(LENGTH(\`${column}\`)) as avg_size_bytes,
-          MAX(LENGTH(\`${column}\`)) as max_size_bytes
-      FROM (SELECT \`${column}\` FROM ${escapeQualifiedTable(table)} ${whereClause} LIMIT ${String(sampleSize)}) as sample
+          SUM(is_null) as null_count,
+          SUM(CASE WHEN is_null = 0 AND is_valid != 1 THEN 1 ELSE 0 END) as invalid_count,
+          AVG(doc_len) as avg_length,
+          MAX(doc_len) as max_length,
+          MIN(doc_len) as min_length,
+          AVG(doc_depth) as avg_depth,
+          MAX(doc_depth) as max_depth,
+          AVG(byte_len) as avg_size_bytes,
+          MAX(byte_len) as max_size_bytes
+      FROM (
+        SELECT
+          CASE WHEN \`${column}\` IS NULL THEN 1 ELSE 0 END AS is_null,
+          JSON_VALID(\`${column}\`) AS is_valid,
+          CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_LENGTH(\`${column}\`) ELSE NULL END AS doc_len,
+          CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_DEPTH(\`${column}\`) ELSE NULL END AS doc_depth,
+          LENGTH(\`${column}\`) AS byte_len
+        FROM ${escapeQualifiedTable(table)}
+        ${whereClause}
+        LIMIT ${String(sampleSize)}
+      ) as sample
     `;
 
     const [result, topKeysResult] = await Promise.all([

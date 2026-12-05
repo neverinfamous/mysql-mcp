@@ -46,17 +46,19 @@ export async function validateSpatialColumn(
   try {
     const { schema, table: tableName } = parseQualifiedTable(table);
     const schemaParam = schema ?? null;
-    const [tableCheck, colCheck] = await Promise.all([
-      adapter.executeReadQuery(
-        "SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? LIMIT 1",
-        [schemaParam, tableName],
-      ),
-      adapter.executeReadQuery(
-        "SELECT DATA_TYPE, SRS_ID FROM information_schema.columns WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1",
-        [schemaParam, tableName, spatialColumn],
-      ),
-    ]);
-    if (!tableCheck.rows || tableCheck.rows.length === 0) {
+    const checkRes = await adapter.executeReadQuery(
+      `SELECT t.TABLE_NAME, c.DATA_TYPE, c.SRS_ID
+       FROM information_schema.tables t
+       LEFT JOIN information_schema.columns c
+         ON c.TABLE_SCHEMA = t.TABLE_SCHEMA
+         AND c.TABLE_NAME = t.TABLE_NAME
+         AND c.COLUMN_NAME = ?
+       WHERE t.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND t.TABLE_NAME = ?
+       LIMIT 1`,
+      [spatialColumn, schemaParam, tableName],
+    );
+    const row = checkRes.rows?.[0];
+    if (!row) {
       return {
         success: false,
         error: `Table '${table}' does not exist`,
@@ -64,7 +66,8 @@ export async function validateSpatialColumn(
       };
     }
 
-    if (!colCheck.rows || colCheck.rows.length === 0) {
+    const rawDataType = row["DATA_TYPE"];
+    if (typeof rawDataType !== "string") {
       return {
         success: false,
         error: `Column '${spatialColumn}' not found in table '${table}'`,
@@ -72,7 +75,7 @@ export async function validateSpatialColumn(
       };
     }
 
-    const dataType = String(colCheck.rows[0]?.["DATA_TYPE"]).toLowerCase();
+    const dataType = rawDataType.toLowerCase();
     if (!VALID_SPATIAL_TYPES.has(dataType)) {
       return {
         success: false,
@@ -80,7 +83,7 @@ export async function validateSpatialColumn(
         code: "VALIDATION_ERROR",
       };
     }
-    const srsId = colCheck.rows[0]?.["SRS_ID"];
+    const srsId = row["SRS_ID"];
     return {
       success: true,
       srid: toFiniteNumber(srsId) ?? undefined,

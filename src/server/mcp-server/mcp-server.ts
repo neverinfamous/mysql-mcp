@@ -412,6 +412,7 @@ export class McpServer {
     if (this.metricsHttpServer) {
       await new Promise<void>((resolve) => {
         this.metricsHttpServer?.close(() => resolve());
+        this.metricsHttpServer?.closeIdleConnections?.();
       });
       this.metricsHttpServer = null;
     }

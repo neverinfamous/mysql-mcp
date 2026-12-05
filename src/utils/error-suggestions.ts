@@ -461,3 +461,40 @@ export function heuristicCategorize(errorMsg: string): { type: string; category:
   }
   return { type: "TOOL_ERROR", category: "internal" };
 }
+
+const ERROR_CLASSIFY_CACHE = new Map<
+  string,
+  { category: string; type: string }
+>();
+const MAX_ERROR_CLASSIFY_CACHE = 2000;
+
+/**
+ * Classify a raw error string into canonical error category and type with bounded LRU caching.
+ */
+export function classifyErrorMessage(rawError: string): {
+  category: string;
+  type: string;
+} {
+  const key = rawError.length > 512 ? rawError.slice(0, 512) : rawError;
+  const cached = ERROR_CLASSIFY_CACHE.get(key);
+  if (cached !== undefined) {
+    ERROR_CLASSIFY_CACHE.delete(key);
+    ERROR_CLASSIFY_CACHE.set(key, cached);
+    return cached;
+  }
+  const match = findSuggestion(key);
+  const fallback =
+    !match?.category || !match?.code ? heuristicCategorize(key) : undefined;
+  const resolved = {
+    category: match?.category ?? fallback?.category ?? "unknown",
+    type: match?.code ?? fallback?.type ?? "unknown",
+  };
+  if (ERROR_CLASSIFY_CACHE.size >= MAX_ERROR_CLASSIFY_CACHE) {
+    const oldestKey = ERROR_CLASSIFY_CACHE.keys().next().value;
+    if (oldestKey !== undefined) {
+      ERROR_CLASSIFY_CACHE.delete(oldestKey);
+    }
+  }
+  ERROR_CLASSIFY_CACHE.set(key, resolved);
+  return resolved;
+}

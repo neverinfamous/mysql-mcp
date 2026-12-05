@@ -122,10 +122,18 @@ async function executeRoleGrants(
     validateMySQLUserHost(role, "role");
     validateMySQLUserHost(roleHost, "host");
 
-    const checkResult = await adapter.executeReadQuery(
-      `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
-      [role, roleHost],
-    );
+    const [checkSettled, grantsSettled] = await Promise.allSettled([
+      adapter.executeReadQuery(
+        `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
+        [role, roleHost],
+      ),
+      adapter.executeReadQuery(`SHOW GRANTS FOR '${role}'@'${roleHost}'`),
+    ]);
+
+    if (checkSettled.status === "rejected") {
+      throw checkSettled.reason;
+    }
+    const checkResult = checkSettled.value;
     if (!checkResult.rows || checkResult.rows.length === 0) {
       const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
       return formatHandlerErrorResponse(
@@ -137,9 +145,10 @@ async function executeRoleGrants(
       );
     }
 
-    const result = await adapter.executeReadQuery(
-      `SHOW GRANTS FOR '${role}'@'${roleHost}'`,
-    );
+    if (grantsSettled.status === "rejected") {
+      throw grantsSettled.reason;
+    }
+    const result = grantsSettled.value;
     const grants = (result.rows ?? []).map((r) => {
       const firstVal = Object.values(r)[0];
       return typeof firstVal === "string" || typeof firstVal === "number" || typeof firstVal === "boolean"

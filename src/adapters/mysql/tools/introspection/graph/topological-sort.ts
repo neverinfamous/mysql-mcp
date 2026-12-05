@@ -135,12 +135,13 @@ async function executeTopologicalSort(
 
     const order = (sorted ?? [...allNodes].sort()).map((name) => {
       const parts = name.split(".");
+      const deps = dependsOn.get(name);
       return {
         table: parts[1] ?? name,
         schema: parts[0] ?? "mysql",
         level: levelMap.get(name) ?? 0,
-        ...((dependsOn.get(name) ?? new Set()).size > 0
-          ? { dependencies: [...(dependsOn.get(name) ?? [])].sort() }
+        ...(deps && deps.size > 0
+          ? { dependencies: [...deps].sort() }
           : {}),
       };
     });

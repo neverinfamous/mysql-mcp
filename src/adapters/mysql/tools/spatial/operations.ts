@@ -80,32 +80,21 @@ async function handleSpatialIntersection(
     }
     await assertValidSrid(adapter, srid);
 
-    // Use IF(ST_Intersects...) to avoid crashing MySQL on disjoint geometries
+    // Use IF(ST_Intersects...) to avoid crashing MySQL on disjoint geometries; materialize ST_GeomFromText/ST_Intersection once
     const result = await adapter.executeReadQuery(
-      `WITH cte AS (SELECT
-                ST_Intersects(
-                    ST_GeomFromText(?, 0),
-                    ST_GeomFromText(?, 0)
-                ) as intersects,
-                IF(ST_Intersects(ST_GeomFromText(?, 0), ST_GeomFromText(?, 0)),
-                  ST_AsText(ST_Intersection(
-                      ST_GeomFromText(?, 0),
-                      ST_GeomFromText(?, 0)
-                  )),
-                  'GEOMETRYCOLLECTION EMPTY'
-                ) as intersection_wkt,
-                IF(ST_Intersects(ST_GeomFromText(?, 0), ST_GeomFromText(?, 0)),
-                  ST_AsGeoJSON(ST_Intersection(
-                      ST_GeomFromText(?, 0),
-                      ST_GeomFromText(?, 0)
-                  ), 5),
-                  '{"type":"GeometryCollection","geometries":[]}'
-                ) as intersection_geojson) SELECT * FROM cte`,
-      [
-        geometry1, geometry2,
-        geometry1, geometry2, geometry1, geometry2,
-        geometry1, geometry2, geometry1, geometry2,
-      ],
+      `WITH geoms AS (
+         SELECT ST_GeomFromText(?, 0) AS g1, ST_GeomFromText(?, 0) AS g2
+       ),
+       calc AS (
+         SELECT ST_Intersects(g1, g2) AS intersects,
+                IF(ST_Intersects(g1, g2), ST_Intersection(g1, g2), NULL) AS inter
+         FROM geoms
+       )
+       SELECT intersects,
+              IF(intersects, ST_AsText(inter), 'GEOMETRYCOLLECTION EMPTY') as intersection_wkt,
+              IF(intersects, ST_AsGeoJSON(inter, 5), '{"type":"GeometryCollection","geometries":[]}') as intersection_geojson
+       FROM calc`,
+      [geometry1, geometry2],
     );
 
     const row = result.rows?.[0];
@@ -221,10 +210,13 @@ async function handleSpatialTransform(
     ]);
 
     const result = await adapter.executeReadQuery(
-      `WITH cte AS (SELECT
-                ST_AsText(ST_Transform(ST_GeomFromText(?, ${String(fromSrid)}, 'axis-order=long-lat'), ${String(toSrid)}), 'axis-order=long-lat') as transformed_wkt,
-                ST_AsGeoJSON(ST_Transform(ST_GeomFromText(?, ${String(fromSrid)}, 'axis-order=long-lat'), ${String(toSrid)}), 5) as transformed_geojson) SELECT * FROM cte`,
-      [geometry, geometry],
+      `WITH transformed AS (
+         SELECT ST_Transform(ST_GeomFromText(?, ${String(fromSrid)}, 'axis-order=long-lat'), ${String(toSrid)}) AS g
+       )
+       SELECT ST_AsText(g, 'axis-order=long-lat') as transformed_wkt,
+              ST_AsGeoJSON(g, 5) as transformed_geojson
+       FROM transformed`,
+      [geometry],
     );
 
     const row = result.rows?.[0];

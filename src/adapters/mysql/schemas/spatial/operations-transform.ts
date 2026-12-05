@@ -5,6 +5,7 @@ import {
   isValidWKT,
   parseSpatialNumber,
   preprocessSpatialFor,
+  validateWKT,
 } from "./setup.js";
 import { isRecord, toRecord } from "../../../../utils/type-guards.js";
 
@@ -253,16 +254,18 @@ const VALID_GEOJSON_TYPES = new Set([
   "FeatureCollection",
 ]);
 
-function isValidGeoJsonString(geoJson: string): boolean {
-  if (geoJson.trim() === "") return false;
+function validateGeoJsonParsed(
+  rawJson: string,
+): Record<string, unknown> | null {
+  if (rawJson.trim() === "") return null;
   try {
-    const parsed = toRecord(JSON.parse(geoJson));
+    const parsed = toRecord(JSON.parse(rawJson));
     if (typeof parsed !== "object" || parsed === null || !("type" in parsed)) {
-      return false;
+      return null;
     }
     const type = parsed["type"];
     if (typeof type !== "string" || !VALID_GEOJSON_TYPES.has(type)) {
-      return false;
+      return null;
     }
     if (
       [
@@ -275,61 +278,58 @@ function isValidGeoJsonString(geoJson: string): boolean {
       ].includes(type)
     ) {
       if (!("coordinates" in parsed) || !Array.isArray(parsed["coordinates"])) {
-        return false;
+        return null;
       }
-      if (type === "Point" && parsed["coordinates"].length < 2) return false;
+      if (type === "Point" && parsed["coordinates"].length < 2) return null;
     } else if (type === "GeometryCollection") {
       if (!("geometries" in parsed) || !Array.isArray(parsed["geometries"])) {
-        return false;
+        return null;
       }
     }
-    return true;
+    return parsed;
   } catch {
-    return false;
+    return null;
   }
 }
 
 export const GeoJSONSchema = GeoJSONSchemaStrict.refine(
   (data) => (data.geometry !== undefined) !== (data.geoJson !== undefined),
   "Either geometry or geoJson must be provided, but not both",
-)
-  .refine(
-    (data) => {
-      if (data.geometry !== undefined && !isValidWKT(data.geometry)) {
-        return false;
-      }
-      if (data.geoJson !== undefined && !isValidGeoJsonString(data.geoJson)) {
-        return false;
-      }
-      return true;
-    },
-    {
-      message:
-        "Provided geometry must be a valid WKT string, or geoJson must be a valid GeoJSON object",
-    },
-  )
-  .refine(
-    (data) =>
-      data.srid !== 4326 ||
-      data.geometry === undefined ||
-      hasValidWgs84WktCoords(data.geometry),
-    {
-      message:
-        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
-    },
-  )
-  .refine(
-    (data) => {
-      if (data.srid !== 4326 || data.geoJson === undefined) return true;
-      try {
-        const parsed: unknown = JSON.parse(data.geoJson);
-        return hasValidWgs84GeoJsonCoords(parsed);
-      } catch {
-        return false;
-      }
-    },
-    {
-      message:
-        "GeoJSON coordinates must be valid for WGS84: longitude between -180 and 180, and latitude between -90 and 90 for SRID 4326",
-    },
-  );
+).superRefine((data, ctx) => {
+  if (data.geometry !== undefined) {
+    const wktCheck = validateWKT(data.geometry, data.srid === 4326);
+    if (!wktCheck.valid) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Provided geometry must be a valid WKT string, or geoJson must be a valid GeoJSON object",
+      });
+      return;
+    }
+    if (data.srid === 4326 && !wktCheck.validWgs84) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+      });
+    }
+  }
+  if (data.geoJson !== undefined) {
+    const parsedGeoJson = validateGeoJsonParsed(data.geoJson);
+    if (parsedGeoJson === null) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Provided geometry must be a valid WKT string, or geoJson must be a valid GeoJSON object",
+      });
+      return;
+    }
+    if (data.srid === 4326 && !hasValidWgs84GeoJsonCoords(parsedGeoJson)) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "GeoJSON coordinates must be valid for WGS84: longitude between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+      });
+    }
+  }
+});

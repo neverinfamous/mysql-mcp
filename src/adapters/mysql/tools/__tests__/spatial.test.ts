@@ -277,7 +277,6 @@ describe("Handler Execution", () => {
   describe("mysql_spatial_distance", () => {
     it("should find points within distance", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "point", SRS_ID: 4326 }]);
         return createMockQueryResult([{ distance: 1000.5 }]);
       });
@@ -301,7 +300,6 @@ describe("Handler Execution", () => {
   describe("mysql_spatial_distance_sphere", () => {
     it("should calculate spherical distance", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "point", SRS_ID: 4326 }]);
         return createMockQueryResult([{ id: 1, distance_meters: 5000 }]);
       });
@@ -327,7 +325,6 @@ describe("Handler Execution", () => {
   describe("mysql_spatial_contains", () => {
     it("should find geometries within a polygon", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "point", SRS_ID: 4326 }]);
         return createMockQueryResult([{ id: 1 }, { id: 2 }]);
       });
@@ -351,7 +348,6 @@ describe("Handler Execution", () => {
   describe("mysql_spatial_within", () => {
     it("should find geometries within another", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "point", SRS_ID: 4326 }]);
         return createMockQueryResult([{ id: 1 }]);
       });

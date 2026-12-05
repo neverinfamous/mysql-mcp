@@ -115,25 +115,23 @@ export async function verifyNumericColumnOrResponse(
   dbPart: string | null,
   column: string,
 ): Promise<ReturnType<typeof withTokenEstimate> | null> {
-  const tableCheckSql = `
-    SELECT 1 FROM information_schema.TABLES
-    WHERE TABLE_NAME = ? ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
+  const schemaExpr = dbPart ? "?" : "DATABASE()";
+  const checkSql = `
+    SELECT t.TABLE_NAME, c.DATA_TYPE
+    FROM information_schema.TABLES t
+    LEFT JOIN information_schema.COLUMNS c
+      ON c.TABLE_SCHEMA = t.TABLE_SCHEMA
+      AND c.TABLE_NAME = t.TABLE_NAME
+      AND c.COLUMN_NAME = ?
+    WHERE t.TABLE_NAME = ? AND t.TABLE_SCHEMA = ${schemaExpr}
+    LIMIT 1
   `;
-  const typeCheckSql = `
-    SELECT DATA_TYPE FROM information_schema.COLUMNS
-    WHERE TABLE_NAME = ? AND COLUMN_NAME = ? ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
-  `;
-  const [tableRes, typeRes] = await Promise.all([
-    adapter.executeReadQuery(
-      tableCheckSql,
-      dbPart ? [tblPart, dbPart] : [tblPart],
-    ),
-    adapter.executeReadQuery(
-      typeCheckSql,
-      dbPart ? [tblPart, column, dbPart] : [tblPart, column],
-    ),
-  ]);
-  if (!tableRes.rows || tableRes.rows.length === 0) {
+  const checkRes = await adapter.executeReadQuery(
+    checkSql,
+    dbPart ? [column, tblPart, dbPart] : [column, tblPart],
+  );
+  const firstRow = checkRes.rows?.[0];
+  if (!firstRow) {
     return withTokenEstimate({
       success: false,
       code: "TABLE_NOT_FOUND",
@@ -143,8 +141,8 @@ export async function verifyNumericColumnOrResponse(
     });
   }
 
-  const firstRow = typeRes.rows?.[0];
-  if (!firstRow) {
+  const rawDataType = firstRow["DATA_TYPE"];
+  if (typeof rawDataType !== "string") {
     return withTokenEstimate({
       success: false,
       code: "COLUMN_NOT_FOUND",
@@ -154,7 +152,7 @@ export async function verifyNumericColumnOrResponse(
     });
   }
 
-  const dataType = String(firstRow["DATA_TYPE"]).toLowerCase();
+  const dataType = rawDataType.toLowerCase();
   if (!EXTENDED_NUMERIC_TYPES.has(dataType)) {
     return withTokenEstimate({
       success: false,

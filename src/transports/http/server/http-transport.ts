@@ -231,6 +231,7 @@ export class HttpTransport {
             this.server = null;
             resolve();
           });
+          this.server.closeIdleConnections?.();
         } else {
           resolve();
         }

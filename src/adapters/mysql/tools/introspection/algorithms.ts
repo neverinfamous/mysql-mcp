@@ -150,21 +150,22 @@ export function calculateMaxDepth(
 
   function dfs(node: string, depth: number, visited: Set<string>): void {
     if (visited.has(node)) return;
-    visited.add(node);
-
     const currentMax = depthMap.get(node) ?? -1;
-    if (depth > currentMax) {
-      depthMap.set(node, depth);
-      if (depth > maxDepth) maxDepth = depth;
-    }
+    if (depth <= currentMax) return;
+
+    visited.add(node);
+    depthMap.set(node, depth);
+    if (depth > maxDepth) maxDepth = depth;
 
     for (const neighbor of adjacency.get(node) ?? []) {
       dfs(neighbor, depth + 1, visited);
     }
+    visited.delete(node);
   }
 
+  const visited = new Set<string>();
   for (const root of roots) {
-    dfs(root, 0, new Set<string>());
+    dfs(root, 0, visited);
   }
 
   return maxDepth;

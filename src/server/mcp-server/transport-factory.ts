@@ -199,6 +199,43 @@ export async function createConfiguredHttpTransport(
   );
 }
 
+type HostValidator = (
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+) => boolean;
+
+function handleStdioMetricsHttpRequest(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  validateHost: HostValidator,
+): void {
+  if (!validateHost(req, res)) {
+    metrics.recordHttpError(403);
+    return;
+  }
+
+  let pathname: string;
+  try {
+    pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+  } catch {
+    metrics.recordHttpError(400);
+    res.writeHead(400);
+    res.end("Bad request");
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/metrics") {
+    res.writeHead(200, {
+      "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+    });
+    res.end(metrics.toPrometheus());
+  } else {
+    metrics.recordHttpError(404);
+    res.writeHead(404);
+    res.end("Not found");
+  }
+}
+
 /**
  * Start a loopback-bound standalone Prometheus metrics server for stdio mode.
  */
@@ -206,42 +243,31 @@ export function startStdioMetricsServer(config: McpServerConfig): http.Server {
   const port = config.port ?? 3000;
   const host = config.host ?? "127.0.0.1";
   const allowedHosts = buildAllowedHosts({ port, host });
-  const validateHostPromise = import("@modelcontextprotocol/node").then((mod) =>
-    mod.hostHeaderValidation(allowedHosts),
-  );
+  let cachedValidateHost: HostValidator | null = null;
+  const validateHostPromise = import("@modelcontextprotocol/node").then((mod) => {
+    cachedValidateHost = mod.hostHeaderValidation(allowedHosts);
+    return cachedValidateHost;
+  });
+
   const server = http.createServer((req, res) => {
+    if (cachedValidateHost !== null) {
+      try {
+        handleStdioMetricsHttpRequest(req, res, cachedValidateHost);
+      } catch (err: unknown) {
+        logger.error("Error handling standalone metrics request", { error: String(err) });
+        if (!res.headersSent) {
+          res.writeHead(500);
+          res.end("Internal error");
+        }
+      }
+      return;
+    }
     void validateHostPromise
       .then((validateHost) => {
-        if (!validateHost(req, res)) {
-          metrics.recordHttpError(403);
-          return;
-        }
-
-        let pathname: string;
-        try {
-          pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-        } catch {
-          metrics.recordHttpError(400);
-          res.writeHead(400);
-          res.end("Bad request");
-          return;
-        }
-
-        if (req.method === "GET" && pathname === "/metrics") {
-          res.writeHead(200, {
-            "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
-          });
-          res.end(metrics.toPrometheus());
-        } else {
-          metrics.recordHttpError(404);
-          res.writeHead(404);
-          res.end("Not found");
-        }
+        handleStdioMetricsHttpRequest(req, res, validateHost);
       })
       .catch((err: unknown) => {
-        logger.error("Error handling standalone metrics request", {
-          error: String(err),
-        });
+        logger.error("Error handling standalone metrics request", { error: String(err) });
         if (!res.headersSent) {
           res.writeHead(500);
           res.end("Internal error");

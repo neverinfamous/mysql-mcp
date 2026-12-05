@@ -126,6 +126,30 @@ export function parseDocFilter(filter: string): {
   return { where: `JSON_EXTRACT(doc, ?) IS NOT NULL`, params: [filter] };
 }
 
+function inspectCollectionColumns(
+  rows: Record<string, unknown>[] | undefined,
+  collection: string,
+):
+  | { exists: true }
+  | { exists: false; reason: "collection" | "not_a_collection"; name: string } {
+  if (!rows || rows.length === 0) {
+    return { exists: false, reason: "collection", name: collection };
+  }
+  let hasDoc = false;
+  let hasId = false;
+  for (const row of rows) {
+    if (isRecord(row)) {
+      const field = getString(row, "Field");
+      const type = getString(row, "Type").toLowerCase();
+      if (field === "doc" && type === "json") hasDoc = true;
+      if (field === "_id") hasId = true;
+    }
+  }
+  return hasDoc && hasId
+    ? { exists: true }
+    : { exists: false, reason: "not_a_collection", name: collection };
+}
+
 /**
  * Check if a collection (table) exists in the specified (or current) database.
  * Returns a discriminated result distinguishing schema-not-found from collection-not-found.
@@ -140,40 +164,17 @@ export async function checkCollectionExists(
 > {
   if (schema) {
     const schemaCheck = await adapter.executeReadQuery(
-      `SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`
+      `SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`,
     );
     if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
       return { exists: false, reason: "schema", name: schema };
     }
   }
 
-
   const tableRef = escapeTableRef(collection, schema);
   try {
     const result = await adapter.executeReadQuery(`SHOW COLUMNS FROM ${tableRef}`);
-    if (!result.rows || result.rows.length === 0) {
-      return { exists: false, reason: "collection", name: collection };
-    }
-    
-    let hasDoc = false;
-    let hasId = false;
-    for (const row of result.rows) {
-      if (isRecord(row)) {
-        const field = getString(row, 'Field');
-        const type = getString(row, 'Type').toLowerCase();
-        if (field === 'doc' && type === 'json') {
-          hasDoc = true;
-        }
-        if (field === '_id') {
-          hasId = true;
-        }
-      }
-    }
-    
-    if (hasDoc && hasId) {
-      return { exists: true };
-    }
-    return { exists: false, reason: "not_a_collection", name: collection };
+    return inspectCollectionColumns(result.rows, collection);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     if (message.toLowerCase().includes("doesn't exist") || message.toLowerCase().includes("unknown table")) {

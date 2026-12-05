@@ -427,20 +427,22 @@ async function executeUserRoles(adapter: MySQLAdapter, params: unknown): Promise
     validateMySQLUserHost(user, "user");
     validateMySQLUserHost(host, "host");
 
-    const userCheck = await adapter.executeReadQuery(
-      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
-      [user, host],
-    );
+    const [userCheck, result] = await Promise.all([
+      adapter.executeReadQuery(
+        `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
+        [user, host],
+      ),
+      adapter.executeReadQuery(
+        `(SELECT FROM_USER as roleName, FROM_HOST as roleHost, WITH_ADMIN_OPTION as admin FROM mysql.role_edges WHERE TO_USER=? AND TO_HOST=?)`,
+        [user, host],
+      ),
+    ]);
     if (!userCheck.rows || userCheck.rows.length === 0) {
       return formatHandlerErrorResponse(
         new MySQLMcpError(`User '${user}' at host '${host}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE),
       );
     }
 
-    const result = await adapter.executeReadQuery(
-      `(SELECT FROM_USER as roleName, FROM_HOST as roleHost, WITH_ADMIN_OPTION as admin FROM mysql.role_edges WHERE TO_USER=? AND TO_HOST=?)`,
-      [user, host],
-    );
     return withTokenEstimate({ success: true, data: { user, host, roles: result.rows ?? [] } });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);

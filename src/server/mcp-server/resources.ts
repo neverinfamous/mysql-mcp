@@ -328,9 +328,11 @@ export function registerHelpResources(
     () => {
       metrics.recordResourceRead("mysql://help");
       const toolFilter = server.getToolFilter();
-      const allTools = Array.from(server.getAdapters().values()).flatMap(
-        (adapter) => adapter.getToolDefinitions(),
-      );
+      const adapters = Array.from(server.getAdapters().values());
+      const allTools =
+        adapters.length === 1
+          ? (adapters[0]?.getToolDefinitions() ?? [])
+          : adapters.flatMap((adapter) => adapter.getToolDefinitions());
       return buildHelpDirectory(toolFilter.enabledTools, allTools);
     },
   );
