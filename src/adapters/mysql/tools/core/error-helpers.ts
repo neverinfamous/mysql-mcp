@@ -131,6 +131,7 @@ export function formatHandlerErrorResponse(
       error: formatZodError(err),
       code: "VALIDATION_ERROR",
       category: ErrorCategory.VALIDATION,
+      suggestion: "Check parameter names, types, and required fields against the tool schema.",
       recoverable: false,
     };
   } else if (err instanceof Error && err.name === "ValidationError") {
@@ -139,6 +140,7 @@ export function formatHandlerErrorResponse(
       error: formatMysqlError(err),
       code: "VALIDATION_ERROR",
       category: ErrorCategory.VALIDATION,
+      suggestion: "Check parameter names, types, and required fields against the tool schema.",
       recoverable: false,
     };
   } else {

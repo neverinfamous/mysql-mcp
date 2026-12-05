@@ -15,9 +15,15 @@ for (const tools of Object.values(TOOL_GROUPS)) {
 }
 allToolsInGroups.add('mysql_execute_code');
 
+const groupToolSets = new Map<string, ReadonlySet<string>>(
+  Object.entries(TOOL_GROUPS).map(([g, list]) => [g, new Set(list)]),
+);
+
 const toolsInManifest = new Set<string>();
 const toolsByDir: Record<string, Set<string>> = {};
 const testFileMapping: Record<string, string[]> = {};
+const invalidGroupTools: string[] = [];
+const duplicateToolsByDir: Record<string, string[]> = {};
 
 for (const entry of TEST_FILES) {
   if (!testFileMapping[entry.directory]) {
@@ -25,9 +31,17 @@ for (const entry of TEST_FILES) {
   }
   testFileMapping[entry.directory].push(entry.filename);
   const dirSet = (toolsByDir[entry.directory] ??= new Set<string>());
+  const groupSet = groupToolSets.get(entry.group);
 
   for (const tool of entry.tools) {
     toolsInManifest.add(tool);
+    if (!groupSet || !groupSet.has(tool)) {
+      invalidGroupTools.push(`${entry.directory}/${entry.filename}:${entry.group}:${tool}`);
+    }
+    if (entry.directory !== 'test-advanced' && dirSet.has(tool)) {
+      const dups = (duplicateToolsByDir[entry.directory] ??= []);
+      dups.push(`${tool} (${entry.filename})`);
+    }
     dirSet.add(tool);
   }
 }
@@ -50,10 +64,16 @@ if (!advancedSet.has('mysql_execute_code')) {
 }
 
 const orphanFiles: string[] = [];
+const missingFilesOnDisk: string[] = [];
 const TEST_DIR = path.resolve('./test-server');
 for (const [dir, expectedFiles] of Object.entries(testFileMapping)) {
   const expectedSet = new Set(expectedFiles);
   const fullDir = path.join(TEST_DIR, dir);
+  for (const file of expectedFiles) {
+    if (!fs.existsSync(path.join(fullDir, file))) {
+      missingFilesOnDisk.push(`${dir}/${file}`);
+    }
+  }
   if (fs.existsSync(fullDir)) {
     for (const file of fs.readdirSync(fullDir)) {
       if (file.startsWith('test-') && file.endsWith('.md') && !expectedSet.has(file)) {
@@ -68,13 +88,19 @@ console.log(`Tools in TOOL_GROUPS: ${allToolsInGroups.size}`);
 console.log(`Tools tested in TEST_FILES: ${toolsInManifest.size}`);
 console.log(`Missing Tools (in constants, not in manifest):`, missingTools);
 console.log(`Extra Tools (in manifest, not in constants):`, extraTools);
+console.log(`Invalid Group Memberships:`, invalidGroupTools);
+console.log(`Duplicate Tools by Directory:`, duplicateToolsByDir);
 console.log(`Per-Dir Missing Non-Codemode Tools:`, perDirMissing);
+console.log(`Missing Manifest Files on Disk:`, missingFilesOnDisk);
 console.log(`Orphan Test Files on Disk:`, orphanFiles);
 
 if (
   missingTools.length > 0 ||
   extraTools.length > 0 ||
+  invalidGroupTools.length > 0 ||
+  Object.keys(duplicateToolsByDir).length > 0 ||
   Object.keys(perDirMissing).length > 0 ||
+  missingFilesOnDisk.length > 0 ||
   orphanFiles.length > 0
 ) {
   process.exitCode = 1;

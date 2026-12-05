@@ -107,6 +107,7 @@ export function createEventsResource(
     title: "MySQL Scheduled Events",
     description: "Event Scheduler status and scheduled events overview",
     mimeType: "application/json",
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 0.6,

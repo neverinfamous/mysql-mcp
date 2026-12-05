@@ -38,6 +38,15 @@ export const TEST_FILES: TestFileEntry[] = [
     "contentPartial": "test-codemode-advanced-types-json.content.md"
   },
   {
+    "filename": "test-codemode-advanced-ecosystem.md",
+    "directory": "test-advanced",
+    "group": "codemode",
+    "tools": [
+      "mysql_execute_code"
+    ],
+    "contentPartial": "test-codemode-advanced-ecosystem.content.md"
+  },
+  {
     "filename": "test-usability-transactions-part1.md",
     "directory": "test-usability",
     "group": "transactions",

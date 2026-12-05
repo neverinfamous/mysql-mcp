@@ -227,22 +227,37 @@ async function handleInitializePost(
     }
   };
 
+  let sessionFailed = false;
   sessionManager.incrementInFlight(generatedSessionId);
   try {
     if (onConnect) {
       await onConnect(newTransport);
     }
 
-    res.setHeader("Mcp-Session-Id", generatedSessionId);
     await runWithOptionalAuth(authContext, () =>
       newTransport.handleRequest(req, res, body),
     );
+
+    const failedStatus = res.statusCode >= 400;
+    const failedInit = res.headersSent && !newTransport.sessionId;
+    if (failedStatus || failedInit) {
+      sessionFailed = true;
+      await sessionManager.close(generatedSessionId);
+      return;
+    }
+
+    if (!res.headersSent) {
+      res.setHeader("Mcp-Session-Id", generatedSessionId);
+    }
   } catch (error) {
+    sessionFailed = true;
     await sessionManager.close(generatedSessionId);
     throw error;
   } finally {
     sessionManager.decrementInFlight(generatedSessionId);
-    sessionManager.touch(generatedSessionId);
+    if (!sessionFailed) {
+      sessionManager.touch(generatedSessionId);
+    }
   }
 }
 

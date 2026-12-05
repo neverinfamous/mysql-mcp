@@ -83,6 +83,22 @@ export function setupSubscriptions(
   server.server.setRequestHandler("resources/unsubscribe", (request, ctx) => {
     const uri = request.params.uri;
     const sessionId = extractSessionId(ctx);
+
+    const authCtx = getAuthContext();
+    if (authCtx !== undefined) {
+      const authResult = authorizeResourceScope(
+        authCtx.scopes,
+        uri,
+        getDefaultDatabase?.(),
+      );
+      if (!authResult.allowed) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
+          `Forbidden: ${authResult.reason ?? "Insufficient scope for resource unsubscription"}`,
+        );
+      }
+    }
+
     subscriptionManager.unsubscribe(uri, sessionId);
     return {};
   });

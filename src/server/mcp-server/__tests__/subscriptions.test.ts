@@ -170,5 +170,40 @@ describe("setupSubscriptions", () => {
       unsubscribeHandler(request, extra);
       expect(subscriptionManager.unsubscribe).toHaveBeenCalledWith("mysql://schema", "default");
     });
+
+    it("should enforce resource scope on resources/unsubscribe when auth context is active", () => {
+      const scopedServer = new McpServer({ name: "test-scoped-unsub", version: "1.0.0" });
+      const scopedManager = new SubscriptionManager(scopedServer.server);
+      vi.spyOn(scopedServer.server, "setRequestHandler");
+      vi.spyOn(scopedManager, "unsubscribe").mockImplementation(() => {});
+
+      setupSubscriptions(scopedServer, scopedManager, () => "appdb");
+      const unsubscribeCall = (scopedServer.server.setRequestHandler as Record<string, unknown>).mock.calls.find(
+        (call: unknown[]) => call[0] === "resources/unsubscribe"
+      );
+      const scopedHandler = unsubscribeCall[1] as (req: unknown, extra: unknown) => unknown;
+
+      runWithAuthContext(
+        { authenticated: true, scopes: ["read", "db:appdb"], claims: {} },
+        () => {
+          expect(scopedHandler({ params: { uri: "mysql://table/orders" } }, { sessionId: "s1" })).toEqual({});
+          expect(() =>
+            scopedHandler({ params: { uri: "mysql://table/otherdb.orders" } }, { sessionId: "s1" }),
+          ).toThrow(ProtocolError);
+          expect(() =>
+            scopedHandler({ params: { uri: "mysql://health" } }, { sessionId: "s1" }),
+          ).toThrow(ProtocolError);
+        },
+      );
+
+      runWithAuthContext(
+        { authenticated: true, scopes: ["db:appdb"], claims: {} },
+        () => {
+          expect(() =>
+            scopedHandler({ params: { uri: "mysql://table/orders" } }, { sessionId: "s1" }),
+          ).toThrow(ProtocolError);
+        },
+      );
+    });
   });
 });

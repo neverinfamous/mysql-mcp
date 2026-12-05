@@ -106,6 +106,7 @@ export function createClusterResource(
     title: "MySQL Group Replication / InnoDB Cluster",
     description: "Group Replication and InnoDB Cluster status overview",
     mimeType: "application/json",
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 0.7,

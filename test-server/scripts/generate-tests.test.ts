@@ -71,6 +71,12 @@ test('test-manifest is fully synchronized with TOOL_GROUPS SSoT per directory', 
         groupSet?.has(tool),
         `Tool '${tool}' in '${entry.filename}' does not belong to TOOL_GROUPS['${entry.group}']`,
       ).toBe(true);
+      if (entry.directory !== 'test-advanced') {
+        expect(
+          dirSet.has(tool),
+          `Duplicate tool '${tool}' in '${entry.directory}' (${entry.filename})`,
+        ).toBe(false);
+      }
       dirSet.add(tool);
     }
   }

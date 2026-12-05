@@ -82,7 +82,7 @@ If available in your workspace customization roots, load these skills (via slash
 ```text
 mysql-mcp/
 ├── .github/ (13 files)                     # GitHub Actions CI, Docker, CodeQL, and Dependabot workflows
-├── examples/ (58 files)                    # Observability, deployment, and client configuration examples
+├── examples/ (54 files)                    # Observability, deployment, and client configuration examples
 ├── releases/ (18 files)                    # Release notes archive
 ├── scripts/                                # Verification, generation, and smoke test scripts
 │   ├── generate-server-instructions.ts     # Compiles markdown help into server-instructions.ts
@@ -116,8 +116,8 @@ mysql-mcp/
 │   └── version.ts                          # Runtime package.json version loader
 ├── test-server/                            # Deterministic testing matrices, infrastructure, and code maps
 │   ├── infrastructure/ (53 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
-│   ├── scripts/ (16 files)                 # Manifest-driven test generation and DB reset scripts
-│   ├── test-advanced/ (6 files)            # Deterministic second-pass Code Mode stress tests
+│   ├── scripts/ (18 files)                 # Manifest-driven test generation and DB reset scripts
+│   ├── test-advanced/ (7 files)            # Deterministic second-pass Code Mode stress tests
 │   ├── test-tool-groups/ (151 files)       # Direct tool-group deterministic checklists
 │   ├── test-usability/ (133 files)         # Code Mode prompt tuning and fuzzing prompts
 │   ├── test-usability-direct/ (134 files)  # Direct tool invocation fuzzing prompts

@@ -37,7 +37,7 @@ Tools interacting with the filesystem (like \`backup\` or \`shell\` tools) opera
 
 ## Session Lifecycle (HTTP Mode)
 
-HTTP sessions have a **30-minute idle timeout** and a **24-hour absolute TTL**. Sessions expire automatically — clients should expect \`401\` responses if a session has been idle or has exceeded its maximum lifetime, and must re-initialize.
+HTTP sessions have a **30-minute idle timeout** and a **24-hour absolute TTL**. Sessions expire automatically — clients should expect \`400\` (\`Session not found or invalid session ID\`) after idle eviction or \`401\` (\`Unauthorized: Session absolute TTL expired\`) after exceeding the maximum lifetime, and must re-initialize.
 
 ## Configuration
 

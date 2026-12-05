@@ -111,7 +111,8 @@ function checkSingleRpcMessage(
   } else if (
     msg.method === "resources/read" ||
     msg.method === "resources/directory/read" ||
-    msg.method === "resources/subscribe"
+    msg.method === "resources/subscribe" ||
+    msg.method === "resources/unsubscribe"
   ) {
     return checkResourceReadScope(msg, authContext, res, defaultDatabase);
   } else if (

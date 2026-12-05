@@ -4,10 +4,10 @@ This directory contains the advanced Code Mode testing suite, focusing on comple
 
 ## Execution Rules
 
-1. **State Management:** Before starting, create a `task.md` artifact with the 4 tests listed below as a checklist. Update it after each test.
+1. **State Management:** Before starting, create a `task.md` artifact with the 5 tests listed below as a checklist. Update it after each test.
 2. **Execution:** Execute tests sequentially. Invoke a single `self` subagent for each test.
 3. **Reporting:** When a subagent finishes, kill it to save context. You MUST report progress to me using this exact format: 
-   `Test X (<name>) out of 4: A Prompt Fixes / B Code Fixes / C Infrastructure Absent`
+   `Test X (<name>) out of 5: A Prompt Fixes / B Code Fixes / C Infrastructure Absent`
 
 ## Subagent Instructions
 
@@ -67,3 +67,4 @@ This structure is fully compatible with the `/dynamic-context-audit` skill. Audi
 - [test-codemode-advanced-types-binary.md](test-codemode-advanced-types-binary.md)
 - [test-codemode-advanced-types-date.md](test-codemode-advanced-types-date.md)
 - [test-codemode-advanced-types-json.md](test-codemode-advanced-types-json.md)
+- [test-codemode-advanced-ecosystem.md](test-codemode-advanced-ecosystem.md)

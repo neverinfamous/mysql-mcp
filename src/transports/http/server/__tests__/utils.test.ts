@@ -187,5 +187,27 @@ describe("HTTP Server Utils", () => {
         JSON.stringify({ error: "insufficient_scope", tool: "forbidden-tool" })
       );
     });
+
+    it("should enforce read scope on resources/unsubscribe", () => {
+      const body = {
+        method: "resources/unsubscribe",
+        params: { uri: "mysql://schema" },
+      };
+      vi.mocked(hasScope).mockReturnValue(false);
+      vi.mocked(formatOAuthError).mockReturnValue({
+        status: 403,
+        body: { error: "insufficient_scope" },
+      });
+
+      const denied = checkToolScope(body, authContext, mockRes);
+      expect(denied).toBe(false);
+      expect(mockRes.writeHead).toHaveBeenCalledWith(403, {
+        "Content-Type": "application/json",
+      });
+
+      vi.mocked(hasScope).mockReturnValue(true);
+      const allowed = checkToolScope(body, authContext, mockRes);
+      expect(allowed).toBe(true);
+    });
   });
 });

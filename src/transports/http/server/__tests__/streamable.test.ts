@@ -300,6 +300,43 @@ describe("streamable", () => {
       
       handleRequestSpy.mockRestore();
     });
+
+    it("should close session and omit Mcp-Session-Id when initialize fails with HTTP 400/406 without throwing", async () => {
+      req.method = "POST";
+      req.headers = {};
+
+      vi.mocked(security.readBody).mockResolvedValueOnce({
+        jsonrpc: "2.0",
+        method: "initialize",
+        params: {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: { name: "test", version: "1.0.0" },
+        },
+      });
+      const closeSpy = vi.spyOn(sessionManager, "close");
+      const handleRequestSpy = vi
+        .spyOn(NodeStreamableHTTPServerTransport.prototype, "handleRequest")
+        .mockImplementation(async (_req, mockRes) => {
+          (mockRes as { statusCode: number; headersSent: boolean }).statusCode = 406;
+          (mockRes as { headersSent: boolean }).headersSent = true;
+        });
+
+      await handleStreamableRequest(
+        req as IncomingMessage,
+        res as ServerResponse,
+        sessionManager,
+      );
+
+      expect(res.setHeader).not.toHaveBeenCalledWith(
+        "Mcp-Session-Id",
+        expect.anything(),
+      );
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(sessionManager.size).toBe(0);
+
+      handleRequestSpy.mockRestore();
+    });
   });
 
   describe("handleStatelessRequest", () => {

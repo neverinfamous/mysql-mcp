@@ -22,6 +22,7 @@ export function createTablesResource(
     title: "MySQL Table List",
     description: "List of all tables with metadata",
     mimeType: "application/json",
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 0.9,

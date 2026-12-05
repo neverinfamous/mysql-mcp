@@ -66,6 +66,7 @@ export function createSpatialResource(
     title: "MySQL Spatial/GIS Columns",
     description: "Spatial columns and indexes in the database",
     mimeType: "application/json",
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 0.5,

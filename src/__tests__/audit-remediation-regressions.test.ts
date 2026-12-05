@@ -448,5 +448,34 @@ describe("Audit Remediation Regressions", () => {
         },
       });
     });
+
+    it("returns default suggestion for handler-level ZodError and ValidationError", async () => {
+      const { z } = await import("zod");
+      const { formatHandlerErrorResponse } = await import(
+        "../adapters/mysql/tools/core/error-helpers.js"
+      );
+      const parsed = z.object({ id: z.number() }).safeParse({ id: "bad" });
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) {
+        const res = formatHandlerErrorResponse(parsed.error);
+        expect(res).toMatchObject({
+          success: false,
+          code: "VALIDATION_ERROR",
+          recoverable: false,
+          suggestion:
+            "Check parameter names, types, and required fields against the tool schema.",
+        });
+      }
+      const valErr = new Error("Bad field");
+      valErr.name = "ValidationError";
+      const valRes = formatHandlerErrorResponse(valErr);
+      expect(valRes).toMatchObject({
+        success: false,
+        code: "VALIDATION_ERROR",
+        recoverable: false,
+        suggestion:
+          "Check parameter names, types, and required fields against the tool schema.",
+      });
+    });
   });
 });

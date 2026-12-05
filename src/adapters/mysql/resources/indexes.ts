@@ -215,6 +215,7 @@ export function createIndexesResource(
     description:
       "Index usage statistics, unused indexes, and duplicate detection",
     mimeType: "application/json",
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 0.7,

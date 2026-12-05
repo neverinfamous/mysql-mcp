@@ -42,10 +42,17 @@ const DIRECTORY_CONFIGS: Record<TestDirectory, DirectoryConfig> = {
 
 function validateSSoT() {
   const allValidTools = new Set(Object.values(TOOL_GROUPS).flat());
+  const groupToolSets = new Map<string, ReadonlySet<string>>(
+    Object.entries(TOOL_GROUPS).map(([g, list]) => [g, new Set(list)]),
+  );
   const nonCodemodeTools = [...allValidTools].filter((t) => t !== 'mysql_execute_code');
   const toolsByDir = new Map<TestDirectory, Set<string>>();
 
   for (const entry of TEST_FILES) {
+    const groupSet = groupToolSets.get(entry.group);
+    if (!groupSet) {
+      throw new Error(`SSoT Validation Failed: Unknown group '${entry.group}' in '${entry.filename}'.`);
+    }
     let dirSet = toolsByDir.get(entry.directory);
     if (!dirSet) {
       dirSet = new Set<string>();
@@ -54,6 +61,12 @@ function validateSSoT() {
     for (const tool of entry.tools) {
       if (!allValidTools.has(tool)) {
         throw new Error(`SSoT Validation Failed: Tool '${tool}' in file '${entry.filename}' does not exist in TOOL_GROUPS.`);
+      }
+      if (!groupSet.has(tool)) {
+        throw new Error(`SSoT Validation Failed: Tool '${tool}' in '${entry.filename}' does not belong to TOOL_GROUPS['${entry.group}'].`);
+      }
+      if (entry.directory !== 'test-advanced' && dirSet.has(tool)) {
+        throw new Error(`SSoT Validation Failed: Duplicate tool '${tool}' in '${entry.directory}' (${entry.filename}).`);
       }
       dirSet.add(tool);
     }
@@ -136,6 +149,9 @@ export function renderManifestEntry(entry: TestFileEntry): string {
     explicitToolsList,
     testContent,
     commitScope: dirConfig.commitScope,
+    executionRulesLabel: dirConfig.useCodeModeNamespace
+      ? 'Code Mode execution'
+      : 'Direct MCP execution',
   });
 }
 

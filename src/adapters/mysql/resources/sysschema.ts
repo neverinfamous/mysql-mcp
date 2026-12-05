@@ -123,6 +123,7 @@ export function createSysSchemaResource(
     title: "MySQL sys Schema Summary",
     description: "Key diagnostic information from MySQL sys schema views",
     mimeType: "application/json",
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 0.7,

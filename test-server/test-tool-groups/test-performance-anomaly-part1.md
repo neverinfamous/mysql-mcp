@@ -61,7 +61,7 @@
 ## Testing Standards & Execution Rules
 
 > [!IMPORTANT]
-> **Avoid Context Exhaustion:** To save context window tokens, the detailed rules for Code Mode execution, Structured Error Formatting, Dual-Schema verification, and Test Cleanup have been moved to the central READMEs.
+> **Avoid Context Exhaustion:** To save context window tokens, the detailed rules for Direct MCP execution, Structured Error Formatting, Dual-Schema verification, and Test Cleanup have been moved to the central READMEs.
 > 
 > You **MUST** adhere to the testing standards defined in the `README.md` file located in the same directory as this test.
 > - Always return structured error responses (never raw MCP `-32602`).

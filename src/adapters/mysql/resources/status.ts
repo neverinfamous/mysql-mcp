@@ -44,6 +44,7 @@ export function createStatusResource(
     title: "MySQL Server Status",
     description: "MySQL server status metrics",
     mimeType: "application/json",
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 0.7,
