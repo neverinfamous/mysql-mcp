@@ -188,6 +188,7 @@ export class ConnectionPool {
 
     let timedOut = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // [INVARIANT]: Late-resolving getConnection() after Promise.race timeout must release conn and sink rejections to prevent pool leaks.
     const rawAcquire = this.pool.getConnection().then((conn) => {
       if (timedOut) {
         conn.release();
@@ -243,7 +244,6 @@ export class ConnectionPool {
       }
       this.initializedConnections.add(connKey);
     } catch (error) {
-      connection.release();
       const err = toError(error);
       throw new PoolError(`Failed to initialize connection: ${err.message}`);
     }
@@ -263,7 +263,12 @@ export class ConnectionPool {
 
     try {
       const connection = await this.acquireWithTimeout();
-      await this.initializeConnection(connection);
+      try {
+        await this.initializeConnection(connection);
+      } catch (initError) {
+        connection.release();
+        throw initError;
+      }
       this.stats.active++;
       return connection;
     } catch (error) {

@@ -11,6 +11,7 @@ import {
   createFulltextSearchTool,
   createFulltextBooleanTool,
   createFulltextExpandTool } from "../fulltext/index.js";
+import { sanitizeFulltextQuery } from "../fulltext-helpers.js";
 import {
   createMockMySQLAdapter,
   createMockRequestContext,
@@ -550,6 +551,17 @@ describe("Text Fulltext Tools", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("FULLTEXT index");
+    });
+  });
+
+  describe("sanitizeFulltextQuery", () => {
+    it("should strip reversed/unbalanced parentheses like ')('", () => {
+      expect(sanitizeFulltextQuery(")(")).toBe("");
+      expect(sanitizeFulltextQuery("foo) (bar")).toBe("foo bar");
+    });
+
+    it("should preserve valid nested parentheses", () => {
+      expect(sanitizeFulltextQuery("(foo (bar))")).toBe("(foo (bar))");
     });
   });
 });

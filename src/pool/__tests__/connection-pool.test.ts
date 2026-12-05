@@ -74,6 +74,26 @@ describe("ConnectionPool", () => {
       await pool.initialize(); // Should not throw
       expect(pool.isInitialized()).toBe(true);
     });
+
+    it("should release the connection exactly once if initialization fails", async () => {
+      const poolWithBadInit = new ConnectionPool({
+        ...config,
+        initializationSql: ["SET INVALID"],
+      });
+      const mockPool = mysql.createPool({}) as unknown as {
+        getConnection: ReturnType<typeof vi.fn>;
+      };
+      const failingConn = {
+        query: vi.fn().mockRejectedValue(new Error("Syntax error")),
+        release: vi.fn(),
+      };
+      mockPool.getConnection.mockResolvedValueOnce(failingConn);
+
+      await expect(poolWithBadInit.initialize()).rejects.toThrow(
+        "Failed to initialize connection pool",
+      );
+      expect(failingConn.release).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("getConnection", () => {
@@ -140,7 +160,7 @@ describe("ConnectionPool", () => {
       await expect(poolWithInit.getConnection()).rejects.toThrow(
         "Failed to initialize connection: Syntax error",
       );
-      expect(mockConn.release).toHaveBeenCalled();
+      expect(mockConn.release).toHaveBeenCalledTimes(1);
     });
   });
 

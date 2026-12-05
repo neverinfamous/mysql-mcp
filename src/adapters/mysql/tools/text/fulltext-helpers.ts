@@ -24,11 +24,18 @@ export function sanitizeFulltextQuery(query: string): string {
 
   // 3. Balance parentheses
   let depth = 0;
+  let unbalanced = false;
   for (const ch of clean) {
     if (ch === "(") depth++;
-    if (ch === ")") depth--;
+    if (ch === ")") {
+      depth--;
+      if (depth < 0) {
+        unbalanced = true;
+        break;
+      }
+    }
   }
-  if (depth !== 0) {
+  if (unbalanced || depth !== 0) {
     clean = clean.replace(/[()]/g, "");
   }
 
