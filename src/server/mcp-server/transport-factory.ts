@@ -11,7 +11,6 @@ import type { Transport } from "@modelcontextprotocol/server";
 import type { McpServerConfig } from "../../types/index.js";
 import type { McpServer } from "./mcp-server.js";
 import { logger } from "../../utils/logger.js";
-import { mcpLogger } from "../../logging/mcp-logging.js";
 import { metrics } from "../../observability/metrics/index.js";
 import {
   HTTP_HEADERS_TIMEOUT_MS,
@@ -81,28 +80,14 @@ export function createSessionSdkServer(
   }
 
   for (const adapter of mcpServer.getAdapters().values()) {
-    adapter.registerTools(sessionServer, toolFilter.enabledTools);
-    adapter.registerResources(sessionServer);
-    adapter.registerPrompts(sessionServer);
+    adapter.registerTools(sessionServer, toolFilter.enabledTools, true);
+    adapter.registerResources(sessionServer, true);
+    adapter.registerPrompts(sessionServer, true);
   }
 
   mcpServer.getSkillCatalog()?.attach(sessionServer);
 
   return sessionServer;
-}
-
-function notifySessionListChanges(
-  sessionServer: SdkMcpServer,
-  transportName: string,
-): void {
-  try {
-    sessionServer.sendToolListChanged();
-    sessionServer.sendResourceListChanged();
-  } catch (e) {
-    logger.warn("Failed to notify list change", { error: String(e) });
-  }
-  mcpLogger.setConnected(true);
-  mcpLogger.info("MySQL MCP server ready", { transport: transportName });
 }
 
 function buildHttpTransportOptions(
@@ -165,7 +150,7 @@ export async function createConfiguredHttpTransport(
     buildHttpTransportOptions(mcpServer, oauthConfig),
     async (mcpTransport: Transport) => {
       if (!isStateless) {
-        logger.info("New client connection");
+        logger.debug("New client connection");
       }
       let sessionServer: SdkMcpServer;
       if (isStateless) {
@@ -212,9 +197,6 @@ export async function createConfiguredHttpTransport(
       };
 
       await sessionServer.connect(mcpTransport);
-      if (!isStateless) {
-        notifySessionListChanges(sessionServer, config.transport);
-      }
     },
   );
 }

@@ -27,6 +27,7 @@ export function registerTools(
   adapter: DatabaseAdapter,
   server: McpServer,
   enabledTools: Set<string>,
+  quiet = false,
 ): void {
   const tools = adapter.getToolDefinitions();
   let registered = 0;
@@ -38,9 +39,11 @@ export function registerTools(
     }
   }
 
-  logger.info(
-    `Registered ${registered}/${tools.length} tools from ${adapter.name}`,
-  );
+  if (!quiet) {
+    logger.info(
+      `Registered ${registered}/${tools.length} tools from ${adapter.name}`,
+    );
+  }
 }
 
 /**
@@ -101,12 +104,15 @@ export function registerTool(
 export function registerResources(
   adapter: DatabaseAdapter,
   server: McpServer,
+  quiet = false,
 ): void {
   const resources = adapter.getResourceDefinitions();
   for (const resource of resources) {
     registerResource(adapter, server, resource);
   }
-  logger.info(`Registered ${resources.length} resources from ${adapter.name}`);
+  if (!quiet) {
+    logger.info(`Registered ${resources.length} resources from ${adapter.name}`);
+  }
 }
 
 const immutableResourceTextCache = new WeakMap<object, string>();
@@ -152,11 +158,12 @@ export function registerResource(
     resource.uri,
     resourceMeta,
     async (uri: string | URL, _extra?: unknown) => {
+      const uriStr = typeof uri === "string" ? uri : uri.toString();
       const authCtx = getAuthContext();
       if (authCtx !== undefined) {
         const authResult = authorizeResourceScope(
           authCtx.scopes,
-          uri.toString(),
+          uriStr,
           adapter.getDefaultDatabase(),
         );
         if (!authResult.allowed) {
@@ -166,14 +173,14 @@ export function registerResource(
           );
         }
       }
-      metrics.recordResourceRead(uri.toString());
+      metrics.recordResourceRead(uriStr);
       const context = adapter.createContext();
-      const result = await resource.handler(uri.toString(), context);
-      
+      const result = await resource.handler(uriStr, context);
+
       return {
         contents: [
           {
-            uri: uri.toString(),
+            uri: uriStr,
             mimeType: resource.mimeType ?? "application/json",
             text: serializeResourceResult(result),
           },
@@ -188,12 +195,18 @@ export function registerResource(
 /**
  * Register prompts with the MCP server
  */
-export function registerPrompts(adapter: DatabaseAdapter, server: McpServer): void {
+export function registerPrompts(
+  adapter: DatabaseAdapter,
+  server: McpServer,
+  quiet = false,
+): void {
   const prompts = adapter.getPromptDefinitions();
   for (const prompt of prompts) {
     registerPrompt(adapter, server, prompt);
   }
-  logger.info(`Registered ${prompts.length} prompts from ${adapter.name}`);
+  if (!quiet) {
+    logger.info(`Registered ${prompts.length} prompts from ${adapter.name}`);
+  }
 }
 
 async function runPromptHandler(

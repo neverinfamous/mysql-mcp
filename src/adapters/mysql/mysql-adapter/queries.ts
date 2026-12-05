@@ -2,7 +2,7 @@ import type { MySQLAdapter } from "./mysql-adapter.js";
 import type { PoolConnection, FieldPacket } from "mysql2/promise";
 import type { QueryResult } from "../../../types/index.js";
 import { ConnectionError, QueryError, TransactionError } from "../../../types/index.js";
-import { toExecuteValue } from "../../../pool/connection-pool.js";
+import { toExecuteParams } from "../../../pool/connection-pool.js";
 import { getErrorCode, isRecord, toError } from "../../../utils/type-guards.js";
 import {
   assertWriteAllowedInContext,
@@ -54,7 +54,9 @@ export class QueryExecutor {
     if (!skipReadonlyCheck && isReadonlyContextActive() && !isReadOnlyMysqlStatement(sql)) {
       assertWriteAllowedInContext("write query");
     }
-    await this.adapter.ensureConnection();
+    if (!this.adapter.pool || !this.adapter.isConnected()) {
+      await this.adapter.ensureConnection();
+    }
     if (!this.adapter.pool) {
       throw new ConnectionError("Not connected to database");
     }
@@ -116,7 +118,7 @@ export class QueryExecutor {
       } else {
         [results, fields] = await connection.execute(
           sql,
-          params.map(toExecuteValue),
+          toExecuteParams(params),
         );
       }
       return this.processExecutionResult(results, fields, startTime);
@@ -140,7 +142,9 @@ export class QueryExecutor {
     if (isReadonlyContextActive() && !isReadOnlyMysqlStatement(sql)) {
       assertWriteAllowedInContext("raw write query");
     }
-    await this.adapter.ensureConnection();
+    if (!this.adapter.pool || !this.adapter.isConnected()) {
+      await this.adapter.ensureConnection();
+    }
     if (!this.adapter.pool) {
       throw new ConnectionError("Not connected");
     }

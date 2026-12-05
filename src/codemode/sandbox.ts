@@ -314,7 +314,7 @@ export class SandboxPool {
     }
 
     this.inUseCount++;
-    let sandbox = this.idlePool.pop();
+    let sandbox = this.idlePool.shift();
 
     if (sandbox === undefined) {
       sandbox = CodeModeSandbox.create(this.sandboxOptions);

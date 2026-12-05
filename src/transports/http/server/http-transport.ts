@@ -80,6 +80,11 @@ export class HttpTransport {
     req: IncomingMessage,
     res: ServerResponse,
   ) => boolean;
+  private readonly mcpRequestOptions: {
+    maxBodySize: number;
+    defaultDatabase?: string;
+    onSessionClose?: (sessionId: string) => void;
+  };
 
   /** Session lifecycle manager */
   private readonly sessionManager = new SessionManager();
@@ -116,6 +121,15 @@ export class HttpTransport {
       stateless: config.stateless ?? false,
     };
     this.validateHost = hostHeaderValidation(buildAllowedHosts(this.config));
+    this.mcpRequestOptions = {
+      maxBodySize: this.config.maxBodySize ?? DEFAULT_MAX_BODY_SIZE,
+      ...(this.config.defaultDatabase !== undefined
+        ? { defaultDatabase: this.config.defaultDatabase }
+        : {}),
+      ...(this.config.onSessionClose !== undefined
+        ? { onSessionClose: this.config.onSessionClose }
+        : {}),
+    };
     if (this.config.resourceServer && !this.config.tokenValidator) {
       throw new Error(
         "HttpTransport configured with resourceServer requires tokenValidator",
@@ -290,7 +304,6 @@ export class HttpTransport {
     req: IncomingMessage,
     res: ServerResponse,
     pathname: string,
-    maxBodySize: number,
     authContext?: AuthenticatedContext,
   ): Promise<void> {
     if (
@@ -311,22 +324,13 @@ export class HttpTransport {
     }
 
     if (pathname === "/mcp") {
-      const requestOptions = {
-        maxBodySize,
-        ...(this.config.defaultDatabase !== undefined
-          ? { defaultDatabase: this.config.defaultDatabase }
-          : {}),
-        ...(this.config.onSessionClose !== undefined
-          ? { onSessionClose: this.config.onSessionClose }
-          : {}),
-      };
       if (this.config.stateless) {
         await handleStatelessRequest(
           req,
           res,
           authContext,
           this.onConnect,
-          requestOptions,
+          this.mcpRequestOptions,
         );
       } else {
         await handleStreamableRequest(
@@ -335,7 +339,7 @@ export class HttpTransport {
           this.sessionManager,
           authContext,
           this.onConnect,
-          requestOptions,
+          this.mcpRequestOptions,
         );
       }
       return;
@@ -419,7 +423,6 @@ export class HttpTransport {
       req,
       res,
       pathname,
-      maxBodySize,
       authResult.context,
     );
   }

@@ -82,11 +82,18 @@ export function preprocessVectorParams(input: unknown): unknown {
   result["column"] ??= result["vectorColumn"] ?? result["col"];
   result["vectorColumn"] ??= result["column"];
 
-  const qvRes = parseJsonArrayOrDropAlias(result["queryVector"], orig["queryVector"] !== undefined);
+  const rawQueryVector = result["queryVector"];
+  const rawVector = result["vector"];
+  const qvRes = parseJsonArrayOrDropAlias(rawQueryVector, orig["queryVector"] !== undefined);
   if (qvRes.keep) result["queryVector"] = qvRes.value;
   else delete result["queryVector"];
 
-  const vRes = parseJsonArrayOrDropAlias(result["vector"], orig["vector"] !== undefined);
+  const vRes =
+    rawVector === rawQueryVector
+      ? Array.isArray(qvRes.keep ? qvRes.value : undefined) || orig["vector"] !== undefined
+        ? { keep: true as const, value: qvRes.keep ? qvRes.value : rawVector }
+        : { keep: false as const }
+      : parseJsonArrayOrDropAlias(rawVector, orig["vector"] !== undefined);
   if (vRes.keep) result["vector"] = vRes.value;
   else delete result["vector"];
 

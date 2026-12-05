@@ -132,12 +132,8 @@ function sanitizeAuditEntry(entry: AuditLogInput): AuditLogInput {
   return {
     ...entry,
     ...(entry.user != null ? { user: sanitizeLogText(entry.user) } : {}),
-    ...(entry.error !== undefined
-      ? { error: sanitizeLogText(entry.error) }
-      : {}),
-    ...(entry.args !== undefined
-      ? sanitizedArgs(entry.args)
-      : {}),
+    ...(entry.error !== undefined ? { error: sanitizeLogText(entry.error) } : {}),
+    ...(entry.args !== undefined ? sanitizedArgs(entry.args) : {}),
   };
 }
 
@@ -146,7 +142,7 @@ export class AuditLogger {
 
   private buffer: BufferedAuditEntry[] = [];
   private sqliteRetryQueue: BufferedAuditEntry[] = [];
-  private flushTimer: ReturnType<typeof setInterval> | null = null;
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private activeFlush: Promise<void> | null = null;
   private closed = false;
   private dirEnsured = false;
@@ -157,13 +153,15 @@ export class AuditLogger {
   constructor(config: AuditConfig) {
     this.config = config;
     this.stderrMode = config.logPath.trim().toLowerCase() === STDERR_SENTINEL;
+  }
 
-    if (config.enabled) {
-      this.flushTimer = setInterval(() => {
-        void this.flush();
-      }, FLUSH_INTERVAL_MS);
-      this.flushTimer.unref();
-    }
+  private scheduleFlush(): void {
+    if (!this.config.enabled || this.closed || this.flushTimer !== null) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      void this.flush();
+    }, FLUSH_INTERVAL_MS);
+    this.flushTimer.unref();
   }
 
   /**
@@ -224,6 +222,11 @@ export class AuditLogger {
           ? baseJson
           : `${baseJson.slice(0, -1)},${extras.join(",")}}`;
       this.buffer.push({ json, entry: rowEntry, scopesJson, argsJson });
+      if (this.buffer.length >= BUFFER_HIGH_WATER) {
+        void this.flush();
+      } else {
+        this.scheduleFlush();
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       process.stderr.write(`[AUDIT] Entry sanitization failed: ${message}\n`);
@@ -256,6 +259,7 @@ export class AuditLogger {
       const message = err instanceof Error ? err.message : String(err);
       process.stderr.write(`[AUDIT] SystemDb write failed: ${message}\n`);
       this.sqliteRetryQueue = batch.slice(-MAX_SQLITE_RETRY_LINES);
+      if (this.sqliteRetryQueue.length > 0) this.scheduleFlush();
     }
   }
 
@@ -266,6 +270,10 @@ export class AuditLogger {
   }
 
   async flush(): Promise<void> {
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
     if (this.activeFlush !== null) {
       await this.waitForActiveFlush();
     }
@@ -319,7 +327,7 @@ export class AuditLogger {
     this.closed = true;
 
     if (this.flushTimer) {
-      clearInterval(this.flushTimer);
+      clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
 
@@ -442,30 +450,12 @@ export class AuditLogger {
       let whereClause = " WHERE 1=1";
       const params: unknown[] = [];
 
-      if (filters.tool) {
-        whereClause += " AND tool = ?";
-        params.push(filters.tool);
-      }
-      if (filters.category) {
-        whereClause += " AND category = ?";
-        params.push(filters.category);
-      }
-      if (filters.success !== undefined) {
-        whereClause += " AND success = ?";
-        params.push(filters.success ? 1 : 0);
-      }
-      if (filters.requestId) {
-        whereClause += " AND requestId = ?";
-        params.push(filters.requestId);
-      }
-      if (filters.fromTimestamp) {
-        whereClause += " AND timestamp >= ?";
-        params.push(filters.fromTimestamp);
-      }
-      if (filters.toTimestamp) {
-        whereClause += " AND timestamp <= ?";
-        params.push(filters.toTimestamp);
-      }
+      if (filters.tool) { whereClause += " AND tool = ?"; params.push(filters.tool); }
+      if (filters.category) { whereClause += " AND category = ?"; params.push(filters.category); }
+      if (filters.success !== undefined) { whereClause += " AND success = ?"; params.push(filters.success ? 1 : 0); }
+      if (filters.requestId) { whereClause += " AND requestId = ?"; params.push(filters.requestId); }
+      if (filters.fromTimestamp) { whereClause += " AND timestamp >= ?"; params.push(filters.fromTimestamp); }
+      if (filters.toTimestamp) { whereClause += " AND timestamp <= ?"; params.push(filters.toTimestamp); }
       if (filters.search) {
         whereClause += " AND (error LIKE ? OR argsJson LIKE ? OR tool LIKE ?)";
         const searchTerm = `%${filters.search}%`;

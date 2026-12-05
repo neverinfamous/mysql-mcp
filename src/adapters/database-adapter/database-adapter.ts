@@ -234,8 +234,8 @@ export abstract class DatabaseAdapter extends EventEmitter {
   /**
    * Register all enabled tools with the MCP server
    */
-  registerTools(server: McpServer, enabledTools: Set<string>): void {
-    registerTools(this, server, enabledTools);
+  registerTools(server: McpServer, enabledTools: Set<string>, quiet = false): void {
+    registerTools(this, server, enabledTools, quiet);
   }
 
   /**
@@ -248,8 +248,8 @@ export abstract class DatabaseAdapter extends EventEmitter {
   /**
    * Register resources with the MCP server
    */
-  registerResources(server: McpServer): void {
-    registerResources(this, server);
+  registerResources(server: McpServer, quiet = false): void {
+    registerResources(this, server, quiet);
   }
 
   /**
@@ -265,8 +265,8 @@ export abstract class DatabaseAdapter extends EventEmitter {
   /**
    * Register prompts with the MCP server
    */
-  registerPrompts(server: McpServer): void {
-    registerPrompts(this, server);
+  registerPrompts(server: McpServer, quiet = false): void {
+    registerPrompts(this, server, quiet);
   }
 
   /**

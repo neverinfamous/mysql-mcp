@@ -140,11 +140,11 @@ function getLoaderStatements(db: SqliteDbHandle): CachedLoaderStatements {
               SUM(COALESCE(tokenEstimate, 0)) as live_tokens,
               SUM(COALESCE(completionTokens, 0)) as live_completion_tokens
        FROM audit_logs
-       WHERE timestamp > ?
+       WHERE timestamp > ? AND (category IS NULL OR category != 'resource')
        GROUP BY tool`,
     ),
     liveErrors: db.prepare(
-      "SELECT tool, error, COUNT(*) as cnt FROM audit_logs WHERE timestamp > ? AND success = 0 GROUP BY tool, error",
+      "SELECT tool, error, COUNT(*) as cnt FROM audit_logs WHERE timestamp > ? AND success = 0 AND (category IS NULL OR category != 'resource') GROUP BY tool, error",
     ),
     percentiles: db.prepare(
       `WITH ranked AS (
@@ -153,7 +153,7 @@ function getLoaderStatements(db: SqliteDbHandle): CachedLoaderStatements {
           durationMs,
           ROW_NUMBER() OVER (PARTITION BY tool ORDER BY durationMs) AS rn,
           COUNT(*) OVER (PARTITION BY tool) AS cnt
-        FROM (SELECT tool, durationMs FROM audit_logs ORDER BY id DESC LIMIT 10000)
+        FROM (SELECT tool, durationMs FROM audit_logs WHERE (category IS NULL OR category != 'resource') ORDER BY id DESC LIMIT 10000)
       )
       SELECT
         tool,
@@ -325,23 +325,15 @@ export function loadSqliteSnapshotsAndLive(
       prev.auditId === watermarks.auditId
     ) {
       return {
-        parsedLiveRows,
-        parsedLiveCategoryRows,
-        baselines: prev.baselines,
-        since: prev.since,
-        changed: false,
-        isIncrementalAudit: false,
-        watermarks,
+        parsedLiveRows, parsedLiveCategoryRows, baselines: prev.baselines,
+        since: prev.since, changed: false, isIncrementalAudit: false, watermarks,
       };
     }
 
     if (watermarks !== null && prev?.snapshotId === watermarks.snapshotId) {
       isIncrementalAudit = true;
       baselines = prev.baselines;
-      ({ since, parsedLiveRows, parsedLiveCategoryRows } = queryLiveAuditDeltas(
-        db,
-        prev.since,
-      ));
+      ({ since, parsedLiveRows, parsedLiveCategoryRows } = queryLiveAuditDeltas(db, prev.since));
     } else {
       applySnapshotBaselines(db, tools, baselines);
       ({ since, parsedLiveRows, parsedLiveCategoryRows } = queryLiveAuditDeltas(db));
@@ -356,12 +348,21 @@ export function loadSqliteSnapshotsAndLive(
     }
     changed = true;
   } catch (err) {
-    logger.warn("Failed to load historical metrics from SQLite", {
-      error: err instanceof Error ? err.message : String(err),
-    });
+    logger.warn("Failed to load historical metrics from SQLite", { error: err instanceof Error ? err.message : String(err) });
   }
 
   return { parsedLiveRows, parsedLiveCategoryRows, baselines, since, changed, isIncrementalAudit, watermarks };
+}
+
+export function acknowledgeLocalSnapshotWrite(
+  db: SqliteDbHandle,
+  tools: Map<string, ToolMetric>,
+  newSnapshotId: number,
+): void {
+  const prev = toolWatermarksCache.get(tools)?.get(db);
+  if (prev !== undefined && newSnapshotId > prev.snapshotId) {
+    prev.snapshotId = newSnapshotId;
+  }
 }
 
 function hasToolNeedingPercentiles(

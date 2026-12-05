@@ -104,7 +104,7 @@ function validatePostSession(
   res: ServerResponse,
   sessionManager: SessionManager,
   sessionId: string,
-): boolean {
+): ReturnType<SessionManager["get"]> | null {
   const session = sessionManager.get(sessionId);
   if (!session) {
     writeJsonRpcError(
@@ -113,7 +113,7 @@ function validatePostSession(
       -32000,
       "Bad Request: Session not found or invalid session ID",
     );
-    return false;
+    return null;
   }
   if (!(session.transport instanceof NodeStreamableHTTPServerTransport)) {
     writeJsonRpcError(
@@ -122,7 +122,7 @@ function validatePostSession(
       -32000,
       "Bad Request: Session exists but uses a different transport protocol",
     );
-    return false;
+    return null;
   }
   if (Date.now() - session.createdAt > SESSION_ABSOLUTE_TTL_MS) {
     writeJsonRpcError(
@@ -131,9 +131,9 @@ function validatePostSession(
       -32000,
       "Unauthorized: Session absolute TTL expired",
     );
-    return false;
+    return null;
   }
-  return true;
+  return session;
 }
 
 async function dispatchToSessionTransport(
@@ -143,15 +143,12 @@ async function dispatchToSessionTransport(
   sessionId: string,
   authContext?: AuthenticatedContext,
   body?: unknown,
+  prevalidatedSession?: ReturnType<SessionManager["get"]>,
 ): Promise<void> {
-  if (!validatePostSession(res, sessionManager, sessionId)) {
-    return;
-  }
-  const session = sessionManager.get(sessionId);
+  const session = prevalidatedSession ?? validatePostSession(res, sessionManager, sessionId);
   if (!session || !(session.transport instanceof NodeStreamableHTTPServerTransport)) {
     return;
   }
-  sessionManager.touch(sessionId);
   sessionManager.incrementInFlight(sessionId);
   try {
     await runWithOptionalAuth(authContext, () =>
@@ -225,7 +222,10 @@ async function handleStreamablePost(
   options: StreamableRequestOptions | undefined,
 ): Promise<void> {
   const hasSessionId = sessionId !== undefined && sessionId !== "";
-  if (hasSessionId && !validatePostSession(res, sessionManager, sessionId)) {
+  const prevalidatedSession = hasSessionId
+    ? validatePostSession(res, sessionManager, sessionId)
+    : undefined;
+  if (hasSessionId && prevalidatedSession === null) {
     return;
   }
 
@@ -241,7 +241,15 @@ async function handleStreamablePost(
   }
 
   if (hasSessionId) {
-    await dispatchToSessionTransport(req, res, sessionManager, sessionId, authContext, body);
+    await dispatchToSessionTransport(
+      req,
+      res,
+      sessionManager,
+      sessionId,
+      authContext,
+      body,
+      prevalidatedSession ?? undefined,
+    );
     return;
   }
 

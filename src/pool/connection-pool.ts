@@ -13,19 +13,35 @@ import { PoolError, ConnectionError } from "../types/modules/errors.js";
 import { logger } from "../utils/logger.js";
 import { getErrorCode, isRecord, toError } from "../utils/type-guards.js";
 
-/** [BOUNDARY] Coerce an arbitrary param into a prepared-statement value. */
-export function toExecuteValue(v: unknown): ExecuteValues {
-  if (
+function isExecuteScalar(v: unknown): v is string | number | bigint | boolean | Date | null {
+  return (
     v === null ||
     typeof v === "string" ||
     typeof v === "number" ||
     typeof v === "bigint" ||
     typeof v === "boolean" ||
     v instanceof Date
-  ) {
+  );
+}
+
+function isPlainExecuteArray(params: unknown[]): params is ExecuteValues[] {
+  for (const v of params) {
+    if (!isExecuteScalar(v)) return false;
+  }
+  return true;
+}
+
+/** [BOUNDARY] Coerce an arbitrary param into a prepared-statement value. */
+export function toExecuteValue(v: unknown): ExecuteValues {
+  if (isExecuteScalar(v)) {
     return v;
   }
   return v === undefined ? null : JSON.stringify(v);
+}
+
+/** Fast-path parameterized query values without reallocating when all elements are scalar/Date/null. */
+export function toExecuteParams(params: unknown[]): ExecuteValues[] {
+  return isPlainExecuteArray(params) ? params : params.map(toExecuteValue);
 }
 
 /**
@@ -298,7 +314,10 @@ export class ConnectionPool {
 
     const connection = await this.getConnection();
     try {
-      return await connection.execute<T>(sql, params?.map(toExecuteValue));
+      return await connection.execute<T>(
+        sql,
+        params !== undefined ? toExecuteParams(params) : undefined,
+      );
     } catch (error) {
       const err = toError(error);
       throw new PoolError(`Execute failed: ${err.message}`, { sql }, getErrorCode(error));

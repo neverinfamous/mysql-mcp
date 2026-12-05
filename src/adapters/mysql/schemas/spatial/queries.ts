@@ -243,7 +243,7 @@ export const ContainsSchema = z
         if (
           (upperTable.startsWith("POLYGON") ||
             upperTable.startsWith("MULTIPOLYGON")) &&
-          isValidWKT(table)
+          looksLikeWkt(table)
         ) {
           const actualPolygon = table;
           table = spatialColumn;
@@ -334,7 +334,7 @@ export const WithinSchema = z
         let table = data.table ?? "";
         let spatialColumn = data.spatialColumn ?? "";
         let geometry = data.geometry ?? "";
-        if (looksLikeWkt(table) && isValidWKT(table)) {
+        if (looksLikeWkt(table)) {
           const actualGeometry = table;
           table = spatialColumn;
           spatialColumn = geometry;

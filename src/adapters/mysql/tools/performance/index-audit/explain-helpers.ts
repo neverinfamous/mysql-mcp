@@ -20,23 +20,27 @@ interface FilterColumn {
   col: string;
 }
 
+const BACKTICK_IDENT_RE = /`([^`]+)`/g;
+const CONDITION_SPLIT_RE = /[^`a-zA-Z0-9_.]+/;
+
 function collectConditionFilters(
   cond: string,
   tableName: string,
   filterColumns: FilterColumn[],
 ): void {
-  const parts = cond.split(/[^`a-zA-Z0-9_.]+/);
+  const parts = cond.split(CONDITION_SPLIT_RE);
+  const backticked: string[] = [];
   for (const part of parts) {
-    const backticked = Array.from(part.matchAll(/`([^`]+)`/g)).map((m) =>
-      String(m[1]),
-    );
+    if (!part.includes("`")) continue;
+    backticked.length = 0;
+    BACKTICK_IDENT_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = BACKTICK_IDENT_RE.exec(part)) !== null) {
+      if (m[1] !== undefined) backticked.push(m[1]);
+    }
     if (backticked.length > 0) {
-      const col = String(backticked[backticked.length - 1]);
-      const tableStr =
-        backticked.length > 1
-          ? backticked[backticked.length - 2]
-          : tableName;
-      const table = String(tableStr);
+      const col = backticked[backticked.length - 1] ?? "";
+      const table = backticked.length > 1 ? (backticked[backticked.length - 2] ?? tableName) : tableName;
       if (col && table === tableName) {
         filterColumns.push({ table, col });
       }
@@ -110,14 +114,32 @@ function buildExplainFindings(
   filterColumns: FilterColumn[],
 ): IndexFinding[] {
   const findings: IndexFinding[] = [];
+  const sharedFilters: string[] = [];
+  const filtersByTable = new Map<string, string[]>();
+  for (const f of filterColumns) {
+    if (!f.table) {
+      sharedFilters.push(f.col);
+    } else {
+      let cols = filtersByTable.get(f.table);
+      if (!cols) {
+        cols = [];
+        filtersByTable.set(f.table, cols);
+      }
+      cols.push(f.col);
+    }
+  }
+
   for (const access of tableAccesses) {
-    const tableFilters = filterColumns
-      .filter((f) => !f.table || f.table === access.table)
-      .map((f) => f.col);
-    const uniqueFilters = Array.from(new Set(tableFilters));
-    const missingFilters = uniqueFilters.filter(
-      (c) => !access.keys.includes(c),
-    );
+    const uniqueFilters = new Set<string>(sharedFilters);
+    const tableCols = filtersByTable.get(access.table);
+    if (tableCols) {
+      for (const col of tableCols) uniqueFilters.add(col);
+    }
+    const keySet = new Set(access.keys);
+    const missingFilters: string[] = [];
+    for (const c of uniqueFilters) {
+      if (!keySet.has(c)) missingFilters.push(c);
+    }
 
     if (missingFilters.length > 0) {
       if (access.access === "table" || access.access === "ALL") {

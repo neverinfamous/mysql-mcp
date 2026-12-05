@@ -22,6 +22,7 @@ import type { Histogram, Counter } from "@opentelemetry/api";
 import { ToolMetric, ResourceMetric, CacheMetric, RedisMetric } from "./models.js";
 import type { JsonlState, PoolStats, MetricSummary, ResourceMetricSummary } from "./types.js";
 import { loadHistoricalAsync } from "./historical/index.js";
+import { acknowledgeLocalSnapshotWrite } from "./historical/sqlite-loader.js";
 import {
   formatPrometheusHttpBlock,
   formatPrometheusPrefix,
@@ -204,6 +205,7 @@ export class MetricsRegistry {
     const db = this.systemDb.getDb();
     const { toolStmt, cacheStmt, resourceStmt } = getSnapshotStatements(db);
     const tx: Transaction<() => void> = db.transaction(() => {
+      let maxSnapshotId = 0;
       for (const [name, metric] of this.tools.entries()) {
         if (this.lastFlushedToolVersion.get(name) === metric.version) continue;
         const summary = metric.getSummary();
@@ -215,11 +217,15 @@ export class MetricsRegistry {
         this.lastFlushedToolVersion.set(name, metric.version);
         const catJson = JSON.stringify(metric.errorCategories);
         const errJson = JSON.stringify(metric.errors);
-        toolStmt.run(
+        const runRes: unknown = toolStmt.run(
           timestamp, name, summary.calls, totalErrors,
           summary.p50, summary.p95, summary.p99,
           summary.tokens, summary.completionTokens, catJson, errJson,
         );
+        if (runRes !== null && typeof runRes === "object" && "lastInsertRowid" in runRes) {
+          const rowId = Number(runRes.lastInsertRowid);
+          if (rowId > maxSnapshotId) maxSnapshotId = rowId;
+        }
       }
       if (this.lastFlushedCacheVersion !== this.cache.version) {
         this.lastFlushedCacheVersion = this.cache.version;
@@ -234,6 +240,9 @@ export class MetricsRegistry {
         this.lastFlushedResourceVersion.set(uri, metric.version);
         if (summary.reads === 0 && summary.readBytes === 0) continue;
         resourceStmt.run(timestamp, uri, summary.reads, summary.readBytes);
+      }
+      if (maxSnapshotId > 0) {
+        acknowledgeLocalSnapshotWrite(db, this.tools, maxSnapshotId);
       }
     });
     tx();
@@ -252,23 +261,12 @@ export class MetricsRegistry {
           this.lastLoggedActivityVersion = this.localActivityVersion;
           this.lastLoggedPoolStatsSig = poolSig;
           this.auditLogger.log({
-            timestamp: new Date().toISOString(),
-            requestId: "pool",
-            tool: "mysql://pool/stats",
-            category: "resource",
-            scope: "read",
-            user: null,
-            scopes: [],
-            durationMs: 0,
-            success: true,
-            status: "info",
+            timestamp: new Date().toISOString(), requestId: "pool", tool: "mysql://pool/stats",
+            category: "resource", scope: "read", user: null, scopes: [], durationMs: 0,
+            success: true, status: "info",
             args: {
-              pid: process.pid,
-              total: poolStats.total,
-              active: poolStats.active,
-              idle: poolStats.idle,
-              waiting: poolStats.waiting,
-              totalQueries: poolStats.totalQueries,
+              pid: process.pid, total: poolStats.total, active: poolStats.active,
+              idle: poolStats.idle, waiting: poolStats.waiting, totalQueries: poolStats.totalQueries,
             },
           });
         }
@@ -482,15 +480,8 @@ export class MetricsRegistry {
   toPrometheus(): string {
     this.promPrefixCache ??= formatPrometheusPrefix(this.tools, this.resources, this.cache, this.redis);
     this.promHttpCache ??= formatPrometheusHttpBlock(this.httpErrors, this.httpRxBytes, this.httpTxBytes);
-    return (
-      this.promPrefixCache +
-      "\n" +
-      formatPrometheusRuntimeBlocks(
-        this.promHttpCache,
-        this.poolStatsProvider,
-        this.jsonlState.poolStatsByPid,
-        this.startedAt,
-      )
+    return this.promPrefixCache + "\n" + formatPrometheusRuntimeBlocks(
+      this.promHttpCache, this.poolStatsProvider, this.jsonlState.poolStatsByPid, this.startedAt,
     );
   }
 }

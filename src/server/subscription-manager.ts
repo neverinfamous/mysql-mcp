@@ -191,6 +191,8 @@ export class SubscriptionManager {
    * Notifies subscribers of schema-related resources (schema, tables, and specific tables).
    */
   public async notifySchemaSubscribers(): Promise<void> {
+    if (this.subscriptions.size === 0) return;
+
     const urisToNotify = new Set<string>([
       "mysql://schema",
       "mysql://tables",

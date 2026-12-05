@@ -30,6 +30,7 @@ export class TokenValidator {
   private readonly config: TokenValidatorConfig;
   private jwksCache: jose.JWTVerifyGetKey | null = null;
   private verifiedTokenCache = new Map<string, CachedTokenEntry>();
+  private inflightValidations = new Map<string, Promise<TokenValidationResult>>();
 
   constructor(config: TokenValidatorConfig) {
     this.config = {
@@ -63,6 +64,23 @@ export class TokenValidator {
       this.verifiedTokenCache.delete(tokenKey);
     }
 
+    const pending = this.inflightValidations.get(tokenKey);
+    if (pending !== undefined) {
+      return pending;
+    }
+
+    const validationPromise = this.verifyAndCacheToken(token, tokenKey, now).finally(() => {
+      this.inflightValidations.delete(tokenKey);
+    });
+    this.inflightValidations.set(tokenKey, validationPromise);
+    return validationPromise;
+  }
+
+  private async verifyAndCacheToken(
+    token: string,
+    tokenKey: string,
+    now: number,
+  ): Promise<TokenValidationResult> {
     try {
       // Get or refresh JWKS
       const jwks = this.getJWKS();
@@ -187,6 +205,7 @@ export class TokenValidator {
   invalidateCache(): void {
     this.jwksCache = null;
     this.verifiedTokenCache.clear();
+    this.inflightValidations.clear();
   }
 }
 
