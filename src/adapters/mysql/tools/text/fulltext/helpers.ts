@@ -2,6 +2,7 @@ import { ValidationError } from "../../../../../types/index.js";
 import { isRecord, toFiniteNumber } from "../../../../../utils/type-guards.js";
 import { escapeIdentifier, escapeQualifiedTable, validateIdentifier, validateQualifiedIdentifier } from "../../../../../utils/validators.js";
 import { logger } from "../../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { sanitizeFulltextQuery } from "../fulltext-helpers.js";
@@ -114,7 +115,7 @@ export async function collectFulltextFacets(
           totalCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? fallbackCount;
         },
         (err: unknown) => {
-          const msg = err instanceof Error ? err.message : String(err);
+          const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
           logger.warn("FULLTEXT facet count query failed; falling back to page count", {
             table,
             error: msg,

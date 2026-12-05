@@ -12,7 +12,12 @@ import { metrics } from "../../observability/metrics/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
 import { isRecord } from "../../utils/type-guards.js";
-import { sanitizeLogText, sanitizeLogValue, stripControlCharsDeep } from "../../utils/log-sanitizer.js";
+import {
+  escapeSinglePercent,
+  sanitizeLogText,
+  sanitizeLogValue,
+  stripControlCharsDeep,
+} from "../../utils/log-sanitizer.js";
 import type { ToolDefinition } from "../../types/index.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
 
@@ -171,7 +176,7 @@ export function formatSuccessToolResult(
     if (isError) {
       const sanitized: Record<string, unknown> = { ...result };
       if (typeof sanitized["error"] === "string") {
-        sanitized["error"] = sanitizeLogText(sanitized["error"]);
+        sanitized["error"] = escapeSinglePercent(sanitizeLogText(sanitized["error"]));
       }
       if (typeof sanitized["suggestion"] === "string") {
         sanitized["suggestion"] = sanitizeLogText(sanitized["suggestion"]);
@@ -215,7 +220,7 @@ export function formatErrorToolResult(
   code = "INTERNAL_ERROR",
   category = "internal",
 ): CallToolResult {
-  const safeMessage = sanitizeLogText(errorMessage);
+  const safeMessage = escapeSinglePercent(sanitizeLogText(errorMessage));
   if (hasOutputSchema) {
     const errorResult = {
       success: false,

@@ -12,13 +12,13 @@ import { redactUrlCredentials } from "./url-secret-redactor.js";
 const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
 
 const SENSITIVE_KEY_SUBSTRING_RE =
-  /password|passwd|pwd|secret|token|authorization|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|auth[_-]?token|credential|issuer|audience|jwks[_-]?uri|dsn|connection[_-]?string|ssl[_-]?key|passphrase/i;
+  /password|passwd|pwd|secret|token|authorization|authentication_string|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|auth[_-]?token|credential|issuer|audience|jwks[_-]?uri|dsn|connection[_-]?string|ssl[_-]?key|passphrase/i;
 
 const JSON_QUOTED_SECRET_RE =
   /"([a-zA-Z0-9_.-]{1,64})"\s*:\s*(?:"((?:[^"\\]|\\.)*)(?:"|$)|(-?\d+(?:\.\d+)?))/g;
 
 const KV_SECRET_RE =
-  /(^|[\s,{;(?&[])(['"]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))(['"]?)\s*([=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
+  /(^|[\s,{;(?&[])(['"]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|authentication_string|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))(['"]?)\s*([=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
 
 const AUTH_HEADER_SECRET_RE =
   /(^|[\s,{;(?&[])(['"]?)((?:[a-zA-Z0-9-]+-)?authorization)(['"]?)\s*([:=])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|([A-Za-z][A-Za-z0-9_-]{1,31})[ \t]+[^\s,;'"\r\n&][^\r\n,;}&]{0,10000}|([^\s,;'"}\r\n&]{1,10000}))/gi;
@@ -57,7 +57,7 @@ const CONTROL_OR_NEWLINE_RE = new RegExp(
   "g",
 );
 const KV_SECRET_TEST_RE =
-  /password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase/i;
+  /password|passwd|pwd|authentication_string|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase/i;
 const HAS_BEARER_OR_AUTH_RE = /bearer|basic|authorization/i;
 
 const MAX_REDACT_LENGTH = 10_000;
@@ -114,7 +114,7 @@ export function redactInlineSecrets(input: string): string {
       );
   }
 
-  if (/identified|password|passwd/i.test(result)) {
+  if (/identified|password|passwd|authentication_string/i.test(result)) {
     result = redactSqlCredentials(result);
   }
 
@@ -317,8 +317,15 @@ export function sanitizeLogValue(
  * Safely stringify arbitrary objects after sanitization without throwing on
  * cycles or BigInt values.
  */
+/**
+ * Escape isolated `%` characters to `%%` idempotently (for printf/Go MCP clients) without double-escaping `%%`.
+ */
+export function escapeSinglePercent(str: string): string {
+  return str.includes("%") ? str.replace(/%%|%/g, "%%") : str;
+}
+
 const SENSITIVE_VAR_NAME_RE =
-  /password|passwd|pwd|credential|secret|token|passphrase|private[_-]?key|api[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|_key$/i;
+  /password|passwd|pwd|authentication_string|credential|secret|token|passphrase|private[_-]?key|api[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|_key$/i;
 
 /**
  * Redact sensitive MySQL global/session configuration variable values.

@@ -15,7 +15,7 @@ const DANGEROUS_WHERE_PATTERNS = [
   /\(\s*(?:SELECT|WITH|TABLE|VALUES)\b/i,
   // File export / import / INTO variable operations and session-variable assignment
   /\bINTO\s+(?:OUTFILE|DUMPFILE)\b/i,
-  /\bINTO\s+@/i,
+  /\bINTO\s*@/i,
   /:=/,
   /\bLOAD_FILE\s*\(/i,
   // Locking, ordering, grouping, limiting, and procedure clauses

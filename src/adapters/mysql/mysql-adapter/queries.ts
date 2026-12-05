@@ -77,7 +77,7 @@ export class QueryExecutor {
       if (!params || params.length === 0) {
         [results, fields] = await this.adapter.pool.query(sql);
       } else if (this.unsupportedPsSql.has(sql)) {
-        [results, fields] = await this.adapter.pool.query(sql, params);
+        [results, fields] = await this.adapter.pool.query(sql, toExecuteParams(params));
       } else {
         [results, fields] = await this.adapter.pool.execute(sql, params);
       }
@@ -86,7 +86,10 @@ export class QueryExecutor {
       if (this.isUnsupportedPreparedStatementError(error)) {
         this.rememberUnsupportedPs(sql);
         try {
-          const [results, fields] = await this.adapter.pool.query(sql, params);
+          const [results, fields] = await this.adapter.pool.query(
+            sql,
+            params !== undefined ? toExecuteParams(params) : undefined,
+          );
           return this.processExecutionResult(results, fields, startTime);
         } catch (fallbackError) {
           const err = toError(fallbackError);
@@ -114,7 +117,7 @@ export class QueryExecutor {
       if (!params || params.length === 0) {
         [results, fields] = await connection.query(sql);
       } else if (this.unsupportedPsSql.has(sql)) {
-        [results, fields] = await connection.query(sql, params);
+        [results, fields] = await connection.query(sql, toExecuteParams(params));
       } else {
         [results, fields] = await connection.execute(
           sql,
@@ -126,7 +129,10 @@ export class QueryExecutor {
       if (this.isUnsupportedPreparedStatementError(error)) {
         this.rememberUnsupportedPs(sql);
         try {
-          const [results, fields] = await connection.query(sql, params);
+          const [results, fields] = await connection.query(
+            sql,
+            params !== undefined ? toExecuteParams(params) : undefined,
+          );
           return this.processExecutionResult(results, fields, startTime);
         } catch (fallbackError) {
           const err = toError(fallbackError);

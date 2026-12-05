@@ -300,7 +300,10 @@ export class ConnectionPool {
 
     const connection = await this.getConnection();
     try {
-      return await connection.query<T>(sql, params);
+      return await connection.query<T>(
+        sql,
+        params !== undefined ? toExecuteParams(params) : undefined,
+      );
     } catch (error) {
       const err = toError(error);
       throw new PoolError(`Query failed: ${err.message}`, { sql }, getErrorCode(error));

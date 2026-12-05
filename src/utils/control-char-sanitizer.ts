@@ -58,7 +58,17 @@ export function stripControlCharsDeep(value: unknown, depth = 0): unknown {
             .replace(STRIP_CONTROL_RE, "")
             .replace(/[\u2028\u2029]/g, " ")
         : k;
-    out[cleanKey] = stripControlCharsDeep(v, depth + 1);
+    const cleanVal = stripControlCharsDeep(v, depth + 1);
+    if (cleanKey === "__proto__") {
+      Object.defineProperty(out, cleanKey, {
+        value: cleanVal,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      out[cleanKey] = cleanVal;
+    }
   }
   return out;
 }

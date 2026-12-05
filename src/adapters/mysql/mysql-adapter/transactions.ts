@@ -58,30 +58,35 @@ export class TransactionManager {
         const conn = this.adapter.activeTransactions.get(id);
         this.txLastActive.delete(id);
         if (!conn) return;
+        let shouldDestroy = false;
         try {
           await conn.rollback();
         } catch {
-          // Ignore rollback failures on abandoned connection
+          shouldDestroy = true;
         } finally {
-          this.resetAndReleaseConnection(id, conn);
+          this.resetAndReleaseConnection(id, conn, shouldDestroy);
         }
       }),
     );
   }
 
-  /** Clean active transaction map and release connection back to the pool. */
+  /** Clean active transaction map and either destroy dirty connections or release clean ones to the pool. */
   private resetAndReleaseConnection(
     transactionId: string,
     connection: PoolConnection,
+    destroy = false,
   ): void {
     try {
-      if (typeof this.adapter.pool?.releaseConnection === "function") {
+      const destroyFn: unknown = destroy ? Reflect.get(connection, "destroy") : undefined;
+      if (destroy && typeof destroyFn === "function") {
+        Reflect.apply(destroyFn, connection, []);
+      } else if (typeof this.adapter.pool?.releaseConnection === "function") {
         this.adapter.pool.releaseConnection(connection);
       } else {
         connection.release();
       }
     } catch {
-      // Ignore release errors
+      // Ignore release/destroy errors
     }
     this.adapter.activeTransactions.delete(transactionId);
     this.txLastActive.delete(transactionId);
@@ -147,10 +152,18 @@ export class TransactionManager {
       });
     }
 
+    let shouldDestroy = false;
     try {
       await connection.commit();
+    } catch (commitError) {
+      try {
+        await connection.rollback();
+      } catch {
+        shouldDestroy = true;
+      }
+      throw commitError;
     } finally {
-      this.resetAndReleaseConnection(transactionId, connection);
+      this.resetAndReleaseConnection(transactionId, connection, shouldDestroy);
     }
   }
 
@@ -163,10 +176,14 @@ export class TransactionManager {
       });
     }
 
+    let shouldDestroy = false;
     try {
       await connection.rollback();
+    } catch (rollbackError) {
+      shouldDestroy = true;
+      throw rollbackError;
     } finally {
-      this.resetAndReleaseConnection(transactionId, connection);
+      this.resetAndReleaseConnection(transactionId, connection, shouldDestroy);
     }
   }
 }

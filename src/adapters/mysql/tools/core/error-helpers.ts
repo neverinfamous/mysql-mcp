@@ -98,7 +98,12 @@ export function stripErrorPrefix(msg: string): string {
  * ```
  */
 import { findSuggestion } from "../../../../utils/error-suggestions.js";
-import { sanitizeLogText, sanitizeLogValue, stripControlCharsDeep } from "../../../../utils/log-sanitizer.js";
+import {
+  escapeSinglePercent,
+  sanitizeLogText,
+  sanitizeLogValue,
+  stripControlCharsDeep,
+} from "../../../../utils/log-sanitizer.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 
 const isZodError = (err: unknown): err is ZodError => {
@@ -167,7 +172,7 @@ export function formatHandlerErrorResponse(
   }
 
   // Escape % to prevent Go client fmt.Sprintf bugs (like %!'(MISSING)')
-  response.error = response.error.replace(/%/g, '%%');
+  response.error = escapeSinglePercent(response.error);
 
   // Calculate payload token cost (JSON byte length / 4)
   const tokenEstimate = Math.ceil(
@@ -187,7 +192,9 @@ export function withTokenEstimate(
   let normalized = response;
   if (response["success"] === false) {
     const clean: Record<string, unknown> = { ...response };
-    if (typeof clean["error"] === "string") clean["error"] = sanitizeLogText(clean["error"]);
+    if (typeof clean["error"] === "string") {
+      clean["error"] = escapeSinglePercent(sanitizeLogText(clean["error"]));
+    }
     if (typeof clean["suggestion"] === "string") clean["suggestion"] = sanitizeLogText(clean["suggestion"]);
     if (clean["details"] !== undefined) {
       const safeDetails = sanitizeLogValue(clean["details"]);

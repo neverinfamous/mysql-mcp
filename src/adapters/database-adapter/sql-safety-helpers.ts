@@ -19,7 +19,7 @@ export const POOLED_SESSION_STATE_KEYWORDS = new Set([
 ]);
 
 const POOLED_SESSION_STATE_EXPR_PATTERNS: readonly RegExp[] = [
-  /\bINTO\s+@/i,
+  /\bINTO\s*@/i,
   /:=/,
   /\b(?:GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS|IS_FREE_LOCK|IS_USED_LOCK)\s*\(/i,
 ];

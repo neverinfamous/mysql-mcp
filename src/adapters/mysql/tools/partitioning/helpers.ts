@@ -4,6 +4,7 @@
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { stripErrorPrefix } from "../core/error-helpers.js";
+import { escapeSinglePercent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   escapeIdentifier,
   validateIdentifier,
@@ -36,7 +37,7 @@ export function buildValidationFailure(error: string): {
 } {
   return buildTokenResponse({
     success: false as const,
-    error,
+    error: escapeSinglePercent(sanitizeLogText(error)),
     code: "VALIDATION_ERROR",
     category: "validation",
     recoverable: false,
