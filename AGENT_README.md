@@ -90,18 +90,18 @@ mysql-mcp/
 │   ├── generate-social.mjs                 # Playwright social preview image generator
 │   ├── README.md                           # Cluster management and script usage guide
 │   ├── run-checks.ts                       # Cached ESLint, 500-line file length gate, and typecheck runner
-│   ├── update-badges.ts                    # Automatic README/DOCKER_README Coverage & E2E badge updater
 │   ├── update-badges-commit.ts             # Auto-commit helper for updated badge files
 │   ├── update-badges-metrics.ts            # Coverage/Playwright JSON parser and partial-run guard
+│   ├── update-badges.ts                    # Automatic README/DOCKER_README Coverage & E2E badge updater
 │   └── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
-│   ├── __tests__/ (15 files)               # Co-located adapter, CLI, and core unit tests
-│   ├── adapters/ (445 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
-│   ├── audit/ (14 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
+│   ├── __tests__/ (22 files)               # Co-located adapter, CLI, and core unit tests
+│   ├── adapters/ (447 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
+│   ├── audit/ (16 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
 │   ├── auth/ (24 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
 │   ├── cli/ (11 files)                     # CLI option parsing and server configuration helpers
-│   ├── codemode/ (34 files)                # Isolated-VM sandboxed Code Mode runtime and bridges
+│   ├── codemode/ (38 files)                # Isolated-VM sandboxed Code Mode runtime and bridges
 │   ├── constants/ (63 files)               # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                # Dynamic tool-group filter parser and registry
 │   ├── logging/ (3 files)                  # Structured stderr/file logging utilities
@@ -109,14 +109,14 @@ mysql-mcp/
 │   ├── pool/ (2 files)                     # MySQL connection pool management
 │   ├── progress/ (3 files)                 # MCP progress token tracking and notification emitter
 │   ├── server/ (22 files)                  # MCP server initialization and request handlers
-│   ├── transports/ (18 files)              # stdio and Streamable HTTP transports
+│   ├── transports/ (19 files)              # stdio and Streamable HTTP transports
 │   ├── types/ (9 files)                    # Shared TypeScript interfaces and MCP type definitions
-│   ├── utils/ (18 files)                   # SQL identifier quoting, error formatting, and helpers
+│   ├── utils/ (19 files)                   # SQL identifier quoting, error formatting, and helpers
 │   ├── cli.ts                              # CLI binary entrypoint
 │   ├── index.ts                            # Programmatic library and server entrypoint
 │   └── version.ts                          # Runtime package.json version loader
 ├── test-server/                            # Deterministic testing matrices, infrastructure, and code maps
-│   ├── infrastructure/ (54 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
+│   ├── infrastructure/ (53 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
 │   ├── scripts/ (16 files)                 # Manifest-driven test generation and DB reset scripts
 │   ├── test-advanced/ (6 files)            # Deterministic second-pass Code Mode stress tests
 │   ├── test-tool-groups/ (151 files)       # Direct tool-group deterministic checklists
@@ -132,7 +132,7 @@ mysql-mcp/
 │   ├── test-system.db                      # Reference SQLite system test artifact
 │   └── tool-reference.md                   # Complete MCP tool catalog and parameter reference
 ├── tests/                                  # End-to-end Playwright test suite
-│   ├── e2e/ (54 files)                     # Playwright MCP protocol, transport, and OAuth specs
+│   ├── e2e/ (55 files)                     # Playwright MCP protocol, transport, and OAuth specs
 │   └── AGENT_README.md                     # Playwright E2E test execution guide
 ├── AGENT_README.md                         # Agent-optimized repository quick reference
 ├── CHANGELOG.md                            # Version changelog
