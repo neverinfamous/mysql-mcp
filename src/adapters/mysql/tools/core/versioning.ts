@@ -77,7 +77,7 @@ export function createEnableVersioningTool(
           });
         });
 
-        const triggerSql = `CREATE TRIGGER ${safeTrigger}\nBEFORE UPDATE ON ${safeTable}\nFOR EACH ROW\nBEGIN\n  SET NEW._version = OLD._version + 1;\nEND;`;
+        const triggerSql = `CREATE TRIGGER ${safeTrigger}\nBEFORE UPDATE ON ${safeTable}\nFOR EACH ROW\nSET NEW._version = OLD._version + 1`;
         try {
           await adapter.executeWriteQuery(triggerSql, []);
         } catch (error) {

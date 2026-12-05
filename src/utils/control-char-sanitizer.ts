@@ -48,6 +48,14 @@ export function stripControlCharsDeep(value: unknown, depth = 0): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => stripControlCharsDeep(item, depth + 1));
   }
+  if (
+    Buffer.isBuffer(value) ||
+    ArrayBuffer.isView(value) ||
+    value instanceof Date ||
+    value instanceof RegExp
+  ) {
+    return value;
+  }
   if (!isRecord(value)) return value;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {

@@ -31,6 +31,13 @@ const INIT_BODY = (id: number, clientName: string) =>
     },
   });
 
+function uniqueTestIp(bucket: number): string {
+  const bytes = crypto.randomBytes(2);
+  const b0 = ((bytes[0] ?? 1) % 254) + 1;
+  const b1 = ((bytes[1] ?? 1) % 254) + 1;
+  return `10.${bucket}.${b0}.${b1}`;
+}
+
 async function isRedisAvailable(): Promise<boolean> {
   if (process.env.REDIS_AVAILABLE === "true") return true;
   return new Promise((resolve) => {
@@ -94,7 +101,6 @@ test.describe("Redis Rate Limiting", () => {
       ),
     ]);
 
-    const probeIp = `10.0.0.0-${crypto.randomUUID()}`;
     await expect
       .poll(
         async () => {
@@ -104,7 +110,7 @@ test.describe("Redis Rate Limiting", () => {
                 method: "POST",
                 headers: {
                   ...MCP_JSON_HEADERS,
-                  "x-forwarded-for": `${probeIp}-1`,
+                  "x-forwarded-for": uniqueTestIp(1),
                 },
                 body: INIT_BODY(999, "wait-redis"),
               }),
@@ -112,7 +118,7 @@ test.describe("Redis Rate Limiting", () => {
                 method: "POST",
                 headers: {
                   ...MCP_JSON_HEADERS,
-                  "x-forwarded-for": `${probeIp}-2`,
+                  "x-forwarded-for": uniqueTestIp(2),
                 },
                 body: INIT_BODY(999, "wait-redis"),
               }),
@@ -136,7 +142,7 @@ test.describe("Redis Rate Limiting", () => {
   test("should return 429 after exceeding rate limit using Redis", async () => {
     test.skip(!redisAvailable, "Redis not available");
 
-    const testIp = `10.0.0.1-${crypto.randomUUID()}`;
+    const testIp = uniqueTestIp(11);
 
     // Send 4 requests (within limit)
     for (let i = 0; i < 4; i++) {
@@ -160,7 +166,7 @@ test.describe("Redis Rate Limiting", () => {
   test("should include Retry-After header on 429 from Redis pTTL", async () => {
     test.skip(!redisAvailable, "Redis not available");
 
-    const testIp = `10.0.0.2-${crypto.randomUUID()}`;
+    const testIp = uniqueTestIp(12);
 
     // Exhaust the limit
     for (let i = 0; i < 4; i++) {
@@ -187,7 +193,7 @@ test.describe("Redis Rate Limiting", () => {
   test("should share rate limits across multiple processes (Distributed)", async () => {
     test.skip(!redisAvailable, "Redis not available");
 
-    const testIp = `10.0.0.3-${crypto.randomUUID()}`;
+    const testIp = uniqueTestIp(13);
 
     // Send 2 requests to Server 1 (total 2/4)
     for (let i = 0; i < 2; i++) {
@@ -228,7 +234,7 @@ test.describe("Redis Rate Limiting", () => {
   test("should exempt /health from Redis rate limiting", async () => {
     test.skip(!redisAvailable, "Redis not available");
 
-    const testIp = `10.0.0.4-${crypto.randomUUID()}`;
+    const testIp = uniqueTestIp(14);
 
     // Exhaust rate limit on Server 2
     for (let i = 0; i < 4; i++) {

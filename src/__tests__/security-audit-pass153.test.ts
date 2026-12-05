@@ -23,6 +23,7 @@ import { sanitizeResultWithBytes } from "../codemode/sanitize.js";
 import { SANDBOX_SNAPSHOT_CODE } from "../codemode/sandbox-ivm-bootstrap.js";
 import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
 import { redactSqlCredentials } from "../utils/sql-secret-redactor.js";
+import { stripControlCharsDeep } from "../utils/control-char-sanitizer.js";
 import type { PoolConnection } from "mysql2/promise";
 import { createMockRequestContext } from "./mocks/index.js";
 
@@ -184,5 +185,29 @@ describe("Security Audit Pass 153 Regressions", () => {
     expect(redactSqlCredentials("ALTER USER 'u'@'localhost' IDENTIFIED BY N'NatPass123'")).not.toContain("NatPass123");
     expect(redactInlineSecrets("SET @password := 'SecretPass123'")).not.toContain("SecretPass123");
     expect(redactInlineSecrets("SET @secret := 'TopSec999'")).not.toContain("TopSec999");
+  });
+
+  it("preserves Buffer, typed arrays, Date, and RegExp inside stripControlCharsDeep while sanitizing nested strings", () => {
+    const rawBuf = Buffer.from([0xde, 0xad, 0xbe, 0xef]);
+    const typedArr = new Uint8Array([1, 2, 3]);
+    const dateVal = new Date("2026-01-01T00:00:00.000Z");
+    const regexVal = /^abc$/i;
+
+    const sanitized = stripControlCharsDeep({
+      rawBuf,
+      typedArr,
+      dateVal,
+      regexVal,
+      dirty: "ok\x1b[31m\x07",
+      nested: [{ msg: "hi\x00there" }],
+    }) as Record<string, unknown>;
+
+    expect(Buffer.isBuffer(sanitized.rawBuf)).toBe(true);
+    expect(sanitized.rawBuf).toBe(rawBuf);
+    expect(sanitized.typedArr).toBe(typedArr);
+    expect(sanitized.dateVal).toBe(dateVal);
+    expect(sanitized.regexVal).toBe(regexVal);
+    expect(sanitized.dirty).toBe("ok");
+    expect(sanitized.nested).toEqual([{ msg: "hithere" }]);
   });
 });
