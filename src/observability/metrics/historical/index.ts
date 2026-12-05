@@ -18,7 +18,8 @@ import type {
   SnapshotBaselines,
   SqliteDbHandle,
 } from "./sqlite-loader.js";
-import { loadJsonlFallback, loadJsonlFallbackAsync } from "./jsonl-loader.js";
+import { getAuditJsonlPath, loadJsonlFallback, loadJsonlFallbackAsync } from "./jsonl-loader.js";
+export { getAuditJsonlPath } from "./jsonl-loader.js";
 import { applyCategoryDeltas, applyLiveDeltas } from "./delta-merger.js";
 
 /**
@@ -32,11 +33,11 @@ export async function loadHistoricalAsync(
   systemDb: SystemDb | null,
   lastPercentileUpdate: { value: number },
 ): Promise<boolean> {
-  if (!systemDb) return false;
+  if (!systemDb && getAuditJsonlPath() === undefined) return false;
 
-  const isMemoryDb = systemDb.isMemoryDb;
+  const isMemoryDb = systemDb?.isMemoryDb ?? false;
   let db: SqliteDbHandle | null = null;
-  if (!isMemoryDb) {
+  if (systemDb && !isMemoryDb) {
     try {
       db = systemDb.getDb();
     } catch {
@@ -103,11 +104,11 @@ export function loadHistorical(
   systemDb: SystemDb | null,
   lastPercentileUpdate: { value: number },
 ): void {
-  if (!systemDb) return;
+  if (!systemDb && getAuditJsonlPath() === undefined) return;
 
-  const isMemoryDb = systemDb.isMemoryDb;
+  const isMemoryDb = systemDb?.isMemoryDb ?? false;
   let db: SqliteDbHandle | null = null;
-  if (!isMemoryDb) {
+  if (systemDb && !isMemoryDb) {
     try {
       db = systemDb.getDb();
     } catch {

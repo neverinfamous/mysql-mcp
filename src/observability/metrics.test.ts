@@ -222,5 +222,59 @@ describe("MetricsRegistry", () => {
         await new Promise<void>((resolve) => server.close(() => resolve()));
       }
     });
+
+    it("should load historical JSONL metrics when enableHistoricalJsonlSync is called without SystemDb", async () => {
+      vi.useFakeTimers();
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `mysql-mcp-exporter-sync-${crypto.randomUUID()}-`));
+      const logPath = path.join(tmpDir, "mcp-audit.jsonl");
+      const prevAuditLogPath = process.env["AUDIT_LOG_PATH"];
+      const isolatedRegistry = new MetricsRegistry();
+      try {
+        // No-op when AUDIT_LOG_PATH is unset
+        delete process.env["AUDIT_LOG_PATH"];
+        isolatedRegistry.enableHistoricalJsonlSync();
+        await vi.advanceTimersByTimeAsync(2500);
+        const initialTools = isolatedRegistry.getSummary().tools as Record<string, { calls: number }>;
+        expect(initialTools["mysql_read_query"]?.calls).toBe(0);
+
+        const lines = [
+          JSON.stringify({
+            timestamp: "2026-11-24T01:00:00.000Z",
+            tool: "mysql_read_query",
+            durationMs: 15,
+            success: true,
+            tokenEstimate: 42,
+            completionTokens: 84,
+          }),
+          JSON.stringify({
+            timestamp: "2026-11-24T01:00:01.000Z",
+            tool: "mysql://tables",
+            category: "resource",
+            args: { bytes: 1024 },
+          }),
+        ].join("\n") + "\n";
+        fs.writeFileSync(logPath, lines, "utf8");
+        process.env["AUDIT_LOG_PATH"] = logPath;
+
+        isolatedRegistry.enableHistoricalJsonlSync();
+        await vi.advanceTimersByTimeAsync(2100);
+        vi.useRealTimers();
+
+        await vi.waitFor(() => {
+          const prom = isolatedRegistry.toPrometheus();
+          expect(prom).toContain('mysql_mcp_tool_calls_total{tool="mysql_read_query"} 1');
+          expect(prom).toContain('gen_ai_usage_prompt_tokens_total{tool="mysql_read_query"} 42');
+          expect(prom).toContain('mysql_mcp_resource_read_bytes_total{resource="mysql://tables"} 1024');
+        }, { timeout: 2000 });
+      } finally {
+        isolatedRegistry.close();
+        if (prevAuditLogPath === undefined) {
+          delete process.env["AUDIT_LOG_PATH"];
+        } else {
+          process.env["AUDIT_LOG_PATH"] = prevAuditLogPath;
+        }
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
   });
 });

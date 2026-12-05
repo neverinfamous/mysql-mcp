@@ -457,7 +457,7 @@ function logJsonlFallbackError(err: unknown): {
   return { liveRows: [], categoryRows: [], consumed: false };
 }
 
-function getAuditJsonlPath(): string | undefined {
+export function getAuditJsonlPath(): string | undefined {
   const p = process.env["AUDIT_LOG_PATH"] ?? resolveAuditLogCliPath();
   return p === undefined || p === "" || p.trim().toLowerCase() === "stderr" ? undefined : p;
 }

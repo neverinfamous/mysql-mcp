@@ -130,6 +130,12 @@ export class McpServer {
     if (this.config.auditConfig?.enabled) {
       this.initAuditSubsystem(this.config.auditConfig);
     }
+    if (
+      this.systemDb === null &&
+      (this.config.metricsExport === "prometheus" || this.config.metricsExport === true)
+    ) {
+      metrics.enableHistoricalJsonlSync();
+    }
 
     progressFactory.setServer(this.server);
     if (this.toolFilter.rules.length > 0) {

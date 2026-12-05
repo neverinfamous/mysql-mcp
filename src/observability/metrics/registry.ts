@@ -21,7 +21,7 @@ import type { Histogram, Counter } from "@opentelemetry/api";
 
 import { ToolMetric, ResourceMetric, CacheMetric, RedisMetric } from "./models.js";
 import type { JsonlState, PoolStats, MetricSummary, ResourceMetricSummary } from "./types.js";
-import { loadHistoricalAsync } from "./historical/index.js";
+import { getAuditJsonlPath, loadHistoricalAsync } from "./historical/index.js";
 import { acknowledgeLocalSnapshotWrite } from "./historical/sqlite-loader.js";
 import {
   formatPrometheusHttpBlock,
@@ -141,23 +141,31 @@ export class MetricsRegistry {
     this.otelTokenUsage = instruments.tokenUsage;
   }
 
-  setSystemDb(systemDb: SystemDb): void {
-    this.systemDb = systemDb;
-    if (this.syncDelayTimer) {
-      clearTimeout(this.syncDelayTimer);
-      this.syncDelayTimer = null;
-    }
-    if (systemDb.isMemoryDb) {
-      return;
-    }
-    // Defer the historical sync to ensure the MCP handshake completes first
-    // without blocking the event loop during startup.
+  private scheduleDeferredSync(includeFlush: boolean): void {
+    if (this.syncDelayTimer) clearTimeout(this.syncDelayTimer);
     this.syncDelayTimer = setTimeout(() => {
       this.syncDelayTimer = null;
       this.startHistoricalSync();
-      this.startFlushTimer();
+      if (includeFlush) this.startFlushTimer();
     }, 2000);
     this.syncDelayTimer.unref();
+  }
+
+  setSystemDb(systemDb: SystemDb): void {
+    this.systemDb = systemDb;
+    if (systemDb.isMemoryDb) {
+      if (this.syncDelayTimer) {
+        clearTimeout(this.syncDelayTimer);
+        this.syncDelayTimer = null;
+      }
+      return;
+    }
+    this.scheduleDeferredSync(true);
+  }
+
+  enableHistoricalJsonlSync(): void {
+    if ((this.systemDb !== null && !this.systemDb.isMemoryDb) || getAuditJsonlPath() === undefined) return;
+    this.scheduleDeferredSync(false);
   }
 
   setAuditLogger(auditLogger: AuditLogger): void {
@@ -199,12 +207,7 @@ export class MetricsRegistry {
 
   private startFlushTimer(): void {
     if (this.flushTimer) clearInterval(this.flushTimer);
-    this.flushTimer = setInterval(
-      () => {
-        this.flushToDb();
-      },
-      15 * 1000,
-    );
+    this.flushTimer = setInterval(() => this.flushToDb(), 15_000);
     this.flushTimer.unref();
   }
 
@@ -458,10 +461,6 @@ export class MetricsRegistry {
     this.httpTxBytes += tx;
     this.promHttpCache = null;
   }
-
-  // ---------------------------------------------------------------------------
-  // Query Methods
-  // ---------------------------------------------------------------------------
 
   getSummary(): Record<string, unknown> {
     const toolsSummary: Record<string, MetricSummary> = {};
