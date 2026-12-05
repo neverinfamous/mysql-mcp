@@ -14,7 +14,7 @@ This template provides a full Enterprise HA MySQL cluster (3 nodes). It includes
 - **`mysql-mcp-exporter` (`:3000`):** Dedicated Prometheus/OpenMetrics exporter reading `../../logs/mcp-audit.jsonl` via `AUDIT_LOG_PATH` (with `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1`).
 - **Prometheus (`prom/prometheus:v3.16.0`) & Grafana (`grafana/grafana:13.3.2`):** Metrics collection (`:9090`) and auto-provisioned dashboards (`:3001`, `mem_limit: 512m`).
 - **Loki (`grafana/loki:3.7.11`, `512m` / `GOMEMLIMIT=400MiB`) & Grafana Alloy (`grafana/alloy:v1.22.0`):** Scrapes and aggregates `mcp-audit.jsonl` (`tail_from_end = true`, `file_watch` `1s`–`5s`) into Loki (`:3100`).
-- **Dozzle (`amir20/dozzle:v11.5.0`, `dozzle-data:/data`) & Adminer (`adminer:6.3.1`):** Container log viewer (`:8080`) with persistent user/auth volume and database UI (`:8081`).
+- **Dozzle (`amir20/dozzle:v11.6.0`, `dozzle-data:/data`) & Adminer (`adminer:6.3.1`):** Container log viewer (`:8080`) with persistent user/auth volume and database UI (`:8081`).
 - **Datadog Agent (`gcr.io/datadoghq/agent:7.86.0`):** Docker Autodiscovery + eBPF system-probe + OTLP (`:4318`).
 
 ## Launch in Seconds
