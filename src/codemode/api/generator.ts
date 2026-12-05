@@ -135,7 +135,7 @@ export function createGroupApi(
   const aliases = METHOD_ALIASES[groupName];
   if (aliases !== undefined) {
     for (const [aliasName, canonicalName] of Object.entries(aliases)) {
-      if (api[canonicalName] !== undefined) {
+      if (api[canonicalName] !== undefined && api[aliasName] === undefined) {
         api[aliasName] = api[canonicalName];
       }
     }
