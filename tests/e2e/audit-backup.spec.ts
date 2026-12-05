@@ -1,14 +1,12 @@
 /**
  * E2E Tests: Audit Backup Snapshots
  *
- * Spawns a server with --audit-backup enabled and verifies:
+ * Spawns servers with --audit-backup enabled (and disabled) and verifies:
  * 1. DDL tool calls produce pre-mutation snapshots on disk
  * 2. mysql_audit_list_backups returns available snapshots
  * 3. mysql_audit_diff_backup detects schema drift after drop
  * 4. mysql_audit_restore_backup dryRun previews DDL without executing
  * 5. Tools return structured error when backup is not enabled
- *
- * Uses the same startServer/stopServer pattern as audit-log.spec.ts.
  */
 
 import { rm, mkdir } from "node:fs/promises";
@@ -19,15 +17,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test, expect } from "@playwright/test";
 import {
   startServer,
-  stopServer,
+  stopServers,
   createClient,
   callToolAndParse,
   BACKUP_DISABLED_PATTERN,
+  TIMEOUTS,
 } from "./helpers.js";
 import type { Client } from "@modelcontextprotocol/client";
-
-// Force sequential execution to prevent parallel workers from colliding on manual ports/files
-import { TIMEOUTS } from "./helpers.js";
 
 test.describe.configure({ mode: "serial", timeout: TIMEOUTS.LONG });
 
@@ -39,20 +35,22 @@ function auditDir(suffix: string): string {
 }
 
 /**
- * Retry list_backups until at least `minCount` snapshots appear.
+ * Retry list_backups until at least `minCount` snapshots appear for the target.
  * The BackupManager writes asynchronously after the tool handler returns.
  */
 async function waitForSnapshots(
   client: Client,
   minCount: number,
-  maxAttempts = 30,
-  intervalMs = 500,
+  target?: string,
+  maxAttempts = 100,
+  intervalMs = 100,
 ): Promise<Record<string, unknown>> {
+  const args = target !== undefined ? { target } : {};
   for (let i = 0; i < maxAttempts; i++) {
     const result = await callToolAndParse(
       client,
       "mysql_audit_list_backups",
-      {},
+      args,
     );
     const data = result.data as Record<string, unknown> | undefined;
     const total =
@@ -72,28 +70,44 @@ async function waitForSnapshots(
 }
 
 test.describe("Audit Backup Snapshots", () => {
+  const ENABLED_PORT = BACKUP_PORT_BASE;
+  const DISABLED_PORT = BACKUP_PORT_BASE + 1;
+  const enabledDir = auditDir("shared");
+  const enabledLogPath = join(enabledDir, "audit.jsonl");
+
+  test.beforeAll(async () => {
+    await mkdir(enabledDir, { recursive: true });
+    await Promise.all([
+      startServer(
+        ENABLED_PORT,
+        [
+          "--audit-log",
+          enabledLogPath,
+          "--audit-backup",
+          "--tool-filter",
+          "core,admin,schema,backup",
+        ],
+        "backup-enabled",
+      ),
+      startServer(
+        DISABLED_PORT,
+        ["--tool-filter", "core,admin,schema,backup"],
+        "backup-disabled",
+      ),
+    ]);
+  });
+
+  test.afterAll(async () => {
+    await stopServers([ENABLED_PORT, DISABLED_PORT]);
+    await rm(enabledDir, { recursive: true, force: true });
+  });
+
   test("drop_table produces snapshot and list_backups returns it", async () => {
     const TEMP_TABLE = "e2e_backup_drop";
-    const port = BACKUP_PORT_BASE;
-    const dir = auditDir("list");
-    await mkdir(dir, { recursive: true });
-    const logPath = join(dir, "audit.jsonl");
-
-    await startServer(
-      port,
-      [
-        "--audit-log",
-        logPath,
-        "--audit-backup",
-        "--tool-filter",
-        "core,admin,schema,backup",
-      ],
-      "backup-list",
-    );
 
     let client: Client | undefined;
     try {
-      client = await createClient(`http://127.0.0.1:${port}`);
+      client = await createClient(`http://127.0.0.1:${ENABLED_PORT}`);
 
       // Create a temp table, then drop it (drop triggers snapshot)
       await callToolAndParse(client, "mysql_create_table", {
@@ -116,7 +130,7 @@ test.describe("Audit Backup Snapshots", () => {
       });
 
       // Wait for the snapshot to appear
-      const listResult = await waitForSnapshots(client, 1);
+      const listResult = await waitForSnapshots(client, 1, TEMP_TABLE);
 
       // Response shape: { data: { backups: [...], total: N } }
       const data = listResult.data as Record<string, unknown>;
@@ -145,7 +159,6 @@ test.describe("Audit Backup Snapshots", () => {
       expect(typeof filteredData.total).toBe("number");
       expect(filteredData.total as number).toBeGreaterThanOrEqual(1);
     } finally {
-      // Clean up table (may already be dropped)
       try {
         if (client) {
           await callToolAndParse(client, "mysql_write_query", {
@@ -156,34 +169,15 @@ test.describe("Audit Backup Snapshots", () => {
         /* ignore cleanup errors */
       }
       if (client) await client.close();
-      stopServer(port);
-      await delay(500);
-      await rm(dir, { recursive: true, force: true });
     }
   });
 
   test("diff_backup returns snapshot and live DDL for comparison", async () => {
     const TEMP_TABLE = "e2e_backup_diff";
-    const port = BACKUP_PORT_BASE + 1;
-    const dir = auditDir("diff");
-    await mkdir(dir, { recursive: true });
-    const logPath = join(dir, "audit.jsonl");
-
-    await startServer(
-      port,
-      [
-        "--audit-log",
-        logPath,
-        "--audit-backup",
-        "--tool-filter",
-        "core,admin,schema,backup",
-      ],
-      "backup-diff",
-    );
 
     let client: Client | undefined;
     try {
-      client = await createClient(`http://127.0.0.1:${port}`);
+      client = await createClient(`http://127.0.0.1:${ENABLED_PORT}`);
 
       // Create table with 2 columns
       await callToolAndParse(client, "mysql_create_table", {
@@ -200,7 +194,7 @@ test.describe("Audit Backup Snapshots", () => {
       });
 
       // Wait for snapshot to appear
-      const listResult = await waitForSnapshots(client, 1);
+      const listResult = await waitForSnapshots(client, 1, TEMP_TABLE);
       const data = listResult.data as Record<string, unknown>;
       const backups = (
         data.backups as Array<Record<string, unknown>>
@@ -238,34 +232,15 @@ test.describe("Audit Backup Snapshots", () => {
         /* ignore cleanup errors */
       }
       if (client) await client.close();
-      stopServer(port);
-      await delay(500);
-      await rm(dir, { recursive: true, force: true });
     }
   });
 
   test("restore_backup dryRun previews DDL without executing", async () => {
     const TEMP_TABLE = "e2e_backup_restore";
-    const port = BACKUP_PORT_BASE + 2;
-    const dir = auditDir("restore");
-    await mkdir(dir, { recursive: true });
-    const logPath = join(dir, "audit.jsonl");
-
-    await startServer(
-      port,
-      [
-        "--audit-log",
-        logPath,
-        "--audit-backup",
-        "--tool-filter",
-        "core,admin,schema,backup",
-      ],
-      "backup-restore",
-    );
 
     let client: Client | undefined;
     try {
-      client = await createClient(`http://127.0.0.1:${port}`);
+      client = await createClient(`http://127.0.0.1:${ENABLED_PORT}`);
 
       // Create, then drop (creates snapshot of original)
       await callToolAndParse(client, "mysql_create_table", {
@@ -282,7 +257,7 @@ test.describe("Audit Backup Snapshots", () => {
       });
 
       // Wait for snapshot
-      const listResult = await waitForSnapshots(client, 1);
+      const listResult = await waitForSnapshots(client, 1, TEMP_TABLE);
       const data = listResult.data as Record<string, unknown>;
       const backups = (
         data.backups as Array<Record<string, unknown>>
@@ -314,25 +289,13 @@ test.describe("Audit Backup Snapshots", () => {
       expect(descResult.success).toBe(false);
     } finally {
       if (client) await client.close();
-      stopServer(port);
-      await delay(500);
-      await rm(dir, { recursive: true, force: true });
     }
   });
 
   test("tools return structured error when backup is not enabled", async () => {
-    const port = BACKUP_PORT_BASE + 3;
-
-    // Start server WITHOUT --audit-backup
-    await startServer(
-      port,
-      ["--tool-filter", "core,admin,schema,backup"],
-      "backup-disabled",
-    );
-
     let client: Client | undefined;
     try {
-      client = await createClient(`http://127.0.0.1:${port}`);
+      client = await createClient(`http://127.0.0.1:${DISABLED_PORT}`);
 
       // All 3 tools should return { error: "..." } when backup is disabled
       const listResult = await callToolAndParse(
@@ -360,8 +323,6 @@ test.describe("Audit Backup Snapshots", () => {
       expect(restoreResult.error as string).toMatch(BACKUP_DISABLED_PATTERN);
     } finally {
       if (client) await client.close();
-      stopServer(port);
     }
   });
 });
-

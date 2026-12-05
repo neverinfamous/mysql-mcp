@@ -6,39 +6,44 @@
  * directly against the raw tool responses.
  */
 
-
-
 import { setTimeout as delay } from "node:timers/promises";
 import { test, expect } from "@playwright/test";
 import {
   startServer,
-  stopServer,
+  stopServers,
   createClient,
   callToolAndParse,
   cleanupAuditFiles,
   auditLogPath,
+  TIMEOUTS,
+  HEALTH_QUERY,
 } from "./helpers.js";
 import type { Client } from "@modelcontextprotocol/client";
 
 const AUDIT_PORT_BASE = 3180;
 const AUDIT_FILTER = "core,transactions,monitoring";
 
-import { TIMEOUTS, HEALTH_QUERY } from "./helpers.js";
-
 test.describe.configure({ mode: "serial", timeout: TIMEOUTS.LONG });
 
 test.describe("Audit Token Summary Accuracy", () => {
-  test("mysql://audit summary accurately aggregates tool token estimates", async () => {
-    const port = AUDIT_PORT_BASE + 1;
-    const logPath = auditLogPath("audit-summary", "accuracy");
+  const port = AUDIT_PORT_BASE + 1;
+  const logPath = auditLogPath("audit-summary", "shared");
 
+  test.beforeAll(async () => {
     // Enable audit reads so read-scoped tools are also logged
     await startServer(
       port,
       ["--audit-log", logPath, "--audit-reads", "--tool-filter", AUDIT_FILTER],
-      "audit-accuracy",
+      "audit-token-summary",
     );
+  });
 
+  test.afterAll(async () => {
+    await stopServers([port]);
+    await cleanupAuditFiles(logPath);
+  });
+
+  test("mysql://audit summary accurately aggregates tool token estimates", async () => {
     let client: Client | undefined;
     try {
       client = await createClient(`http://127.0.0.1:${port}`);
@@ -73,8 +78,7 @@ test.describe("Audit Token Summary Accuracy", () => {
         expectedTokensByTool[t.name] =
           (expectedTokensByTool[t.name] ?? 0) + tokens;
 
-        // Brief delay to ensure async audit log write
-        await delay(100);
+        await delay(50);
       }
 
       // Rollback the transaction
@@ -82,8 +86,7 @@ test.describe("Audit Token Summary Accuracy", () => {
         await callToolAndParse(client, "mysql_transaction_rollback", {
           transactionId: currentTxId,
         });
-        // Brief delay for audit flush
-        await delay(100);
+        await delay(50);
       }
 
       // Read the audit resource
@@ -112,22 +115,10 @@ test.describe("Audit Token Summary Accuracy", () => {
       );
     } finally {
       if (client) await client.close();
-      stopServer(port);
-      await cleanupAuditFiles(logPath);
     }
   });
 
   test("high-cost operations reflect accurately in summary total and rank top", async () => {
-    const port = AUDIT_PORT_BASE + 2;
-    const logPath = auditLogPath("audit-summary", "highcost");
-
-    // Enable audit reads
-    await startServer(
-      port,
-      ["--audit-log", logPath, "--audit-reads", "--tool-filter", AUDIT_FILTER],
-      "audit-highcost",
-    );
-
     let client: Client | undefined;
     try {
       client = await createClient(`http://127.0.0.1:${port}`);
@@ -146,28 +137,37 @@ test.describe("Audit Token Summary Accuracy", () => {
         .tokenEstimate as number;
       expect(highCostEstimate).toBeGreaterThan(0);
 
-      // Flush delay
-      await delay(600);
-
-      const resource = await client.readResource({ uri: "mysql://audit" });
-      const body = JSON.parse(
-        (resource.contents[0] as { text: string }).text,
-      ) as {
+      // Poll briefly for async audit flush
+      let body: {
         summary: {
           tokenEstimate: number;
           topTools: Array<{ name: string; count: number }>;
         };
-      };
+      } | undefined;
+      await expect
+        .poll(
+          async () => {
+            const resource = await client!.readResource({ uri: "mysql://audit" });
+            body = JSON.parse(
+              (resource.contents[0] as { text: string }).text,
+            ) as {
+              summary: {
+                tokenEstimate: number;
+                topTools: Array<{ name: string; count: number }>;
+              };
+            };
+            return body.summary.topTools.length;
+          },
+          { timeout: 3000, intervals: [50] },
+        )
+        .toBeGreaterThanOrEqual(2);
 
       // Summary should have non-zero token total
-      expect(body.summary.tokenEstimate).toBeGreaterThan(0);
+      expect(body!.summary.tokenEstimate).toBeGreaterThan(0);
       // Should have at least 2 tools in topTools
-      expect(body.summary.topTools.length).toBeGreaterThanOrEqual(2);
+      expect(body!.summary.topTools.length).toBeGreaterThanOrEqual(2);
     } finally {
       if (client) await client.close();
-      stopServer(port);
-      await cleanupAuditFiles(logPath);
     }
   });
 });
-

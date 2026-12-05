@@ -6,8 +6,11 @@
  * stopServer for isolated server instances with custom CLI flags.
  */
 
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
+
+const execFileAsync = promisify(execFile);
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rm } from "node:fs/promises";
@@ -310,7 +313,8 @@ export async function startServer(
   serverProcesses.set(port, proc);
 
   // Wait for server readiness
-  const maxAttempts = 120;
+  const pollIntervalMs = 100;
+  const maxAttempts = 600;
   for (let i = 0; i < maxAttempts; i++) {
     if (proc.exitCode !== null) {
       serverProcesses.delete(port);
@@ -326,13 +330,33 @@ export async function startServer(
     } catch {
       // Not ready yet
     }
-    await delay(500);
+    await delay(pollIntervalMs);
   }
 
   stopServer(port);
   throw new Error(
-    `[${label}] Server on port ${port} did not start within ${maxAttempts * 500}ms`,
+    `[${label}] Server on port ${port} did not start within ${maxAttempts * pollIntervalMs}ms`,
   );
+}
+
+async function killProcessTreeAsync(proc: ChildProcess): Promise<void> {
+  if (proc.exitCode !== null) return;
+  if (process.platform === "win32" && proc.pid !== undefined) {
+    try {
+      await execFileAsync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], {
+        windowsHide: true,
+        timeout: 5_000,
+      });
+    } catch {
+      // Process may have already exited
+    }
+    return;
+  }
+  try {
+    proc.kill("SIGKILL");
+  } catch {
+    // Process may have already exited
+  }
 }
 
 /**
@@ -343,6 +367,23 @@ export function stopServer(port: number): void {
   if (proc) {
     serverProcesses.delete(port);
     killProcessTreeSync(proc);
+  }
+}
+
+/**
+ * Stop multiple servers started by `startServer()` concurrently.
+ */
+export async function stopServers(ports: number[]): Promise<void> {
+  const procs: ChildProcess[] = [];
+  for (const port of ports) {
+    const proc = serverProcesses.get(port);
+    if (proc) {
+      serverProcesses.delete(port);
+      procs.push(proc);
+    }
+  }
+  if (procs.length > 0) {
+    await Promise.allSettled(procs.map((proc) => killProcessTreeAsync(proc)));
   }
 }
 

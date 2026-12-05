@@ -1,23 +1,35 @@
 import { test, expect } from "@playwright/test";
-import { startServer, stopServer } from "./helpers.js";
+import { startServer, stopServers } from "./helpers.js";
 import { createConnection } from "node:net";
 
 const ADV_SEC_PORT = 3132 + parseInt(process.env.TEST_WORKER_INDEX || "0", 10);
 const SLOWLORIS_PORT = 3133 + parseInt(process.env.TEST_WORKER_INDEX || "0", 10);
 
-// test.describe.configure({ mode: "parallel" });
-
 test.describe("Advanced HTTP Transport Security", () => {
+  test.beforeAll(async () => {
+    await Promise.all([
+      startServer(
+        ADV_SEC_PORT,
+        ["--trust-proxy", "--tool-filter", "core"],
+        "adv-sec",
+      ),
+      startServer(
+        SLOWLORIS_PORT,
+        ["--tool-filter", "core"],
+        "slowloris",
+        {
+          MCP_HEADERS_TIMEOUT: "1000",
+          MCP_REQUEST_TIMEOUT: "1000",
+        },
+      ),
+    ]);
+  });
+
+  test.afterAll(async () => {
+    await stopServers([ADV_SEC_PORT, SLOWLORIS_PORT]);
+  });
+
   test.describe("DNS Rebinding & Trust Proxy", () => {
-    test.beforeAll(async () => {
-      // Start server with trust-proxy enabled
-      await startServer(ADV_SEC_PORT, ["--trust-proxy"], "adv-sec");
-    });
-
-    test.afterAll(() => {
-      stopServer(ADV_SEC_PORT);
-    });
-
     test("should reject requests with invalid Host header (DNS rebinding protection)", async ({
       request,
     }) => {
@@ -76,21 +88,9 @@ test.describe("Advanced HTTP Transport Security", () => {
       }
     });
   });
+
   test.describe("Slowloris & Connection Timeouts", () => {
     test.setTimeout(10000);
-
-    test.beforeAll(async () => {
-      // Start server with 1s headers/request timeout for testing Slowloris fast
-      process.env["MCP_HEADERS_TIMEOUT"] = "1000";
-      process.env["MCP_REQUEST_TIMEOUT"] = "1000";
-      await startServer(SLOWLORIS_PORT, [], "slowloris");
-      delete process.env["MCP_HEADERS_TIMEOUT"];
-      delete process.env["MCP_REQUEST_TIMEOUT"];
-    });
-
-    test.afterAll(() => {
-      stopServer(SLOWLORIS_PORT);
-    });
 
     test("should drop connection if headers take too long (Slowloris protection)", async () => {
       return new Promise<void>((resolve, reject) => {
@@ -120,7 +120,7 @@ test.describe("Advanced HTTP Transport Security", () => {
               resolve();
             });
 
-            client.on("error", (err) => {
+            client.on("error", () => {
               clearInterval(interval);
               clearTimeout(timeout);
               resolve();
