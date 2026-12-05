@@ -10,23 +10,46 @@ import {
 import type { RedisClientType } from "redis";
 import { logger } from "../../utils/logger.js";
 
-// Disable logger output during tests
-vi.spyOn(logger, "info").mockImplementation(() => {});
-vi.spyOn(logger, "error").mockImplementation(() => {});
-vi.spyOn(logger, "warning").mockImplementation(() => {});
-
 // Conditionally skip tests if Redis is not available
 const runTests = process.env.REDIS_AVAILABLE === "true";
 const PREFIX = getRedisTestPrefix("codemode");
 
+async function waitForRedisReady(
+  manager: CodeModeSecurityManager,
+  timeoutMs = 2000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const client = Reflect.get(manager, "redisClient");
+    if (
+      typeof client === "object" &&
+      client !== null &&
+      "isReady" in client &&
+      client.isReady === true
+    ) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
 describe.skipIf(!runTests)("CodeModeSecurityManager - Redis Integration", () => {
   let redisClient: RedisClientType;
+  let infoSpy: ReturnType<typeof vi.spyOn>;
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+  let warnSpy: ReturnType<typeof vi.spyOn>;
 
   beforeAll(async () => {
+    infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
+    errorSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    warnSpy = vi.spyOn(logger, "warning").mockImplementation(() => {});
     redisClient = await getRedisTestClient();
   });
 
   afterAll(async () => {
+    infoSpy.mockRestore();
+    errorSpy.mockRestore();
+    warnSpy.mockRestore();
     if (redisClient?.isOpen) {
       await redisClient.quit();
     }
@@ -38,8 +61,7 @@ describe.skipIf(!runTests)("CodeModeSecurityManager - Redis Integration", () => 
 
   it("should initialize a connected Redis client", async () => {
     const manager = new CodeModeSecurityManager({ redisUrl: REDIS_TEST_URL });
-    // Wait for async connect
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForRedisReady(manager);
     
     // Internal property access for testing
     const client = Reflect.get(manager, "redisClient");
@@ -56,7 +78,7 @@ describe.skipIf(!runTests)("CodeModeSecurityManager - Redis Integration", () => 
     const clientId = `${PREFIX}client1`;
     const manager = new CodeModeSecurityManager({ redisUrl: REDIS_TEST_URL, windowMs, maxExecutionsPerMinute: 5 });
     
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForRedisReady(manager);
 
     // First request
     const allowed1 = await manager.checkRateLimit(clientId);
@@ -81,7 +103,7 @@ describe.skipIf(!runTests)("CodeModeSecurityManager - Redis Integration", () => 
     const clientId = `${PREFIX}client_expiry`;
     const manager = new CodeModeSecurityManager({ redisUrl: REDIS_TEST_URL, windowMs, maxExecutionsPerMinute: 1 });
     
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForRedisReady(manager);
 
     // Consume the 1 allowed request
     expect(await manager.checkRateLimit(clientId)).toBe(true);
@@ -103,7 +125,7 @@ describe.skipIf(!runTests)("CodeModeSecurityManager - Redis Integration", () => 
     const clientId = `${PREFIX}client_exceed`;
     const manager = new CodeModeSecurityManager({ redisUrl: REDIS_TEST_URL, windowMs, maxExecutionsPerMinute: 2 });
     
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForRedisReady(manager);
 
     expect(await manager.checkRateLimit(clientId)).toBe(true); // 1
     expect(await manager.checkRateLimit(clientId)).toBe(true); // 2
@@ -117,7 +139,7 @@ describe.skipIf(!runTests)("CodeModeSecurityManager - Redis Integration", () => 
     const clientId = `${PREFIX}client_remaining`;
     const manager = new CodeModeSecurityManager({ redisUrl: REDIS_TEST_URL, windowMs, maxExecutionsPerMinute: 5 });
     
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForRedisReady(manager);
 
     expect(await manager.getRateLimitRemaining(clientId)).toBe(5);
 
@@ -135,7 +157,7 @@ describe.skipIf(!runTests)("CodeModeSecurityManager - Redis Integration", () => 
     const clientId = `${PREFIX}client_fallback`;
     const manager = new CodeModeSecurityManager({ redisUrl: REDIS_TEST_URL, windowMs, maxExecutionsPerMinute: 2 });
     
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await waitForRedisReady(manager);
 
     const client = Reflect.get(manager, "redisClient");
     expect(client).toBeDefined();

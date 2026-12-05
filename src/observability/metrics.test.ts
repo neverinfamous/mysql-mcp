@@ -46,22 +46,25 @@ describe("MetricsRegistry", () => {
   });
 
   describe("SystemDb Integration", () => {
-    const dbPath = path.join(process.cwd(), "test-metrics-registry.sqlite");
+    let tmpDir: string;
+    let dbPath: string;
     let systemDb: SystemDb;
 
     beforeEach(async () => {
+      tmpDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), `mysql-mcp-metrics-${crypto.randomUUID()}-`),
+      );
+      dbPath = path.join(tmpDir, "metrics.sqlite");
       systemDb = new SystemDb({ dbPath });
       await systemDb.init();
       registry.setSystemDb(systemDb);
     });
 
     afterEach(() => {
+      registry.close();
       systemDb.close();
       try {
-        if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
-        if (fs.existsSync(`${dbPath}-shm`)) fs.unlinkSync(`${dbPath}-shm`);
-        if (fs.existsSync(`${dbPath}-wal`)) fs.unlinkSync(`${dbPath}-wal`);
-        if (fs.existsSync(`${dbPath}-journal`)) fs.unlinkSync(`${dbPath}-journal`);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
       } catch {
         // Ignore EBUSY errors on Windows
       }

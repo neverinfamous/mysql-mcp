@@ -1,6 +1,13 @@
 import net from "node:net";
 
 export async function setup() {
+  if (
+    process.env.REDIS_AVAILABLE === "true" ||
+    process.env.REDIS_AVAILABLE === "false"
+  ) {
+    return;
+  }
+
   const url = process.env.REDIS_URL || "redis://192.168.55.39:6379";
   let host = "localhost";
   let port = 6379;
@@ -19,7 +26,7 @@ export async function setup() {
 
   const available = await new Promise<boolean>((resolve) => {
     const socket = new net.Socket();
-    socket.setTimeout(1000);
+    socket.setTimeout(300);
     socket.on("connect", () => {
       socket.destroy();
       resolve(true);

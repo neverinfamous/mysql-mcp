@@ -1,28 +1,25 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { SystemDb } from "./system-db.js";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 
 import os from "os";
 
 describe("SystemDb", () => {
-  const dbPath = path.join(os.tmpdir(), "test-system.sqlite");
+  let tmpDir: string;
+  let dbPath: string;
 
   beforeEach(() => {
-    try {
-      if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
-      if (fs.existsSync(`${dbPath}-shm`)) fs.unlinkSync(`${dbPath}-shm`);
-      if (fs.existsSync(`${dbPath}-wal`)) fs.unlinkSync(`${dbPath}-wal`);
-    } catch {
-      // Ignore EBUSY errors on Windows
-    }
+    tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), `mysql-mcp-sysdb-${crypto.randomUUID()}-`),
+    );
+    dbPath = path.join(tmpDir, "system.sqlite");
   });
 
   afterEach(() => {
     try {
-      if (fs.existsSync(dbPath)) fs.unlinkSync(dbPath);
-      if (fs.existsSync(`${dbPath}-shm`)) fs.unlinkSync(`${dbPath}-shm`);
-      if (fs.existsSync(`${dbPath}-wal`)) fs.unlinkSync(`${dbPath}-wal`);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {
       // Ignore EBUSY errors on Windows
     }
