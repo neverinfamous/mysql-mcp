@@ -361,7 +361,7 @@ function validateReadOnlyTopLevelTokens(
       );
     }
   } else if (
-    firstKeyword === "EXPLAIN" &&
+    (firstKeyword === "EXPLAIN" || firstKeyword === "DESCRIBE" || firstKeyword === "DESC") &&
     topLevelTokens.includes("ANALYZE")
   ) {
     for (const tok of topLevelTokens) {
@@ -394,6 +394,8 @@ function enforceReadOnlyQuery(
   if (
     firstKeyword === "WITH" ||
     firstKeyword === "EXPLAIN" ||
+    firstKeyword === "DESCRIBE" ||
+    firstKeyword === "DESC" ||
     sanitizedSql.includes(";")
   ) {
     validateReadOnlyTopLevelTokens(firstKeyword, sanitizedSql);

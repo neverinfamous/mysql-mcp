@@ -6,7 +6,7 @@ import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js"
 import { isRecord } from "../utils/type-guards.js";
 
 const RESULT_SENSITIVE_KEY_PATTERN =
-  /password|passwd|pwd|authentication_string|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i;
+  /password|passwd|pwd|authentication_string|secret|token|authorization|apikey|api[_-]key|accesstoken|access[_-]?token|access[_-]?key|accesskey|refreshtoken|refresh[_-]?token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private[_-]key|privatekey|signing[_-]?key|signingkey|master[_-]?key|masterkey|dsn|connectionstring|connection_string|ssl[_-]key|sslkey|passphrase/i;
 const SAFE_RESULT_TOKEN_KEYS = new Set([
   "tokenEstimate",
   "token_estimate",

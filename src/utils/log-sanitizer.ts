@@ -18,7 +18,7 @@ const JSON_QUOTED_SECRET_RE =
   /"([a-zA-Z0-9_.-]{1,64})"\s*:\s*(?:"((?:[^"\\]|\\.)*)(?:"|$)|(-?\d+(?:\.\d+)?))/g;
 
 const KV_SECRET_RE =
-  /(^|[\s,{;(?&[])(['"`]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|authentication_string|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))(['"`]?)\s*([=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
+  /(^|[\s,{;(?&[.@[])(['"`]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|authentication_string|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))(['"`]?)\s*(:=|[=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
 
 const AUTH_HEADER_SECRET_RE =
   /(^|[\s,{;(?&[])(['"]?)((?:[a-zA-Z0-9-]+-)?authorization)(['"]?)\s*([:=])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|([A-Za-z][A-Za-z0-9_-]{1,31})[ \t]+[^\s,;'"\r\n&][^\r\n,;}&]{0,10000}|([^\s,;'"}\r\n&]{1,10000}))/gi;

@@ -50,7 +50,10 @@ async function executeShellImportTable(
     );
 
     const options: string[] = [];
-    const effectiveSchema = parsed.schema ?? adapter.getDefaultDatabase?.();
+    const effectiveSchema =
+      parsed.schema && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : adapter.getDefaultDatabase?.();
     if (effectiveSchema) options.push(`schema: ${JSON.stringify(effectiveSchema)}`);
     options.push(`table: ${JSON.stringify(parsed.table)}`);
     if (parsed.threads !== undefined) options.push(`threads: ${parsed.threads}`);

@@ -24,6 +24,7 @@ const POOLED_SESSION_STATE_EXPR_PATTERNS: readonly RegExp[] = [
   /\b(?:GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS|IS_FREE_LOCK|IS_USED_LOCK)\s*\(/i,
   /\bWITH\s+READ\s+LOCK\b/i,
   /\bFOR\s+EXPORT\b/i,
+  /\bGET\s+(?:(?:CURRENT|STACKED)\s+)?DIAGNOSTICS\b/i,
 ];
 
 /** Return true if stripped SQL contains pooled session-state mutations (INTO @var, :=, GET_LOCK/RELEASE_LOCK). */

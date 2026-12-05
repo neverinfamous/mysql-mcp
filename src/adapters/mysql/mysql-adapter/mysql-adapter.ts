@@ -243,7 +243,7 @@ export class MySQLAdapter extends DatabaseAdapter {
     transactionId?: string,
   ): Promise<QueryResult> {
     this.validateQuery(sql, true);
-    return this.executor.executeQuery(sql, params, transactionId, true);
+    return this.executor.executeQuery(sql, params, transactionId);
   }
 
   async executeWriteQuery(

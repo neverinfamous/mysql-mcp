@@ -99,7 +99,10 @@ export function createShellImportJSONTool(
         );
 
         const options: string[] = [];
-        const effectiveSchema = parsed.schema ?? adapter.getDefaultDatabase?.();
+        const effectiveSchema =
+          parsed.schema && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : adapter.getDefaultDatabase?.();
         if (effectiveSchema) options.push(`schema: ${JSON.stringify(effectiveSchema)}`);
         if (parsed.tableColumn) {
           options.push(`table: ${JSON.stringify(parsed.collection)}`, `tableColumn: ${JSON.stringify(parsed.tableColumn)}`);

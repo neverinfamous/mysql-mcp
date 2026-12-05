@@ -127,9 +127,11 @@ export class TransactionManager {
     const connection = await this.adapter.pool.getConnection();
     const transactionId = crypto.randomUUID();
 
+    let isolationSet = false;
     try {
       if (normalizedIsolation) {
         // Transaction-scoped SET TRANSACTION applies only to the next transaction and auto-reverts.
+        isolationSet = true;
         await connection.query(
           `SET TRANSACTION ISOLATION LEVEL ${normalizedIsolation}`,
         );
@@ -140,7 +142,7 @@ export class TransactionManager {
       this.ensureReaper();
       return transactionId;
     } catch (error) {
-      this.resetAndReleaseConnection(transactionId, connection);
+      this.resetAndReleaseConnection(transactionId, connection, isolationSet);
       throw new TransactionError(
         `Failed to begin transaction: ${String(error)}`,
       );

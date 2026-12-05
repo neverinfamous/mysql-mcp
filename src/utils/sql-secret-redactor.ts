@@ -167,6 +167,26 @@ function skipToClosingParenOrEnd(str: string, fromPos: number): number {
   return pos;
 }
 
+function readQuotedOrIntroducerLit(
+  str: string,
+  pos: number,
+  allowUnclosedAtEof = false,
+): { redactStart: number; end: number } | null {
+  const direct = readQuotedLit(str, pos, allowUnclosedAtEof);
+  if (direct !== null) {
+    return { redactStart: pos, end: direct.end };
+  }
+  const introTok = readWord(str, pos);
+  if (introTok !== null && (introTok.word.startsWith("_") || introTok.upper === "N")) {
+    const litPos = skipSqlGap(str, introTok.end);
+    const introLit = readQuotedLit(str, litPos, allowUnclosedAtEof);
+    if (introLit !== null) {
+      return { redactStart: litPos, end: introLit.end };
+    }
+  }
+  return null;
+}
+
 function findPasswordClauseLiteral(
   str: string,
   pos: number,
@@ -186,21 +206,25 @@ function findPasswordClauseLiteral(
     const afterFn = skipSqlGap(str, tok.end);
     if (str.charAt(afterFn) === "(") {
       const innerPos = skipSqlGap(str, afterFn + 1);
-      const lit = readQuotedLit(str, innerPos, true);
+      const lit = readQuotedOrIntroducerLit(str, innerPos, true);
       if (lit !== null) {
         const resumePos = skipToClosingParenOrEnd(str, lit.end);
-        return { redactStart: innerPos, redactEnd: lit.end, resumePos };
+        return { redactStart: lit.redactStart, redactEnd: lit.end, resumePos };
       }
     } else if (tok.upper === "PASSWORD" && afterFn > tok.end) {
-      const lit = readQuotedLit(str, afterFn, true);
+      const lit = readQuotedOrIntroducerLit(str, afterFn, true);
       if (lit !== null) {
-        return { redactStart: afterFn, redactEnd: lit.end, resumePos: lit.end };
+        return { redactStart: lit.redactStart, redactEnd: lit.end, resumePos: lit.end };
       }
     }
   }
-  const directLit = readQuotedLit(str, pos, true);
+  const directLit = readQuotedOrIntroducerLit(str, pos, true);
   if (directLit !== null) {
-    return { redactStart: pos, redactEnd: directLit.end, resumePos: directLit.end };
+    return {
+      redactStart: directLit.redactStart,
+      redactEnd: directLit.end,
+      resumePos: directLit.end,
+    };
   }
   return null;
 }
@@ -212,9 +236,9 @@ function redactOptionalReplace(str: string, resume: number, spans: [number, numb
     if (repKw?.upper === "REPLACE") {
       const oldPos = skipSqlGap(str, repKw.end);
       if (oldPos > repKw.end) {
-        const oldLit = readQuotedLit(str, oldPos, true);
+        const oldLit = readQuotedOrIntroducerLit(str, oldPos, true);
         if (oldLit !== null) {
-          spans.push([oldPos, oldLit.end]);
+          spans.push([oldLit.redactStart, oldLit.end]);
           return oldLit.end;
         }
       }
@@ -321,8 +345,15 @@ function tryRedactAssignPassword(str: string, wordEnd: number, spans: [number, n
     afterKey++;
   }
   const eqPos = skipSqlGap(str, afterKey);
-  if (str.charAt(eqPos) !== "=") return null;
-  const valPos = skipSqlGap(str, eqPos + 1);
+  let valStart: number;
+  if (str.charAt(eqPos) === ":" && str.charAt(eqPos + 1) === "=") {
+    valStart = eqPos + 2;
+  } else if (str.charAt(eqPos) === "=") {
+    valStart = eqPos + 1;
+  } else {
+    return null;
+  }
+  const valPos = skipSqlGap(str, valStart);
   const target = findPasswordClauseLiteral(str, valPos, false);
   if (target === null || target.redactStart < 0) return null;
   spans.push([target.redactStart, target.redactEnd]);

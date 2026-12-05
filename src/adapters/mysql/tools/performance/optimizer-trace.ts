@@ -113,6 +113,38 @@ const OptimizerTraceSchema = z
       "Anti-Hallucination Hint: Optimizer trace actually executes the query and can mutate data. Only SELECT or WITH queries are permitted.",
   });
 
+async function cleanupOptimizerTraceConnection(
+  adapter: MySQLAdapter,
+  connection: PoolConnection | null,
+  tracingEnabled: boolean,
+  inTransaction: boolean,
+): Promise<void> {
+  if (connection === null) return;
+  let shouldDestroy = false;
+  if (tracingEnabled) {
+    try {
+      await connection.query('SET optimizer_trace="enabled=off"');
+    } catch (resetErr) {
+      shouldDestroy = true;
+      logger.debug("Best-effort optimizer_trace reset failed", { error: String(resetErr) });
+    }
+  }
+  if (inTransaction) {
+    try {
+      await connection.query("ROLLBACK");
+    } catch (rollbackErr) {
+      shouldDestroy = true;
+      logger.debug("Best-effort optimizer_trace rollback failed", { error: String(rollbackErr) });
+    }
+  }
+  const activePool = adapter.getPool();
+  if (shouldDestroy && typeof activePool?.destroyConnection === "function") {
+    activePool.destroyConnection(connection);
+  } else {
+    activePool?.releaseConnection(connection);
+  }
+}
+
 export function createOptimizerTraceTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -170,23 +202,12 @@ export function createOptimizerTraceTool(
       } catch (err) {
         return formatHandlerErrorResponse(err);
       } finally {
-        if (connection !== null && tracingEnabled) {
-          try {
-            await connection.query('SET optimizer_trace="enabled=off"');
-          } catch (resetErr) {
-            logger.debug("Best-effort optimizer_trace reset failed", { error: String(resetErr) });
-          }
-        }
-        if (connection !== null && inTransaction) {
-          try {
-            await connection.query("ROLLBACK");
-          } catch (rollbackErr) {
-            logger.debug("Best-effort optimizer_trace rollback failed", { error: String(rollbackErr) });
-          }
-        }
-        if (connection !== null) {
-          adapter.getPool()?.releaseConnection(connection);
-        }
+        await cleanupOptimizerTraceConnection(
+          adapter,
+          connection,
+          tracingEnabled,
+          inTransaction,
+        );
       }
     },
   };

@@ -33,6 +33,12 @@ const TRIGGER_NAME_NESTED_KEYS = ["name", "triggerName", ...NESTED_TABLE_KEYS] a
 const EXTRA_DB_KEYS = ["schemas", "includeSchemas", "includeSchema"] as const;
 const SENSITIVE_DB_ALIASES = ["table", "tableName"] as const;
 const BASE_SQL_ARG_KEYS = ["query", "sql", "statement", "statements", "queries", "sqls", "ddlQuery"] as const;
+const WHERE_SQL_ARG_KEYS = ["where", "filter", "condition"] as const;
+const EXCLUDE_WHERE_SCAN_TOOLS = new Set([
+  "mysql_migration_record",
+  "mysql_list_schemas",
+  "mysql_list_tables",
+]);
 const VIEW_SQL_ARG_KEYS = [...BASE_SQL_ARG_KEYS, "definition"] as const;
 const TRIGGER_SQL_ARG_KEYS = [...BASE_SQL_ARG_KEYS, "definition", "body"] as const;
 const SPATIAL_SWAP_TOOLS = new Set(["mysql_spatial_contains", "mysql_spatial_within"]);
@@ -304,7 +310,7 @@ export function extractArgTargets(
 } {
   const explicitDbs = collectExplicitDatabases(args, toolName);
   const targets = collectArgTableTargets(args, toolName);
-  const sqlKeys =
+  const baseSqlKeys =
     toolName === "mysql_migration_record"
       ? ([] as const)
       : toolName === "mysql_create_trigger"
@@ -312,6 +318,10 @@ export function extractArgTargets(
         : toolName === "mysql_create_view"
           ? VIEW_SQL_ARG_KEYS
           : BASE_SQL_ARG_KEYS;
+  const includeWhereScan =
+    toolName === undefined ||
+    (!EXCLUDE_WHERE_SCAN_TOOLS.has(toolName) && !toolName.startsWith("mysql_doc_"));
+  const sqlKeys = includeWhereScan ? [...baseSqlKeys, ...WHERE_SQL_ARG_KEYS] : baseSqlKeys;
 
   for (const sqlKey of sqlKeys) {
     if (args[sqlKey] === undefined) continue;
