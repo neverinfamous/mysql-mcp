@@ -283,7 +283,7 @@ function runFullSuiteFollowupChecks(): { codeMapOk: boolean } {
 function runLintGate(noCache: boolean): boolean {
   console.log("Running lint...");
   const eslintArgs = noCache
-    ? ["--concurrency", "auto", "--no-cache", "src/"]
+    ? ["--concurrency", "auto", "--no-cache", "src/", "scripts/", "test-server/scripts/"]
     : [
         "--concurrency",
         "auto",
@@ -291,6 +291,8 @@ function runLintGate(noCache: boolean): boolean {
         "--cache-location",
         "node_modules/.cache/eslintcache",
         "src/",
+        "scripts/",
+        "test-server/scripts/",
       ];
   const passed = runNodeBin(
     ["node_modules", "eslint", "bin", "eslint.js"],

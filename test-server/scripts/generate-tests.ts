@@ -78,10 +78,10 @@ function generateFiles() {
       : entry.tools;
     
     // Schema Ref
-    let schemaRef = `> See \`code-map.md\` in the \`test-server/\` directory for the complete test database schema, and \`tool-reference.md\` for the tool inventory. For strict tool input schemas, rely on the native MCP tool definitions or read \`src/adapters/mysql/schemas/\`.`;
+    const schemaRef = `> See \`code-map.md\` in the \`test-server/\` directory for the complete test database schema, and \`tool-reference.md\` for the tool inventory. For strict tool input schemas, rely on the native MCP tool definitions or read \`src/adapters/mysql/schemas/\`.`;
     
     // Test Content & Tasks
-    let testContent = "";
+    let testContent;
     if (entry.contentPartial) {
       const partialPath = path.join(TEST_DIR, 'scripts', 'content', entry.contentPartial);
       if (fs.existsSync(partialPath)) {
@@ -122,7 +122,7 @@ function generateFiles() {
     const headerRow = "| " + coverageMatrixHeaders.join(" | ") + " |";
     const rows = toolNames.map(t => `| \`${t}\` |${emptyCols}|`);
     
-    let coverageMatrix = "";
+    let coverageMatrix;
     if (toolNames.length > 0) {
       coverageMatrix = headerRow + "\n" + divider + "\n" + rows.join("\n");
     } else {
