@@ -188,20 +188,34 @@ export interface ParsedIsolateResult {
   resultBytes?: number;
 }
 
-export function parseIsolateResultWithBytes(isolateRes: {
-  __isIsolateSuccess?: boolean;
-  message?: string;
-  dataJson?: string;
-  data?: unknown;
-} | null | undefined): ParsedIsolateResult {
+const MAX_TRUNCATION_ENVELOPE_BYTES = 16_384;
+
+export function parseIsolateResultWithBytes(
+  isolateRes: {
+    __isIsolateSuccess?: boolean;
+    message?: string;
+    dataJson?: string;
+    data?: unknown;
+  } | null | undefined,
+  maxResultSize?: number,
+): ParsedIsolateResult {
   if (isolateRes?.__isIsolateSuccess === false) {
     throw new Error(isolateRes.message ?? "Unknown isolate error");
   }
   if (isolateRes?.__isIsolateSuccess) {
     if (isolateRes.dataJson !== undefined) {
+      const resultBytes = Buffer.byteLength(isolateRes.dataJson, "utf8");
+      if (
+        maxResultSize !== undefined &&
+        resultBytes > Math.max(maxResultSize, MAX_TRUNCATION_ENVELOPE_BYTES)
+      ) {
+        throw new Error(
+          `Sandbox result exceeds byte limit (${String(resultBytes)} > ${String(maxResultSize)})`,
+        );
+      }
       return {
         value: JSON.parse(isolateRes.dataJson) as unknown,
-        resultBytes: Buffer.byteLength(isolateRes.dataJson, "utf8"),
+        resultBytes,
       };
     }
     return { value: isolateRes.data };

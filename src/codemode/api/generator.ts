@@ -67,11 +67,13 @@ function createToolMethodWrapper(
     const normalizedParams = normalizeParams(methodName, args, groupName, paramConfig) ?? {};
 
     try {
+      let validatedParams: unknown = normalizedParams;
       if (schema !== null) {
         const validationResult = schema.safeParse(normalizedParams);
         if (!validationResult.success) {
           return formatHandlerErrorResponse(validationResult.error);
         }
+        validatedParams = validationResult.data;
       }
 
       const context = adapter.createContext();
@@ -82,17 +84,17 @@ function createToolMethodWrapper(
       if (!auditInterceptor) {
         return needsReadonlyWrapper
           ? await runInReadonlyContext(true, () =>
-              tool.handler(normalizedParams, context),
+              tool.handler(validatedParams, context),
             )
-          : await tool.handler(normalizedParams, context);
+          : await tool.handler(validatedParams, context);
       }
 
       const executeWithAudit = (): Promise<unknown> =>
         auditInterceptor.around(
           tool.name,
-          normalizedParams,
+          validatedParams,
           context.requestId,
-          () => tool.handler(normalizedParams, context),
+          () => tool.handler(validatedParams, context),
           { logAs: "mysql_execute_code" },
         );
 

@@ -4,6 +4,7 @@
  * MySQL replication configuration guide.
  */
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import { getSkillDirective } from "./index.js";
 
 const REPLICATION_GUIDE_INTRO = `# MySQL Replication Setup Guide
@@ -152,7 +153,7 @@ export function createSetupReplicationPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
-      const replicationType = args["type"] ?? "async";
+      const replicationType = sanitizeLogText(args["type"] ?? "async");
       const semisyncConfig =
         replicationType === "semisync" ? REPLICATION_SEMISYNC_CONFIG : "";
       return Promise.resolve(

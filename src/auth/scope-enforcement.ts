@@ -28,7 +28,18 @@ export interface ScopeAuthorizationResult {
   reason?: string;
 }
 
-const NESTED_TABLE_KEYS = ["name", "table", "tableName", "tbl", "table_name", "collection", "view", "viewName"] as const;
+const NESTED_TABLE_KEYS = [
+  "name",
+  "table",
+  "tableName",
+  "tbl",
+  "table_name",
+  "collection",
+  "collectionName",
+  "coll",
+  "view",
+  "viewName",
+] as const;
 const NESTED_SQL_KEYS = ["sql", "query", "statement", "statements", "queries", "sqls", "ddlQuery"] as const;
 const EXTRA_DB_KEYS = ["schemas", "includeSchemas", "includeSchema"] as const;
 const SENSITIVE_DB_ALIASES = ["table", "tableName"] as const;
@@ -61,6 +72,8 @@ const TABLE_ARG_KEYS = [
   "table_name",
   "tables",
   "collection",
+  "collectionName",
+  "coll",
   "view",
   "viewName",
   "sourceTable",
@@ -89,6 +102,8 @@ const NON_TABLE_NAME_TOOLS = new Set([
   "mysql_role_grants",
   "mysql_user_roles",
   "mysql_security_user_privileges",
+  "mysql_audit_diff_backup",
+  "mysql_audit_restore_backup",
 ]);
 
 const PURE_SQL_TOOLS = new Set([
@@ -213,6 +228,9 @@ function collectArgTableTargets(args: Record<string, unknown>, toolName?: string
     }
     if (args[key] !== undefined) extractStrings(args[key]).forEach(pushTableTarget);
   }
+  if (toolName === "mysql_audit_list_backups" && args["target"] !== undefined) {
+    extractStrings(args["target"]).forEach(pushTableTarget);
+  }
   if (toolName === "mysql_create_trigger" || toolName === "mysql_drop_trigger") {
     for (const k of ["name", "triggerName", "otherTrigger"] as const) {
       if (args[k] === undefined) continue;
@@ -222,8 +240,7 @@ function collectArgTableTargets(args: Record<string, unknown>, toolName?: string
       }
     }
   } else if (toolName !== undefined && !NON_TABLE_NAME_TOOLS.has(toolName)) {
-    const isViewOp = toolName === "mysql_create_view" || toolName === "mysql_drop_view" || toolName === "mysql_list_views";
-    if ((targets.length === 0 || isViewOp) && args["name"] !== undefined) {
+    if (args["name"] !== undefined) {
       extractStrings(args["name"]).forEach(pushTableTarget);
     }
   } else if (toolName === undefined && targets.length === 0 && args["name"] !== undefined) {

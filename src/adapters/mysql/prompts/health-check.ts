@@ -4,6 +4,7 @@
  * Guides user through comprehensive database health assessment.
  */
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import { getSkillDirective } from "./index.js";
 
 export function createDatabaseHealthCheckPrompt(): PromptDefinition {
@@ -19,7 +20,7 @@ export function createDatabaseHealthCheckPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
-      const focus = args["focus"] ?? "all";
+      const focus = sanitizeLogText(args["focus"] ?? "all");
 
       return Promise.resolve(`# MySQL Database Health Check
 

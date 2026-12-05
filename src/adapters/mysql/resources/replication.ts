@@ -5,6 +5,7 @@
  */
 import { getString, isMysqlSyntaxError } from "../../../utils/type-guards.js";
 import { logger } from "../../../utils/logger.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -25,8 +26,9 @@ async function queryWithLegacyFallback(
       const legacyResult = await adapter.executeReadQuery(legacySql);
       return legacyResult.rows ?? [];
     } catch (legacyErr: unknown) {
-      const msg =
-        legacyErr instanceof Error ? legacyErr.message : String(legacyErr);
+      const msg = sanitizeLogText(
+        legacyErr instanceof Error ? legacyErr.message : String(legacyErr),
+      );
       logger.warn(`Replication fallback query failed: ${legacySql}`, {
         module: "RESOURCES",
         error: msg,
@@ -41,7 +43,7 @@ async function queryWithLegacyFallback(
     return result.rows ?? [];
   } catch (err: unknown) {
     if (!isMysqlSyntaxError(err)) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
       logger.warn(`Replication query failed: ${primarySql}`, {
         module: "RESOURCES",
         error: msg,
@@ -58,7 +60,9 @@ async function queryWithLegacyFallback(
       const legacyResult = await adapter.executeReadQuery(legacySql);
       return legacyResult.rows ?? [];
     } catch (legacyErr: unknown) {
-      const msg = legacyErr instanceof Error ? legacyErr.message : String(legacyErr);
+      const msg = sanitizeLogText(
+        legacyErr instanceof Error ? legacyErr.message : String(legacyErr),
+      );
       logger.warn(`Replication fallback query failed: ${legacySql}`, {
         module: "RESOURCES",
         error: msg,
@@ -84,7 +88,7 @@ async function fetchGtidInfo(
       gtidInfo[getString(row, "Variable_name")] = getString(row, "Value");
     }
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
     logger.warn("GTID variable lookup failed", {
       module: "RESOURCES",
       error: msg,

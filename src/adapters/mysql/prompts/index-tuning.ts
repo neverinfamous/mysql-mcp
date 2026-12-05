@@ -4,6 +4,7 @@
  * Index analysis and optimization workflow.
  */
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import { getSkillDirective } from "./index.js";
 
 export function createIndexTuningPrompt(): PromptDefinition {
@@ -19,7 +20,7 @@ export function createIndexTuningPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
-      const table = args["table"];
+      const table = args["table"] ? sanitizeLogText(args["table"]) : undefined;
 
       return Promise.resolve(`# MySQL Index Tuning Workflow
 

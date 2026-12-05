@@ -219,9 +219,10 @@ export function parseToolFilter(
 
   // Auto-inject codemode tools (mysql_execute_code) in whitelist mode unless explicitly excluded.
   if (!startsWithExclude && enabledTools.size > 0) {
-    const codemodeExcluded = parts.some((p) => p === "-codemode" || p === "-mysql_execute_code");
-    if (!codemodeExcluded) {
-      updateToolSet(enabledTools, TOOL_GROUPS.codemode, false);
+    const excluded = getExplicitlyExcludedTools({ raw: filterString, rules, enabledTools });
+    const toInject = TOOL_GROUPS.codemode.filter((t) => !excluded.has(t));
+    if (toInject.length > 0) {
+      updateToolSet(enabledTools, toInject, false);
     }
   }
 

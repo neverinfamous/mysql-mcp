@@ -5,6 +5,7 @@
  */
 import { getString, toFiniteNumber } from "../../../utils/type-guards.js";
 import { logger } from "../../../utils/logger.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
@@ -105,7 +106,7 @@ async function queryPerformanceResource(
   const perfPromise = adapter
     .executeReadQuery(PERF_TOP_QUERIES_SQL)
     .catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
       logger.warn("Failed to retrieve performance_schema top queries", {
         error: msg,
       });

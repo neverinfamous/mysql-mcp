@@ -17,6 +17,10 @@ import {
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { logger } from "../../../../utils/logger.js";
+import { getAuthContext } from "../../../../auth/auth-context.js";
+import { hasResourceScopeRestrictions } from "../../../../auth/scope-enforcement.js";
+import { hasTableScope } from "../../../../auth/scopes.js";
+import { InsufficientScopeError } from "../../../../auth/errors.js";
 import { escapeIdentifier, parseQualifiedTable } from "../../../../utils/validators.js";
 import { progressFactory } from "../../../../progress/index.js";
 import {
@@ -103,6 +107,39 @@ function splitSqlStatements(sql: string): string[] {
 
 
 
+function resolveSnapshotTargetScope(
+  adapter: MySQLAdapter,
+  target: string,
+  schemaName?: string,
+): { db: string | undefined; table: string } {
+  try {
+    const parsed = parseQualifiedTable(target);
+    const db = parsed.schema ?? schemaName ?? adapter.getDefaultDatabase?.();
+    return { db: db !== "" ? db : undefined, table: parsed.table };
+  } catch {
+    return { db: schemaName !== "" ? schemaName : undefined, table: target };
+  }
+}
+
+function isSnapshotAuthorized(
+  adapter: MySQLAdapter,
+  target: string,
+  schemaName?: string,
+): { allowed: boolean; requiredScope?: string } {
+  const authCtx = getAuthContext();
+  if (!authCtx?.authenticated || !hasResourceScopeRestrictions(authCtx.scopes)) {
+    return { allowed: true };
+  }
+  const { db, table } = resolveSnapshotTargetScope(adapter, target, schemaName);
+  if (db === undefined) {
+    return { allowed: false, requiredScope: `table:*:${table}` };
+  }
+  if (!hasTableScope(authCtx.scopes, db, table)) {
+    return { allowed: false, requiredScope: `table:${db}:${table}` };
+  }
+  return { allowed: true };
+}
+
 export function createAuditListBackupsTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -133,7 +170,9 @@ export function createAuditListBackupsTool(
 
         const snapshots = await backupManager.listSnapshots();
 
-        let filtered = snapshots;
+        let filtered = snapshots.filter(
+          (s) => isSnapshotAuthorized(adapter, s.target, s.schema).allowed,
+        );
         if (target) {
           filtered = filtered.filter((s) => s.target === target);
         }
@@ -366,6 +405,11 @@ export function createAuditDiffBackupTool(
             category: "validation",
             recoverable: false,
           });
+        }
+
+        const scopeCheck = isSnapshotAuthorized(adapter, target, metadata?.schema);
+        if (!scopeCheck.allowed) {
+          throw new InsufficientScopeError([scopeCheck.requiredScope ?? "admin"]);
         }
 
         const liveDdl = await fetchLiveObjectDdl(adapter, target, metadata?.schema);

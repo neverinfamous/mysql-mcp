@@ -127,10 +127,13 @@ function createQueryBuilderPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
+      const safeOp = sanitizeLogText(args["operation"] ?? "");
+      const safeTable = sanitizeLogText(args["table"] ?? "");
+      const safeDesc = sanitizeLogText(args["description"] ?? "");
       return Promise.resolve(`
-You are a MySQL query expert. Help build a ${args["operation"]} query for the table "${args["table"]}".
+You are a MySQL query expert. Help build a ${safeOp} query for the table "${safeTable}".
 
-User's goal: ${args["description"]}
+User's goal: ${safeDesc}
 
 Please provide:
 1. The complete SQL query with proper escaping
@@ -198,9 +201,9 @@ function createQuickQueryPrompt(): PromptDefinition {
       const toolName =
         queryType === "write" ? "mysql_write_query" : "mysql_read_query";
 
-      const rawSql = args["sql"] ?? "";
-      const safeFenceSql = sanitizeLogText(rawSql).replace(/```/g, "` ` `");
-      const serializedQueryArgs = JSON.stringify({ query: rawSql });
+      const safeSql = sanitizeLogText(args["sql"] ?? "");
+      const safeFenceSql = safeSql.replace(/```/g, "` ` `");
+      const serializedQueryArgs = JSON.stringify({ query: safeSql }).replace(/`/g, "\\u0060");
       return Promise.resolve(`
 Execute this ${queryType} query using the \`${toolName}\` tool:
 
@@ -273,10 +276,12 @@ function createSchemaDesignPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
+      const safeEntity = sanitizeLogText(args["entity"] ?? "");
+      const safeReqs = args["requirements"] ? sanitizeLogText(args["requirements"]) : "";
       return Promise.resolve(`
-Design a MySQL schema for: ${args["entity"]}
+Design a MySQL schema for: ${safeEntity}
 
-${args["requirements"] ? `Requirements: ${args["requirements"]}` : ""}
+${safeReqs ? `Requirements: ${safeReqs}` : ""}
 
 Provide a CREATE TABLE statement with:
 - Appropriate data types
@@ -311,14 +316,16 @@ function createPerformanceAnalysisPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
+      const safeQuery = sanitizeLogText(args["query"] ?? "").replace(/```/g, "` ` `");
+      const safeContext = args["context"] ? sanitizeLogText(args["context"]) : "";
       return Promise.resolve(`
 You are a MySQL performance expert. Analyze this query:
 
 \`\`\`sql
-${args["query"]}
+${safeQuery}
 \`\`\`
 
-${args["context"] ? `Context: ${args["context"]}` : ""}
+${safeContext ? `Context: ${safeContext}` : ""}
 
 Please provide:
 1. Run EXPLAIN on the query and interpret results
@@ -358,10 +365,12 @@ function createMigrationPrompt(): PromptDefinition {
       { name: "table", description: "Target table name", required: true },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
+      const safeChange = sanitizeLogText(args["change"] ?? "");
+      const safeTable = sanitizeLogText(args["table"] ?? "");
       return Promise.resolve(`
-You are a MySQL migration expert. Create a migration for: ${args["change"]}
+You are a MySQL migration expert. Create a migration for: ${safeChange}
 
-Target table: ${args["table"]}
+Target table: ${safeTable}
 
 Please provide:
 1. UP migration (apply the change):

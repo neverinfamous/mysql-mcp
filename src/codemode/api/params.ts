@@ -110,6 +110,16 @@ function hasNonSlotParamKey(
   return false;
 }
 
+const FORBIDDEN_MIXIN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function assignSafeParams(target: Record<string, unknown>, source: Record<string, unknown>): void {
+  for (const key of Object.keys(source)) {
+    if (!FORBIDDEN_MIXIN_KEYS.has(key)) {
+      target[key] = source[key];
+    }
+  }
+}
+
 function normalizeMultiArg(
   methodName: string,
   args: unknown[],
@@ -123,7 +133,7 @@ function normalizeMultiArg(
     if (wrapKey !== undefined) {
       const result: Record<string, unknown> = { [wrapKey]: args[0] };
       if (args.length > 1 && isPlainObject(lastArg)) {
-        Object.assign(result, lastArg);
+        assignSafeParams(result, lastArg);
       }
       return result;
     }
@@ -137,7 +147,7 @@ function normalizeMultiArg(
   if (typeof paramMapping === "string") {
     const result: Record<string, unknown> = { [paramMapping]: args[0] };
     if (args.length > 1 && isPlainObject(lastArg)) {
-      Object.assign(result, lastArg);
+      assignSafeParams(result, lastArg);
     }
     return result;
   }
@@ -176,7 +186,7 @@ function normalizeMultiArg(
     (args.length > paramMapping.length || lastArgIsOptionsObject) &&
     isPlainObject(lastArg)
   ) {
-    Object.assign(result, lastArg);
+    assignSafeParams(result, lastArg);
   }
 
   return result;

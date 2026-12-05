@@ -258,13 +258,22 @@ const GLOBAL_DDL_OBJECT_KEYWORDS = new Set([
   "USER", "ROLE", "SERVER", "TABLESPACE", "LOGFILE",
 ]);
 
+const STMT_START_PREV_KEYWORDS = new Set([
+  "BEGIN", "DO", "THEN", "ELSE", "LOOP", "REPEAT", "ROW", "CASE",
+]);
+
 function checkGlobalOrPrivilegeStmt(
   tokens: SqlToken[],
   i: number,
   prev: SqlToken | undefined,
   state: { hasDynamicOrGlobal: boolean },
 ): number | undefined {
-  const atStmtStart = prev === undefined || prev.kind === "semi";
+  const atStmtStart =
+    prev === undefined ||
+    prev.kind === "semi" ||
+    prev.kind === "rparen" ||
+    prev.value === ":" ||
+    (prev.kind === "word" && STMT_START_PREV_KEYWORDS.has(prev.upper));
   if (atStmtStart && tokens[i]?.kind === "word" && GLOBAL_STMT_START_KEYWORDS.has(tokens[i].upper)) {
     state.hasDynamicOrGlobal = true;
     return i + 1;

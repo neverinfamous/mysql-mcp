@@ -115,9 +115,16 @@ export class AuthorizationServerDiscovery {
       const rawData = await readBoundedJson(response);
       const metadata: AuthorizationServerMetadata = MetadataSchema.parse(rawData);
 
-      // Validate remote-supplied jwks_uri against SSRF / scheme downgrade
+      // Validate remote-supplied endpoints against SSRF / scheme downgrade
       if (metadata.jwks_uri) {
         await validateOutboundUrl(metadata.jwks_uri, { allowLoopback });
+      }
+      await validateOutboundUrl(metadata.token_endpoint, { allowLoopback });
+      if (metadata.authorization_endpoint) {
+        await validateOutboundUrl(metadata.authorization_endpoint, { allowLoopback });
+      }
+      if (metadata.registration_endpoint) {
+        await validateOutboundUrl(metadata.registration_endpoint, { allowLoopback });
       }
 
       // RFC 8414 §3.3: metadata.issuer MUST match the queried issuer identifier

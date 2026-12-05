@@ -404,7 +404,7 @@ export async function executeMysqlIsolate(
     if (hasCpuLimit && metricsSnapshot.cpuTimeMs > cpuLimitMs) {
       throw new Error(`CPU time limit exceeded (${String(metricsSnapshot.cpuTimeMs)}ms > ${String(cpuLimitMs)}ms)`);
     }
-    const parsed = parseIsolateResultWithBytes(isolateRes);
+    const parsed = parseIsolateResultWithBytes(isolateRes, maxResultSize);
     result = parsed.value;
     resultBytes = parsed.resultBytes;
   } catch (error: unknown) {

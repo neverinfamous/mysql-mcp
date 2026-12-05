@@ -13,11 +13,15 @@ export function safePreprocessJsonParse(raw: string): unknown {
   return JSON.parse(raw) as unknown;
 }
 
+const MAX_PREPROCESS_CSV_ITEMS = 1024;
+
 export function safePreprocessCsvSplit(raw: string): string[] {
   if (raw.length > MAX_PREPROCESS_STRING_BYTES) {
     return [raw];
   }
-  return raw.includes(",") ? raw.split(",").map((s) => s.trim()) : [raw];
+  return raw.includes(",")
+    ? raw.split(",", MAX_PREPROCESS_CSV_ITEMS + 1).map((s) => s.trim())
+    : [raw];
 }
 
 export function defaultToEmpty(input: unknown): unknown {

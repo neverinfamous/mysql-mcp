@@ -12,7 +12,7 @@ import { metrics } from "../../observability/metrics/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
 import { isRecord } from "../../utils/type-guards.js";
-import { redactInlineSecrets } from "../../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import type { ToolDefinition } from "../../types/index.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
 
@@ -197,7 +197,7 @@ export function formatErrorToolResult(
   code = "INTERNAL_ERROR",
   category = "internal",
 ): CallToolResult {
-  const safeMessage = redactInlineSecrets(errorMessage);
+  const safeMessage = sanitizeLogText(errorMessage);
   if (hasOutputSchema) {
     const errorResult = {
       success: false,

@@ -3,6 +3,7 @@
  */
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import { toFiniteNumber } from "../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import type {
   ResourceDefinition,
   RequestContext,
@@ -45,17 +46,23 @@ async function querySysSchemaOverview(
     ]);
     const lockRow = locksResult.rows?.[0];
 
+    const slowStatements = (statementsResult.rows ?? []).map((row) =>
+      typeof row["query_preview"] === "string"
+        ? { ...row, query_preview: sanitizeLogText(row["query_preview"]) }
+        : row,
+    );
+
     return {
       cacheable: true,
       payload: {
         available: true,
         topUsers: usersResult.rows ?? [],
-        slowStatements: statementsResult.rows ?? [],
+        slowStatements,
         currentLockWaits: toFiniteNumber(lockRow?.["lock_wait_count"]) ?? 0,
       },
     };
   } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
+    const msg = sanitizeLogText(error instanceof Error ? error.message : String(error));
     return {
       cacheable: false,
       payload: {

@@ -33,6 +33,8 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeDefineProperties = Object.defineProperties;
   const nativeObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
   const nativeString = String;
+  const nativeNumber = Number;
+  const nativeNumToString = Number.prototype.toString;
   const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
   const SENSITIVE_KEY_RE =
     /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i;
@@ -138,6 +140,31 @@ ${SANDBOX_POLYFILLS_JS}
 
   const wrappedProxyTargets = new WeakMap();
 
+  const escapeJsonString = (s) => {
+    let out = '"';
+    for (let i = 0; i < s.length; i++) {
+      const code = callCharCodeAt(s, i);
+      if (code === 34) out += '\\\\"';
+      else if (code === 92) out += '\\\\\\\\';
+      else if (code === 8) out += '\\\\b';
+      else if (code === 12) out += '\\\\f';
+      else if (code === 10) out += '\\\\n';
+      else if (code === 13) out += '\\\\r';
+      else if (code === 9) out += '\\\\t';
+      else if (code < 32) out += '\\\\u00' + (code < 16 ? '0' : '') + nativeApply(nativeNumToString, code, [16]);
+      else out += strSlice(s, i, i + 1);
+    }
+    return out + '"';
+  };
+  const buildTruncatedJson = (origSize, maxLen, preview) =>
+    '{"_truncated":true,"_originalSize":' +
+    nativeString(nativeNumber(origSize)) +
+    ',"_maxSize":' +
+    nativeString(nativeNumber(maxLen)) +
+    ',"preview":' +
+    escapeJsonString(preview) +
+    "}";
+
   const finalizeResult = function(value, maxSize) {
     const unwrapped =
       value !== null && typeof value === "object" && wrappedProxyTargets.has(value)
@@ -172,12 +199,7 @@ ${SANDBOX_POLYFILLS_JS}
       const previewSlice = redactPreviewStr(strSlice(rawStr, 0, 1000)) + "...";
       return {
         __isIsolateSuccess: true,
-        dataJson: nativeJsonStringify({
-          _truncated: true,
-          _originalSize: rawStr.length,
-          _maxSize: maxSize,
-          preview: previewSlice,
-        }),
+        dataJson: buildTruncatedJson(rawStr.length, maxSize, previewSlice),
       };
     }
     if (rawStr.length * 3 > maxSize) {
@@ -186,12 +208,7 @@ ${SANDBOX_POLYFILLS_JS}
         const previewSlice = redactPreviewStr(strSlice(rawStr, 0, 1000)) + "...";
         return {
           __isIsolateSuccess: true,
-          dataJson: nativeJsonStringify({
-            _truncated: true,
-            _originalSize: byteSize,
-            _maxSize: maxSize,
-            preview: previewSlice,
-          }),
+          dataJson: buildTruncatedJson(byteSize, maxSize, previewSlice),
         };
       }
     }

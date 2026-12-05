@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { preprocessTableParams } from "./preprocess-utils.js";
+import { preprocessTableParams, safePreprocessJsonParse } from "./preprocess-utils.js";
 import { toRecord } from "../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../utils/validators.js";
 
@@ -122,9 +122,9 @@ export const ImportDataSchema = z
       for (const key of ["data", "rows", "values", "items"]) {
         if (typeof rec[key] === "string") {
           try {
-            rec[key] = JSON.parse(rec[key]);
+            rec[key] = safePreprocessJsonParse(rec[key]);
           } catch {
-            // Ignored
+            // Keep raw value so Zod rejects oversized/malformed strings safely
           }
         }
       }

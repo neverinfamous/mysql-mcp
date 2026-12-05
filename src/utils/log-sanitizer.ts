@@ -16,7 +16,7 @@ const JSON_QUOTED_SECRET_RE =
   /"([a-zA-Z0-9_-]{1,64})"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/g;
 
 const KV_SECRET_RE =
-  /(^|[\s,{;(])([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret|token|api_?key|access_?key|private_?key|credential|dsn|connection_?string|passphrase))\s*([=:])\s*(?:"([^"\r\n]{0,300})"|'([^'\r\n]{0,300})'|([^\s,;'"\r\n]{1,300}))/gi;
+  /(^|[\s,{;(])([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret|token|api_?key|access_?key|private_?key|credential|dsn|connection_?string|passphrase))\s*([=:])\s*(?:"(?:""|\\[^\r\n]|[^"\\\r\n])*"|'(?:''|\\[^\r\n]|[^'\\\r\n])*'|[^\s,;'"\r\n]{1,300})/gi;
 
 const AUTH_HEADER_SECRET_RE =
   /\b(authorization)\s*:\s*(bearer|basic)\s+\S{1,500}/gi;
@@ -26,14 +26,27 @@ const URL_CREDENTIALS_RE =
 
 const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 
-const SQL_IDENTIFIED_BY_RE =
-  /\b(IDENTIFIED\s+(?:WITH\s+(?:'[A-Za-z0-9_]+'|"[A-Za-z0-9_]+"|[A-Za-z0-9_]+)\s+)?BY\s+)(?:'(?:''|[^'\\]|\\.)*'|"(?:""|[^"\\]|\\.)*")/gi;
+const SQL_GAP = "(?:\\s+|/\\*(?:[^*]|\\*(?!/)){0,200}\\*/){1,8}";
+const SQL_OPT_GAP = "(?:\\s+|/\\*(?:[^*]|\\*(?!/)){0,200}\\*/){0,8}";
+const SQL_PLUGIN_IDENT =
+  "(?:`[^`\\r\\n]{1,64}`|'[A-Za-z0-9_.-]{1,64}'|\"[A-Za-z0-9_.-]{1,64}\"|[A-Za-z0-9_.-]{1,64})";
+const SQL_QUOTED_LIT =
+  "(?:'(?:''|\\\\[^\\r\\n]|[^'\\\\\\r\\n]){0,2048}'|\"(?:\"\"|\\\\[^\\r\\n]|[^\"\\\\\\r\\n]){0,2048}\")";
 
-const SQL_IDENTIFIED_REPLACE_RE =
-  /(\bIDENTIFIED\s+(?:WITH\s+(?:'[A-Za-z0-9_]+'|"[A-Za-z0-9_]+"|[A-Za-z0-9_]+)\s+)?BY\s+'\[REDACTED\]'\s+REPLACE\s+)(?:'(?:''|[^'\\]|\\.)*'|"(?:""|[^"\\]|\\.)*")/gi;
+const SQL_IDENTIFIED_RE = new RegExp(
+  `\\b(IDENTIFIED(?:${SQL_GAP}WITH${SQL_GAP}${SQL_PLUGIN_IDENT})?${SQL_GAP}(?:BY|AS)${SQL_GAP})(?:(RANDOM${SQL_GAP}PASSWORD)|${SQL_QUOTED_LIT})(?:(${SQL_GAP}REPLACE${SQL_GAP})${SQL_QUOTED_LIT})?`,
+  "gi",
+);
 
-const SQL_SOURCE_PASSWORD_RE =
-  /\b((?:SOURCE|MASTER)_PASSWORD\s*=\s*)(?:'(?:''|[^'\\]|\\.)*'|"(?:""|[^"\\]|\\.)*")/gi;
+const SQL_SET_PASSWORD_RE = new RegExp(
+  `(\\bSET${SQL_GAP}PASSWORD(?:${SQL_GAP}FOR${SQL_GAP}[^=\\r\\n;]{1,128})?${SQL_OPT_GAP}=${SQL_OPT_GAP})${SQL_QUOTED_LIT}`,
+  "gi",
+);
+
+const SQL_SOURCE_PASSWORD_RE = new RegExp(
+  `(\\b(?:SOURCE|MASTER)_PASSWORD${SQL_OPT_GAP}=${SQL_OPT_GAP})${SQL_QUOTED_LIT}`,
+  "gi",
+);
 
 const ESC_CHAR = String.fromCharCode(0x1b);
 const ANSI_ESCAPE_RE = new RegExp(`${ESC_CHAR}\\[[0-9;?]*[ -/]*[@-~]`, "g");
@@ -112,11 +125,25 @@ export function redactInlineSecrets(input: string): string {
   }
 
   if (/identified/i.test(result)) {
-    result = result.replace(SQL_IDENTIFIED_BY_RE, "$1'[REDACTED]'");
-    result = result.replace(SQL_IDENTIFIED_REPLACE_RE, "$1'[REDACTED]'");
+    result = result.replace(
+      SQL_IDENTIFIED_RE,
+      (
+        _m,
+        prefix: string,
+        randomPwd: string | undefined,
+        replaceKw: string | undefined,
+      ) => {
+        const authPart = randomPwd ?? "'[REDACTED]'";
+        return replaceKw !== undefined
+          ? `${prefix}${authPart}${replaceKw}'[REDACTED]'`
+          : `${prefix}${authPart}`;
+      },
+    );
   }
-  if (/_password/i.test(result)) {
-    result = result.replace(SQL_SOURCE_PASSWORD_RE, "$1'[REDACTED]'");
+  if (/password/i.test(result)) {
+    result = result
+      .replace(SQL_SET_PASSWORD_RE, "$1'[REDACTED]'")
+      .replace(SQL_SOURCE_PASSWORD_RE, "$1'[REDACTED]'");
   }
 
   if ((result.includes("=") || result.includes(":")) && KV_SECRET_TEST_RE.test(result)) {
@@ -301,7 +328,7 @@ export function sanitizeLogValue(
  * cycles or BigInt values.
  */
 const SENSITIVE_VAR_NAME_RE =
-  /password|credentials|secret|token|passphrase|_key$/i;
+  /password|passwd|pwd|credential|secret|token|passphrase|private_key|api_key|secret_key|signing_key|master_key|_key$/i;
 
 /**
  * Redact sensitive MySQL global/session configuration variable values.
@@ -311,7 +338,8 @@ export function redactSensitiveVariableMap(
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(vars)) {
-    out[k] = SENSITIVE_VAR_NAME_RE.test(k) ? "********" : v;
+    const safeKey = sanitizeLogText(k);
+    out[safeKey] = SENSITIVE_VAR_NAME_RE.test(k) ? "********" : sanitizeLogText(v);
   }
   return out;
 }

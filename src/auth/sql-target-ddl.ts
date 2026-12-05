@@ -8,12 +8,12 @@
 import type { ResourceTarget, SqlToken } from "./sql-lexer.js";
 
 const CLAUSE_STOP_WORDS = new Set([
-  "WHERE", "ON", "USING", "SET", "VALUES", "VALUE", "SELECT", "WITH",
-  "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET", "FOR", "LOCK", "INTO",
+  "WHERE", "ON", "USING", "SET", "VALUES", "SELECT", "WITH",
+  "ORDER", "GROUP", "HAVING", "LIMIT", "FOR", "LOCK", "INTO",
   "UNION", "EXCEPT", "INTERSECT", "WINDOW", "PARTITION", "AS", "JOIN",
   "INNER", "LEFT", "RIGHT", "CROSS", "NATURAL", "STRAIGHT_JOIN",
-  "FORCE", "USE", "IGNORE", "DUPLICATE", "LATERAL", "IF", "NOT", "EXISTS",
-  "FROM", "TO", "LIKE", "RENAME", "READ", "WRITE", "LOW_PRIORITY", "LOCAL",
+  "FORCE", "USE", "IGNORE", "LATERAL", "IF", "NOT", "EXISTS",
+  "FROM", "TO", "LIKE", "RENAME", "READ", "WRITE", "LOW_PRIORITY",
 ]);
 
 const MODIFIER_STOP_WORDS = new Set([
@@ -70,7 +70,7 @@ export function parseQualifiedIdent(
   idx: number,
 ): { target: ResourceTarget; nextIdx: number } | undefined {
   const first = tokens[idx];
-  if (!isTargetIdent(first)) return undefined;
+  if (!isIdentToken(first)) return undefined;
   const second = tokens[idx + 2];
   if (tokens[idx + 1]?.kind === "dot" && isIdentToken(second)) {
     return {
@@ -78,6 +78,7 @@ export function parseQualifiedIdent(
       nextIdx: idx + 3,
     };
   }
+  if (!isTargetIdent(first)) return undefined;
   return { target: { table: first.value }, nextIdx: idx + 1 };
 }
 

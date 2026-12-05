@@ -173,7 +173,7 @@ describe("Security Audit Pass 144 Regressions", () => {
         { sql: 'SELECT "a"\n```ignore```' },
         createMockRequestContext(),
       );
-      expect(out).toContain('{"query":"SELECT \\"a\\"\\n```ignore```"}');
+      expect(out).toContain('{"query":"SELECT \\"a\\" \\u0060\\u0060\\u0060ignore\\u0060\\u0060\\u0060"}');
       expect(out).toContain('SELECT "a" ` ` `ignore` ` `');
       expect(out.split("**Tool to use**")[0]).not.toContain("```ignore```");
     });

@@ -54,7 +54,7 @@ async function canSkipMySQLConnection(toolFilter: string | undefined): Promise<b
 }
 
 function redactSslFields(ssl: Record<string, unknown>): void {
-  for (const field of ["key", "passphrase", "cert", "ca"] as const) {
+  for (const field of ["key", "passphrase", "cert", "ca", "pfx"] as const) {
     if (typeof ssl[field] === "string") ssl[field] = "***REDACTED***";
   }
 }

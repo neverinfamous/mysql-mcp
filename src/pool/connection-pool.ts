@@ -55,7 +55,7 @@ export interface ConnectionPoolConfig {
   database: string;
   initializationSql?: string[];
   pool?: PoolConfig;
-  ssl?: boolean | mysql.SslOptions;
+  ssl?: boolean | string | mysql.SslOptions;
   charset?: string;
   timezone?: string;
   connectTimeout?: number;
@@ -82,14 +82,24 @@ export class ConnectionPool {
     this.config = config;
   }
 
+  private normalizeSslOption(
+    rawSsl: boolean | string | mysql.SslOptions | undefined,
+  ): string | mysql.SslOptions | undefined {
+    if (typeof rawSsl === "boolean") {
+      return rawSsl ? {} : undefined;
+    }
+    if (typeof rawSsl === "string") {
+      const lower = rawSsl.trim().toLowerCase();
+      if (lower === "true" || lower === "1") return {};
+      if (lower === "false" || lower === "0" || lower === "") return undefined;
+      return rawSsl;
+    }
+    return rawSsl;
+  }
+
   private buildMysqlPoolOptions(): mysql.PoolOptions {
     const poolConfig = this.config.pool ?? {};
-    const sslOption =
-      typeof this.config.ssl === "boolean"
-        ? this.config.ssl
-          ? {}
-          : undefined
-        : this.config.ssl;
+    const sslOption = this.normalizeSslOption(this.config.ssl);
     return {
       host: this.config.host,
       port: this.config.port,
