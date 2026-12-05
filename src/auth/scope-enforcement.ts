@@ -48,7 +48,7 @@ const RESTRICTED_WITHOUT_SQL_PARSER = new Set<string>([
   "proxysql_process_list",
   "proxysql_users",
   "proxysql_query_rules",
-  // Pass 9 (A9-H1/H2/H3/M4/L5): server-wide monitoring/replication/shell/proxy/router/cluster/config tools
+  // [INVARIANT]: Server-wide monitoring/replication/shell/proxy/router/cluster/config tools must remain in RESTRICTED_WITHOUT_SQL_PARSER.
   "mysql_innodb_status",
   "mysqlsh_check_upgrade",
   "mysql_slave_status",

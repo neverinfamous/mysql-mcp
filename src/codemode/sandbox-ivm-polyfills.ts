@@ -1,9 +1,10 @@
 /**
  * mysql-mcp - V8 Isolate Polyfill Templates
  *
- * Extracted from `sandbox-ivm-bootstrap.ts` to keep modules well below 450 lines.
- * Pure JS polyfills (`btoa`, `atob`, `TextEncoder`, `TextDecoder`, `Buffer`)
- * executed inside `isolated-vm` via `SANDBOX_SETUP_CLOSURE`.
+ * Extracted from `sandbox-ivm-bootstrap.ts` for modularity.
+ * Pure JS polyfills (`btoa`, `atob`, `TextEncoder`, `TextDecoder`, `Buffer`),
+ * log formatting (`SANDBOX_FORMAT_LOG_JS`), and manifest binding (`SANDBOX_MANIFEST_BINDER_JS`)
+ * embedded into `SANDBOX_BOOTSTRAP_BODY`.
  */
 
 export const SANDBOX_POLYFILLS_JS = `
@@ -408,6 +409,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       enumerable: true,
     });
     delete globalThis.__bindMysqlManifest;
+    // [INVARIANT]: Wipe globalThis.Proxy post-bind; wrapResult/wrapPromise retain captured NativeProxy.
     globalThis.Proxy = undefined;
   };
 `;

@@ -1,8 +1,7 @@
 /**
  * MCP Protocol Logging
  *
- * Bridges application logging to MCP protocol log notifications.
- * This allows MCP clients to receive log messages from the server.
+ * Emits structured JSON log lines to stderr per SEP-2577.
  *
  * MCP Spec Reference:
  * https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging
@@ -28,7 +27,7 @@ export type McpLogLevel =
   | "emergency"; // System is unusable
 
 /**
- * MCP Logger class that sends log messages to connected clients
+ * MCP Logger class that emits structured JSON log entries to stderr.
  */
 class McpLogger {
   private server: McpServer | null = null;
@@ -94,7 +93,7 @@ class McpLogger {
   }
 
   /**
-   * Send a log message to connected MCP clients
+   * Emit a structured log entry to stderr when connected and above minLevel.
    */
   log(
     level: McpLogLevel,
@@ -124,7 +123,6 @@ class McpLogger {
       );
     } catch {
       // Silently fail if logging fails - don't crash the server
-      // The MCP transport might not be connected yet
     }
   }
 

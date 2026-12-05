@@ -23,7 +23,7 @@ import { createIndexesResource } from "./indexes.js";
 import { createReplicationResource } from "./replication.js";
 import { createInnodbResource } from "./innodb.js";
 
-// New resources (6)
+// Domain (6) + Analytics (1) resources
 import { createEventsResource } from "./events.js";
 import { createSysSchemaResource } from "./sysschema.js";
 import { createLocksResource } from "./locks.js";
@@ -64,28 +64,24 @@ import { createInsightsResource } from "./insights.js";
  */
 export function getMySQLResources(adapter: MySQLAdapter): ResourceDefinition[] {
   return [
-    // Core resources
     createSchemaResource(adapter),
     createTablesResource(adapter),
     createVariablesResource(adapter),
     createStatusResource(adapter),
     createProcesslistResource(adapter),
     createPoolResource(adapter),
-    // Extended monitoring resources
     createCapabilitiesResource(adapter),
     createHealthResource(adapter),
     createPerformanceResource(adapter),
     createIndexesResource(adapter),
     createReplicationResource(adapter),
     createInnodbResource(adapter),
-    // New resources (6)
     createEventsResource(adapter),
     createSysSchemaResource(adapter),
     createLocksResource(adapter),
     createClusterResource(adapter),
     createSpatialResource(adapter),
     createDocstoreResource(adapter),
-    // Analytics
     createInsightsResource(),
   ];
 }

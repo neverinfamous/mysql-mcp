@@ -236,6 +236,7 @@ export async function execMySQLShell(
   const rawTimeout = options?.timeout ?? config.timeout;
   const timeout = Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : config.timeout;
   const cwd = options?.cwd ?? config.workDir;
+  // [BOUNDARY]: Pass credentials via --passwords-from-stdin or MYSQL_PWD+WSLENV to avoid argv exposure and bridge Windows->WSL2.
   const useStdinPassword =
     Boolean(config.password) && args.includes("--uri") && options?.input === undefined;
   const shellArgs = useStdinPassword ? ["--passwords-from-stdin", ...args] : args;

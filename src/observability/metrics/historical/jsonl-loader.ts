@@ -325,9 +325,6 @@ function applyJsonlResourceStats(
   }
 }
 
-/**
- * Populate live tool/category/resource stats from the JSONL fallback file when SQLite is empty.
- */
 function resolveAuditLogCliPath(): string | undefined {
   if (cachedCliAuditPath !== null) {
     return cachedCliAuditPath === "" ? undefined : cachedCliAuditPath;
@@ -462,6 +459,9 @@ export function getAuditJsonlPath(): string | undefined {
   return p === undefined || p === "" || p.trim().toLowerCase() === "stderr" ? undefined : p;
 }
 
+/**
+ * Populate live tool/category/resource stats from the JSONL fallback file when SQLite is empty.
+ */
 export async function loadJsonlFallbackAsync(
   jsonlState: JsonlState,
   resources: Map<string, ResourceMetric>,

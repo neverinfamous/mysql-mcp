@@ -1,8 +1,8 @@
 /**
  * mysql-mcp - V8 Isolate Bootstrap Script & Binding Serialization Builders
  *
- * Pure JS bootstrap templates executed inside `isolated-vm` via private
- * `evalClosureSync` scopes. Zero host `ivm.Reference` globals are exposed.
+ * Pure JS bootstrap templates executed inside `isolated-vm` via async
+ * `context.evalClosure` / `Isolate.createSnapshot`. Zero host `ivm.Reference` globals are exposed.
  */
 
 import {

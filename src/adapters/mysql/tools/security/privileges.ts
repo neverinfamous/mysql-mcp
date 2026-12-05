@@ -101,6 +101,7 @@ async function fetchRoleMap(
       conditions.push("(TO_USER = ? AND TO_HOST = ?)");
       params.push(String(u["User"]), String(u["Host"]));
     }
+    // [AGENT-HINT]: rawQuery + /* mcp-force-write */ pins mysql.* system-table reads to the primary under ProxySQL read/write split.
     const rolesResult = await adapter.rawQuery(
       format(
         `/* mcp-force-write */ SELECT TO_USER, TO_HOST, FROM_USER, FROM_HOST

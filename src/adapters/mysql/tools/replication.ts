@@ -54,9 +54,6 @@ import {
 import { READ_ONLY } from "../../../utils/annotations.js";
 import { logger } from "../../../utils/logger.js";
 
-/**
- * Get replication tools
- */
 export function getReplicationTools(adapter: MySQLAdapter): ToolDefinition[] {
   return [
     createMasterStatusTool(adapter),
@@ -156,7 +153,6 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
           ? ` FOR CHANNEL '${escapeSqlStringLiteral(channel)}'`
           : "";
 
-      // Try new syntax first
       try {
         const result = await adapter.executeReadQuery(`SHOW REPLICA STATUS${channelClause}`);
         const status = result.rows?.[0];

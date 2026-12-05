@@ -46,11 +46,6 @@ const INTERNAL_SERVER_ERROR_JSON = JSON.stringify({ error: "Internal server erro
 const NOT_FOUND_JSON = JSON.stringify({ error: "Not found" });
 const MALFORMED_URL_JSON = JSON.stringify({ error: "Bad Request: Malformed URL" });
 
-/**
- * HTTP Transport for MCP
- *
- * Uses the Streamable HTTP transport (2025-03-26) via `/mcp`.
- */
 const SIMPLE_PATHNAME_RE = /^\/[^\s\\?#]*$/;
 
 export function extractRequestPathname(
@@ -75,6 +70,11 @@ export function extractRequestPathname(
   }
 }
 
+/**
+ * HTTP Transport for MCP
+ *
+ * Uses the Streamable HTTP transport (2025-03-26) via `/mcp`.
+ */
 export class HttpTransport {
   private server: ReturnType<typeof createServer> | null = null;
   private readonly config: HttpTransportConfig;
@@ -89,10 +89,8 @@ export class HttpTransport {
     onSessionClose?: (sessionId: string) => void;
   };
 
-  /** Session lifecycle manager */
   private readonly sessionManager = new SessionManager();
 
-  /** Rate limiting state */
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
   private rateLimitCleanupInterval: NodeJS.Timeout | null = null;
   private redisClient: RedisClientType | undefined;
@@ -386,6 +384,7 @@ export class HttpTransport {
 
   /**
    * Handle incoming HTTP request
+   * [BOUNDARY]: Preserve security pipeline order (Content-Length -> security/CORS headers -> OPTIONS -> Host -> pathname -> public endpoints -> rate limit -> auth -> dispatch).
    */
   private async handleRequest(
     req: IncomingMessage,

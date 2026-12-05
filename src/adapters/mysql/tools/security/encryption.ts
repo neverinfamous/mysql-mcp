@@ -26,10 +26,6 @@ import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import { sanitizeLogText, sanitizeLogValue, redactSensitiveVariableMap } from "../../../../utils/log-sanitizer.js";
 
 // =============================================================================
-// Helpers
-// =============================================================================
-
-// =============================================================================
 // Zod Schemas
 // =============================================================================
 
@@ -56,11 +52,11 @@ const PasswordValidateSchema = z.object({
 // Tool Creation Functions
 // =============================================================================
 
+const EMPTY_ARGS_SCHEMA = z.object({}).strict();
+
 /**
  * Get SSL/TLS connection status
  */
-const EMPTY_ARGS_SCHEMA = z.object({}).strict();
-
 export function createSecuritySSLStatusTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {

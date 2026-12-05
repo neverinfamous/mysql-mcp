@@ -40,7 +40,7 @@ export function applySdkPatch(): void {
         const rawError = result.content[0].text;
         // Only intercept Zod validation failures from the SDK.
         // We must ignore "Tool not found" and other raw SDK errors so they propagate properly
-        // (isError: true) for WASM graceful degradation and test suite setup logic.
+        // (isError: true) so callers and test suites observe standard MCP error responses.
         if (rawError.includes("Input validation error")) {
           // Strip out the MCP error prefix to match handler validation error formatting
           let cleanError = rawError.replace(

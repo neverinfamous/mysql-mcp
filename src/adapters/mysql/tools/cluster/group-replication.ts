@@ -27,11 +27,6 @@ import {
 } from "../../schemas/cluster.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 
-// =============================================================================
-// Schemas
-// =============================================================================
-
-// Moved to schemas/cluster.ts
 const EmptyArgsSchema = z.object({}).strict().describe("Takes no arguments.");
 
 // =============================================================================

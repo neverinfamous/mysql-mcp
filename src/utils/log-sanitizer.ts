@@ -170,10 +170,6 @@ export function sanitizeMultilineLogText(input: string): string {
   return redactInlineSecrets(withoutControls);
 }
 
-/**
- * Recursively sanitize an arbitrary value for safe structured logging/auditing.
- * Handles circular references, BigInt values, Error instances, and sensitive keys.
- */
 interface ErrorLike {
   name: string;
   message: string;
@@ -305,6 +301,10 @@ function sanitizeLogValueInternal(
   }
 }
 
+/**
+ * Recursively sanitize an arbitrary value for safe structured logging/auditing.
+ * Handles circular references, BigInt values, Error instances, and sensitive keys.
+ */
 export function sanitizeLogValue(
   value: unknown,
   seen = new WeakSet(),
@@ -313,10 +313,6 @@ export function sanitizeLogValue(
   return sanitizeLogValueInternal(value, { seen, nodes: 0 }, depth);
 }
 
-/**
- * Safely stringify arbitrary objects after sanitization without throwing on
- * cycles or BigInt values.
- */
 /**
  * Escape isolated `%` characters to `%%` idempotently (for printf/Go MCP clients) without double-escaping `%%`.
  */
@@ -343,6 +339,10 @@ export function redactSensitiveVariableMap(
 
 export { stripControlCharsDeep } from "./control-char-sanitizer.js";
 
+/**
+ * Safely stringify arbitrary objects after sanitization without throwing on
+ * cycles or BigInt values.
+ */
 export function safeSanitizedJsonStringify(
   value: unknown,
   space?: number,

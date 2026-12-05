@@ -145,12 +145,10 @@ export function registerResource(
     mimeType: resource.mimeType ?? "application/json",
   };
 
-  // Add title if provided
   if (resource.title) {
     resourceMeta["title"] = resource.title;
   }
 
-  // Add annotations for AI clients (audience, priority, lastModified)
   if (resource.annotations) {
     resourceMeta["annotations"] = resource.annotations;
   }

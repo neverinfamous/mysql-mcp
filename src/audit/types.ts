@@ -67,7 +67,7 @@ export interface AuditConfig {
   /** Master switch — false means no interceptor is created */
   enabled: boolean;
 
-  /** Absolute path to the JSONL output file */
+  /** Absolute path to the JSONL output file (or `"stderr"` sentinel) */
   logPath: string;
 
   /** When true, tool arguments are omitted from entries */
@@ -151,10 +151,6 @@ export interface SnapshotContent {
   /** Optional INSERT statements for sample data */
   data?: string | undefined;
 }
-
-// =============================================================================
-// Default configuration constants
-// =============================================================================
 
 /** Default maximum JSONL audit log size before rotation (10 MB). */
 export const DEFAULT_AUDIT_LOG_MAX_SIZE_BYTES = 10 * 1024 * 1024;

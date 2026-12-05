@@ -79,7 +79,7 @@ export async function loadSecrets(repoRoot, ecosystemRoot) {
  * Execute a Docker command using the detected Docker/WSL configuration.
  *
  * @param {string} dockerCmd - The Docker binary (`'docker'` or `'wsl'`).
- * @param {string[]} dockerBaseArgs - Base args (`[]` or `['docker']`).
+ * @param {string[]} dockerBaseArgs - Base args (`[]` or `['--exec', 'docker']` on win32).
  * @param {string[]} args - The Docker command arguments (e.g., `['exec', 'mysql-node1', ...]`).
  * @param {object} [opts] - Options.
  * @param {boolean} [opts.ignoreError=false] - If true, returns `null` on error instead of throwing.
@@ -111,7 +111,7 @@ export function execDocker(dockerCmd, dockerBaseArgs, args, opts = {}) {
 /**
  * Generic bounded retry utility with configurable delay and callback.
  *
- * @param {() => Promise<boolean>} fn - Async function that returns `true` when the condition is met.
+ * @param {(attempt: number) => Promise<boolean>} fn - Async function that returns `true` when the condition is met.
  * @param {object} opts - Retry options.
  * @param {number} opts.maxAttempts - Maximum number of attempts before giving up.
  * @param {number} opts.delayMs - Delay in milliseconds between attempts.

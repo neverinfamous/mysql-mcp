@@ -74,7 +74,7 @@ const CSV_FORMULA_PREFIX_RE = /^(?:[=+@\t\r]|-(?!\d+(?:\.\d+)?$))/;
 function formatForCSV(val: unknown): string {
   if (val === null || val === undefined) return "";
 
-  // Handle Date objects - format as ISO string without extra quotes
+  // Handle Date objects - format as quoted MySQL UTC datetime ("YYYY-MM-DD HH:MM:SS")
   if (val instanceof Date) {
     const yyyy = val.getUTCFullYear();
     const mm = String(val.getUTCMonth() + 1).padStart(2, "0");

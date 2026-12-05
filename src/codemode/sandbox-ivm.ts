@@ -247,6 +247,7 @@ function createDispatchReference(
   groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>,
   abortSignal: AbortSignal,
 ): ivm.Reference<unknown> {
+  // [BOUNDARY]: Capture caller AsyncLocalStorage context across the V8 isolate RPC boundary.
   const runInCallerContext = AsyncLocalStorage.snapshot();
   let rpcCount = 0;
   let inFlightRpcs = 0;

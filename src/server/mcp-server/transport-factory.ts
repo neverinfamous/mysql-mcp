@@ -129,8 +129,8 @@ function buildHttpTransportOptions(
 }
 
 /**
- * Resolve OAuth validator (including async JWKS discovery) and start an
- * isolated-per-session HTTP transport.
+ * Resolve OAuth validator (including async JWKS discovery) and create an
+ * unstarted isolated-per-session HTTP transport handle (started by `McpServer.startTransport`).
  */
 export async function createConfiguredHttpTransport(
   mcpServer: McpServer,
@@ -150,6 +150,7 @@ export async function createConfiguredHttpTransport(
       : {};
 
   const isStateless = config.stateless === true;
+  // [INVARIANT]: Stateless SdkMcpServer instances re-enter statelessPool only after sessionServer.close() resolves; pendingReturns prevents double-connecting.
   const statelessPool: SdkMcpServer[] = [];
   const pendingReturns = new Set<Promise<void>>();
   const MAX_STATELESS_POOL = 64;

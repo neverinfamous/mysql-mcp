@@ -1,8 +1,8 @@
 /**
- * mysql-mcp - DDL / SHOW / Utility Statement SQL Target Parsers
+ * mysql-mcp - DDL SQL Target Parsers & Shared Token Helpers
  *
- * Token-stream helpers shared by sql-target-extractor for extracting
- * database and table targets from DDL, SHOW, RENAME, DESCRIBE, and EXPLAIN.
+ * Token-stream helpers shared with sql-target-statements for extracting
+ * database and table targets from DDL statements.
  */
 
 import type { ResourceTarget, SqlToken } from "./sql-lexer.js";

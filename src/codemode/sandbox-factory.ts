@@ -58,7 +58,6 @@ export interface SandboxModeInfo {
   requirements: string;
 }
 
-// Default mode (module-level state)
 let defaultMode: SandboxMode = "isolate";
 
 /**

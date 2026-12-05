@@ -15,7 +15,6 @@ import { Buffer } from "node:buffer";
 
 /**
  * Extract human-readable messages from a ZodError instead of raw JSON array.
- * Replaces ~30 local copies of this function across tool files.
  */
 export function formatZodError(error: ZodError): string {
   return (
@@ -76,6 +75,23 @@ export function stripErrorPrefix(msg: string): string {
   return formatMysqlError(msg);
 }
 
+import { findSuggestion } from "../../../../utils/error-suggestions.js";
+import {
+  escapeSinglePercent,
+  sanitizeLogText,
+  sanitizeLogValue,
+  stripControlCharsDeep,
+} from "../../../../utils/log-sanitizer.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+
+const isZodError = (err: unknown): err is ZodError => {
+  return err instanceof ZodError || (err !== null && typeof err === "object" && "name" in err && err.name === "ZodError");
+};
+
+const isMySQLMcpError = (err: unknown): err is MySQLMcpError => {
+  return err instanceof MySQLMcpError || (err !== null && typeof err === "object" && "toResponse" in err && typeof err.toResponse === "function");
+};
+
 /**
  * Format any caught error into an enriched ErrorResponse.
  *
@@ -97,23 +113,6 @@ export function stripErrorPrefix(msg: string): string {
  * }
  * ```
  */
-import { findSuggestion } from "../../../../utils/error-suggestions.js";
-import {
-  escapeSinglePercent,
-  sanitizeLogText,
-  sanitizeLogValue,
-  stripControlCharsDeep,
-} from "../../../../utils/log-sanitizer.js";
-import { isRecord } from "../../../../utils/type-guards.js";
-
-const isZodError = (err: unknown): err is ZodError => {
-  return err instanceof ZodError || (err !== null && typeof err === "object" && "name" in err && err.name === "ZodError");
-};
-
-const isMySQLMcpError = (err: unknown): err is MySQLMcpError => {
-  return err instanceof MySQLMcpError || (err !== null && typeof err === "object" && "toResponse" in err && typeof err.toResponse === "function");
-};
-
 export function formatHandlerErrorResponse(
   err: unknown,
   context?: { module: string; tool: string }
@@ -186,7 +185,7 @@ export function formatHandlerErrorResponse(
 }
 
 /**
- * Helper to add tokenEstimate metrics to a successful tool response.
+ * Add `tokenEstimate` metrics to a tool response and sanitize error/control fields.
  */
 export function withTokenEstimate(
   response: Record<string, unknown>,

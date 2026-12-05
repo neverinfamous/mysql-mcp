@@ -191,6 +191,7 @@ function appendCommentReplacement(
  * Single-pass state-machine SQL lexer.
  * Unwraps valid MySQL/MariaDB executable comments (`/*!` / `/*M!`), strips
  * standard comments (`-- `, `#`, `/* ... *\/`), and preserves literals accurately.
+ * [INVARIANT]: Fails closed on unclosed comments or >10 nested `/*!` levels; substitutes `'__STR__'` / `` `__ID__` `` placeholders.
  */
 function lexSqlSinglePass(
   sql: string,
@@ -453,6 +454,7 @@ export function validateSqlSafety(
     enforceReadOnlyQuery(sanitized);
   }
 
+  // [BOUNDARY]: isStoredBody intentionally bypasses semicolon and pooled session-state checks for stored DDL bodies only.
   if (!options?.isStoredBody) {
     if (hasContentAfterTopLevelSemicolon(sanitized)) {
       throw new ValidationError(

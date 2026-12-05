@@ -52,7 +52,6 @@ import {
   startStdioMetricsServer,
 } from "./transport-factory.js";
 
-// Apply SDK Monkey patch
 applySdkPatch();
 
 export function buildServerInstructions(enabledTools: ReadonlySet<string>): string {
@@ -207,6 +206,7 @@ export class McpServer {
       }
     }
 
+    // [INVARIANT]: setAllowedIoRoots/setExcludedTools/setEnabledTools must precede registerTools so Code Mode bindings honor active filter/roots.
     adapter.setAllowedIoRoots(this.config.allowedIoRoots);
     if (typeof adapter.setExcludedTools === "function") {
       adapter.setExcludedTools(getExplicitlyExcludedTools(this.toolFilter));
@@ -255,8 +255,8 @@ export class McpServer {
       return;
     }
 
-    // We intentionally DO NOT await systemDbInitPromise here.
-    // Blocking start() delays the MCP initialize handshake, which causes
+    // [INVARIANT]: Do NOT await systemDbInitPromise here;
+    // blocking start() delays the MCP initialize handshake, causing
     // clients to throw 'context deadline exceeded' under heavy machine load.
     // AuditLogger safely queues entries until the system database is ready.
 

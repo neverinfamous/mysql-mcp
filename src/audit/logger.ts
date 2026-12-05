@@ -259,6 +259,7 @@ export class AuditLogger {
     }
   }
 
+  // [INVARIANT]: Serialize concurrent flush()/close()/recent() calls across log rotation and buffer swaps.
   private async waitForActiveFlush(): Promise<void> {
     if (!this.activeFlush) return;
     await this.activeFlush;

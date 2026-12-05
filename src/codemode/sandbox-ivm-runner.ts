@@ -151,6 +151,7 @@ export async function runIsolateScriptWithTimeout(
     promise: true,
     copy: true,
   });
+  // [SIDE-EFFECT]: Sink late rejections if wall-clock timeoutPromise wins Promise.race before isolate.dispose().
   scriptPromise.catch(() => undefined);
 
   try {

@@ -38,15 +38,6 @@ function toRawShape(val: unknown): Record<string, z.ZodType> {
   return shape;
 }
 
-/**
- * Dynamic API generator for tool groups.
- * Creates methods for each tool in the group.
- *
- * §1: When an auditInterceptor is provided, all handler calls are wrapped
- * with audit logging + pre-mutation snapshots. This closes the Code Mode
- * blindspot where sandbox tool calls previously bypassed the audit trail.
- * Each auditInterceptor.around() adds ~2ms latency per inner tool call.
- */
 function createToolMethodWrapper(
   adapter: MySQLAdapter,
   groupName: string,
@@ -107,6 +98,14 @@ function createToolMethodWrapper(
   };
 }
 
+/**
+ * Dynamic API generator for tool groups.
+ * Creates methods for each tool in the group.
+ *
+ * When an auditInterceptor is provided, all handler calls are wrapped
+ * with audit logging + pre-mutation snapshots so sandbox tool calls are
+ * included in the audit trail (~2ms latency per inner tool call).
+ */
 export function createGroupApi(
   adapter: MySQLAdapter,
   groupName: string,
@@ -118,8 +117,6 @@ export function createGroupApi(
   const api: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
 
   for (const tool of tools) {
-    // Convert tool name to method name
-    // e.g., mysql_read_query -> readQuery, mysql_json_extract -> extract
     const methodName = toolNameToMethodName(tool.name, groupName);
     api[methodName] = createToolMethodWrapper(
       adapter,
@@ -131,7 +128,6 @@ export function createGroupApi(
     );
   }
 
-  // Add method aliases for this group
   const aliases = METHOD_ALIASES[groupName];
   if (aliases !== undefined) {
     for (const [aliasName, canonicalName] of Object.entries(aliases)) {
@@ -142,7 +138,6 @@ export function createGroupApi(
   }
 
   if (includeHelp) {
-    // Add help method for this group
     let cachedHelp: {
       success: true;
       data: { methods: string[] };
@@ -173,7 +168,6 @@ export function toolNameToMethodName(
   toolName: string,
   groupName: string,
 ): string {
-  // Remove mysql_ prefix
   let name = toolName.replace(/^mysql_/, "");
 
   const groupPrefix = GROUP_PREFIX_MAP[groupName] ?? groupName + "_";
@@ -182,8 +176,5 @@ export function toolNameToMethodName(
     name = name.substring(groupPrefix.length);
   }
 
-  // Convert snake_case to camelCase
   return name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 }
-
-// Type alias for group API record

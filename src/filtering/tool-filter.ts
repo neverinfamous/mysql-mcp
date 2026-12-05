@@ -36,10 +36,6 @@ let toolToGroupMap: Map<string, ToolGroup> | null = null;
  */
 let cachedMetaGroupTools: Map<MetaGroup, string[]> | null = null;
 
-/**
- * Default tool groups and their member tools.
- * This serves as the canonical mapping of tools to groups.
- */
 export { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";
 import { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";
 
@@ -89,13 +85,13 @@ export function clearToolFilterCaches(): void {
   cachedMetaGroupTools = null;
 }
 
-/**
- * Check if a name is a valid tool group
- */
 function getToolGroupNames(): ToolGroup[] {
   return Object.keys(TOOL_GROUPS).filter(isToolGroup);
 }
 
+/**
+ * Check if a name is a valid tool group
+ */
 function isToolGroup(name: string): name is ToolGroup {
   return Object.hasOwn(TOOL_GROUPS, name);
 }

@@ -73,9 +73,7 @@ export class SchemaManager {
     return db !== undefined && db !== "" ? db : "default";
   }
 
-  /**
-   * Get cached value if not expired, refreshing LRU recency.
-   */
+  /** Get cached value if not expired, refreshing LRU recency. */
   private getCached(key: string): unknown {
     const entry = this.metadataCache.get(key);
     if (!entry) {
@@ -95,9 +93,7 @@ export class SchemaManager {
     return entry.data;
   }
 
-  /**
-   * Set cache value with bounded LRU eviction.
-   */
+  /** Set cache value with bounded LRU eviction. */
   private setCache(key: string, data: unknown): void {
     if (this.metadataCache.has(key)) {
       this.metadataCache.delete(key);
@@ -152,7 +148,7 @@ export class SchemaManager {
         this.getAllColumns(),
       ]);
 
-      // Clone cached table objects before attaching columns so listTables() cache stays immutable
+      // [INVARIANT]: Clone cached table objects before attaching columns so listTables() cache stays immutable.
       const realTables: TableInfo[] = [];
       const views: TableInfo[] = [];
       const realTableNames = new Set<string>();

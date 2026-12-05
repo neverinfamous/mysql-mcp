@@ -8,7 +8,6 @@
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type { ToolDefinition } from "../../../../types/index.js";
 
-// Import from submodules
 import {
   createExplainTool,
   createExplainAnalyzeTool,

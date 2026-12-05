@@ -2,7 +2,7 @@
  * Shared E2E test helpers for mysql-mcp payload contract tests.
  *
  * Provides createClient / callToolAndParse / expectSuccess utilities
- * matching the mysql-mcp SSE transport pattern, plus startServer /
+ * using StreamableHTTPClientTransport on `/mcp`, plus startServer /
  * stopServer for isolated server instances with custom CLI flags.
  */
 
@@ -64,7 +64,7 @@ export function auditLogPath(prefix: string, suffix: string): string {
 // ─── Client creation ────────────────────────────────────────────────────────
 
 /**
- * Create a connected MCP client via SSE transport.
+ * Create a connected MCP client via Streamable HTTP transport (`/mcp`).
  *
  * @param baseURL - Server base URL. Defaults to `http://127.0.0.1:3103`.
  */
@@ -95,9 +95,6 @@ export async function createClient(baseURL?: string): Promise<Client> {
 
 // ─── Tool call helpers ──────────────────────────────────────────────────────
 
-/**
- * Call a tool and return the parsed JSON payload.
- */
 import { z } from "zod";
 
 export const McpPayloadSchema = z.object({
@@ -109,6 +106,9 @@ export const McpPayloadSchema = z.object({
 
 export type McpPayload = z.infer<typeof McpPayloadSchema>;
 
+/**
+ * Call a tool and return the parsed JSON payload.
+ */
 export async function callToolAndParse(
   client: Client,
   toolName: string,

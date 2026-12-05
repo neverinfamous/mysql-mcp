@@ -142,7 +142,7 @@ export async function executeLoadDumpDryRun(
   });
 }
 
-/** Execute inline script without creating workspace-local .agents/scratch leftovers. */
+/** Execute inline script without creating workspace-local scratch files. */
 export async function executeInlineShellScript(
   langFlag: string,
   ext: string,

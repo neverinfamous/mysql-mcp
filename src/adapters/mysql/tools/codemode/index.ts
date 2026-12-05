@@ -37,7 +37,6 @@ import {
 
 export { ExecuteCodeSchemaBase, ExecuteCodeSchema, ExecuteCodeOutputSchema };
 
-// Singleton instances (initialized on first use)
 let sandboxPool: ISandboxPool | null = null;
 let securityManager: CodeModeSecurityManager | null = null;
 let poolInitPromise: Promise<ISandboxPool> | null = null;
@@ -55,9 +54,6 @@ const codemodeBindingsCache = new WeakMap<
   { rw?: CachedCodemodeEntry; ro?: CachedCodemodeEntry }
 >();
 
-/**
- * Get isolation mode from environment variable
- */
 function getIsolationMode(): string {
   const envMode = process.env["CODEMODE_ISOLATION"];
   if (envMode && envMode !== "isolate") {
@@ -71,9 +67,6 @@ function getSecurityManager(): CodeModeSecurityManager {
   return securityManager;
 }
 
-/**
- * Initialize Code Mode sandbox pool (memoized after first completion)
- */
 async function ensureSandboxPool(): Promise<ISandboxPool> {
   if (sandboxPool) {
     return sandboxPool;
@@ -150,6 +143,7 @@ function wrapTxMethod(
         if (isRecord(data)) {
           const txId = data["transactionId"];
           if (typeof txId === "string" && txId !== "") {
+            // [INVARIANT]: Roll back transactions resolving after sandbox completion/timeout out-of-band to prevent pooled connection leaks.
             if (txStore.ended) {
               void txStore.adapter
                 .rollbackTransaction(txId)
@@ -417,9 +411,6 @@ async function runExecuteCode(
   }
 }
 
-/**
- * Create the mysql_execute_code tool
- */
 export function createExecuteCodeTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_execute_code",

@@ -2,7 +2,7 @@
  * mysql-mcp — Historical Metrics Loader Orchestrator
  *
  * Bridges IDE stdio telemetry (SQLite / mcp-audit.jsonl) and the
- * Prometheus /metrics exporter without exceeding 100L.
+ * Prometheus /metrics exporter.
  */
 
 import type { SystemDb } from "../../system-db.js";

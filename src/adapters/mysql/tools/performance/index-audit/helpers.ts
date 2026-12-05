@@ -49,11 +49,6 @@ export interface BulkDatabaseMetadata {
   columnsByTable: Map<string, string[]>;
 }
 
-/**
- * Bulk-fetch all user-created indexes and column names from information_schema in 2 parallel queries.
- * Returns null if information_schema is unavailable/restricted or returns unshaped rows,
- * allowing callers to fall back to SHOW TABLES + per-table inspection.
- */
 function groupStatisticsRows(
   statRows: Record<string, unknown>[],
   indexesByTable: Map<string, ExistingIndex[]>,
@@ -95,6 +90,11 @@ function groupStatisticsRows(
   }
 }
 
+/**
+ * Bulk-fetch all user-created indexes and column names from information_schema in 2 parallel queries.
+ * Returns null if information_schema is unavailable/restricted or returns unshaped rows,
+ * allowing callers to fall back to SHOW TABLES + per-table inspection.
+ */
 export async function bulkFetchDatabaseMetadata(
   adapter: MySQLAdapter,
 ): Promise<BulkDatabaseMetadata | null> {
@@ -252,7 +252,7 @@ export function detectRedundantIndexes(
 }
 
 /**
- * Format a safe SQLite/MySQL-valid CREATE INDEX DDL statement for qualified or bare table names.
+ * Format a safe MySQL-valid CREATE INDEX DDL statement for qualified or bare table names.
  */
 function buildIndexCreateStatement(table: string, column: string): string {
   const bareTable = parseQualifiedTable(table).table;

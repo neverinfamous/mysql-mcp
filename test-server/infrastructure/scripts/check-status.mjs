@@ -133,8 +133,6 @@ let runningContainers = {};
 // Populated by Section 6, consumed by Section 7
 let ddStatus = null;
 
-// Removed host-level mysqlsh availability check.
-
 // Preflight: fire the mysqlsh cluster metadata check concurrently.
 // This overlaps the heavy mysqlsh-inside-docker startup with Sections 1-2.
 const mysqlNodes = containers.filter(c => c.startsWith('mysql-node'));

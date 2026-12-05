@@ -24,7 +24,7 @@ import { createSetupRouterPrompt } from "./router-setup.js";
 import { createSetupProxysqlPrompt } from "./proxysql-setup.js";
 import { createSetupReplicationPrompt } from "./replication-setup.js";
 import { createSetupMysqlshPrompt } from "./mysqlsh-setup.js";
-// New prompts (6)
+// New prompts (7)
 import { createSetupEventsPrompt } from "./event-scheduler.js";
 import { createSysSchemaGuidePrompt } from "./sys-schema.js";
 import { createSetupSpatialPrompt } from "./spatial-setup.js";
@@ -64,7 +64,6 @@ import { createSetupObservabilityPrompt } from "./observability-setup.js";
  * - mysql_mcp_heal - Codebase healing and anti-hallucination guardrails
  */
 export function getMySQLPrompts(adapter: MySQLAdapter): PromptDefinition[] {
-  // Get tool definitions for generating indexes
   const toolDefs = adapter.getToolDefinitions();
 
   return [

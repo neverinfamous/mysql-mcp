@@ -1,3 +1,5 @@
+// [BOUNDARY]: *SchemaBase exposes z.unknown().optional() for MCP alias visibility;
+// *Schema strips aliases via Reflect.deleteProperty before .strict() validation.
 import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
@@ -38,7 +40,6 @@ function isValidBackupExt(filename: string): boolean {
   );
 }
 
-// --- ServerConfig ---
 export const ServerConfigSchemaBase = z.object({
   action: z
     .unknown()
@@ -132,7 +133,6 @@ export const ServerConfigSchema = z
     { message: "setting and value are required for 'set' action" },
   );
 
-// --- AuditSearch ---
 export const AuditSearchSchemaBase = z
   .object({
     search: z
@@ -239,7 +239,6 @@ export const AuditSearchSchema = z.preprocess((obj: unknown) => {
   return result;
 }, AuditSearchSchemaBase);
 
-// --- AppendInsight ---
 export const AppendInsightSchemaBase = z.object({
   insight: z
     .unknown()
@@ -284,7 +283,6 @@ export const AppendInsightSchema = z
     message: "insight (or text/message alias) is required",
   });
 
-// --- AuditListBackups ---
 export const AuditListBackupsSchemaBase = z.object({
   limit: z.unknown().optional().describe("Max backups to return"),
   target: z
@@ -327,7 +325,6 @@ export const AuditListBackupsSchema = z
     ...(data.target !== undefined ? { target: data.target } : {}),
   }));
 
-// --- AuditRestoreBackup ---
 export const AuditRestoreBackupSchemaBase = z.object({
   filename: z
     .string()
@@ -418,7 +415,6 @@ export const AuditRestoreBackupSchema = z
       "'filename' must be a valid snapshot file (ending in .snapshot.json.gz). You provided a target or table name. Please use mysql_audit_list_backups to get the exact filename.",
   });
 
-// --- AuditDiffBackup ---
 export const AuditDiffBackupSchemaBase = z.object({
   filename: z
     .unknown()

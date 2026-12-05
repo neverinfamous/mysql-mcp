@@ -130,7 +130,7 @@ export class TransactionManager {
     let isolationSet = false;
     try {
       if (normalizedIsolation) {
-        // Transaction-scoped SET TRANSACTION applies only to the next transaction and auto-reverts.
+        // [INVARIANT]: Transaction-scoped SET TRANSACTION applies only to the next transaction; isolationSet triggers dirty-connection eviction on failure.
         isolationSet = true;
         await connection.query(
           `SET TRANSACTION ISOLATION LEVEL ${normalizedIsolation}`,

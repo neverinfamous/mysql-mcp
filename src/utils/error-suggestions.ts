@@ -12,9 +12,6 @@
 
 import { ErrorCategory } from "../types/modules/error-types.js";
 
-/**
- * Pattern-based suggestions for common errors
- */
 const ERROR_SUGGESTIONS: {
   pattern: RegExp;
   suggestion: string;
@@ -22,9 +19,7 @@ const ERROR_SUGGESTIONS: {
   /** Specific error code override (takes precedence over category default code) */
   code?: string | undefined;
 }[] = [
-  // =========================================================================
   // Resource errors — table/column/schema/index not found
-  // =========================================================================
   {
     pattern: /(?:Table|Collection) '.*' (?:doesn't|does not) exist/i,
     suggestion:
@@ -110,9 +105,7 @@ const ERROR_SUGGESTIONS: {
     code: "OBJECT_NOT_FOUND",
   },
 
-  // =========================================================================
   // Validation errors
-  // =========================================================================
   {
     pattern: /Invalid search syntax/i,
     suggestion:
@@ -210,9 +203,7 @@ const ERROR_SUGGESTIONS: {
     code: "OBJECT_ALREADY_EXISTS",
   },
 
-  // =========================================================================
   // Query errors — syntax, constraints, transactions
-  // =========================================================================
   {
     pattern: /Incorrect arguments to COM_STMT_EXECUTE/i,
     suggestion:
@@ -297,9 +288,7 @@ const ERROR_SUGGESTIONS: {
     code: "TRANSACTION_NOT_FOUND",
   },
 
-  // =========================================================================
   // Connection errors
-  // =========================================================================
   {
     pattern: /not connected|ENOTFOUND|ECONNRESET|ETIMEDOUT|EHOSTUNREACH/i,
     suggestion:
@@ -336,9 +325,7 @@ const ERROR_SUGGESTIONS: {
     code: "CONNECTION_ERROR",
   },
 
-  // =========================================================================
   // Permission errors
-  // =========================================================================
   {
     pattern: /Access denied for user/i,
     suggestion:
@@ -361,9 +348,7 @@ const ERROR_SUGGESTIONS: {
     code: "PERMISSION_DENIED",
   },
 
-  // =========================================================================
   // Configuration errors
-  // =========================================================================
   {
     pattern: /(?:extension|plugin) .* (?:not available|not loaded|disabled)/i,
     suggestion:
@@ -386,9 +371,7 @@ const ERROR_SUGGESTIONS: {
     code: "VALIDATION_ERROR",
   },
 
-  // =========================================================================
   // Code Mode errors
-  // =========================================================================
   {
     pattern: /code validation failed/i,
     suggestion:

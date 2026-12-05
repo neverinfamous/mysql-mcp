@@ -1,22 +1,21 @@
 /**
  * mysql-mcp - Structured Logger
  *
- * Centralized logging utility with RFC 5424 severity levels and structured output.
- * Supports dual-mode logging: stderr for local debugging and MCP protocol notifications.
+ * Centralized logging utility with RFC 5424 severity levels and structured stderr output.
  *
  * Format: [timestamp] [LEVEL] [MODULE] [CODE] message {context}
  * Example: [2025-12-18T01:30:00Z] [ERROR] [ADAPTER] [MYSQL_CONNECT_FAILED] Failed to connect {"host":"localhost"}
  */
 
-/**
- * RFC 5424 syslog severity levels
- * @see https://datatracker.ietf.org/doc/html/rfc5424#section-6.2.1
- */
 import {
   sanitizeLogText,
   safeSanitizedJsonStringify,
 } from "./log-sanitizer.js";
 
+/**
+ * RFC 5424 syslog severity levels
+ * @see https://datatracker.ietf.org/doc/html/rfc5424#section-6.2.1
+ */
 export type LogLevel =
   | "debug" // 7 - Debug-level messages
   | "info" // 6 - Informational messages
@@ -91,7 +90,7 @@ const LEVEL_PRIORITY: Record<LogLevel, number> = {
 };
 
 /**
- * MCP-aware structured logger with dual-mode output
+ * Structured stderr logger
  *
  * Follows MCP Server Logging Standards:
  * - Centralized logger writing to stderr only (stdout reserved for MCP protocol)
@@ -161,17 +160,14 @@ class Logger {
       `[${entry.level.toUpperCase()}]`,
     ];
 
-    // Add module if present
     if (entry.module) {
       parts.push(`[${entry.module}]`);
     }
 
-    // Add code if present
     if (entry.code) {
       parts.push(`[${entry.code}]`);
     }
 
-    // Add message
     parts.push(entry.message);
 
     // Add context if present (excluding module and code which are already in the format)

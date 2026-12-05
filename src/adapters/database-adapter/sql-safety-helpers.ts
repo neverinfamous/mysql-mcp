@@ -27,7 +27,7 @@ const POOLED_SESSION_STATE_EXPR_PATTERNS: readonly RegExp[] = [
   /\bGET\s+(?:(?:CURRENT|STACKED)\s+)?DIAGNOSTICS\b/i,
 ];
 
-/** Return true if stripped SQL contains pooled session-state mutations (INTO @var, :=, GET_LOCK/RELEASE_LOCK). */
+/** Return true if stripped SQL contains pooled session-state mutations (INTO @var, :=, lock functions, WITH READ LOCK, FOR EXPORT, GET DIAGNOSTICS). */
 export function hasPooledSessionStateMutation(sanitizedSql: string): boolean {
   for (const pattern of POOLED_SESSION_STATE_EXPR_PATTERNS) {
     if (pattern.test(sanitizedSql)) {

@@ -194,6 +194,7 @@ function applyPaginationToQuery(
   const hasLimit = hasTopLevelKeyword(strippedForLimitCheck, "LIMIT");
 
   if (isLimitable && !hasLimit && !stream) {
+    // [INVARIANT]: Newline separator prevents trailing --/# comments in user SQL from commenting out injected LIMIT/OFFSET.
     const limitSep = endsInsideLineComment(finalQuery) ? "\n" : " ";
     finalQuery = `${finalQuery}${limitSep}LIMIT ${limit}`;
     if (offset > 0) {

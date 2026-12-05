@@ -30,10 +30,6 @@ import {
 } from "./prometheus.js";
 import { createOtelInstruments, recordToolOtelMetrics } from "./otel-instruments.js";
 
-// ---------------------------------------------------------------------------
-// MetricsRegistry
-// ---------------------------------------------------------------------------
-
 type SnapshotDbHandle = ReturnType<SystemDb["getDb"]>;
 
 interface SnapshotWriteStatements {
@@ -130,7 +126,6 @@ export class MetricsRegistry {
       this.tools.set(toolName, new ToolMetric());
     }
 
-    // Initialize OTel instruments lazily — safe to call even without a provider
     this.initOtelInstruments();
   }
 
@@ -491,5 +486,4 @@ export class MetricsRegistry {
   }
 }
 
-// Global singleton
 export const metrics = new MetricsRegistry();

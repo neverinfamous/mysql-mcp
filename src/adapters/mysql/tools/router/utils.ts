@@ -360,6 +360,7 @@ export async function safeRouterFetch(path: string): Promise<SafeRouterResult<un
       };
     }
 
+    // [BOUNDARY]: MySQL Router /routes/{name}/health returns HTTP 500 with { isAlive: false } for unhealthy routes.
     if (
       statusCode === 500 &&
       responseData !== undefined &&

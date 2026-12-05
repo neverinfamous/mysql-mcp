@@ -50,10 +50,6 @@ export abstract class DatabaseAdapter extends EventEmitter {
   /** Connection state */
   protected connected = false;
 
-  // =========================================================================
-  // Connection Lifecycle
-  // =========================================================================
-
   /**
    * Connect to the database
    * @param config - Database connection configuration
@@ -76,10 +72,6 @@ export abstract class DatabaseAdapter extends EventEmitter {
    * Get health status of the database connection
    */
   abstract getHealth(): Promise<HealthStatus>;
-
-  // =========================================================================
-  // Query Execution
-  // =========================================================================
 
   /**
    * Execute a read-only query (SELECT)
@@ -108,10 +100,6 @@ export abstract class DatabaseAdapter extends EventEmitter {
    */
   abstract executeQuery(sql: string, params?: unknown[]): Promise<QueryResult>;
 
-  // =========================================================================
-  // Schema Operations
-  // =========================================================================
-
   /**
    * Get full database schema information
    */
@@ -133,10 +121,6 @@ export abstract class DatabaseAdapter extends EventEmitter {
    */
   abstract listSchemas(): Promise<string[]>;
 
-  // =========================================================================
-  // Capabilities
-  // =========================================================================
-
   /**
    * Get adapter capabilities
    */
@@ -146,10 +130,6 @@ export abstract class DatabaseAdapter extends EventEmitter {
    * Get supported tool groups for this adapter
    */
   abstract getSupportedToolGroups(): ToolGroup[];
-
-  // =========================================================================
-  // MCP Registration
-  // =========================================================================
 
   /**
    * Get all tool definitions for this adapter
@@ -165,10 +145,6 @@ export abstract class DatabaseAdapter extends EventEmitter {
    * Get all prompt definitions for this adapter
    */
   abstract getPromptDefinitions(): PromptDefinition[];
-
-  // =========================================================================
-  // Audit Subsystem
-  // =========================================================================
 
   protected auditLogger: AuditLogger | null = null;
   protected auditInterceptor: AuditInterceptor | null = null;
@@ -307,10 +283,6 @@ export abstract class DatabaseAdapter extends EventEmitter {
   protected registerPrompt(server: McpServer, prompt: PromptDefinition): void {
     registerPrompt(this, server, prompt);
   }
-
-  // =========================================================================
-  // Query Validation
-  // =========================================================================
 
   /**
    * Validate query for safety (SQL injection prevention)

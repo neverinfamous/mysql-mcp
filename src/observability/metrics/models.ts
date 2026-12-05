@@ -12,10 +12,6 @@
 import { MAX_SAMPLES } from "./types.js";
 import type { MetricSummary, ResourceMetricSummary } from "./types.js";
 
-// ---------------------------------------------------------------------------
-// ToolMetric
-// ---------------------------------------------------------------------------
-
 export class ToolMetric {
   public calls = 0;
   public errors: Record<string, number> = {};
@@ -148,10 +144,6 @@ export class ToolMetric {
   }
 }
 
-// ---------------------------------------------------------------------------
-// ResourceMetric
-// ---------------------------------------------------------------------------
-
 export class ResourceMetric {
   public reads = 0;
   public readBytes = 0;
@@ -174,10 +166,6 @@ export class ResourceMetric {
   }
 }
 
-// ---------------------------------------------------------------------------
-// CacheMetric
-// ---------------------------------------------------------------------------
-
 export class CacheMetric {
   public hits = 0;
   public misses = 0;
@@ -199,10 +187,6 @@ export class CacheMetric {
     return { hits: this.hits, misses: this.misses, items: this.items, evictions: this.evictions };
   }
 }
-
-// ---------------------------------------------------------------------------
-// RedisMetric
-// ---------------------------------------------------------------------------
 
 export class RedisMetric {
   public rateLimitExceeded = 0;
