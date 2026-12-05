@@ -734,7 +734,7 @@ The server handles millions of ops/sec across core execution paths. This ensures
 | `--version`, `-v`         | —                       | Show version number                                 |
 | `--help`, `-h`            | —                       | Show help                                           |
 | `--json`                  | —                       | Output in JSON format                               |
-| `--transport`, `-t`       | —                       | Transport type: stdio, http, sse (default: stdio) |
+| `--transport`, `-t`       | —                       | Transport type: stdio, http (legacy `sse` alias; default: stdio) |
 | `--port`, `-p`            | `MYSQLMCP_PORT`         | HTTP port for http transport                   |
 | `--server-host`           | `MCP_HOST`              | Host to bind HTTP transport to (default: localhost) |
 | `--mysql`, `-m`           | —                       | MySQL connection string                             |
