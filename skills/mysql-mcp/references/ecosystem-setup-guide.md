@@ -107,7 +107,7 @@ Same structure — file location: `%USERPROFILE%\.gemini\antigravity\mcp_config.
 | enterprise-ha-mysql | `cluster_admin` | `cluster_admin` | — | InnoDB Cluster admin |
 | enterprise-ha-mysql | `mcp_user` | `mcp_password` | `mysqlmcp` | Application user |
 | ProxySQL Admin | `admin` | `admin` | — | Port 6032 |
-| test-server | `root` | `mysqlmcp` | `mysqlmcp` | Internal dev |
+| test-server | `root` | `root` | `testdb` | Internal dev (`docker-compose.yml` default) |
 
 > [!CAUTION]
 > **[CRITICAL]** These are test/development credentials ONLY. **[NEVER]** use in production. Rotate all passwords and restrict network access before any non-local deployment.
@@ -120,7 +120,7 @@ Same structure — file location: `%USERPROFILE%\.gemini\antigravity\mcp_config.
 
 - `MYSQL_HOST` → RDS endpoint (e.g., `mydb.xxxx.us-east-1.rds.amazonaws.com`)
 - `MYSQL_PORT` → `3306`
-- Append `?ssl=true` to `--mysql` / `MYSQL_URI` (or configure TLS via `--ssl-ca` / connection-string parameters; RDS requires SSL by default)
+- Append `?ssl=true` to `--mysql` (or configure TLS via `--config` YAML/JSON `ssl` options; RDS requires SSL by default)
 
 ### GCP Cloud SQL
 
@@ -131,7 +131,7 @@ Same structure — file location: `%USERPROFILE%\.gemini\antigravity\mcp_config.
 
 - `MYSQL_HOST` → `<server>.mysql.database.azure.com`
 - `MYSQL_USER` → `<user>@<server>`
-- Append `?ssl=true` to `--mysql` / `MYSQL_URI` (Azure requires TLS by default)
+- Append `?ssl=true` to `--mysql` (or configure TLS via `--config` YAML/JSON `ssl` options; Azure requires TLS by default)
 
 > [!IMPORTANT]
 > Managed databases do NOT support InnoDB Cluster / Group Replication tools. ProxySQL and Router ecosystem tools are not applicable. Use `--tool-filter starter` to load only single-instance tools.

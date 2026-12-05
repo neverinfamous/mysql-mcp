@@ -54,7 +54,7 @@ Get-Content .\test-server\test-seed.sql -Raw | docker exec -i mysql-node1 mysql 
 | 20  | `mysql://metrics`      | `{ tools, resources, timestamp }`              | Returns populated metrics object tracking telemetry                       |
 | 21  | `mysql://audit`        | `{ summary, recent }`                          | Returns forensic audit trail object                                       |
 | 22  | `mysql://help`         | `{ groups: [...] }`                            | Returns `application/json` directory of enabled groups and tools          |
-| 23  | `mysql://help/{group}` | `{ resources: [...] }`                         | Returns JSON Schemas for the specified group (e.g. `mysql://help/core`)   |
+| 23  | `mysql://help/{group}` | `{ group, description, toolCount, tools, helpContent }` | Returns group description, filtered tool summaries, and help markdown (e.g. `mysql://help/core`) |
 
 ### How to Read Resources
 

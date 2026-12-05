@@ -9,7 +9,7 @@ This folder contains modular test prompts covering every tool group. These promp
 When tasked with running tests from this folder, adhere to the following optimized protocol:
 
 ### Enable Anti-Hallucination Guardrails
-- **Strict Parsing**: Read exact filenames from `../scripts/test-manifest.ts`. Cross-reference them with a live `list_dir`. Subagents MUST output `STATUS: SUCCESS` or `STATUS: FAILED_FILE_NOT_FOUND`. Halt immediately if a file is missing.
+- **Strict Parsing**: Read exact filenames from `../scripts/test-manifest.ts`. Cross-reference them with a live directory listing. Subagents MUST output `STATUS: SUCCESS` or `STATUS: FAILED_FILE_NOT_FOUND`. Halt immediately if a file is missing.
 - **Checklist Integrity**: Take extreme care when updating statuses in `task.md`. Modify completion brackets only. Never alter or abbreviate filename strings.
 
 ### Enforce Execution Strictness

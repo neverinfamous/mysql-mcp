@@ -129,4 +129,24 @@ describe("Bundled SEP-2640 Skills over MCP", () => {
     walk(dir);
     expect(offenders).toEqual([]);
   });
+
+  it("keeps every bundled skill file free of private workspace tooling tokens", async () => {
+    const dir = await resolveBundledSkillsDir();
+    expect(dir).toBeDefined();
+    if (dir === undefined) return;
+    const forbidden = /\b(?:agent-exec|lib-agent-exec|lib-git-history)\b|\badamic\b(?!\.tech)/i;
+    const offenders: string[] = [];
+    const walk = (current: string): void => {
+      for (const item of fs.readdirSync(current, { withFileTypes: true })) {
+        const full = path.join(current, item.name);
+        if (item.isDirectory()) {
+          walk(full);
+        } else if (/\.(md|py|json|ya?ml|txt|csv)$/i.test(item.name)) {
+          if (forbidden.test(fs.readFileSync(full, "utf8"))) offenders.push(full);
+        }
+      }
+    };
+    walk(dir);
+    expect(offenders).toEqual([]);
+  });
 });

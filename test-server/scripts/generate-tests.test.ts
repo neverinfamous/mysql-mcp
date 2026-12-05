@@ -2,7 +2,8 @@ import { test, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { TEST_FILES } from './test-manifest.js';
-import { TOOL_GROUPS } from '../../src/filtering/tool-constants.js';
+import { renderManifestEntry } from './generate-tests.js';
+import { META_GROUPS, TOOL_GROUPS } from '../../src/filtering/tool-constants.js';
 
 const TEST_DIR = path.resolve('./test-server');
 const QUEUE_LINE_RE = /^\s*(?:-|\d+\.)\s+(?:\[)?`?(test-[a-z0-9-]+\.md)\b/;
@@ -33,12 +34,29 @@ function extractQueuedFiles(dir: string): string[] {
 
 test('test-manifest is fully synchronized with TOOL_GROUPS SSoT per directory', () => {
   const allValidTools = new Set(Object.values(TOOL_GROUPS).flat());
+  const groupToolSets = new Map<string, ReadonlySet<string>>(
+    Object.entries(TOOL_GROUPS).map(([g, list]) => [g, new Set(list)]),
+  );
   const nonCodemodeTools = [...allValidTools].filter(
     (t) => t !== 'mysql_execute_code',
   );
   const toolsByDir = new Map<string, Set<string>>();
 
   for (const entry of TEST_FILES) {
+    const mdPath = path.resolve(
+      'src/constants/instructions/markdown',
+      `${entry.group}.md`,
+    );
+    expect(
+      fs.existsSync(mdPath),
+      `Missing instruction markdown for group '${entry.group}' (${entry.filename})`,
+    ).toBe(true);
+    const groupSet = groupToolSets.get(entry.group);
+    expect(
+      groupSet,
+      `Unknown group '${entry.group}' in '${entry.filename}'`,
+    ).toBeDefined();
+
     let dirSet = toolsByDir.get(entry.directory);
     if (!dirSet) {
       dirSet = new Set<string>();
@@ -48,6 +66,10 @@ test('test-manifest is fully synchronized with TOOL_GROUPS SSoT per directory', 
       expect(
         allValidTools.has(tool),
         `Tool '${tool}' in '${entry.filename}' does not exist in TOOL_GROUPS`,
+      ).toBe(true);
+      expect(
+        groupSet?.has(tool),
+        `Tool '${tool}' in '${entry.filename}' does not belong to TOOL_GROUPS['${entry.group}']`,
       ).toBe(true);
       dirSet.add(tool);
     }
@@ -120,6 +142,87 @@ test('deterministic coordinators do not contain usability-fuzzing contamination'
           re.test(content),
           `${dir}/${wf} contains forbidden usability/wrong-runner pattern: ${re.source}`,
         ).toBe(false);
+      }
+    }
+  }
+});
+
+test('generated test files match renderManifestEntry byte-for-byte with zero drift', () => {
+  const drifted: string[] = [];
+  for (const entry of TEST_FILES) {
+    const fullPath = path.join(TEST_DIR, entry.directory, entry.filename);
+    const onDisk = fs.readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
+    const expected = renderManifestEntry(entry).replace(/\r\n/g, '\n');
+    if (onDisk !== expected) {
+      drifted.push(`${entry.directory}/${entry.filename}`);
+    }
+  }
+  expect(
+    drifted,
+    `Stale generated test files (run pnpm run generate:tests): ${drifted.join(', ')}`,
+  ).toEqual([]);
+});
+
+test('test-tool-groups phase shortcuts cover 100% of queued tools and match claimed counts', () => {
+  const toolGroupsMap = new Map<string, readonly string[]>(
+    Object.entries(TOOL_GROUPS),
+  );
+  const metaGroupsMap = new Map<string, readonly string[]>(
+    Object.entries(META_GROUPS),
+  );
+  const manifestToolsByFile = new Map<string, readonly string[]>(
+    TEST_FILES.filter((e) => e.directory === 'test-tool-groups').map((e) => [
+      e.filename,
+      e.tools,
+    ]),
+  );
+  const fullDir = path.join(TEST_DIR, 'test-tool-groups');
+  const phaseFiles = fs
+    .readdirSync(fullDir)
+    .filter((f) => /^coordinator-workflow-phase\d+-.+\.md$/.test(f));
+
+  expect(phaseFiles.length).toBeGreaterThan(0);
+
+  for (const wf of phaseFiles) {
+    const match = /^coordinator-workflow-phase\d+-([a-z0-9-]+)\.md$/.exec(wf);
+    const shortcut = match?.[1] ?? '';
+    const groups = metaGroupsMap.get(shortcut);
+    expect(
+      groups,
+      `Phase file ${wf} references unknown META_GROUPS shortcut '${shortcut}'`,
+    ).toBeDefined();
+
+    const allowedTools = new Set<string>();
+    for (const g of groups ?? []) {
+      for (const t of toolGroupsMap.get(g) ?? []) {
+        allowedTools.add(t);
+      }
+    }
+
+    const content = fs.readFileSync(path.join(fullDir, wf), 'utf8');
+    const queueSection =
+      content.split(/^## Test Sequence Queue.*$/m)[1] ?? content;
+    const queued: string[] = [];
+    for (const line of queueSection.split(/\r?\n/)) {
+      const m = QUEUE_LINE_RE.exec(line);
+      if (m?.[1]) queued.push(m[1]);
+    }
+
+    const countMatch = /\b(?:with the|out of)\s+(\d+)\b/i.exec(content);
+    if (countMatch?.[1]) {
+      expect(
+        Number(countMatch[1]),
+        `Claimed test count in ${wf} does not match queue length`,
+      ).toBe(queued.length);
+    }
+
+    for (const file of queued) {
+      const tools = manifestToolsByFile.get(file) ?? [];
+      for (const t of tools) {
+        expect(
+          allowedTools.has(t),
+          `Queued file ${file} in ${wf} tests '${t}', which is not in META_GROUPS['${shortcut}']`,
+        ).toBe(true);
       }
     }
   }

@@ -250,13 +250,14 @@ ${SANDBOX_POLYFILLS_JS}
     enumerable: false,
   });
 
-  const reviveSandboxBuffers = function(obj) {
-    if (obj === null || typeof obj !== "object") return obj;
+  const MAX_REVIVE_DEPTH = 32;
+  const reviveSandboxBuffers = function(obj, depth = 0) {
+    if (depth >= MAX_REVIVE_DEPTH || obj === null || typeof obj !== "object") return obj;
     if (nativeArrayIsArray(obj)) {
       let cloned = null;
       for (let i = 0; i < obj.length; i++) {
         const item = obj[i];
-        const next = reviveSandboxBuffers(item);
+        const next = reviveSandboxBuffers(item, depth + 1);
         if (next !== item) {
           if (cloned === null) cloned = obj.slice();
           cloned[i] = next;
@@ -273,7 +274,7 @@ ${SANDBOX_POLYFILLS_JS}
       const k = keys[i];
       if (k === "__proto__") continue;
       const orig = obj[k];
-      const next = reviveSandboxBuffers(orig);
+      const next = reviveSandboxBuffers(orig, depth + 1);
       if (next !== orig) {
         if (revived === null) {
           revived = {};

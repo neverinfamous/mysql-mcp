@@ -1,8 +1,9 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { TOOL_GROUPS } from '../../src/filtering/tool-constants.js';
 import { TEST_FILES } from './test-manifest.js';
-import { DirectoryConfig, TestDirectory } from './lib/types.js';
+import type { DirectoryConfig, TestDirectory, TestFileEntry } from './lib/types.js';
 import { toCodeModeName } from './lib/namespace-transform.js';
 import { renderTestPrompt } from './lib/render-template.js';
 
@@ -74,79 +75,73 @@ function validateSSoT() {
 
 
 
+export function renderManifestEntry(entry: TestFileEntry): string {
+  const dirConfig = DIRECTORY_CONFIGS[entry.directory];
+
+  const toolNames = dirConfig.useCodeModeNamespace
+    ? entry.tools.map((t) => toCodeModeName(t, entry.group))
+    : entry.tools;
+
+  const schemaRef = `> See \`code-map.md\` in the \`test-server/\` directory for the complete test database schema, and \`tool-reference.md\` for the tool inventory. For strict tool input schemas, rely on the native MCP tool definitions or read \`src/adapters/mysql/schemas/\`.`;
+
+  let testContent;
+  if (entry.contentPartial) {
+    const partialPath = path.join(TEST_DIR, 'scripts', 'content', entry.contentPartial);
+    if (fs.existsSync(partialPath)) {
+      testContent = fs.readFileSync(partialPath, 'utf-8').trim();
+    } else {
+      throw new Error(`Missing content partial: ${partialPath}`);
+    }
+  } else {
+    testContent = ``;
+  }
+
+  const tasks = toolNames.map((t) => `- [ ] Ensure full coverage for ${t}`).join('\n');
+  if (testContent) {
+    if (/^## Tasks\b/m.test(testContent)) {
+      testContent += `\n\n### Verification Checklist\n\n${tasks}\n`;
+    } else {
+      testContent += `\n\n## Tasks\n\n${tasks}\n`;
+    }
+  } else {
+    testContent = `## Tasks\n\n${tasks}\n`;
+  }
+
+  let explicitToolsList = "";
+  if (toolNames.length > 0) {
+    explicitToolsList = `### Explicit Tool Coverage Requirements\n\n**CRITICAL**: You MUST rigorously test every single tool listed below in this test pass. Ensure that realistic data scenarios, edge cases, and all error paths are validated for each tool:\n\n` + toolNames.map((t) => `- \`${t}\``).join("\n") + "\n";
+  }
+
+  const executionMode = dirConfig.executionMode;
+  const coverageMatrixHeaders = dirConfig.coverageMatrixHeaders;
+
+  const emptyCols = Array(coverageMatrixHeaders.length - 1).fill("   ").join("|");
+  const divider = "|" + Array(coverageMatrixHeaders.length).fill("---").join("|") + "|";
+  const headerRow = "| " + coverageMatrixHeaders.join(" | ") + " |";
+  const rows = toolNames.map((t) => `| \`${t}\` |${emptyCols}|`);
+
+  let coverageMatrix;
+  if (toolNames.length > 0) {
+    coverageMatrix = headerRow + "\n" + divider + "\n" + rows.join("\n");
+  } else {
+    coverageMatrix = headerRow + "\n" + divider;
+  }
+
+  return renderTestPrompt({
+    titleType: dirConfig.titleType,
+    groupName: entry.group,
+    executionMode,
+    schemaRef,
+    coverageMatrix,
+    explicitToolsList,
+    testContent,
+    commitScope: dirConfig.commitScope,
+  });
+}
+
 function generateFiles() {
   for (const entry of TEST_FILES) {
-    const dirConfig = DIRECTORY_CONFIGS[entry.directory];
-
-    
-    // Tools list
-    const toolNames = dirConfig.useCodeModeNamespace
-      ? entry.tools.map(t => toCodeModeName(t, entry.group))
-      : entry.tools;
-    
-    // Schema Ref
-    const schemaRef = `> See \`code-map.md\` in the \`test-server/\` directory for the complete test database schema, and \`tool-reference.md\` for the tool inventory. For strict tool input schemas, rely on the native MCP tool definitions or read \`src/adapters/mysql/schemas/\`.`;
-    
-    // Test Content & Tasks
-    let testContent;
-    if (entry.contentPartial) {
-      const partialPath = path.join(TEST_DIR, 'scripts', 'content', entry.contentPartial);
-      if (fs.existsSync(partialPath)) {
-        testContent = fs.readFileSync(partialPath, 'utf-8').trim();
-      } else {
-        throw new Error(`Missing content partial: ${partialPath}`);
-      }
-    } else {
-      testContent = ``;
-    }
-
-    // Add tasks without duplicating an existing ## Tasks heading
-    const tasks = toolNames.map(t => `- [ ] Ensure full coverage for ${t}`).join('\n');
-    if (testContent) {
-      if (/^## Tasks\b/m.test(testContent)) {
-        testContent += `\n\n### Verification Checklist\n\n${tasks}\n`;
-      } else {
-        testContent += `\n\n## Tasks\n\n${tasks}\n`;
-      }
-    } else {
-      testContent = `## Tasks\n\n${tasks}\n`;
-    }
-
-    // Explicit Tools List
-    let explicitToolsList = "";
-    if (toolNames.length > 0) {
-      explicitToolsList = `### Explicit Tool Coverage Requirements\n\n**CRITICAL**: You MUST rigorously test every single tool listed below in this test pass. Ensure that realistic data scenarios, edge cases, and all error paths are validated for each tool:\n\n` + toolNames.map(t => `- \`${t}\``).join("\n") + "\n";
-    }
-
-    // Execution Mode
-    const executionMode = dirConfig.executionMode;
-    const coverageMatrixHeaders = dirConfig.coverageMatrixHeaders;
-
-    // Coverage Matrix
-    const emptyCols = Array(coverageMatrixHeaders.length - 1).fill("   ").join("|");
-    const divider = "|" + Array(coverageMatrixHeaders.length).fill("---").join("|") + "|";
-    const headerRow = "| " + coverageMatrixHeaders.join(" | ") + " |";
-    const rows = toolNames.map(t => `| \`${t}\` |${emptyCols}|`);
-    
-    let coverageMatrix;
-    if (toolNames.length > 0) {
-      coverageMatrix = headerRow + "\n" + divider + "\n" + rows.join("\n");
-    } else {
-      coverageMatrix = headerRow + "\n" + divider;
-    }
-
-    // Render
-    const rendered = renderTestPrompt({
-      titleType: dirConfig.titleType,
-      groupName: entry.group,
-      executionMode,
-      schemaRef,
-      coverageMatrix,
-      explicitToolsList,
-      testContent,
-      commitScope: dirConfig.commitScope,
-    });
-
+    const rendered = renderManifestEntry(entry);
     const outPath = path.join(TEST_DIR, entry.directory, entry.filename);
     fs.writeFileSync(outPath, rendered);
   }
@@ -158,7 +153,12 @@ async function main() {
   console.log("Tests generated successfully.");
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+) {
+  main().catch((err: unknown) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

@@ -31,7 +31,7 @@ Follow the rules in `coordinator-workflow-phase4-analytics.md`, subject to these
 
 2. **Environment Immutability:** DO NOT modify `mcp_config.json` manually to change ports or environment variables (e.g., bypassing the router). You must test against the default environment provided.
 
-3. **No Full Validation:** DO NOT run `pnpm run check` or `pnpm run test` manually. The restart script handles all necessary compilation.
+3. **No Full Validation:** DO NOT run `pnpm run check` or `pnpm run test` manually during intermediate test passes.
 
 4. **Code Fixes & TDD Verification:** If you make a code fix to resolve a hallucination, you MUST verify it. First, run `pnpm run lint` and `pnpm run typecheck` to ensure your code is clean and will not crash the server. Then, PAUSE and ask the user to manually click the "Refresh" button in the IDE UI to restart the server before you continue testing. DO NOT attempt to run any scripts like `restart-mcp.ts` as they will not work.
 
@@ -49,8 +49,9 @@ When creating memory journal entries via `mj_execute_code`, use this exact forma
 ```javascript
 mj.core.createEntry({
   content: "Your concise summary of findings/bug fixes here...",
-  entry_type: "bug_fix", // or "decision", "architecture" (do NOT use "retrospective")
+  entry_type: "bug_fix", // or "project_decision" (do NOT use "retrospective")
   tags: ["testing", "mysql-mcp"],
+  workspace_id: "mysql-mcp",
   project_number: 9
 });
 ```

@@ -44,6 +44,10 @@ for (const dir of ['test-tool-groups', 'test-usability', 'test-usability-direct'
     perDirMissing[dir] = missing;
   }
 }
+const advancedSet = toolsByDir['test-advanced'] ?? new Set<string>();
+if (!advancedSet.has('mysql_execute_code')) {
+  perDirMissing['test-advanced'] = ['mysql_execute_code'];
+}
 
 const orphanFiles: string[] = [];
 const TEST_DIR = path.resolve('./test-server');

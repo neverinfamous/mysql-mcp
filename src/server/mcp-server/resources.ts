@@ -40,7 +40,7 @@ const TOOL_GROUP_SETS = new Map<string, ReadonlySet<string>>(
   Object.entries(TOOL_GROUPS).map(([k, list]) => [k, new Set<string>(list)]),
 );
 
-const GROUP_DESCRIPTIONS: Record<string, string> = {
+export const GROUP_DESCRIPTIONS: Record<string, string> = {
   core: "Basic CRUD, schema operations, and query execution",
   json: "JSON data manipulation and querying",
   text: "Text string operations and manipulation",
@@ -59,16 +59,16 @@ const GROUP_DESCRIPTIONS: Record<string, string> = {
   schema: "Information Schema queries and database metadata",
   events: "Event Scheduler and scheduled tasks",
   sysschema: "Sys Schema for DBA diagnostics",
-  stats: "Optimizer statistics and histogram management",
+  stats: "Statistical analysis, window functions, and optimizer histograms",
   spatial: "Geospatial data types and GIS functions",
   security: "Users, grants, and TLS configuration",
   cluster: "InnoDB Cluster and Group Replication",
   roles: "Role-based access control (RBAC)",
   docstore: "X DevAPI and Document Store",
-  introspection: "Agent reflection and MCP tool metadata",
-  migration: "Data import, export, and migration",
+  introspection: "Schema dependency graphs, topological sort, cascade simulation, and migration risk analysis",
+  migration: "Schema migration versioning, tracking, and rollback",
   vector: "Vector embeddings and similarity search",
-  codemode: "Advanced ad-hoc scripting via Node.js sandbox",
+  codemode: "Sandboxed JavaScript execution via isolated-vm V8 isolate",
   gotchas: "Crucial context and behavioral rules for MySQL interactions",
 };
 
@@ -198,6 +198,8 @@ function formatGroupToolsForHelp(
   group: string,
   allTools: readonly ToolDefinition[],
   codemodeEnabled: boolean,
+  enabledTools: ReadonlySet<string>,
+  excludedTools?: ReadonlySet<string>,
 ): {
   name: string;
   title: string;
@@ -213,7 +215,13 @@ function formatGroupToolsForHelp(
 }[] {
   const groupToolSet = TOOL_GROUP_SETS.get(group);
   const toolDefs = groupToolSet
-    ? allTools.filter((t) => groupToolSet.has(t.name))
+    ? allTools.filter((t) => {
+        if (!groupToolSet.has(t.name)) return false;
+        if (codemodeEnabled) {
+          return !excludedTools?.has(t.name);
+        }
+        return enabledTools.has(t.name);
+      })
     : [];
 
   return toolDefs.map((tool) => {
@@ -253,6 +261,7 @@ function formatGroupToolsForHelp(
 
 interface HelpGroupCacheEntry {
   enabledTools: ReadonlySet<string>;
+  rules: readonly unknown[] | undefined;
   allTools: readonly ToolDefinition[];
   byGroup: Map<string, string>;
 }
@@ -313,6 +322,7 @@ function buildHelpGroupResponse(
   let cacheEntry = helpGroupCache.get(server);
   if (
     cacheEntry?.enabledTools === toolFilter.enabledTools &&
+    cacheEntry.rules === toolFilter.rules &&
     cacheEntry.allTools === allTools
   ) {
     cachedText = cacheEntry.byGroup.get(group);
@@ -320,10 +330,15 @@ function buildHelpGroupResponse(
 
   if (cachedText === undefined) {
     const codemodeEnabled = toolFilter.enabledTools.has("mysql_execute_code");
+    const excludedTools = Array.isArray(toolFilter.rules)
+      ? getExplicitlyExcludedTools(toolFilter)
+      : undefined;
     const formattedTools = formatGroupToolsForHelp(
       group,
       allTools,
       codemodeEnabled,
+      toolFilter.enabledTools,
+      excludedTools,
     );
 
     cachedText = stringifyWithTokenEstimate({
@@ -336,10 +351,12 @@ function buildHelpGroupResponse(
 
     if (
       cacheEntry?.enabledTools !== toolFilter.enabledTools ||
+      cacheEntry.rules !== toolFilter.rules ||
       cacheEntry.allTools !== allTools
     ) {
       cacheEntry = {
         enabledTools: toolFilter.enabledTools,
+        rules: toolFilter.rules,
         allTools,
         byGroup: new Map<string, string>(),
       };
@@ -374,8 +391,13 @@ export function registerHelpResources(
     "mysql_help",
     "mysql://help",
     {
+      title: "MySQL Help Directory",
       description: "Directory of all available tool groups and tools",
       mimeType: "application/json",
+      annotations: {
+        audience: ["assistant"],
+        priority: 0.9,
+      },
     },
     () => {
       const authCtx = getAuthContext();
@@ -408,8 +430,13 @@ export function registerHelpResources(
     "mysql_help_group",
     template,
     {
+      title: "MySQL Tool Group Help",
       description: "Specific documentation for a tool group",
       mimeType: "application/json",
+      annotations: {
+        audience: ["assistant"],
+        priority: 0.8,
+      },
     },
     (uri: URL, variables: Variables) => {
       const authCtx = getAuthContext();

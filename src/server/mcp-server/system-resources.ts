@@ -64,9 +64,14 @@ export function registerDynamicTableResource(
     "mysql_table_schema",
     template,
     {
+      title: "MySQL Table Schema",
       description:
         "Detailed column and index schema for a specific table (table or db.table)",
       mimeType: "application/json",
+      annotations: {
+        audience: ["user", "assistant"],
+        priority: 0.8,
+      },
     },
     async (uri: URL, variables: Variables) => {
       const rawName = variables["name"];
@@ -139,9 +144,14 @@ export function registerAuditResource(
     "mysql_audit",
     "mysql://audit",
     {
+      title: "MySQL Audit Trail",
       description:
         "Recent forensic audit trail and pre-mutation snapshot stats",
       mimeType: "application/json",
+      annotations: {
+        audience: ["user", "assistant"],
+        priority: 0.7,
+      },
     },
     async () => {
       const authCtx = getAuthContext();
@@ -215,9 +225,14 @@ export function registerObservabilityResource(
     "mysql_metrics",
     "mysql://metrics",
     {
+      title: "MySQL Server Metrics",
       description:
         "In-memory streaming metrics including p50/p95/p99 latency and token usage",
       mimeType: "application/json",
+      annotations: {
+        audience: ["user", "assistant"],
+        priority: 0.7,
+      },
     },
     () => {
       const authCtx = getAuthContext();

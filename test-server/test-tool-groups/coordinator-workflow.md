@@ -1,6 +1,6 @@
 # MySQL MCP Tool Groups Testing Coordinator Workflow
 
-> 🚀 **Core Features Tested:** Coordinates execution across 242 tools to ensure robustness of **OAuth 2.1**, **Direct Tool Calls**, and **Connection Pooling**.
+> 🚀 **Core Features Tested:** Coordinates execution across 241 non-codemode tools to ensure robustness of **OAuth 2.1**, **Direct Tool Calls**, and **Connection Pooling**.
 
 > **This document is optimized for an autonomous agent acting as a Coordinator.**
 
@@ -40,11 +40,11 @@ Systematically execute all standard tool group tests in `test-server/test-tool-g
    - The Coordinator MUST explicitly tell the user after each test exactly how many prompt fixes were made, code fixes were made, and infrastructure absences were experienced (there should not be any).
    - The Coordinator is allowed to output additional information and custom messages _only_ during phase transitions. Do not wrap the message in quotes or add preamble.
 8. **Strict Verification and Anti-Hallucination**:
-   - The Coordinator MUST use the `list_dir` tool on `test-server/test-tool-groups/` BEFORE starting, and cross-reference the actual directory contents against the list in the current phase file.
+   - The Coordinator MUST list the `test-server/test-tool-groups/` directory BEFORE starting, and cross-reference the actual directory contents against the list in the current phase file.
    - The Coordinator MUST explicitly create a checklist (e.g., using a `task.md` artifact) copying the exact Test Sequence Queue from the current phase file to track progress.
    - NEVER rely on memory for filenames or current test counts. ALWAYS read your exact position from the checklist artifact or the current phase file.
    - If a subagent reports `STATUS: FAILED_FILE_NOT_FOUND`, the Coordinator MUST halt the test sequence immediately and report the error to the user. Do NOT blindly increment the counter or count it as a successful test.
-   - **CRITICAL**: When updating the `task.md` checklist via tools like `replace_file_content`, you MUST ONLY change the status brackets (e.g., changing `[ ]` to `[ ]` or `[ ]`). DO NOT accidentally rewrite, abbreviate, or guess the filenames of upcoming tests. Doing so will cause them to fail with `FAILED_FILE_NOT_FOUND`.
+   - **CRITICAL**: When updating the `task.md` checklist via `edit_file`, you MUST ONLY change the status brackets (e.g., changing `[ ]` to `[/]` or `[x]`). DO NOT accidentally rewrite, abbreviate, or guess the filenames of upcoming tests. Doing so will cause them to fail with `FAILED_FILE_NOT_FOUND`.
 
 ## Test Sequence Queue (Dependency DAG)
 

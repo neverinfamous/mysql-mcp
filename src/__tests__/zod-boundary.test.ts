@@ -196,4 +196,61 @@ describe("Exhaustive Zod Boundary Contracts", () => {
     },
     30_000,
   );
+
+  it(
+    "rejects hallucinated unknown keys structurally without raw -32602 leaks across all tools",
+    async () => {
+      const failures: string[] = [];
+
+      for (const tool of tools) {
+        const payload: Record<string, unknown> = {
+          __hallucinated_unknown_key__: "unexpected",
+        };
+        const properties = tool.inputSchema?.properties as
+          | Record<string, JsonSchemaProp>
+          | undefined;
+        for (const req of tool.inputSchema?.required ?? []) {
+          const placeholder = defaultPlaceholderValue(properties?.[req]?.type);
+          if (placeholder !== undefined) {
+            payload[req] = placeholder;
+          }
+        }
+        try {
+          const result = await client.callTool({
+            name: tool.name,
+            arguments: payload,
+          });
+          const firstContent = Array.isArray(result.content)
+            ? result.content[0]
+            : undefined;
+          const resultText =
+            firstContent &&
+            typeof firstContent === "object" &&
+            "text" in firstContent &&
+            typeof firstContent.text === "string"
+              ? firstContent.text
+              : "";
+
+          if (resultText.includes("-32602")) {
+            failures.push(
+              `${tool.name}: unknown-key response leaked -32602 (${resultText})`,
+            );
+          }
+          const parsed = resultText ? (JSON.parse(resultText) as Record<string, unknown>) : null;
+          if (parsed?.["success"] === true) {
+            failures.push(
+              `${tool.name}: unexpectedly succeeded despite __hallucinated_unknown_key__`,
+            );
+          }
+        } catch (err) {
+          failures.push(
+            `${tool.name}: threw JSON-RPC error on unknown key (${err instanceof Error ? err.message : String(err)})`,
+          );
+        }
+      }
+
+      expect(failures).toEqual([]);
+    },
+    30_000,
+  );
 });

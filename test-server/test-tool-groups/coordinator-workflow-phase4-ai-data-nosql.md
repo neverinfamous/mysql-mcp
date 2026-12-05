@@ -50,8 +50,9 @@ When creating memory journal entries via `mj_execute_code`, use this exact forma
 ```javascript
 mj.core.createEntry({
   content: "Your concise summary of findings/bug fixes here...",
-  entry_type: "bug_fix", // or "decision", "architecture" (do NOT use "retrospective")
+  entry_type: "bug_fix", // or "project_decision" (do NOT use "retrospective")
   tags: ["testing", "mysql-mcp"],
+  workspace_id: "mysql-mcp",
   project_number: 9,
 });
 ```

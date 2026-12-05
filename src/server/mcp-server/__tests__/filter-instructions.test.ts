@@ -1,9 +1,13 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { TOOL_GROUPS } from "../../../filtering/tool-constants.js";
 import { parseToolFilter } from "../../../filtering/tool-filter.js";
+import { HELP_CONTENT } from "../../../constants/server-instructions.js";
+import { INSTRUCTIONS } from "../../../constants/instructions/base.js";
 import { buildServerInstructions } from "../mcp-server.js";
-import { buildHelpDirectory } from "../resources.js";
+import { buildHelpDirectory, GROUP_DESCRIPTIONS } from "../resources.js";
 
 const SECTIONS = {
   CORE: "## Quick Access",
@@ -116,6 +120,37 @@ describe("filter-aware instructions", () => {
       expect(filteredPayload.groups.map((g) => g.name).sort()).toEqual([...config.expectedGroups].sort());
     } else {
       expect(names).toEqual([...config.expectedGroups].sort());
+    }
+  });
+
+  it("keeps HELP_CONTENT, GROUP_DESCRIPTIONS, and compiled instructions synchronized with markdown SSoT", () => {
+    const expectedKeys = [...Object.keys(TOOL_GROUPS), "gotchas"];
+    for (const key of expectedKeys) {
+      expect(HELP_CONTENT.has(key), `HELP_CONTENT missing '${key}'`).toBe(true);
+      expect(
+        typeof GROUP_DESCRIPTIONS[key] === "string" &&
+          GROUP_DESCRIPTIONS[key].trim().length > 0,
+        `GROUP_DESCRIPTIONS missing '${key}'`,
+      ).toBe(true);
+    }
+
+    const mdDir = path.resolve("src/constants/instructions/markdown");
+    const mdFiles = fs
+      .readdirSync(mdDir)
+      .filter((f) => f.endsWith(".md") && f !== "README.md");
+
+    for (const file of mdFiles) {
+      const stem = file.replace(/\.md$/, "");
+      const raw = fs
+        .readFileSync(path.join(mdDir, file), "utf8")
+        .replace(/\r\n/g, "\n")
+        .trim();
+      const compiled =
+        stem === "overview" ? INSTRUCTIONS : HELP_CONTENT.get(stem);
+      expect(
+        compiled?.replace(/\r\n/g, "\n").trim(),
+        `Compiled instruction drift for ${file} — run pnpm run generate:instructions`,
+      ).toBe(raw);
     }
   });
 });

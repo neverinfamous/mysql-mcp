@@ -54,7 +54,6 @@ Check `pup --version` and `pup <command> --help` before assuming subcommand synt
 | Audit logs & auth status | `pup audit-logs search --query "@action:deleted" --from 24h` / `pup auth status` |
 
 - **Core Flags (`1.6.2+`)**: `-o json`, `--jq "<expr>"`, `--org <name>`, `--read-only` (blocks create/update/delete), `--no-agent`, `--trust-site`, and `-y` / `--yes`.
-- **Agent-Exec Clarification**: `--agent-bypass` and `--silent` are **not** valid `pup` flags (they belong to `agent-exec` interceptors); do not pass them to `pup`.
 - **Auth Lifecycle**: `pup auth login [--site <site>] [--org <name>]`, `pup auth status`, `pup auth refresh`, `pup auth test` (tokens last ~1h; `401` triggers refresh, `403` means missing scope such as `--extra-scopes`).
 
 ### Version Notes (`pup 1.6.2` Local vs `v2.0.0`–`v2.6.1` vNext)
@@ -79,11 +78,11 @@ pup dashboards update <id> --file dashboard.json -y
 ```
 
 > [!CAUTION]
-> **`$scope` Variable Safety**: When constructing dashboard JSON programmatically (e.g., `node -e`), `$scope` inside queries such as `avg:metric{$scope}` can be stripped by PowerShell or `agent-exec` variable expansion. Build it as `String.fromCharCode(36) + 'scope'` or write JSON to a file first.
+> **`$scope` Variable Safety**: When constructing dashboard JSON programmatically (e.g., `node -e`), `$scope` inside queries such as `avg:metric{$scope}` can be stripped by PowerShell or shell variable expansion. Build it as `String.fromCharCode(36) + 'scope'` or write JSON to a file first.
 
 ### Ecosystem Batch Scripts (`backup-dashboards.mjs` & `upload-dashboards.mjs`)
 1. Confirm auth (`pup auth status`).
-2. Run `node <infra_dir>/scripts/backup-dashboards.mjs`, inspect deltas via `get-git-history-json.ts --cwd <repo_path> --uncommitted --stats`, and commit explicit paths via `commit.ts`.
+2. Run `node <infra_dir>/scripts/backup-dashboards.mjs`, inspect git deltas, and commit explicit paths.
 3. Upload via `node <infra_dir>/scripts/upload-dashboards.mjs`, verify `-> Successfully uploaded.`, and spot-check live widgets.
 
 ## 3. Integration Configuration Anti-Patterns

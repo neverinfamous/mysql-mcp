@@ -40,7 +40,7 @@ Execute usability tests in `test-server/test-usability/`. Fuzz tools to trigger 
    - The Coordinator MUST explicitly tell the user after each test exactly how many prompt fixes were made, code fixes were made, and infrastructure absences were experienced (there should not be any).
    - Do NOT output any other text to the user during the test sequence. Do not wrap the message in quotes or add preamble.
 8. **Strict Verification and Anti-Hallucination**:
-   - The Coordinator MUST use the `list_dir` tool on `test-server/test-usability/` BEFORE starting, and cross-reference the actual directory contents against the list below.
+   - The Coordinator MUST list the `test-server/test-usability/` directory BEFORE starting, and cross-reference the actual directory contents against the list below.
    - The Coordinator MUST explicitly create a checklist (e.g., using a `task.md` artifact) copying the exact Test Sequence Queue to track progress.
    - NEVER rely on memory for filenames or current test counts. ALWAYS read your exact position from the checklist artifact or this file.
    - If a subagent reports `STATUS: FAILED_FILE_NOT_FOUND`, the Coordinator MUST halt the test sequence immediately and report the error to the user. Do NOT blindly increment the counter or count it as a successful test.
@@ -67,7 +67,7 @@ Execute usability tests in `test-server/test-usability/`. Fuzz tools to trigger 
 
 When all subagents have completed their testing, the main coordinator agent MUST execute the following steps:
 
-1. Run `pnpm run lint`, `pnpm run typecheck`, `pnpm run build`, `pnpm run test:vitest`, and `pnpm run test:e2e` and fix any problems. Do NOT leave the test suite in a broken state.
+1. Run `pnpm run lint`, `pnpm run typecheck`, `pnpm run build`, `pnpm run test`, and `pnpm run test:e2e` and fix any problems. Do NOT leave the test suite in a broken state.
 2. Confirm any scratch files created against instructions are removed and cleaned from git history if needed.
 3. Confirm that all non-scratch files are properly committed.
 4. Message the user: "The test suite is complete. Fixes were applied during the run. Please manually restart the server ONCE so we can perform a final live validation sweep."
