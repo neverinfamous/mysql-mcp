@@ -1,14 +1,24 @@
 /**
  * mysql-mcp - Guarded Outbound Fetch & URL Validation
  *
- * Enforces HTTPS (with explicit loopback opt-in), DNS-resolved private/reserved
- * IP blocking (SSRF protection), redirect rejection, and bounded JSON reading
- * for RFC 8414 discovery and JWKS fetches.
+ * Enforces HTTPS (with explicit loopback opt-in), DNS-pinned private/reserved
+ * IP blocking (SSRF + DNS-rebinding TOCTOU protection), redirect rejection,
+ * and bounded JSON reading for RFC 8414 discovery and JWKS fetches.
  */
 
 import { promises as dns } from "node:dns";
-import { isIP } from "node:net";
+import * as http from "node:http";
+import * as https from "node:https";
+import { isIP, type LookupFunction } from "node:net";
 import type * as jose from "jose";
+import {
+  isLoopbackHost,
+  isPrivateOrReservedIp,
+  stripIpv6Brackets,
+  validateIpLiteral,
+} from "./ip-cidr.js";
+
+export { isLoopbackHost, isPrivateOrReservedIp };
 
 export const MAX_OAUTH_RESPONSE_BYTES = 65_536;
 
@@ -26,143 +36,10 @@ export interface OutboundUrlOptions {
   ) => Promise<{ address: string; family: number }[]>;
 }
 
-function stripIpv6Brackets(hostname: string): string {
-  return hostname.startsWith("[") && hostname.endsWith("]")
-    ? hostname.slice(1, -1)
-    : hostname;
-}
-
-function isLoopbackIp(ip: string): boolean {
-  const clean = stripIpv6Brackets(ip).toLowerCase();
-  if (clean === "::1") return true;
-  if (clean.startsWith("::ffff:")) {
-    return isLoopbackIp(clean.slice(7));
-  }
-  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(clean);
-}
-
-/**
- * Check if a hostname represents a local loopback address.
- */
-export function isLoopbackHost(hostname: string): boolean {
-  const clean = stripIpv6Brackets(hostname).toLowerCase();
-  return clean === "localhost" || isLoopbackIp(clean);
-}
-
-function parseIpv4Octets(ip: string): [number, number, number, number] | null {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-  const nums: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const n = Number(part);
-    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
-    nums.push(n);
-  }
-  const [a, b, c, d] = nums;
-  if (a === undefined || b === undefined || c === undefined || d === undefined) {
-    return null;
-  }
-  return [a, b, c, d];
-}
-
-function isPrivateIpv4(ip: string): boolean {
-  const octets = parseIpv4Octets(ip);
-  if (!octets) return true;
-  const [a, b, c] = octets;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 0 && c === 0) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true;
-  if (a >= 224) return true;
-  return false;
-}
-
-function parseIpv6Groups(ip: string): number[] | null {
-  const zoneIdx = ip.indexOf("%");
-  const clean = (zoneIdx >= 0 ? ip.slice(0, zoneIdx) : ip).toLowerCase();
-  const halves = clean.split("::");
-  if (halves.length > 2) return null;
-
-  const parseSide = (side: string): number[] | null => {
-    if (!side) return [];
-    const tokens = side.split(":");
-    const out: number[] = [];
-    for (let i = 0; i < tokens.length; i++) {
-      const tok = tokens[i] ?? "";
-      if (tok.includes(".")) {
-        if (i !== tokens.length - 1) return null;
-        const v4 = parseIpv4Octets(tok);
-        if (!v4) return null;
-        out.push((v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]);
-      } else {
-        if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
-        out.push(Number.parseInt(tok, 16));
-      }
-    }
-    return out;
-  };
-
-  const left = parseSide(halves[0] ?? "");
-  if (!left) return null;
-  if (halves.length === 1) {
-    return left.length === 8 ? left : null;
-  }
-  const right = parseSide(halves[1] ?? "");
-  if (!right) return null;
-  const missing = 8 - (left.length + right.length);
-  if (missing < 1) return null;
-  return [...left, ...new Array<number>(missing).fill(0), ...right];
-}
-
-function isPrivateIpv6(ip: string): boolean {
-  const groups = parseIpv6Groups(ip);
-  if (!groups) return true;
-  const isAllZeroPrefix = groups.slice(0, 7).every((g) => g === 0);
-  const last = groups[7] ?? 0;
-  if (isAllZeroPrefix && (last === 0 || last === 1)) return true;
-
-  // ::ffff:0:0/96 IPv4-mapped IPv6
-  if (
-    groups[0] === 0 && groups[1] === 0 && groups[2] === 0 &&
-    groups[3] === 0 && groups[4] === 0 && groups[5] === 0xffff
-  ) {
-    const g6 = groups[6] ?? 0;
-    const g7 = groups[7] ?? 0;
-    const mappedV4 = `${g6 >> 8}.${g6 & 0xff}.${g7 >> 8}.${g7 & 0xff}`;
-    return isPrivateIpv4(mappedV4);
-  }
-
-  const g0 = groups[0] ?? 0;
-  if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
-  if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
-  if ((g0 & 0xffc0) === 0xfec0) return true; // fec0::/10 site-local
-  if ((g0 & 0xff00) === 0xff00) return true; // ff00::/8 multicast
-  return false;
-}
-
-/**
- * Check if an IPv4 or IPv6 address belongs to a private, loopback, or reserved range.
- */
-export function isPrivateOrReservedIp(ip: string): boolean {
-  const clean = stripIpv6Brackets(ip);
-  const ipVersion = isIP(clean);
-  if (ipVersion === 4) return isPrivateIpv4(clean);
-  if (ipVersion === 6) return isPrivateIpv6(clean);
-  return true;
-}
-
-function validateIpLiteral(
-  host: string,
-  allowLoopback: boolean,
-): boolean {
-  if (allowLoopback && isLoopbackIp(host)) {
-    return true;
-  }
-  return !isPrivateOrReservedIp(host);
+export interface PinnedOutboundTarget {
+  url: URL;
+  address: string;
+  family: 4 | 6;
 }
 
 /**
@@ -195,20 +72,21 @@ export function validateOutboundUrlSyntax(
 }
 
 /**
- * Validate an outbound OAuth/JWKS URL with scheme, credential, and DNS-resolved IP SSRF checks.
+ * Resolve and validate an outbound URL, returning the pinned IP/family to prevent DNS rebinding.
  */
-export async function validateOutboundUrl(
+export async function resolveAndValidateOutboundUrl(
   rawUrl: string,
   options?: OutboundUrlOptions,
-): Promise<URL> {
+): Promise<PinnedOutboundTarget> {
   const allowLoopback = options?.allowLoopback === true;
   const url = validateOutboundUrlSyntax(rawUrl, allowLoopback);
   const host = stripIpv6Brackets(url.hostname).toLowerCase();
-  if (isIP(host) !== 0) {
-    return url;
+  const literalFamily = isIP(host);
+  if (literalFamily === 4 || literalFamily === 6) {
+    return { url, address: host, family: literalFamily };
   }
   if (allowLoopback && host === "localhost") {
-    return url;
+    return { url, address: "127.0.0.1", family: 4 };
   }
   const lookup = options?.lookupFn ?? dns.lookup;
   const records = await lookup(host, { all: true });
@@ -222,7 +100,20 @@ export async function validateOutboundUrl(
       );
     }
   }
-  return url;
+  const first = records[0];
+  const family: 4 | 6 = first?.family === 6 ? 6 : 4;
+  return { url, address: first?.address ?? host, family };
+}
+
+/**
+ * Validate an outbound OAuth/JWKS URL with scheme, credential, and DNS-resolved IP SSRF checks.
+ */
+export async function validateOutboundUrl(
+  rawUrl: string,
+  options?: OutboundUrlOptions,
+): Promise<URL> {
+  const resolved = await resolveAndValidateOutboundUrl(rawUrl, options);
+  return resolved.url;
 }
 
 function checkContentLengthHeader(
@@ -309,8 +200,141 @@ export async function readBoundedJson(
   return JSON.parse(text) as unknown;
 }
 
+function createPinnedLookup(address: string, family: 4 | 6): LookupFunction {
+  return (_hostname, options, callback) => {
+    if (options.all === true) {
+      callback(null, [{ address, family }]);
+    } else {
+      callback(null, address, family);
+    }
+  };
+}
+
+type PinnedHeadersInput = Headers | Record<string, string> | [string, string][];
+
+function toNodeHeaders(raw?: PinnedHeadersInput): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (raw === undefined) return out;
+  if (raw instanceof Headers) {
+    for (const [k, v] of raw.entries()) out[k] = v;
+    return out;
+  }
+  if (Array.isArray(raw)) {
+    for (const [k, v] of raw) out[k] = v;
+    return out;
+  }
+  for (const [k, v] of Object.entries(raw)) out[k] = v;
+  return out;
+}
+
+function toFetchHeaders(raw: http.IncomingHttpHeaders): Headers {
+  const headers = new Headers();
+  for (const [k, val] of Object.entries(raw)) {
+    if (typeof val === "string") {
+      headers.set(k, val);
+    } else if (Array.isArray(val)) {
+      for (const v of val) headers.append(k, v);
+    }
+  }
+  return headers;
+}
+
+function executePinnedRequest(
+  target: PinnedOutboundTarget,
+  init: { method?: string; headers?: PinnedHeadersInput; signal?: AbortSignal } | undefined,
+  maxBytes: number,
+): Promise<Response> {
+  const { url, address, family } = target;
+  if (init?.signal?.aborted) {
+    return Promise.reject(new Error("Outbound auth request aborted"));
+  }
+
+  return new Promise((resolve, reject) => {
+    const host = stripIpv6Brackets(url.hostname);
+    const isHttps = url.protocol === "https:";
+    const defaultPort = isHttps ? 443 : 80;
+    const port = url.port ? Number(url.port) : defaultPort;
+    const reqOpts: https.RequestOptions = {
+      hostname: host,
+      port,
+      path: `${url.pathname}${url.search}`,
+      method: init?.method ?? "GET",
+      headers: toNodeHeaders(init?.headers),
+      lookup: createPinnedLookup(address, family),
+      ...(isHttps && isIP(host) === 0 ? { servername: host } : {}),
+    };
+
+    let settled = false;
+    const finishErr = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      init?.signal?.removeEventListener("abort", onAbort);
+      reject(err);
+    };
+
+    const req = isHttps ? https.request(reqOpts) : http.request(reqOpts);
+    const onAbort = (): void => {
+      const abortErr = new Error("Outbound auth request aborted");
+      req.destroy(abortErr);
+      finishErr(abortErr);
+    };
+    init?.signal?.addEventListener("abort", onAbort, { once: true });
+
+    req.on("error", (err) => finishErr(err));
+    req.on("response", (res) => {
+      const status = res.statusCode ?? 500;
+      if (status >= 300 && status < 400) {
+        res.resume();
+        finishErr(new Error(`Disallowed HTTP redirect (${String(status)}) on auth fetch`));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      res.on("data", (chunk: Buffer) => {
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          const sizeErr = new Error(`Auth response exceeds maximum allowed size (${maxBytes} bytes)`);
+          res.destroy(sizeErr);
+          req.destroy(sizeErr);
+          finishErr(sizeErr);
+          return;
+        }
+        chunks.push(chunk);
+      });
+      res.on("error", (err) => finishErr(err));
+      res.on("end", () => {
+        if (settled) return;
+        settled = true;
+        init?.signal?.removeEventListener("abort", onAbort);
+        const bodyBuf = Buffer.concat(chunks, total);
+        resolve(
+          new Response(bodyBuf, {
+            status,
+            statusText: res.statusMessage ?? "",
+            headers: toFetchHeaders(res.headers),
+          }),
+        );
+      });
+    });
+    req.end();
+  });
+}
+
 /**
- * Build a redirect-blocking, SSRF-guarded, size-capped fetch implementation for jose JWKS.
+ * Perform a DNS-pinned, SSRF-guarded, redirect-blocking, size-capped HTTP/HTTPS fetch.
+ */
+export async function pinnedFetch(
+  rawUrl: string,
+  init?: { method?: string; headers?: PinnedHeadersInput; signal?: AbortSignal },
+  options?: OutboundUrlOptions & { maxBytes?: number },
+): Promise<Response> {
+  const target = await resolveAndValidateOutboundUrl(rawUrl, options);
+  const maxBytes = options?.maxBytes ?? MAX_OAUTH_RESPONSE_BYTES;
+  return executePinnedRequest(target, init, maxBytes);
+}
+
+/**
+ * Build a DNS-pinned, redirect-blocking, SSRF-guarded, size-capped fetch for jose JWKS.
  */
 export function createGuardedFetch(options?: {
   allowLoopback?: boolean;
@@ -321,23 +345,10 @@ export function createGuardedFetch(options?: {
   const maxBytes = options?.maxBytes ?? MAX_OAUTH_RESPONSE_BYTES;
 
   return async (url, init) => {
-    const validatedUrl = await validateOutboundUrl(url, {
+    return pinnedFetch(url, init, {
       allowLoopback,
+      maxBytes,
       ...(options?.lookupFn !== undefined ? { lookupFn: options.lookupFn } : {}),
-    });
-    const response = await fetch(validatedUrl.toString(), {
-      ...init,
-      redirect: "error",
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      return response;
-    }
-    const text = await readBoundedText(response, maxBytes);
-    return new Response(text, {
-      status: response.status,
-      statusText: response.statusText,
-      headers: response.headers,
     });
   };
 }

@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { isRecord } from "../../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../../utils/validators.js";
-import { preprocessTableParams } from "../../../schemas/preprocess-utils.js";
+import {
+  preprocessTableParams,
+  safePreprocessCsvSplit,
+} from "../../../schemas/preprocess-utils.js";
 
 export {
   StatsRowNumberSchemaBase,
@@ -38,7 +41,7 @@ function normalizeWindowBase(val: unknown): Record<string, unknown> {
 
   let sc = v["selectColumns"];
   if (typeof sc === "string") {
-    sc = sc.includes(",") ? sc.split(",").map((s) => s.trim()) : [sc];
+    sc = safePreprocessCsvSplit(sc);
   }
 
   const colVal =

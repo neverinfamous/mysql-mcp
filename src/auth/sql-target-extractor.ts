@@ -60,6 +60,17 @@ function analyzeTokens(tokens: SqlToken[]): SqlTokenAnalysis {
         parenClose: EMPTY_INT32,
       };
     }
+    if (
+      (tok.kind === "word" && tok.upper === "LOAD_FILE" && tokens[i + 1]?.kind === "lparen") ||
+      (isKw(tok, "LOAD") && (isKw(tokens[i + 1], "DATA") || isKw(tokens[i + 1], "XML"))) ||
+      (isKw(tok, "INTO") && (isKw(tokens[i + 1], "OUTFILE") || isKw(tokens[i + 1], "DUMPFILE")))
+    ) {
+      return {
+        hasDynamicSql: true,
+        nonTableFromMask: EMPTY_UINT8,
+        parenClose: EMPTY_INT32,
+      };
+    }
     if (tok.kind === "semi") {
       parenMaskStack.length = 0;
       parenIdxStack.length = 0;
@@ -286,12 +297,9 @@ const sqlTargetCache = new Map<string, SqlTargetExtractionResult>();
 function computeSqlTargets(sql: string): SqlTargetExtractionResult {
   const tokens = tokenizeSql(sql);
   const { hasDynamicSql, nonTableFromMask, parenClose } = analyzeTokens(tokens);
-  if (hasDynamicSql) {
-    return { targets: [], hasDynamicOrGlobal: true };
-  }
 
   const targets: ResourceTarget[] = [];
-  const state = { hasDynamicOrGlobal: false };
+  const state = { hasDynamicOrGlobal: hasDynamicSql };
   scanTokenRange(tokens, 0, tokens.length, nonTableFromMask, parenClose, targets, state);
 
   const seen = new Set<string>();

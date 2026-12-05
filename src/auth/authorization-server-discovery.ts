@@ -12,6 +12,7 @@ import { AuthServerDiscoveryError } from "./errors.js";
 import { logger } from "../utils/logger.js";
 import {
   isLoopbackHost,
+  pinnedFetch,
   readBoundedJson,
   validateOutboundUrl,
 } from "./outbound-fetch.js";
@@ -93,12 +94,15 @@ export class AuthorizationServerDiscovery {
 
       let response: Response;
       try {
-        response = await fetch(wellKnownUrl.toString(), {
-          method: "GET",
-          headers: { Accept: "application/json" },
-          redirect: "error",
-          signal: controller.signal,
-        });
+        response = await pinnedFetch(
+          wellKnownUrl.toString(),
+          {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          },
+          { allowLoopback },
+        );
       } finally {
         clearTimeout(timeoutId);
       }

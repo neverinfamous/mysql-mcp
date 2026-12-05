@@ -2,7 +2,7 @@
  * Vector, spatial, and statistics parameter preprocessors.
  */
 
-import { preprocessTableParams } from "./core.js";
+import { preprocessTableParams, safePreprocessJsonParse } from "./core.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
 function parseJsonArrayOrDropAlias(
@@ -13,7 +13,7 @@ function parseJsonArrayOrDropAlias(
     return { keep: true, value: raw };
   }
   try {
-    const parsed = JSON.parse(raw) as unknown;
+    const parsed = safePreprocessJsonParse(raw);
     if (Array.isArray(parsed)) return { keep: true, value: parsed };
   } catch {
     // Not a JSON array string

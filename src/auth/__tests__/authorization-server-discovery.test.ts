@@ -30,9 +30,18 @@ vi.mock("node:dns", () => ({
   },
 }));
 
-// Mock global fetch
-const mockFetch = vi.fn();
-vi.stubGlobal("fetch", mockFetch);
+// Mock outbound-fetch pinnedFetch while keeping real SSRF/bounded-JSON helpers
+const { mockPinnedFetch } = vi.hoisted(() => ({
+  mockPinnedFetch: vi.fn(),
+}));
+vi.mock("../outbound-fetch.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../outbound-fetch.js")>();
+  return {
+    ...actual,
+    pinnedFetch: mockPinnedFetch,
+  };
+});
+const mockFetch = mockPinnedFetch;
 
 describe("AuthorizationServerDiscovery", () => {
   const mockMetadata: AuthorizationServerMetadata = {
@@ -107,6 +116,7 @@ describe("AuthorizationServerDiscovery", () => {
           method: "GET",
           headers: { Accept: "application/json" },
         }),
+        expect.objectContaining({ allowLoopback: false }),
       );
       expect(result).toEqual(mockMetadata);
     });

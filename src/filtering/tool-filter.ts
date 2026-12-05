@@ -157,6 +157,11 @@ function applyToolFilterPart(
   }
 
   if (target === "all") {
+    rules.push({
+      type: isInclude ? "include" : "exclude",
+      target: "all",
+      isGroup: true,
+    });
     if (isExclude) enabledTools.clear();
     else updateToolSet(enabledTools, allTools, false);
     return;
@@ -231,7 +236,16 @@ export function getExplicitlyExcludedTools(
   config: ToolFilterConfig,
 ): Set<string> {
   const excluded = new Set<string>();
+  const allTools = getAllToolNames();
   for (const rule of config.rules) {
+    if (rule.target === "all") {
+      if (rule.type === "exclude") {
+        for (const tool of allTools) excluded.add(tool);
+      } else {
+        excluded.clear();
+      }
+      continue;
+    }
     const targets = isMetaGroup(rule.target)
       ? getMetaGroupTools(rule.target)
       : isToolGroup(rule.target)

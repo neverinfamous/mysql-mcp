@@ -27,10 +27,13 @@ const URL_CREDENTIALS_RE =
 const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 
 const SQL_IDENTIFIED_BY_RE =
-  /\b(IDENTIFIED\s+(?:WITH\s+[A-Za-z0-9_]+\s+)?BY\s+)(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/gi;
+  /\b(IDENTIFIED\s+(?:WITH\s+(?:'[A-Za-z0-9_]+'|"[A-Za-z0-9_]+"|[A-Za-z0-9_]+)\s+)?BY\s+)(?:'(?:''|[^'\\]|\\.)*'|"(?:""|[^"\\]|\\.)*")/gi;
+
+const SQL_IDENTIFIED_REPLACE_RE =
+  /(\bIDENTIFIED\s+(?:WITH\s+(?:'[A-Za-z0-9_]+'|"[A-Za-z0-9_]+"|[A-Za-z0-9_]+)\s+)?BY\s+'\[REDACTED\]'\s+REPLACE\s+)(?:'(?:''|[^'\\]|\\.)*'|"(?:""|[^"\\]|\\.)*")/gi;
 
 const SQL_SOURCE_PASSWORD_RE =
-  /\b((?:SOURCE|MASTER)_PASSWORD\s*=\s*)(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/gi;
+  /\b((?:SOURCE|MASTER)_PASSWORD\s*=\s*)(?:'(?:''|[^'\\]|\\.)*'|"(?:""|[^"\\]|\\.)*")/gi;
 
 const ESC_CHAR = String.fromCharCode(0x1b);
 const ANSI_ESCAPE_RE = new RegExp(`${ESC_CHAR}\\[[0-9;?]*[ -/]*[@-~]`, "g");
@@ -108,6 +111,14 @@ export function redactInlineSecrets(input: string): string {
     });
   }
 
+  if (/identified/i.test(result)) {
+    result = result.replace(SQL_IDENTIFIED_BY_RE, "$1'[REDACTED]'");
+    result = result.replace(SQL_IDENTIFIED_REPLACE_RE, "$1'[REDACTED]'");
+  }
+  if (/_password/i.test(result)) {
+    result = result.replace(SQL_SOURCE_PASSWORD_RE, "$1'[REDACTED]'");
+  }
+
   if ((result.includes("=") || result.includes(":")) && KV_SECRET_TEST_RE.test(result)) {
     result = result.replace(
       KV_SECRET_RE,
@@ -118,13 +129,6 @@ export function redactInlineSecrets(input: string): string {
         return `${lead}${key}${sep}[REDACTED]`;
       },
     );
-  }
-
-  if (/identified/i.test(result)) {
-    result = result.replace(SQL_IDENTIFIED_BY_RE, "$1'[REDACTED]'");
-  }
-  if (/_password/i.test(result)) {
-    result = result.replace(SQL_SOURCE_PASSWORD_RE, "$1'[REDACTED]'");
   }
 
   return result;

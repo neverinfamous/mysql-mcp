@@ -2,7 +2,11 @@
  * Admin table maintenance and conditional update parameter preprocessors.
  */
 
-import { preprocessTableParams } from "./core.js";
+import {
+  preprocessTableParams,
+  safePreprocessCsvSplit,
+  safePreprocessJsonParse,
+} from "./core.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
 function normalizeConditionItem(c: unknown): unknown {
@@ -52,7 +56,7 @@ function unwrapAdminTableValue(raw: unknown): unknown {
   let val = raw;
   if (typeof val === "string" && (val.startsWith("{") || val.startsWith("["))) {
     try {
-      const parsed = JSON.parse(val) as unknown;
+      const parsed = safePreprocessJsonParse(val);
       if (typeof parsed === "object" && parsed !== null) val = parsed;
     } catch {
       // Ignore
@@ -98,7 +102,7 @@ export function preprocessAdminTableParams(val: unknown): unknown {
         item = obj["name"] ?? obj["tableName"] ?? obj["table"] ?? item;
       }
       if (typeof item === "string" && item.includes(",")) {
-        return item.split(",").map((part) => part.trim());
+        return safePreprocessCsvSplit(item);
       }
       return item;
     });

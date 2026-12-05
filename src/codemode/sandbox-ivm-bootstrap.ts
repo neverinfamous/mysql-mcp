@@ -199,9 +199,13 @@ ${SANDBOX_POLYFILLS_JS}
   };
 
   const finalizeError = function(e) {
-    const rawErr = e && e.message ? nativeString(e.message) : nativeString(e);
-    const message = rawErr.length > 16384 ? strSlice(rawErr, 0, 16384) + "...[TRUNCATED]" : rawErr;
-    return { __isIsolateSuccess: false, message };
+    try {
+      const rawErr = e && e.message ? nativeString(e.message) : nativeString(e);
+      const message = rawErr.length > 16384 ? strSlice(rawErr, 0, 16384) + "...[TRUNCATED]" : rawErr;
+      return { __isIsolateSuccess: false, message };
+    } catch {
+      return { __isIsolateSuccess: false, message: "Unhandled non-serializable error in sandbox" };
+    }
   };
 
   nativeDefineProperty(globalThis, "__sandbox_finalize", {

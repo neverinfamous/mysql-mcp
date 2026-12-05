@@ -3,6 +3,7 @@ import {
   preprocessTableParams,
   preprocessQueryOnlyParams,
   defaultToEmpty,
+  safePreprocessCsvSplit,
 } from "../preprocess-utils.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
@@ -27,11 +28,11 @@ function preprocessFulltextParams(val: unknown): unknown {
     }
     // If it is just a string, split by comma and wrap in an array
     else if (typeof v["columns"] === "string") {
-      v["columns"] = v["columns"].split(",").map((s: string) => s.trim());
+      v["columns"] = safePreprocessCsvSplit(v["columns"]);
     }
     
-    if (typeof v["col"] === "string") v["col"] = v["col"].split(",").map((s: string) => s.trim());
-    if (typeof v["column"] === "string") v["column"] = v["column"].split(",").map((s: string) => s.trim());
+    if (typeof v["col"] === "string") v["col"] = safePreprocessCsvSplit(v["col"]);
+    if (typeof v["column"] === "string") v["column"] = safePreprocessCsvSplit(v["column"]);
     
     // Fallback if query was passed as an array but didn't trigger the swap
     if (Array.isArray(v["query"])) v["query"] = v["query"].join(" ");
@@ -50,9 +51,9 @@ function preprocessFulltextCreateParams(val: unknown): unknown {
   const v = defaultToEmpty(val);
   if (v !== null && typeof v === "object") {
     const obj = { ...toRecord(v) };
-    if (typeof obj["columns"] === "string") obj["columns"] = obj["columns"].split(",").map((s: string) => s.trim());
-    if (typeof obj["col"] === "string") obj["col"] = obj["col"].split(",").map((s: string) => s.trim());
-    if (typeof obj["column"] === "string") obj["column"] = obj["column"].split(",").map((s: string) => s.trim());
+    if (typeof obj["columns"] === "string") obj["columns"] = safePreprocessCsvSplit(obj["columns"]);
+    if (typeof obj["col"] === "string") obj["col"] = safePreprocessCsvSplit(obj["col"]);
+    if (typeof obj["column"] === "string") obj["column"] = safePreprocessCsvSplit(obj["column"]);
     return obj;
   }
   return v;

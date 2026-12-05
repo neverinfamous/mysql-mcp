@@ -322,7 +322,7 @@ export class BackupManager {
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
     try {
-      await mkdir(this.snapshotDir, { recursive: true });
+      await mkdir(this.snapshotDir, { recursive: true, mode: 0o700 });
       this.dirEnsured = true;
     } catch (err) {
       logger.error("Failed to create backup snapshot directory", {

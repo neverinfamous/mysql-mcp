@@ -1,4 +1,5 @@
 import { toRecord } from "../../../../utils/type-guards.js";
+import { safePreprocessJsonParse } from "./core.js";
 /**
  * Transaction and query parameter preprocessors.
  */
@@ -120,7 +121,7 @@ function normalizeStatementEntry(s: unknown): unknown {
   let params = obj["params"] ?? obj["parameters"] ?? obj["values"];
   if (typeof params === "string" && params.trim().startsWith("[")) {
     try {
-      const parsed: unknown = JSON.parse(params);
+      const parsed = safePreprocessJsonParse(params);
       if (Array.isArray(parsed)) params = Array.from<unknown>(parsed);
     } catch {
       // Ignore
@@ -149,7 +150,7 @@ export function preprocessTransactionExecuteParams(input: unknown): unknown {
   if (typeof result["statements"] === "string") {
     if (result["statements"].trim().startsWith("[")) {
       try {
-        const parsed: unknown = JSON.parse(result["statements"]);
+        const parsed = safePreprocessJsonParse(result["statements"]);
         result["statements"] = Array.isArray(parsed)
           ? Array.from<unknown>(parsed)
           : [result["statements"]];

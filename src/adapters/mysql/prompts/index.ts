@@ -198,15 +198,18 @@ function createQuickQueryPrompt(): PromptDefinition {
       const toolName =
         queryType === "write" ? "mysql_write_query" : "mysql_read_query";
 
+      const rawSql = args["sql"] ?? "";
+      const safeFenceSql = sanitizeLogText(rawSql).replace(/```/g, "` ` `");
+      const serializedQueryArgs = JSON.stringify({ query: rawSql });
       return Promise.resolve(`
 Execute this ${queryType} query using the \`${toolName}\` tool:
 
 \`\`\`sql
-${args["sql"]}
+${safeFenceSql}
 \`\`\`
 
 **Tool to use**: \`${toolName}\`
-**Arguments**: \`{ "query": "${(args["sql"] ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" }\`
+**Arguments**: \`${serializedQueryArgs}\`
 `);
     },
   };

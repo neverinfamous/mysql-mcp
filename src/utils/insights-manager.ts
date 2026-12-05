@@ -60,7 +60,7 @@ class InsightsManager {
     }
 
     const insightsList = this.insights
-      .map((insight) => `- ${insight.replace(/<\/?untrusted_insights>/gi, "")}`)
+      .map((insight) => `- ${insight.replace(/</g, "&lt;").replace(/>/g, "&gt;")}`)
       .join("\n");
 
     let memo = "📊 Business Intelligence Memo 📊\n\n";

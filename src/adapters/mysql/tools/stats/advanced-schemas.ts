@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
+import { safePreprocessCsvSplit } from "../../schemas/preprocess-utils.js";
 
 // =============================================================================
 // Constants
@@ -80,7 +81,7 @@ export const StatsTopNSchema = z.preprocess(
     const columnVal = raw["column"] ?? raw["col"] ?? raw["columnName"] ?? raw["fieldName"] ?? raw["c"];
     const rawN = raw["n"] ?? raw["limit"];
     const rawSelectCols = raw["selectColumns"];
-    const selectColsVal = typeof rawSelectCols === "string" ? rawSelectCols.split(",").map(s => s.trim()) : rawSelectCols;
+    const selectColsVal = typeof rawSelectCols === "string" ? safePreprocessCsvSplit(rawSelectCols) : rawSelectCols;
     const whereVal = raw["where"] ?? raw["sql"] ?? raw["query"];
     const dirVal = typeof raw["direction"] === "string" ? raw["direction"].toLowerCase() : raw["direction"];
     const obj = omitStatsAliases(raw, TOP_N_ALIASES);
@@ -226,8 +227,8 @@ export const StatsSummarySchema = z.preprocess(
     const raw = isRecord(val) ? val : {};
     const tableVal = raw["table"] ?? raw["tableName"] ?? raw["name"] ?? raw["tbl"] ?? raw["table_name"] ?? raw["collection"] ?? raw["coll"];
     const columnsVal = typeof raw["columns"] === "string"
-      ? raw["columns"].split(",").map((s: string) => s.trim())
-      : (raw["columns"] ?? (typeof raw["column"] === "string" ? raw["column"].split(",").map((s: string) => s.trim()) : raw["column"]) ?? (typeof raw["col"] === "string" ? raw["col"].split(",").map((s: string) => s.trim()) : raw["col"]));
+      ? safePreprocessCsvSplit(raw["columns"])
+      : (raw["columns"] ?? (typeof raw["column"] === "string" ? safePreprocessCsvSplit(raw["column"]) : raw["column"]) ?? (typeof raw["col"] === "string" ? safePreprocessCsvSplit(raw["col"]) : raw["col"]));
     const whereVal = raw["where"] ?? raw["sql"] ?? raw["query"];
     const obj = omitStatsAliases(raw, SUMMARY_ALIASES);
     if (tableVal !== undefined) obj["table"] = tableVal;
