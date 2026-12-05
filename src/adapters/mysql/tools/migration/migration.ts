@@ -6,6 +6,7 @@
  */
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import type {
   ToolDefinition,
   RequestContext,
@@ -124,7 +125,7 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
           `SELECT COUNT(*) AS count FROM ${qualifiedTable}`,
         );
         const countRow = (countResult.rows ?? [])[0];
-        const existingRecords = Number(countRow?.["count"]) || 0;
+        const existingRecords = toFiniteNumber(countRow?.["count"]) ?? 0;
 
         return withTokenEstimate(
           makeMigrationResponse({

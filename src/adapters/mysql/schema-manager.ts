@@ -19,6 +19,7 @@ import {
   getString,
   isOneOf,
   isRecord,
+  toFiniteNumber,
 } from "../../utils/type-guards.js";
 
 export interface QueryExecutor {
@@ -184,13 +185,14 @@ export class SchemaManager {
       if (existing) {
         existing.columns.push(columnName);
       } else {
+        const cardinality = toFiniteNumber(row["cardinality"]);
         indexMap.set(mapKey, {
           name: indexName,
           tableName,
           columns: [columnName],
           unique: row["nonUnique"] === 0,
           type: isOneOf(rawType, INDEX_TYPES) ? rawType : "BTREE",
-          ...(row["cardinality"] != null ? { cardinality: Number(row["cardinality"]) } : {}),
+          ...(cardinality !== null ? { cardinality } : {}),
         });
       }
     }
@@ -305,6 +307,9 @@ export class SchemaManager {
       const updateTime = getOptionalDate(row, "updateTime");
       const collation = getOptionalString(row, "collation");
       const comment = getOptionalString(row, "comment");
+      const rowCount = toFiniteNumber(row["rowCount"]);
+      const dataLength = toFiniteNumber(row["dataLength"]);
+      const indexLength = toFiniteNumber(row["indexLength"]);
       return {
         name: getString(row, "name"),
         type:
@@ -312,9 +317,9 @@ export class SchemaManager {
             ? ("view" as const)
             : ("table" as const),
         ...(engine !== undefined ? { engine } : {}),
-        ...(row["rowCount"] != null ? { rowCount: Number(row["rowCount"]) } : {}),
-        ...(row["dataLength"] != null ? { dataLength: Number(row["dataLength"]) } : {}),
-        ...(row["indexLength"] != null ? { indexLength: Number(row["indexLength"]) } : {}),
+        ...(rowCount !== null ? { rowCount } : {}),
+        ...(dataLength !== null ? { dataLength } : {}),
+        ...(indexLength !== null ? { indexLength } : {}),
         ...(createTime !== undefined ? { createTime } : {}),
         ...(updateTime !== undefined ? { updateTime } : {}),
         ...(collation !== undefined ? { collation } : {}),
@@ -375,6 +380,8 @@ export class SchemaManager {
     const tableComment =
       tableRow !== undefined ? getOptionalString(tableRow, "Comment") : undefined;
 
+    const tableRowCount =
+      tableRow !== undefined ? toFiniteNumber(tableRow["Rows"]) : null;
     const result: TableInfo = {
       name: tableName,
       type: tableRow?.["Comment"] === "VIEW" || (tableRow && tableRow["Engine"] == null) ? "view" : "table",
@@ -383,7 +390,7 @@ export class SchemaManager {
         : tableRow?.["Engine"] === null
           ? { engine: null }
           : {}),
-      ...(tableRow?.["Rows"] != null ? { rowCount: Number(tableRow["Rows"]) } : {}),
+      ...(tableRowCount !== null ? { rowCount: tableRowCount } : {}),
       ...(tableCollation !== undefined ? { collation: tableCollation } : {}),
       ...(tableComment !== undefined ? { comment: tableComment } : {}),
       columns,
@@ -422,13 +429,14 @@ export class SchemaManager {
       if (existing) {
         existing.columns.push(columnName);
       } else {
+        const cardinality = toFiniteNumber(row["Cardinality"]);
         indexMap.set(name, {
           name,
           tableName,
           columns: [columnName],
           unique: row["Non_unique"] === 0,
           type: isOneOf(rawType, INDEX_TYPES) ? rawType : "BTREE",
-          ...(row["Cardinality"] != null ? { cardinality: Number(row["Cardinality"]) } : {}),
+          ...(cardinality !== null ? { cardinality } : {}),
         });
       }
     }

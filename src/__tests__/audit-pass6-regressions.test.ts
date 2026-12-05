@@ -30,6 +30,10 @@ import { FulltextSearchSchema } from "../adapters/mysql/schemas/text/fulltext.js
 import { StatsRowNumberSchema } from "../adapters/mysql/tools/stats/window/schemas.js";
 import { DescriptiveStatsSchema } from "../adapters/mysql/tools/stats/descriptive/schemas.js";
 import { SchemaSnapshotSchema } from "../adapters/mysql/schemas/introspection/analysis.js";
+import { getTransactionTools } from "../adapters/mysql/tools/transactions.js";
+import { PointSchema, PolygonSchema } from "../adapters/mysql/schemas/spatial/operations-geom.js";
+import { GeoJSONSchema } from "../adapters/mysql/schemas/spatial/operations-transform.js";
+import { parseMySQLConnectionString } from "../server/mcp-server/config.js";
 import { createMockMySQLAdapter, createMockRequestContext } from "./mocks/index.js";
 
 describe("Pass 6 audit regression guards", () => {
@@ -390,6 +394,81 @@ describe("Pass 6 audit regression guards", () => {
           contents: [expect.objectContaining({ uri: "mysql://metrics" })],
         });
       }
+    });
+  });
+
+  describe("Pass 8 audit regression guards", () => {
+    it("rejects unsafe SQL statements in mysql_transaction_execute before opening a transaction", async () => {
+      const mockAdapter = createMockMySQLAdapter();
+      const beginSpy = vi.spyOn(mockAdapter, "beginTransaction");
+      const execTool = getTransactionTools(mockAdapter).find(
+        (t) => t.name === "mysql_transaction_execute",
+      );
+      expect(execTool).toBeDefined();
+      if (!execTool) return;
+
+      const ctx = createMockRequestContext();
+      const outfileRes = await execTool.handler(
+        { statements: ["SELECT * FROM users INTO OUTFILE '/tmp/pwn.txt'"] },
+        ctx,
+      );
+      expect(outfileRes).toMatchObject({
+        success: false,
+        code: "VALIDATION_ERROR",
+      });
+      expect(beginSpy).not.toHaveBeenCalled();
+
+      const commentRes = await execTool.handler(
+        { statements: [{ sql: "SELECT 1 -- ", params: [] }] },
+        ctx,
+      );
+      expect(commentRes).toMatchObject({
+        success: false,
+        code: "VALIDATION_ERROR",
+      });
+      expect(beginSpy).not.toHaveBeenCalled();
+    });
+
+    it("rejects empty/boolean spatial coordinates and out-of-range scientific-notation WGS84 GeoJSON", () => {
+      expect(PointSchema.safeParse({ coordinates: [false, true] }).success).toBe(false);
+      expect(PointSchema.safeParse({ coordinates: ["", ""] }).success).toBe(false);
+      expect(PointSchema.safeParse({ coordinates: [10, 20] }).success).toBe(true);
+
+      expect(
+        PolygonSchema.safeParse({
+          coordinates: [
+            [
+              ["", "0"],
+              [1, 0],
+              [1, 1],
+              ["", "0"],
+            ],
+          ],
+        }).success,
+      ).toBe(false);
+
+      expect(
+        GeoJSONSchema.safeParse({
+          geoJson: JSON.stringify({ type: "Point", coordinates: [1e3, 10] }),
+          srid: 4326,
+        }).success,
+      ).toBe(false);
+      expect(
+        GeoJSONSchema.safeParse({
+          geoJson: JSON.stringify({ type: "Point", coordinates: [1.5e1, -4.5e1] }),
+          srid: 4326,
+        }).success,
+      ).toBe(true);
+    });
+
+    it("enforces mysql: protocol and decodes database name in parseMySQLConnectionString", () => {
+      expect(() =>
+        parseMySQLConnectionString("http://user:pass@localhost:3306/appdb"),
+      ).toThrow(/protocol/i);
+      const parsed = parseMySQLConnectionString(
+        "mysql://user:pass@localhost:3306/my%20app%2Fdb",
+      );
+      expect(parsed.database).toBe("my app/db");
     });
   });
 });

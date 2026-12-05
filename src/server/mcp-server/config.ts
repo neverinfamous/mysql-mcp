@@ -19,6 +19,9 @@ export function parseMySQLConnectionString(
 ): DatabaseConfig {
   // Parse mysql://user:password@host:port/database
   const url = new URL(connectionString);
+  if (url.protocol !== "mysql:") {
+    throw new Error(`Invalid MySQL connection string protocol: ${url.protocol}`);
+  }
 
   return {
     type: "mysql",
@@ -26,7 +29,7 @@ export function parseMySQLConnectionString(
     port: parseInt(url.port, 10) || 3306,
     username: decodeURIComponent(url.username),
     password: decodeURIComponent(url.password),
-    database: url.pathname.slice(1), // Remove leading /
+    database: decodeURIComponent(url.pathname.slice(1)), // Remove leading /
     options: Object.fromEntries(url.searchParams),
   };
 }

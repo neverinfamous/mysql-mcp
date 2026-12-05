@@ -76,11 +76,11 @@ export const ExplainAnalyzeSchemaBase = z.object({
     .optional()
     .default("TREE")
     .describe("Output format"),
-  table: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
-  tableName: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
-  schema: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
-  database: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
-  db: z.string().optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  table: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
+  tableName: z.string().max(130).optional().describe("Anti-Hallucination Hint: Do NOT pass a table name. This tool expects a query."),
+  schema: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a schema name. This tool executes against the current database."),
+  database: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
+  db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
 }).strict();
 
 export const ExplainAnalyzeSchema = z
@@ -155,13 +155,13 @@ export const SlowQuerySchema = z.object({
     .preprocess(coerceStrictNumber, z.number().min(0).max(86400))
     .optional()
     .describe("Minimum query time in seconds"),
-  query: z.string().optional(),
-  sql: z.string().optional(),
-  table: z.string().optional(),
-  tableName: z.string().optional(),
-  schema: z.string().optional(),
-  database: z.string().optional(),
-  db: z.string().optional(),
+  query: z.string().max(100_000).optional(),
+  sql: z.string().max(100_000).optional(),
+  table: z.string().max(130).optional(),
+  tableName: z.string().max(130).optional(),
+  schema: z.string().max(64).optional(),
+  database: z.string().max(64).optional(),
+  db: z.string().max(64).optional(),
 }).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
   message: "Anti-Hallucination Hint: mysql_slow_queries returns overall server slow queries. It does NOT accept a specific query, sql, table, tableName, schema, or database string.",
 });
@@ -190,13 +190,13 @@ export const QueryStatsSchema = z.object({
     .optional()
     .default(3)
     .describe("Maximum number of queries to return"),
-  query: z.string().optional(),
-  sql: z.string().optional(),
-  table: z.string().optional(),
-  tableName: z.string().optional(),
-  schema: z.string().optional(),
-  database: z.string().optional(),
-  db: z.string().optional(),
+  query: z.string().max(100_000).optional(),
+  sql: z.string().max(100_000).optional(),
+  table: z.string().max(130).optional(),
+  tableName: z.string().max(130).optional(),
+  schema: z.string().max(64).optional(),
+  database: z.string().max(64).optional(),
+  db: z.string().max(64).optional(),
 }).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
   message: "Anti-Hallucination Hint: mysql_query_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, or database string. Use explain or explainAnalyze to analyze a specific query.",
 });
@@ -305,18 +305,18 @@ export const ThreadStatsSchema = z
     },
     z.object({
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional().default(5),
-      maxThreads: z.preprocess(coerceStrictInt, z.number()).optional(),
-      threads: z.preprocess(coerceStrictInt, z.number()).optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      schema: z.string().optional(),
-      database: z.string().optional(),
-      db: z.string().optional(),
-      status: z.string().optional(),
-      state: z.string().optional(),
-      user: z.string().optional(),
+      maxThreads: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional(),
+      threads: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional(),
+      query: z.string().max(100_000).optional(),
+      sql: z.string().max(100_000).optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      schema: z.string().max(64).optional(),
+      database: z.string().max(64).optional(),
+      db: z.string().max(64).optional(),
+      status: z.string().max(64).optional(),
+      state: z.string().max(64).optional(),
+      user: z.string().max(64).optional(),
     })
     .strict()
     .refine((data) => data.query === undefined && data.sql === undefined && data.table === undefined && data.tableName === undefined && data.schema === undefined && data.database === undefined && data.db === undefined && data.status === undefined && data.state === undefined && data.user === undefined, {

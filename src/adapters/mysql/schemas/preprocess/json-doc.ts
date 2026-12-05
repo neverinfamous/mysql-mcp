@@ -2,14 +2,14 @@
  * JSON column and Docstore parameter preprocessors.
  */
 
-import { escapeIdentifier } from "../../../../utils/validators.js";
+import { escapeIdentifier, escapeSqlStringLiteral } from "../../../../utils/validators.js";
 import { coerceBooleanFlag, ensureJsonPath } from "./core.js";
 import { isRecord, toRecord, toOptionalString } from "../../../../utils/type-guards.js";
 
 const COLUMN_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 
 function escapeSqlString(raw: string): string {
-  return `'${raw.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+  return `'${escapeSqlStringLiteral(raw)}'`;
 }
 
 function formatFilterPredicate(column: string, rawVal: unknown): string | null {

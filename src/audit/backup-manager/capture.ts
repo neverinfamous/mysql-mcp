@@ -1,4 +1,5 @@
 import { escapeIdentifier } from "../../utils/validators.js";
+import { toFiniteNumber } from "../../utils/type-guards.js";
 import type { BackupConfig } from "../types.js";
 import { MAX_SAMPLE_ROWS, DEFAULT_MAX_DATA_SIZE_BYTES } from "./constants.js";
 
@@ -98,25 +99,8 @@ export async function captureVolumeMetadata(
     const sizeRow = sizeResult.rows?.[0];
 
     if (sizeRow) {
-      let rowCount: number | undefined;
-      const rawRowCount = sizeRow["row_count"];
-      if (typeof rawRowCount === "number") {
-        rowCount = rawRowCount;
-      } else if (typeof rawRowCount === "string") {
-        rowCount = parseInt(rawRowCount, 10);
-      }
-
-      if (rowCount === null || rowCount === undefined || isNaN(rowCount)) {
-        rowCount = undefined;
-      }
-
-      let totalSizeBytes: number | undefined;
-      const rawTotalSize = sizeRow["total_size_bytes"];
-      if (typeof rawTotalSize === "number") {
-        totalSizeBytes = rawTotalSize;
-      } else if (typeof rawTotalSize === "string") {
-        totalSizeBytes = parseInt(rawTotalSize, 10);
-      }
+      const rowCount = toFiniteNumber(sizeRow["row_count"]) ?? undefined;
+      const totalSizeBytes = toFiniteNumber(sizeRow["total_size_bytes"]) ?? undefined;
 
       return {
         ...(rowCount !== undefined && { rowCount }),

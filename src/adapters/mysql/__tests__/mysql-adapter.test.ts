@@ -25,7 +25,12 @@ import {
 // Mock child_process for WSL fallback
 vi.mock("node:child_process", () => ({
   execSync: vi.fn().mockReturnValue("172.20.1.2\n"),
-  execFile: vi.fn(),
+  execFile: vi.fn((...args: unknown[]) => {
+    const cb = args[args.length - 1];
+    if (typeof cb === "function") {
+      cb(null, { stdout: "172.20.1.2\n", stderr: "" });
+    }
+  }),
 }));
 
 // Mock generic ConnectionPool

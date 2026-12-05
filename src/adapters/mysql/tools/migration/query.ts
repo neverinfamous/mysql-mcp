@@ -4,7 +4,7 @@
  * Extracted from migration-query.ts for modularity.
  */
 
-import { getString } from "../../../../utils/type-guards.js";
+import { getString, toFiniteNumber } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -68,7 +68,7 @@ async function fetchMigrationHistoryData(
     `SELECT COUNT(*) AS count FROM ${qualifiedTable} ${whereClause}`,
     values.length > 0 ? values : undefined,
   );
-  const total = Number((countResult.rows ?? [])[0]?.["count"]) || 0;
+  const total = toFiniteNumber((countResult.rows ?? [])[0]?.["count"]) ?? 0;
 
   const dataResult = await adapter.executeReadQuery(
     `SELECT m.id, m.version, m.description, m.applied_at, m.applied_by,
@@ -130,11 +130,11 @@ async function fetchMigrationStatusData(
     latestVersion: latestRow != null ? (getString(latestRow, "version")) : null,
     latestAppliedAt: latestRow != null ? formatAppliedAt(latestRow["applied_at"]) : null,
     counts: {
-      total: Number(statsRow["total"]) || 0,
-      applied: Number(statsRow["applied"]) || 0,
-      recorded: Number(statsRow["recorded"]) || 0,
-      rolledBack: Number(statsRow["rolled_back"]) || 0,
-      failed: Number(statsRow["failed"]) || 0,
+      total: toFiniteNumber(statsRow["total"]) ?? 0,
+      applied: toFiniteNumber(statsRow["applied"]) ?? 0,
+      recorded: toFiniteNumber(statsRow["recorded"]) ?? 0,
+      rolledBack: toFiniteNumber(statsRow["rolled_back"]) ?? 0,
+      failed: toFiniteNumber(statsRow["failed"]) ?? 0,
     },
     sourceSystems,
   };

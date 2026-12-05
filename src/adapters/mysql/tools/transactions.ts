@@ -7,6 +7,7 @@
 
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import { logger } from "../../../utils/logger.js";
+import { validateSqlSafety } from "../../database-adapter/validation.js";
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import {
   TransactionError,
@@ -286,6 +287,16 @@ function createTransactionRollbackToTool(
   };
 }
 
+function validateTransactionStatements(
+  statements: readonly (string | { sql: string; params?: unknown[] } | null | undefined)[],
+): void {
+  for (const stmt of statements) {
+    if (stmt === undefined || stmt === null || stmt === "") continue;
+    const sql = typeof stmt === "string" ? stmt : stmt.sql;
+    validateSqlSafety(sql, false);
+  }
+}
+
 async function executeTransactionBatch(
   adapter: MySQLAdapter,
   params: unknown,
@@ -293,6 +304,7 @@ async function executeTransactionBatch(
   let parsedParams;
   try {
     parsedParams = TransactionExecuteSchema.parse(params);
+    validateTransactionStatements(parsedParams.statements);
   } catch (error) {
     return formatHandlerErrorResponse(error);
   }
@@ -305,6 +317,12 @@ async function executeTransactionBatch(
     transactionId = await adapter.beginTransaction(isolationLevel);
     connection = adapter.getTransactionConnection(transactionId);
     if (!connection) {
+      await adapter.rollbackTransaction(transactionId).catch((rollbackErr: unknown) => {
+        logger.warn("Best-effort transaction rollback failed", {
+          transactionId,
+          error: String(rollbackErr),
+        });
+      });
       return formatHandlerErrorResponse(
         new TransactionError("Failed to get transaction connection"),
       );

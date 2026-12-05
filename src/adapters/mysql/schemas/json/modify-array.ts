@@ -11,6 +11,7 @@ const JSON_REMOVE_PATH_MSG =
   "Invalid JSON path expression (must start with $ and use valid path legs)";
 const validatedKeyPath = z
   .string()
+  .max(512)
   .refine(
     (v) => JSON_REMOVE_PATH_RE.test(ensureJsonPath(v) ?? v),
     JSON_REMOVE_PATH_MSG,

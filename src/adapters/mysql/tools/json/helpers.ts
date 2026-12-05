@@ -6,6 +6,7 @@
  */
 
 import { ZodError } from "zod";
+import { escapeSqlStringLiteral } from "../../../../utils/validators.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
   ErrorCategory,
@@ -220,7 +221,7 @@ async function executeJsonSearch(
     const escapeSql = hasEscape
       ? escapeChar === ""
         ? "''"
-        : `'${escapeChar.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`
+        : `'${escapeSqlStringLiteral(escapeChar)}'`
       : "NULL";
     const selectCols = formatSelectColumns(select);
     const qualifiedTable = escapeQualifiedTable(table);

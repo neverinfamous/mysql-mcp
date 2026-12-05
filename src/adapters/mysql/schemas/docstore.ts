@@ -162,7 +162,7 @@ export const AddDocSchemaStrict = z.object({
   collection: z.string().max(64).describe("Collection name. Hint: Use 'collection' instead of 'table' or 'tableName'."),
   schema: z.string().max(64).optional(),
   documents: z
-    .array(z.record(z.string(), z.unknown()))
+    .array(z.record(z.string().max(256), z.unknown()))
     .min(1)
     .max(1000, "Cannot add more than 1000 documents per call")
     .describe("Documents to add. Hint: Use 'documents' instead of 'document'."),

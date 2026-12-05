@@ -87,8 +87,8 @@ export const PointSchema = z
         Array.isArray(coords) &&
         coords.length >= 2
       ) {
-        lon = Number(coords[0]);
-        lat = Number(coords[1]);
+        lon = parseSpatialNumber(coords[0]);
+        lat = parseSpatialNumber(coords[1]);
       }
       for (const alias of ["lon", "lng", "lat", "point", "wkt", "coordinates"]) {
         Reflect.deleteProperty(data, alias);
@@ -170,7 +170,7 @@ export const PolygonSchema = z
           if (
             typeof firstPoint === "number" ||
             typeof firstPoint === "string" ||
-            !Number.isNaN(Number(firstPoint))
+            Number.isFinite(parseSpatialNumber(firstPoint))
           ) {
             coords = [coords];
           }
@@ -180,7 +180,9 @@ export const PolygonSchema = z
           Array.isArray(ring)
             ? ring.map((pt: unknown) =>
                 Array.isArray(pt)
-                  ? pt.map((n: unknown) => (typeof n === "string" ? Number(n) : n))
+                  ? pt.map((n: unknown) =>
+                      typeof n === "string" ? parseSpatialNumber(n) : n,
+                    )
                   : pt,
               )
             : ring,

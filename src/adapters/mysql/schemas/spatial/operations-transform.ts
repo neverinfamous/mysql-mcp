@@ -6,7 +6,39 @@ import {
   parseSpatialNumber,
   preprocessSpatialFor,
 } from "./setup.js";
-import { toRecord } from "../../../../utils/type-guards.js";
+import { isRecord, toRecord } from "../../../../utils/type-guards.js";
+
+const MAX_GEOJSON_COORD_DEPTH = 32;
+
+function hasValidWgs84GeoJsonCoords(node: unknown, depth = 0): boolean {
+  if (depth > MAX_GEOJSON_COORD_DEPTH) return false;
+  if (Array.isArray(node)) {
+    if (node.length === 0) return true;
+    const first: unknown = node[0];
+    if (typeof first === "number") {
+      const lon = first;
+      const lat: unknown = node[1];
+      return (
+        typeof lat === "number" &&
+        Number.isFinite(lon) &&
+        Number.isFinite(lat) &&
+        lon >= -180 &&
+        lon <= 180 &&
+        lat >= -90 &&
+        lat <= 90
+      );
+    }
+    return node.every((item) => hasValidWgs84GeoJsonCoords(item, depth + 1));
+  }
+  if (isRecord(node)) {
+    for (const key of ["coordinates", "geometry", "geometries", "features"] as const) {
+      if (node[key] !== undefined && !hasValidWgs84GeoJsonCoords(node[key], depth + 1)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
 
 export const BufferSchemaBase = z.object({
   geometry: z
@@ -268,23 +300,12 @@ export const GeoJSONSchema = GeoJSONSchemaStrict.refine(
   .refine(
     (data) => {
       if (data.srid !== 4326 || data.geoJson === undefined) return true;
-      const matches = data.geoJson.match(
-        /\[\s*([-\d.]+)\s*,\s*([-\d.]+)\s*(?:,\s*[-\d.]+\s*)?\]/g,
-      );
-      if (!matches) return true;
-      for (const match of matches) {
-        const inner = match.replace(/[[\]]/g, "").split(",");
-        if (
-          inner.length >= 2 &&
-          inner[0] !== undefined &&
-          inner[1] !== undefined
-        ) {
-          const lon = Number(inner[0].trim());
-          const lat = Number(inner[1].trim());
-          if (lon < -180 || lon > 180 || lat < -90 || lat > 90) return false;
-        }
+      try {
+        const parsed: unknown = JSON.parse(data.geoJson);
+        return hasValidWgs84GeoJsonCoords(parsed);
+      } catch {
+        return false;
       }
-      return true;
     },
     {
       message:
