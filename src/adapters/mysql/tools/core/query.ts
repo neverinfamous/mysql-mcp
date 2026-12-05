@@ -14,7 +14,7 @@ import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type { ToolDefinition, RequestContext } from "../../../../types/index.js";
 import { ValidationError } from "../../../../types/index.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
-import { streamResultRows } from "../../../../utils/stream-utils.js";
+import { streamResultRowsAsync } from "../../../../utils/stream-utils.js";
 import {
   sanitizeSqlForKeywordScan,
   stripLeadingSqlComments,
@@ -210,16 +210,16 @@ function applyPaginationToQuery(
   return { finalQuery, isLimitable, hasLimit };
 }
 
-function formatReadQueryResponse(
+async function formatReadQueryResponse(
   rows: Record<string, unknown>[] | undefined,
   executionTimeMs: number | undefined,
   nextCursor: string | undefined,
   isStreaming: boolean,
   progressToken: string | number | undefined,
   chunkSize: number | undefined,
-): unknown {
+): Promise<unknown> {
   if (isStreaming && progressToken !== undefined) {
-    const chunksEmitted = streamResultRows(
+    const chunksEmitted = await streamResultRowsAsync(
       progressToken,
       rows ?? [],
       chunkSize,
@@ -305,7 +305,7 @@ async function executeReadQueryTool(
       ).toString("base64");
     }
 
-    return formatReadQueryResponse(
+    return await formatReadQueryResponse(
       result.rows,
       result.executionTimeMs,
       nextCursor,

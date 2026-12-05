@@ -301,4 +301,27 @@ describe("ProgressReporterFactory", () => {
       );
     });
   });
+
+  describe("flush()", () => {
+    it("should wait for in-flight notifications and resolve if one rejects", async () => {
+      let settled = false;
+      const deferred = new Promise<void>((resolve) => {
+        queueMicrotask(() => {
+          settled = true;
+          resolve();
+        });
+      });
+      mockServer.server.notification
+        .mockReturnValueOnce(deferred)
+        .mockRejectedValueOnce(new Error("transport closed"));
+
+      const reporter = new ProgressReporter(mockServer as never, "flush-token");
+      reporter.report(1, 2, "chunk-1");
+      reporter.complete();
+
+      expect(settled).toBe(false);
+      await expect(reporter.flush()).resolves.toBeUndefined();
+      expect(settled).toBe(true);
+    });
+  });
 });

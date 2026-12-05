@@ -121,6 +121,7 @@ export function createOptimizeTableTool(adapter: MySQLAdapter): ToolDefinition {
         const modifier = local ? "LOCAL " : "";
         const result = await adapter.rawQuery(`OPTIMIZE ${modifier}TABLE ${tableList}`);
         reporter?.complete();
+        await reporter?.flush();
         return formatMaintenanceResult(result.rows ?? []);
       } catch (err) {
         return formatHandlerErrorResponse(err);
@@ -170,6 +171,7 @@ export function createAnalyzeTableTool(adapter: MySQLAdapter): ToolDefinition {
           rows.push(...histRows);
         }
         reporter?.complete();
+        await reporter?.flush();
         return formatMaintenanceResult(rows);
       } catch (err) {
         return formatHandlerErrorResponse(err);
@@ -208,6 +210,7 @@ export function createCheckTableTool(adapter: MySQLAdapter): ToolDefinition {
           }
         }
         reporter?.complete();
+        await reporter?.flush();
         return formatMaintenanceResult(rows);
       } catch (err) {
         return formatHandlerErrorResponse(err);
@@ -242,6 +245,7 @@ export function createRepairTableTool(adapter: MySQLAdapter): ToolDefinition {
           `REPAIR TABLE ${tableList}${quickClause}`,
         );
         reporter?.complete();
+        await reporter?.flush();
         return formatMaintenanceResult(result.rows ?? []);
       } catch (err) {
         return formatHandlerErrorResponse(err);

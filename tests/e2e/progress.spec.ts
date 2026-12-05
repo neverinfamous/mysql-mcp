@@ -25,6 +25,7 @@ test.describe("E2E MCP Progress Notifications", () => {
   const tableName = `_e2e_prog_${randomUUID().replace(/-/g, "").slice(0, 8)}`;
   let client: Client;
   let skippedReadOnly = false;
+  let activeCapture: { events: ProgressUpdate[]; responseSeen: boolean } | null = null;
 
   test.beforeAll(async () => {
     const transport = new StdioClientTransport({
@@ -48,6 +49,34 @@ test.describe("E2E MCP Progress Notifications", () => {
       { capabilities: {} },
     );
     await client.connect(transport);
+
+    // [BOUNDARY] @modelcontextprotocol/client v2.4.0 Protocol._onnotification() defers
+    // notifications/progress to a microtask while _onresponse() synchronously deletes
+    // _progressHandlers. When fast notifications and the response coalesce into a single
+    // stdout read chunk, the SDK drops the progress callback before its microtask runs.
+    // Tapping transport.onmessage records wire-order arrivals strictly before the response.
+    const origOnMessage = transport.onmessage;
+    transport.onmessage = (message, extra) => {
+      if (activeCapture !== null) {
+        if (
+          "method" in message &&
+          message.method === "notifications/progress" &&
+          !activeCapture.responseSeen &&
+          "params" in message &&
+          message.params !== undefined
+        ) {
+          const p = message.params;
+          activeCapture.events.push({
+            progress: typeof p["progress"] === "number" ? p["progress"] : 0,
+            ...(typeof p["total"] === "number" ? { total: p["total"] } : {}),
+            ...(typeof p["message"] === "string" ? { message: p["message"] } : {}),
+          });
+        } else if ("result" in message || "error" in message) {
+          activeCapture.responseSeen = true;
+        }
+      }
+      origOnMessage?.(message, extra);
+    };
 
     const roRes = await client
       .callTool({
@@ -100,21 +129,22 @@ test.describe("E2E MCP Progress Notifications", () => {
     minEvents: number,
   ): Promise<void> {
     await skipIfSuperReadOnly(client);
-    const events: ProgressUpdate[] = [];
-    const result = await client.callTool(
-      { name: toolName, arguments: args },
-      {
-        onprogress: (progress) => {
-          events.push({
-            progress: progress.progress,
-            total: progress.total,
-            message: progress.message,
-          });
-        },
-      },
-    );
+    const capture: { events: ProgressUpdate[]; responseSeen: boolean } = {
+      events: [],
+      responseSeen: false,
+    };
+    activeCapture = capture;
+    let result: Awaited<ReturnType<typeof client.callTool>>;
+    try {
+      result = await client.callTool(
+        { name: toolName, arguments: args },
+        { onprogress: () => undefined },
+      );
+    } finally {
+      activeCapture = null;
+    }
     expect(result.isError).not.toBe(true);
-    expect(events.length).toBeGreaterThanOrEqual(minEvents);
+    expect(capture.events.length).toBeGreaterThanOrEqual(minEvents);
   }
 
   test("mysql_optimize_table emits progress notifications", async () => {

@@ -36,6 +36,7 @@ interface ProgressNotificationParams {
  */
 export class ProgressReporter {
   private completed = false;
+  private readonly pending = new Set<Promise<void>>();
 
   constructor(
     private server: McpServer,
@@ -57,12 +58,17 @@ export class ProgressReporter {
       // Access the underlying Server instance and use its notification method
       // The McpServer wraps Server, which has notification() for raw notifications
       const underlyingServer = this.server.server;
-      void Promise.resolve(
+      const p: Promise<void> = Promise.resolve(
         underlyingServer.notification({
           method: "notifications/progress",
           params,
         }),
-      ).catch(() => undefined);
+      )
+        .catch(() => undefined)
+        .finally(() => {
+          this.pending.delete(p);
+        });
+      this.pending.add(p);
     } catch {
       // Silently fail - progress is non-critical
       // Transport might not support progress or not be connected yet
@@ -142,6 +148,14 @@ export class ProgressReporter {
    */
   isActive(): boolean {
     return !this.completed;
+  }
+
+  /**
+   * Wait for all in-flight progress notifications to finish dispatching.
+   */
+  async flush(): Promise<void> {
+    if (this.pending.size === 0) return;
+    await Promise.allSettled(Array.from(this.pending));
   }
 }
 
