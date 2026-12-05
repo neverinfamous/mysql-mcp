@@ -125,7 +125,7 @@ test.describe("E2E MCP Progress Notifications", () => {
     await expectToolProgress(
       "mysql_analyze_table",
       { tables: [tableName, tableName] },
-      3,
+      2,
     );
   });
 

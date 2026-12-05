@@ -52,6 +52,20 @@ import {
 
 const HISTOGRAM_CONCURRENCY = 4;
 
+function dedupeTables(tables: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const t of tables) {
+    if (t === "") continue;
+    const key = t.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(t);
+    }
+  }
+  return result;
+}
+
 async function runAnalyzeHistograms(
   adapter: MySQLAdapter,
   validTables: string[],
@@ -99,9 +113,10 @@ export function createOptimizeTableTool(adapter: MySQLAdapter): ToolDefinition {
         const check = await checkTablesExist(adapter, tables);
         if (check.errorResponse) return check.errorResponse;
 
-        const tableList = tables.map(escapeQualifiedTable).join(", ");
+        const uniqueTables = dedupeTables(tables);
+        const tableList = uniqueTables.map(escapeQualifiedTable).join(", ");
         const reporter = progressFactory.create(_context.progressToken);
-        reporter?.start(1, `Optimizing tables: ${tables.join(", ")}...`);
+        reporter?.start(1, `Optimizing tables: ${uniqueTables.join(", ")}...`);
 
         const modifier = local ? "LOCAL " : "";
         const result = await adapter.rawQuery(`OPTIMIZE ${modifier}TABLE ${tableList}`);
@@ -134,7 +149,7 @@ export function createAnalyzeTableTool(adapter: MySQLAdapter): ToolDefinition {
         const rows: Record<string, unknown>[] = [];
         const reporter = progressFactory.create(_context.progressToken);
         const modifier = local ? "LOCAL " : "";
-        const validTables = tables.filter((t): t is string => Boolean(t));
+        const validTables = dedupeTables(tables);
 
         if (!update_histograms) {
           if (validTables.length > 0) {
@@ -181,7 +196,7 @@ export function createCheckTableTool(adapter: MySQLAdapter): ToolDefinition {
 
         const optionClause = option ? ` ${option}` : "";
         const rows: Record<string, unknown>[] = [];
-        const validTables = tables.filter((t): t is string => Boolean(t));
+        const validTables = dedupeTables(tables);
         const reporter = progressFactory.create(_context.progressToken);
         if (validTables.length > 0) {
           reporter?.progress(0, validTables.length, `Checking ${String(validTables.length)} table(s)`);
@@ -217,10 +232,11 @@ export function createRepairTableTool(adapter: MySQLAdapter): ToolDefinition {
         const check = await checkTablesExist(adapter, tables);
         if (check.errorResponse) return check.errorResponse;
 
-        const tableList = tables.map(escapeQualifiedTable).join(", ");
+        const uniqueTables = dedupeTables(tables);
+        const tableList = uniqueTables.map(escapeQualifiedTable).join(", ");
         const quickClause = quick ? " QUICK" : "";
         const reporter = progressFactory.create(_context.progressToken);
-        reporter?.start(1, `Repairing tables: ${tables.join(", ")}...`);
+        reporter?.start(1, `Repairing tables: ${uniqueTables.join(", ")}...`);
 
         const result = await adapter.rawQuery(
           `REPAIR TABLE ${tableList}${quickClause}`,

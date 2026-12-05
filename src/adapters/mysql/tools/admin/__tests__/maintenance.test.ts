@@ -148,6 +148,19 @@ describe("Admin Maintenance Tools", () => {
         "ANALYZE TABLE `table1`, `table2`",
       );
     });
+
+    it("should deduplicate repeated table names case-insensitively", async () => {
+      mockAdapter.rawQuery.mockResolvedValue(createMockQueryResult([]));
+
+      const tool = createAnalyzeTableTool(
+        mockAdapter,
+      );
+      await tool.handler({ tables: ["products", "PRODUCTS"] }, mockContext);
+
+      expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
+        "ANALYZE TABLE `products`",
+      );
+    });
   });
 
   describe("createCheckTableTool", () => {
