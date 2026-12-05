@@ -215,6 +215,7 @@ export function createIndexesResource(
     description:
       "Index usage statistics, unused indexes, and duplicate detection",
     mimeType: "application/json",
+    ttlMs: INDEXES_CACHE_TTL_MS,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

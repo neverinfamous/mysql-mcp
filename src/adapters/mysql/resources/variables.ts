@@ -45,6 +45,7 @@ export function createVariablesResource(
     title: "MySQL Server Variables",
     description: "MySQL server configuration variables",
     mimeType: "application/json",
+    ttlMs: VARIABLES_CACHE_TTL_MS,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

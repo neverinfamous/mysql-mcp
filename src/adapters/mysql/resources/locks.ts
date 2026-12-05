@@ -95,6 +95,7 @@ export function createLocksResource(adapter: MySQLAdapter): ResourceDefinition {
     title: "MySQL Lock Contention",
     description: "Current InnoDB lock waits and blocking transactions",
     mimeType: "application/json",
+    ttlMs: LOCKS_CACHE_TTL_MS,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

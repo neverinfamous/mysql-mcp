@@ -52,6 +52,7 @@ export function createProcesslistResource(
     title: "MySQL Active Processes",
     description: "Currently running queries and connections",
     mimeType: "application/json",
+    ttlMs: PROCESSLIST_CACHE_TTL_MS,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

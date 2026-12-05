@@ -32,8 +32,6 @@ After making any changes to the manifest, templates, or partials, you MUST regen
 
 ```bash
 pnpm run generate:tests
-# or
-bun test-server/scripts/generate-tests.ts
 ```
 
 ## Validation

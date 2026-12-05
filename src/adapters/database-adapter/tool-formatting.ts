@@ -235,32 +235,33 @@ export function formatErrorToolResult(
   hasOutputSchema: boolean,
   code = "INTERNAL_ERROR",
   category = "internal",
+  suggestion?: string,
 ): CallToolResult {
   const safeMessage = escapeSinglePercent(sanitizeLogText(errorMessage));
-  if (hasOutputSchema) {
-    const errorResult = {
-      success: false,
-      error: safeMessage,
-      code,
-      category,
-      recoverable: false,
-    };
-    const { text: finalText, tokenEstimate } = serializeWithTokenEstimate(
-      errorResult,
-      false,
-    );
-    const formatted: CallToolResult = {
-      content: [{ type: "text", text: finalText }],
-      structuredContent: errorResult,
-      isError: true,
-    };
-    resultTokenEstimateCache.set(formatted, tokenEstimate);
-    return formatted;
-  }
-  return {
-    content: [{ type: "text", text: `Error: ${safeMessage}` }],
-    isError: true,
-  } satisfies CallToolResult;
+  const errorResult = {
+    success: false,
+    error: safeMessage,
+    code,
+    category,
+    ...(suggestion !== undefined ? { suggestion } : {}),
+    recoverable: false,
+  };
+  const { text: finalText, tokenEstimate } = serializeWithTokenEstimate(
+    errorResult,
+    false,
+  );
+  const formatted: CallToolResult = hasOutputSchema
+    ? {
+        content: [{ type: "text", text: finalText }],
+        structuredContent: errorResult,
+        isError: true,
+      }
+    : {
+        content: [{ type: "text", text: finalText }],
+        isError: true,
+      };
+  resultTokenEstimateCache.set(formatted, tokenEstimate);
+  return formatted;
 }
 
 /** Check runtime OAuth scope when an AsyncLocalStorage auth context is active */
@@ -296,6 +297,7 @@ export function checkRuntimeScope(
     hasOutputSchema,
     "INSUFFICIENT_SCOPE",
     "auth",
+    `Request an OAuth token with the '${authResult.requiredScope}' scope.`,
   );
 }
 

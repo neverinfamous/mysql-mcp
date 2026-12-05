@@ -35,7 +35,7 @@ const MaskDataSchemaBase = z.object({
   keepLast: z.unknown().optional().describe("Characters to keep from end"),
   maskChar: z.unknown().optional().describe("Character to use for masking"),
   includeOriginal: z
-    .boolean()
+    .union([z.boolean(), z.enum(["true", "false"])])
     .optional()
     .describe("Include original unmasked value in response (default: false)"),
 }).strict();

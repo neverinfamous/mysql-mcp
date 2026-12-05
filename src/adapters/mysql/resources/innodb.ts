@@ -179,6 +179,7 @@ export function createInnodbResource(
     title: "MySQL InnoDB Status",
     description: "InnoDB buffer pool statistics and engine status",
     mimeType: "application/json",
+    ttlMs: INNODB_CACHE_TTL_MS,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

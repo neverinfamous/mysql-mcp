@@ -19,6 +19,7 @@ export function createInsightsResource(): ResourceDefinition {
     description:
       "Synthesized memo of business insights discovered during database analysis. Populated via mysql_append_insight tool.",
     mimeType: "text/plain",
+    ttlMs: 0,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

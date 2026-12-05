@@ -16,19 +16,27 @@ function nonEmptyRoleStr(val: string | undefined): string | undefined {
   return val !== undefined && val !== "" ? val : undefined;
 }
 
+function preprocessRoleCreateBoolFlag(val: unknown): unknown {
+  if (!isRecord(val)) return val;
+  const raw = val["ifNotExists"];
+  if (raw === "true") return { ...val, ifNotExists: true };
+  if (raw === "false") return { ...val, ifNotExists: false };
+  return val;
+}
+
 export const RoleCreateSchemaBase = z.object({
   name: z.string().max(128).optional().describe("Role name"),
   role: z.string().max(128).optional().describe("Alias for name"),
   roleName: z.string().max(128).optional().describe("Alias for name"),
-  ifNotExists: z.preprocess((val) => {
-    if (typeof val === 'boolean') return val;
-    if (val === 'true') return true;
-    if (val === 'false') return false;
-    return val;
-  }, z.boolean().default(false)),
+  ifNotExists: z.boolean().optional().describe("Add IF NOT EXISTS clause (default: false)"),
 }).strict();
 
-export const RoleCreateSchema = RoleCreateSchemaBase.refine(
+export const RoleCreateSchema = z.preprocess(
+  preprocessRoleCreateBoolFlag,
+  RoleCreateSchemaBase.extend({
+    ifNotExists: z.boolean().default(false),
+  }),
+).refine(
   (val) => Boolean(nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.roleName)),
   {
     message: "Must provide 'name', 'role', or 'roleName'",

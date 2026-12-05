@@ -12,6 +12,9 @@ import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { createServer, type McpServer } from "../server/mcp-server/index.js";
 import { MySQLAdapter } from "../adapters/mysql/mysql-adapter/index.js";
+import { formatErrorToolResult } from "../adapters/database-adapter/tool-formatting.js";
+import { RoleCreateSchema, RoleCreateSchemaBase } from "../adapters/mysql/tools/roles/create.js";
+import { RoleDropSchema, RoleDropSchemaBase } from "../adapters/mysql/tools/roles/drop.js";
 
 type ListedTool = Awaited<ReturnType<Client["listTools"]>>["tools"][number];
 
@@ -253,4 +256,73 @@ describe("Exhaustive Zod Boundary Contracts", () => {
     },
     30_000,
   );
+
+  it("emits boolean JSON Schema for role flags and coerces string booleans in handler schemas", () => {
+    const createTool = tools.find((t) => t.name === "mysql_role_create");
+    const dropTool = tools.find((t) => t.name === "mysql_role_drop");
+    const createProps = createTool?.inputSchema?.properties as
+      | Record<string, JsonSchemaProp>
+      | undefined;
+    const dropProps = dropTool?.inputSchema?.properties as
+      | Record<string, JsonSchemaProp>
+      | undefined;
+    expect(createProps?.["ifNotExists"]?.type).toBe("boolean");
+    expect(dropProps?.["ifExists"]?.type).toBe("boolean");
+
+    expect(RoleCreateSchemaBase.safeParse({ name: "r1", ifNotExists: true }).success).toBe(true);
+    expect(RoleDropSchemaBase.safeParse({ name: "r1", ifExists: false }).success).toBe(true);
+    expect(RoleCreateSchema.parse({ name: "r1", ifNotExists: "true" }).ifNotExists).toBe(true);
+    expect(RoleDropSchema.parse({ name: "r1", ifExists: "false" }).ifExists).toBe(false);
+  });
+
+  it("accepts boolean and string-boolean includeOriginal on mysql_security_mask_data", async () => {
+    const resTrue = await client.callTool({
+      name: "mysql_security_mask_data",
+      arguments: { value: "4111222233334444", type: "credit_card", includeOriginal: "true" },
+    });
+    const textTrue =
+      Array.isArray(resTrue.content) &&
+      resTrue.content[0] &&
+      typeof resTrue.content[0] === "object" &&
+      "text" in resTrue.content[0] &&
+      typeof resTrue.content[0].text === "string"
+        ? resTrue.content[0].text
+        : "";
+    expect(JSON.parse(textTrue)).toMatchObject({
+      success: true,
+      data: { original: "4111222233334444" },
+    });
+
+    const resInvalid = await client.callTool({
+      name: "mysql_security_mask_data",
+      arguments: { value: "4111222233334444", type: "credit_card", includeOriginal: "maybe" },
+    });
+    expect(resInvalid.isError).toBe(true);
+  });
+
+  it("returns structured JSON with optional suggestion from formatErrorToolResult even without outputSchema", () => {
+    const res = formatErrorToolResult(
+      "Insufficient scope",
+      false,
+      "INSUFFICIENT_SCOPE",
+      "auth",
+      "Request an OAuth token with the 'write' scope.",
+    );
+    expect(res.isError).toBe(true);
+    expect(res.structuredContent).toBeUndefined();
+    const first = Array.isArray(res.content) ? res.content[0] : undefined;
+    const text =
+      first && typeof first === "object" && "text" in first && typeof first.text === "string"
+        ? first.text
+        : "";
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    expect(parsed).toMatchObject({
+      success: false,
+      error: "Insufficient scope",
+      code: "INSUFFICIENT_SCOPE",
+      category: "auth",
+      suggestion: "Request an OAuth token with the 'write' scope.",
+      recoverable: false,
+    });
+  });
 });

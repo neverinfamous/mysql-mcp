@@ -36,8 +36,8 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 **\[WHEN\]** you need to understand the server architecture, available tool categories, configuration, or Code Mode mechanics -> **\[ALWAYS\]** read the Code Map:
 - `test-server/code-map.md`
 
-**\[WHEN\]** you need specific tool schemas, argument requirements, or usage examples -> **\[ALWAYS\]** read the Tool Reference:
-- `test-server/tool-reference.md`
+**\[WHEN\]** you need specific tool schemas, argument requirements, or usage examples -> **\[ALWAYS\]** read the `mysql://help/{group}` resource (or `src/constants/instructions/markdown/{group}.md`), and check the categorized 242-tool inventory in `test-server/code-map.md`:
+- `test-server/code-map.md`
 
 **\[WHEN\]** you need project-level overview, build commands, or quality gates -> **\[ALWAYS\]** read the Project README:
 - `AGENT_README.md`

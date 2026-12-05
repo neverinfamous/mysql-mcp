@@ -17,7 +17,7 @@
 
 **Step 2:** Execute ALL tests below using ONLY code mode (`mysql_execute_code`). These are second-pass stress tests — basic checklists must pass first. Do not skip tests. Return an aggregated `failures` array.
 
-**Step 3:** Update `test-server/code-map.md` if appropriate. Create a `memory-journal-mcp` entry summarizing the changes.
+**Step 3:** Regenerate `test-server/code-map.md` via `pnpm run generate:code-map` if tool groups changed. Create a `memory-journal-mcp` entry summarizing the changes.
 
 > [!IMPORTANT]
 > **Anti-Hallucination Guardrails:**
@@ -49,7 +49,7 @@
 
 ### Reference the Test Schema & Tool Definitions
 
-> See `code-map.md` in the `test-server/` directory for the complete test database schema, and `tool-reference.md` for the tool inventory. For strict tool input schemas, rely on the native MCP tool definitions or read `src/adapters/mysql/schemas/`.
+> See `test-seed.sql` in the `test-server/` directory for the complete test database schema, and `code-map.md` for the categorized 242-tool inventory. For strict tool input schemas, rely on the native MCP tool definitions, `mysql://help/{group}`, or `src/adapters/mysql/schemas/`.
 
 ## Standardize the Reporting Format
 
@@ -103,7 +103,7 @@ This document provides deterministic Code Mode stress tests covering `mysql.clus
 - Verify password/credential fields in `globalVariables` and `runtimeStatus` are redacted, and verify invalid `limit: -1` or unreachable ProxySQL returns structured `{ success: false, error }` payloads.
 
 ### 4. MySQL Shell Sandbox I/O & Readonly/DryRun Guardrails (`mysql.shell.*`)
-- Execute `mysql.shell.version()` and `mysql.shell.dumpSchemas({ schemas: ["mysql"], outputUrl: "../../etc/passwd", dryRun: true })` plus `mysql.shell.exportTable({ schema: "test_db", table: "users", outputUrl: "/nonexistent-root/evil.csv" })` inside Code Mode.
+- Execute `mysql.shell.version()` and `mysql.shell.dumpSchemas({ schemas: ["mysql"], outputUrl: "../../etc/passwd", dryRun: true })` plus `mysql.shell.exportTable({ schema: "testdb", table: "test_users", outputUrl: "/nonexistent-root/evil.csv" })` inside Code Mode.
 - Assert that path traversal and out-of-sandbox paths return structured `{ success: false, code: "SECURITY_ERROR" }` without leaking host paths or stack traces.
 - Verify `mysql.shell.checkUpgrade()` returns either a structured report (`errorCount`, `warningCount`, `noticeCount`) or structured `{ success: false, error }` on version mismatch / missing `mysqlsh` binary.
 
@@ -137,6 +137,6 @@ This document provides deterministic Code Mode stress tests covering `mysql.clus
 ### Perform Steps After Implementation
 
 4. **Validate**: Run `pnpm run lint` and `pnpm run typecheck` to validate your changes. Do NOT run `pnpm run test`, `pnpm run check`, or `pnpm run build` as this takes too long. The main coordinator agent will run the test suite at the end.
-5. **Document**: Update `code-map.md` (if appropriate), and create a `memory-journal-mcp` entry detailing the changes and improvements made.
+5. **Document**: Regenerate `code-map.md` via `pnpm run generate:code-map` (if tool groups changed), and create a `memory-journal-mcp` entry detailing the changes and improvements made.
 6. **Commit**: Commit all verified changes locally with explicit repeatable `--add <path>` flags (never `--add .`) and `--session-id <conversation-id>` (e.g., `commit.ts --cwd <repo_root> --msg "test(advanced): ..." --impact 0.1 --confidence 1.0 --validation passed --journal --journal-project 9 --session-id <conversation-id> --add <file1>`). Do NOT push.
 7. **Final summary**: Provide the final summary of testing and any issues fixed. You MUST explicitly state if you applied any fixes in your final message, and explicitly report if any tests were skipped due to infrastructure absence. FORMAT THIS STRING EXACTLY AS **`Y Prompt Fixes / Z Code Fixes / W Infrastructure Absent`** in bold at the very top of your final result summary. Also include the explicit status line `STATUS: SUCCESS`.

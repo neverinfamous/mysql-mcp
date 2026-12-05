@@ -85,6 +85,7 @@ export function createCapabilitiesResource(
     description:
       "MySQL server version, extensions, and available tool categories",
     mimeType: "application/json",
+    ttlMs: 300_000,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

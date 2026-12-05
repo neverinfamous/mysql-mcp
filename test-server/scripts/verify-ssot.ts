@@ -65,14 +65,25 @@ if (!advancedSet.has('mysql_execute_code')) {
 }
 
 const orphanFiles: string[] = [];
+const orphanContentPartials: string[] = [];
 const missingFilesOnDisk: string[] = [];
 const missingContentPartials: string[] = [];
+const referencedContentPartials = new Set<string>();
 const TEST_DIR = path.resolve('./test-server');
 for (const entry of TEST_FILES) {
   if (entry.contentPartial) {
+    referencedContentPartials.add(entry.contentPartial);
     const partialPath = path.join(TEST_DIR, 'scripts', 'content', entry.contentPartial);
     if (!fs.existsSync(partialPath)) {
       missingContentPartials.push(`${entry.directory}/${entry.filename}:${entry.contentPartial}`);
+    }
+  }
+}
+const contentDir = path.join(TEST_DIR, 'scripts', 'content');
+if (fs.existsSync(contentDir)) {
+  for (const file of fs.readdirSync(contentDir)) {
+    if (file.endsWith('.content.md') && !referencedContentPartials.has(file)) {
+      orphanContentPartials.push(file);
     }
   }
 }
@@ -103,6 +114,7 @@ console.log(`Duplicate Tools by Directory:`, duplicateToolsByDir);
 console.log(`Per-Dir Missing Non-Codemode Tools:`, perDirMissing);
 console.log(`Missing Manifest Files on Disk:`, missingFilesOnDisk);
 console.log(`Missing Content Partials on Disk:`, missingContentPartials);
+console.log(`Orphan Content Partials on Disk:`, orphanContentPartials);
 console.log(`Orphan Test Files on Disk:`, orphanFiles);
 
 if (
@@ -113,6 +125,7 @@ if (
   Object.keys(perDirMissing).length > 0 ||
   missingFilesOnDisk.length > 0 ||
   missingContentPartials.length > 0 ||
+  orphanContentPartials.length > 0 ||
   orphanFiles.length > 0
 ) {
   process.exitCode = 1;

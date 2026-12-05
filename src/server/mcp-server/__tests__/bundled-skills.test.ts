@@ -173,16 +173,29 @@ describe("Bundled SEP-2640 Skills over MCP", () => {
     expect(dir).toBeDefined();
     if (dir === undefined) return;
     const validFlags = new Set(Object.keys(CLI_OPTIONS));
-    const nonServerFlags = new Set(["read-only", "list-boots", "services"]); // pup / journalctl / docker compose flags
+    const nonServerFlags = new Set(["read-only", "list-boots", "services", "jq"]); // pup / journalctl / docker compose flags
     const unknownFlags: string[] = [];
     for (const skillName of ["mysql-mcp", "mysql-mcp-infrastructure"]) {
-      const content = fs.readFileSync(path.join(dir, skillName, "SKILL.md"), "utf8");
-      for (const line of content.split(/\r?\n/)) {
-        if (/^\s*(?:docker|list-boots|journalctl)\b/.test(line)) continue;
-        for (const match of line.matchAll(/(?<![A-Za-z0-9-])--([a-z][a-z0-9-]*)/g)) {
-          const flag = match[1];
-          if (flag !== undefined && !validFlags.has(flag) && !nonServerFlags.has(flag)) {
-            unknownFlags.push(`${skillName}/SKILL.md: --${flag}`);
+      const skillDir = path.join(dir, skillName);
+      const docPaths = [path.join(skillDir, "SKILL.md")];
+      const refsDir = path.join(skillDir, "references");
+      if (fs.existsSync(refsDir)) {
+        for (const refFile of fs.readdirSync(refsDir)) {
+          if (refFile.endsWith(".md")) {
+            docPaths.push(path.join(refsDir, refFile));
+          }
+        }
+      }
+      for (const docPath of docPaths) {
+        const relDoc = path.relative(dir, docPath).replace(/\\/g, "/");
+        const content = fs.readFileSync(docPath, "utf8");
+        for (const line of content.split(/\r?\n/)) {
+          if (/^\s*(?:docker|list-boots|journalctl|pup)\b/.test(line)) continue;
+          for (const match of line.matchAll(/(?<![A-Za-z0-9-])--([a-z][a-z0-9-]*)/g)) {
+            const flag = match[1];
+            if (flag !== undefined && !validFlags.has(flag) && !nonServerFlags.has(flag)) {
+              unknownFlags.push(`${relDoc}: --${flag}`);
+            }
           }
         }
       }

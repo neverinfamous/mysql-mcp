@@ -13,7 +13,7 @@ Do NOT randomly `grep` or guess the repository structure. Use the following refe
 | File / Location | Purpose |
 |-----------------|---------|
 | [test-server/code-map.md](test-server/code-map.md) | **[CRITICAL]** Architectural map. Details directory layout, tool-to-handler mappings, and the typed error class hierarchy. Read this before modifying tools. |
-| [test-server/tool-reference.md](test-server/tool-reference.md) | Categorized tool inventory mapping functional groups. |
+| [test-server/tool-reference.md](test-server/tool-reference.md) | Pointer to `test-server/scripts/test-manifest.ts` (see [test-server/code-map.md](test-server/code-map.md) for the 242-tool inventory). |
 | [src/constants/instructions/markdown/](src/constants/instructions/markdown/) | The source markdown files for the compiled instructions sent to connecting clients. Handled dynamically via `mysql://help` resources. |
 | [SECURITY.md](SECURITY.md) | Security policy, vulnerability management, and authentication rules. |
 | [skills/AGENT_README.md](skills/AGENT_README.md) | The modular skill suite instructions for AI assistants. |
@@ -129,7 +129,7 @@ mysql-mcp/
 │   ├── test-resources.md                   # Resource URI testing checklist
 │   ├── test-seed.sql                       # Core MySQL test database seed SQL
 │   ├── test-system.db                      # Reference SQLite system test artifact
-│   └── tool-reference.md                   # Complete MCP tool catalog and parameter reference
+│   └── tool-reference.md                   # Pointer to test-manifest.ts (SSoT for test suites & tool coverage)
 ├── tests/                                  # End-to-end Playwright test suite
 │   ├── e2e/ (55 files)                     # Playwright MCP protocol, transport, and OAuth specs
 │   └── AGENT_README.md                     # Playwright E2E test execution guide

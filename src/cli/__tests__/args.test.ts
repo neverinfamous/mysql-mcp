@@ -561,10 +561,29 @@ describe("CLI Args", () => {
       vi.unstubAllEnvs();
     });
 
-    it("should reject blank --config, --audit-log, and --allowed-io-roots values", async () => {
-      await expect(parseArgs(["--config", "   "])).rejects.toThrow();
-      await expect(parseArgs(["--audit-log", "   "])).rejects.toThrow();
-      await expect(parseArgs(["--allowed-io-roots", "   "])).rejects.toThrow();
+    it("should reject blank --config, --audit-log, and --allowed-io-roots values with healing prefix", async () => {
+      await expect(parseArgs(["--config", "   "])).rejects.toThrow(/🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --config cannot be blank\./);
+      await expect(parseArgs(["--audit-log", "   "])).rejects.toThrow(/🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --audit-log cannot be blank\./);
+      await expect(parseArgs(["--allowed-io-roots", "   "])).rejects.toThrow(/🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --allowed-io-roots cannot be blank\./);
+    });
+
+    it("should prefix unknown options and unexpected positionals with autonomous healing and print help", async () => {
+      await expect(parseArgs(["--unknown-flag-xyz"])).rejects.toThrow();
+      expect(mockStderrWrite).toHaveBeenCalledWith(
+        expect.stringContaining("🛠️ AUTONOMOUS HEALING:"),
+      );
+      expect(mockStderrWrite).toHaveBeenCalledWith(
+        expect.stringContaining("Usage:"),
+      );
+
+      mockStderrWrite.mockClear();
+      await expect(parseArgs(["unexpected-positional"])).rejects.toThrow();
+      expect(mockStderrWrite).toHaveBeenCalledWith(
+        expect.stringContaining("🛠️ AUTONOMOUS HEALING:"),
+      );
+      expect(mockStderrWrite).toHaveBeenCalledWith(
+        expect.stringContaining("Usage:"),
+      );
     });
 
     it("should normalize config-file metricsExport: true and reject non-absolute allowedIoRoots", async () => {

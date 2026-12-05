@@ -30,7 +30,7 @@ export function renderTestPrompt(config: TemplateConfig): string {
 
 **Step 2:** ${config.executionMode}
 
-**Step 3:** Update \`test-server/code-map.md\` if appropriate. Create a \`memory-journal-mcp\` entry summarizing the changes.
+**Step 3:** Regenerate \`test-server/code-map.md\` via \`pnpm run generate:code-map\` if tool groups changed. Create a \`memory-journal-mcp\` entry summarizing the changes.
 
 > [!IMPORTANT]
 > **Anti-Hallucination Guardrails:**
@@ -111,7 +111,7 @@ ${config.testContent}
 ### Perform Steps After Implementation
 
 4. **Validate**: Run \`pnpm run lint\` and \`pnpm run typecheck\` to validate your changes. Do NOT run \`pnpm run test\`, \`pnpm run check\`, or \`pnpm run build\` as this takes too long. The main coordinator agent will run the test suite at the end.
-5. **Document**: Update \`code-map.md\` (if appropriate), and create a \`memory-journal-mcp\` entry detailing the changes and improvements made.
+5. **Document**: Regenerate \`code-map.md\` via \`pnpm run generate:code-map\` (if tool groups changed), and create a \`memory-journal-mcp\` entry detailing the changes and improvements made.
 6. **Commit**: Commit all verified changes locally with explicit repeatable \`--add <path>\` flags (never \`--add .\`) and \`--session-id <conversation-id>\` (e.g., \`commit.ts --cwd <repo_root> --msg "test(${config.commitScope}): ..." --impact 0.1 --confidence 1.0 --validation passed --journal --journal-project 9 --session-id <conversation-id> --add <file1>\`). Do NOT push.
 7. **Final summary**: Provide the final summary of testing and any issues fixed. You MUST explicitly state if you applied any fixes in your final message, and explicitly report if any tests were skipped due to infrastructure absence. FORMAT THIS STRING EXACTLY AS **\`Y Prompt Fixes / Z Code Fixes / W Infrastructure Absent\`** in bold at the very top of your final result summary. Also include the explicit status line \`STATUS: SUCCESS\`.
 `;

@@ -263,3 +263,20 @@ test('test-tool-groups phase shortcuts cover 100% of queued tools and match clai
     }
   }
 });
+
+test('all content partials in test-server/scripts/content are referenced by TEST_FILES', () => {
+  const contentDir = path.join(TEST_DIR, 'scripts', 'content');
+  const referenced = new Set(
+    TEST_FILES.map((e) => e.contentPartial).filter(
+      (p): p is string => typeof p === 'string' && p.length > 0,
+    ),
+  );
+  const onDisk = fs
+    .readdirSync(contentDir)
+    .filter((f) => f.endsWith('.content.md'));
+  const orphans = onDisk.filter((f) => !referenced.has(f));
+  expect(
+    orphans,
+    `Orphan content partials in test-server/scripts/content/: ${orphans.join(', ')}`,
+  ).toEqual([]);
+});

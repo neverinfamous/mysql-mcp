@@ -28,7 +28,7 @@ When tasked with running tests from this folder, adhere to the following optimiz
 
 ### Track Metrics and Progress
 
-- **Scratchpad**: Use `<appDataDir>\brain\<conversation-id>\task.md` as your scratchpad for testing and reporting results. DO NOT modify the testing prompt files directly unless there is an error in them.
+- **Scratchpad**: Use `<appDataDir>\brain\<conversation-id>\task.md` as your scratchpad for testing and reporting results. DO NOT modify generated testing prompt files directly; fix prompt issues in `test-server/scripts/` (`test-manifest.ts`, `lib/render-template.ts`, `content/*.content.md`) and run `pnpm run generate:tests`.
 - `| Tool | Direct Call (Happy Path) | Domain Error | Zod Empty Param | Alias Acceptance |`
   Never proceed to the final step until every tool in a given group is fully checked off.
 - **Help Resources**: The server uses an Adaptive Instruction Architecture. Tool signatures are NOT injected into your prompt by default. You MUST read the corresponding `mysql://help/{group}` resource (e.g., `mysql://help/schema`) before testing to understand the expected parameters.
@@ -38,7 +38,7 @@ When tasked with running tests from this folder, adhere to the following optimiz
 
 - Direct write tests should operate on temporary tables or objects prefixed with `temp_`.
 - When completed, explicitly drop all `temp_` artifacts.
-- Update `../code-map.md`, handlers, and instructions if bugs are uncovered, then summarize your work.
+- Update handlers or instructions if bugs are uncovered, regenerate `../code-map.md` via `pnpm run generate:code-map` (`scripts/update-code-map.ts`) if tool groups change (see `../test-seed.sql` for the test DB schema), then summarize your work.
 
 ## Access Available Test Files
 

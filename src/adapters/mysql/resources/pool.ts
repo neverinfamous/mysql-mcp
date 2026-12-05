@@ -14,6 +14,7 @@ export function createPoolResource(adapter: MySQLAdapter): ResourceDefinition {
     title: "MySQL Connection Pool",
     description: "Connection pool statistics",
     mimeType: "application/json",
+    ttlMs: 0,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

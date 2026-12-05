@@ -274,4 +274,23 @@ describe("Schema Management Tools", () => {
       expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe("mysql_create_schema healing hints", () => {
+    it("recommends mysql_create_table when table or columns are passed", async () => {
+      const tool = createCreateSchemaTool(mockAdapter);
+      const resTable = (await tool.handler(
+        { name: "db1", table: "t1" },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(resTable.success).toBe(false);
+      expect(resTable.error).toContain("mysql_create_table");
+
+      const resCols = (await tool.handler(
+        { name: "db1", columns: [{ name: "id" }] },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(resCols.success).toBe(false);
+      expect(resCols.error).toContain("mysql_create_table");
+    });
+  });
 });

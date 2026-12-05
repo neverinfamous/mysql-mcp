@@ -16,19 +16,27 @@ function nonEmptyRoleStr(val: string | undefined): string | undefined {
   return val !== undefined && val !== "" ? val : undefined;
 }
 
+function preprocessRoleBoolFlag(val: unknown): unknown {
+  if (!isRecord(val)) return val;
+  const raw = val["ifExists"];
+  if (raw === "true") return { ...val, ifExists: true };
+  if (raw === "false") return { ...val, ifExists: false };
+  return val;
+}
+
 export const RoleDropSchemaBase = z.object({
   name: z.string().max(128).optional().describe("Role name"),
   role: z.string().max(128).optional().describe("Alias for name"),
   roleName: z.string().max(128).optional().describe("Alias for name"),
-  ifExists: z.preprocess((val) => {
-    if (typeof val === 'boolean') return val;
-    if (val === 'true') return true;
-    if (val === 'false') return false;
-    return val;
-  }, z.boolean().default(false)),
+  ifExists: z.boolean().optional().describe("Add IF EXISTS clause (default: false)"),
 }).strict();
 
-export const RoleDropSchema = RoleDropSchemaBase.refine(
+export const RoleDropSchema = z.preprocess(
+  preprocessRoleBoolFlag,
+  RoleDropSchemaBase.extend({
+    ifExists: z.boolean().default(false),
+  }),
+).refine(
   (val) => Boolean(nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.roleName)),
   {
     message: "Must provide 'name', 'role', or 'roleName'",

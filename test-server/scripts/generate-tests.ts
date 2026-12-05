@@ -95,7 +95,7 @@ export function renderManifestEntry(entry: TestFileEntry): string {
     ? entry.tools.map((t) => toCodeModeName(t, entry.group))
     : entry.tools;
 
-  const schemaRef = `> See \`code-map.md\` in the \`test-server/\` directory for the complete test database schema, and \`tool-reference.md\` for the tool inventory. For strict tool input schemas, rely on the native MCP tool definitions or read \`src/adapters/mysql/schemas/\`.`;
+  const schemaRef = `> See \`test-seed.sql\` in the \`test-server/\` directory for the complete test database schema, and \`code-map.md\` for the categorized 242-tool inventory. For strict tool input schemas, rely on the native MCP tool definitions, \`mysql://help/{group}\`, or \`src/adapters/mysql/schemas/\`.`;
 
   let testContent;
   if (entry.contentPartial) {

@@ -134,13 +134,13 @@ const CreateSchemaSchema = z.preprocess(
   if (data.table !== undefined) {
     ctx.addIssue({
       code: "custom",
-      message: "🛠️ AUTONOMOUS HEALING: You passed 'table' or 'tableName' to mysql_create_schema. This tool creates an ENTIRE DATABASE. To create a table, use mysql_execute_code with a CREATE TABLE statement.",
+      message: "🛠️ AUTONOMOUS HEALING: You passed 'table' or 'tableName' to mysql_create_schema. This tool creates an ENTIRE DATABASE. To create a table, use mysql_create_table (or mysql_execute_code with a CREATE TABLE statement).",
     });
   }
   if (data.columns !== undefined) {
     ctx.addIssue({
       code: "custom",
-      message: "🛠️ AUTONOMOUS HEALING: You passed 'columns' or 'fields' to mysql_create_schema. This tool creates an ENTIRE DATABASE. To create a table with columns, use mysql_execute_code with a CREATE TABLE statement.",
+      message: "🛠️ AUTONOMOUS HEALING: You passed 'columns' or 'fields' to mysql_create_schema. This tool creates an ENTIRE DATABASE. To create a table with columns, use mysql_create_table (or mysql_execute_code with a CREATE TABLE statement).",
     });
   }
 });

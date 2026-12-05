@@ -65,8 +65,14 @@ function parseRawCliArgs(
     return { values };
   } catch (err: unknown) {
     const code = getErrorCode(err);
-    if (code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" || code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
-      process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+    if (
+      code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ||
+      code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE" ||
+      code === "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL"
+    ) {
+      process.stderr.write(
+        `🛠️ AUTONOMOUS HEALING: ${err instanceof Error ? err.message : String(err)}\n`,
+      );
       printHelp();
     }
     throw err instanceof Error ? err : new Error(String(err));
@@ -130,7 +136,7 @@ function buildCliAuditLayer(
 ): PartialAuditConfig | undefined {
   const rawAuditLog = validated["audit-log"];
   if (rawAuditLog?.trim() === "") {
-    throw new Error("CRITICAL ERROR: --audit-log cannot be blank.");
+    throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --audit-log cannot be blank.");
   }
   const normalizedAuditLog = rawAuditLog !== undefined ? rawAuditLog.trim() : undefined;
 
@@ -184,19 +190,19 @@ function buildCliConfigAndOauth(
   cliAudit: PartialAuditConfig | undefined;
 } {
   if (validated.config?.trim() === "") {
-    throw new Error("CRITICAL ERROR: --config cannot be blank.");
+    throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --config cannot be blank.");
   }
   if (validated["allowed-io-roots"]?.trim() === "") {
-    throw new Error("CRITICAL ERROR: --allowed-io-roots cannot be blank.");
+    throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --allowed-io-roots cannot be blank.");
   }
   if (validated["server-host"]?.trim() === "") {
-    throw new Error("CRITICAL ERROR: --server-host cannot be blank.");
+    throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --server-host cannot be blank.");
   }
   if (validated.name?.trim() === "") {
-    throw new Error("CRITICAL ERROR: --name cannot be blank.");
+    throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --name cannot be blank.");
   }
   if (validated["auth-token"]?.trim() === "") {
-    throw new Error("CRITICAL ERROR: --auth-token cannot be blank.");
+    throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --auth-token cannot be blank.");
   }
 
   const cliConfig: Partial<McpServerConfig> = {};
@@ -338,7 +344,7 @@ function runCliValidation(
     return validateFn(values);
   } catch (err: unknown) {
     if (err instanceof Error) {
-      process.stderr.write(`Validation error: ${err.message}\n`);
+      process.stderr.write(`🛠️ AUTONOMOUS HEALING: Validation error: ${err.message}\n`);
     }
     throw err instanceof Error ? err : new Error(String(err));
   }

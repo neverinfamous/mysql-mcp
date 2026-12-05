@@ -125,6 +125,7 @@ export function createDocstoreResource(
     title: "MySQL Document Store",
     description: "X DevAPI document collections in the current database",
     mimeType: "application/json",
+    ttlMs: RESOURCE_CACHE_TTL_MS,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

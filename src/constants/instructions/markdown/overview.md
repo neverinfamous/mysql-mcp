@@ -5,7 +5,8 @@
 | Purpose         | Action                    |
 | --------------- | ------------------------- |
 | Database schema | `mysql://schema` resource |
-| Server health   | `mysql://capabilities`    |
+| Server health   | `mysql://health` resource |
+| Capabilities    | `mysql://capabilities` resource |
 | Live Metrics    | `mysql://metrics` resource|
 | Tool help       | `mysql://help` resource   |
 

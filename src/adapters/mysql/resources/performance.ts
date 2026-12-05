@@ -184,6 +184,7 @@ export function createPerformanceResource(
     title: "MySQL Performance Metrics",
     description: "Query performance statistics and slow query analysis",
     mimeType: "application/json",
+    ttlMs: PERF_CACHE_TTL_MS,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

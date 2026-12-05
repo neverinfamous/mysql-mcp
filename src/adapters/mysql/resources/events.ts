@@ -107,6 +107,7 @@ export function createEventsResource(
     title: "MySQL Scheduled Events",
     description: "Event Scheduler status and scheduled events overview",
     mimeType: "application/json",
+    ttlMs: EVENTS_CACHE_TTL_MS,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],

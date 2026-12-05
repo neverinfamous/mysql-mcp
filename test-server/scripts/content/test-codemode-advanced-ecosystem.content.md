@@ -20,7 +20,7 @@ This document provides deterministic Code Mode stress tests covering `mysql.clus
 - Verify password/credential fields in `globalVariables` and `runtimeStatus` are redacted, and verify invalid `limit: -1` or unreachable ProxySQL returns structured `{ success: false, error }` payloads.
 
 ### 4. MySQL Shell Sandbox I/O & Readonly/DryRun Guardrails (`mysql.shell.*`)
-- Execute `mysql.shell.version()` and `mysql.shell.dumpSchemas({ schemas: ["mysql"], outputUrl: "../../etc/passwd", dryRun: true })` plus `mysql.shell.exportTable({ schema: "test_db", table: "users", outputUrl: "/nonexistent-root/evil.csv" })` inside Code Mode.
+- Execute `mysql.shell.version()` and `mysql.shell.dumpSchemas({ schemas: ["mysql"], outputUrl: "../../etc/passwd", dryRun: true })` plus `mysql.shell.exportTable({ schema: "testdb", table: "test_users", outputUrl: "/nonexistent-root/evil.csv" })` inside Code Mode.
 - Assert that path traversal and out-of-sandbox paths return structured `{ success: false, code: "SECURITY_ERROR" }` without leaking host paths or stack traces.
 - Verify `mysql.shell.checkUpgrade()` returns either a structured report (`errorCount`, `warningCount`, `noticeCount`) or structured `{ success: false, error }` on version mismatch / missing `mysqlsh` binary.
 

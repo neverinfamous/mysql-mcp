@@ -192,6 +192,7 @@ export function createReplicationResource(
     title: "MySQL Replication Status",
     description: "Replication status, lag monitoring, and GTID information",
     mimeType: "application/json",
+    ttlMs: REPLICATION_CACHE_TTL_MS,
     cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
