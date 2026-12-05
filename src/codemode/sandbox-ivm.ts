@@ -206,6 +206,21 @@ function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+interface CachedManifestRecord {
+  groupCount: number;
+  groupObjects: Map<string, object>;
+  topLevelCount: number;
+  manifestJson: string;
+}
+
+const manifestJsonCache = new WeakMap<object, CachedManifestRecord>();
+
+function rpcResultReplacer(_k: string, v: unknown): unknown {
+  if (typeof v === "bigint") return v.toString();
+  if (v instanceof Error) return { name: v.name, message: v.message };
+  return v;
+}
+
 function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
   topLevelDispatch: Map<string, (...args: unknown[]) => Promise<unknown>>;
@@ -215,9 +230,20 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   const topLevelDispatch = new Map<string, (...args: unknown[]) => Promise<unknown>>();
   const manifestGroups: Record<string, string[]> = {};
   const manifestTopLevel: string[] = [];
+  let firstGroupObj: object | null = null;
+  let cachedCandidate: CachedManifestRecord | undefined;
+  let cacheMatches = false;
 
   for (const [groupName, groupValue] of Object.entries(apiBindings)) {
     if (isRecord(groupValue)) {
+      if (firstGroupObj === null) {
+        firstGroupObj = groupValue;
+        cachedCandidate = manifestJsonCache.get(firstGroupObj);
+        cacheMatches = cachedCandidate !== undefined;
+      }
+      if (cacheMatches && cachedCandidate?.groupObjects.get(groupName) !== groupValue) {
+        cacheMatches = false;
+      }
       const entry = getOrBuildGroupEntry(groupValue);
       groupDispatch.set(groupName, entry.methods);
       manifestGroups[groupName] = entry.methodNames;
@@ -226,10 +252,34 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
       manifestTopLevel.push(groupName);
     }
   }
+  if (
+    cacheMatches &&
+    cachedCandidate?.groupCount === groupDispatch.size &&
+    cachedCandidate.topLevelCount === manifestTopLevel.length
+  ) {
+    return {
+      groupDispatch,
+      topLevelDispatch,
+      manifestJson: cachedCandidate.manifestJson,
+    };
+  }
+  const manifestJson = JSON.stringify({ groups: manifestGroups, topLevel: manifestTopLevel });
+  if (firstGroupObj !== null) {
+    const groupObjects = new Map<string, object>();
+    for (const [k, v] of Object.entries(apiBindings)) {
+      if (isRecord(v)) groupObjects.set(k, v);
+    }
+    manifestJsonCache.set(firstGroupObj, {
+      groupCount: groupDispatch.size,
+      groupObjects,
+      topLevelCount: manifestTopLevel.length,
+      manifestJson,
+    });
+  }
   return {
     groupDispatch,
     topLevelDispatch,
-    manifestJson: JSON.stringify({ groups: manifestGroups, topLevel: manifestTopLevel }),
+    manifestJson,
   };
 }
 
@@ -267,11 +317,7 @@ async function bindApiToIsolate(
         const revived = argsJson.includes('"Buffer"') ? reviveBuffers(parsedArgs) : parsedArgs;
         const revivedArgs: unknown[] = Array.isArray(revived) ? revived : [];
         const res = await fn(...revivedArgs);
-        const jsonStr = JSON.stringify(res, (_k, v: unknown) => {
-          if (typeof v === "bigint") return v.toString();
-          if (v instanceof Error) return { name: v.name, message: v.message };
-          return v;
-        });
+        const jsonStr = JSON.stringify(res, rpcResultReplacer);
 
         if (DEFAULT_DDL_DELAY_MS > 0 && shouldDelayAfterDdl(methodName, parsedArgs, res)) {
           await sleepWithAbort(DEFAULT_DDL_DELAY_MS, abortSignal);
@@ -301,11 +347,14 @@ function createSanitizedLogReference(
       }
       return;
     }
-    const rawMsg = args
-      .map((a) =>
-        typeof a === "object" && a !== null ? JSON.stringify(a) : String(a),
-      )
-      .join(" ");
+    const rawMsg =
+      args.length === 1 && typeof args[0] === "string"
+        ? args[0]
+        : args
+            .map((a) =>
+              typeof a === "object" && a !== null ? JSON.stringify(a) : String(a),
+            )
+            .join(" ");
     const safeMsg = sanitizeLogText(
       rawMsg.length > MAX_LOG_LINE_LENGTH
         ? `${rawMsg.slice(0, MAX_LOG_LINE_LENGTH)}...[TRUNCATED]`

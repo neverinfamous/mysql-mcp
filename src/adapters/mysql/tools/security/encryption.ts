@@ -58,6 +58,8 @@ const PasswordValidateSchema = z.object({
 /**
  * Get SSL/TLS connection status
  */
+const EMPTY_ARGS_SCHEMA = z.object({}).strict();
+
 export function createSecuritySSLStatusTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -66,13 +68,13 @@ export function createSecuritySSLStatusTool(
     title: "MySQL SSL Status",
     description: "Get SSL/TLS connection and certificate status.",
     group: "security",
-    inputSchema: z.object({}).strict().describe("Takes no arguments. Any passed arguments will be rejected."),
+    inputSchema: EMPTY_ARGS_SCHEMA.describe("Takes no arguments. Any passed arguments will be rejected."),
     outputSchema: SecuritySslStatusOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        z.object({}).strict().parse(params);
+        EMPTY_ARGS_SCHEMA.parse(params);
 
         const [statusResult, varsResult] = await Promise.all([
           adapter.executeReadQuery("SHOW STATUS LIKE 'Ssl%'"),
@@ -181,7 +183,7 @@ async function handleEncryptionStatus(
   params: unknown,
 ): Promise<unknown> {
   try {
-    z.object({}).strict().parse(params);
+    EMPTY_ARGS_SCHEMA.parse(params);
 
     const [keyringResult, tablespaceSummary, varsResult] = await Promise.all([
       adapter.executeReadQuery(`

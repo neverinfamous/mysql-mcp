@@ -140,15 +140,20 @@ export function createJsonUpdateTool(adapter: MySQLAdapter): ToolDefinition {
           jsonValue = JSON.stringify(value);
         }
 
-        // Pre-flight check: ensure the column contains valid JSON or is null
+        // Pre-flight check: ensure at least one matching row exists and contains valid JSON or null
         const checkSql = `SELECT JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
         const checkResult = await adapter.executeReadQuery(checkSql);
-        if (checkResult.rows && checkResult.rows.length > 0) {
-          const isValid = checkResult.rows[0]?.["is_valid"];
-          // 0, false, "0" mean invalid JSON. null means the column is null (which is valid to update if it can hold JSON, but if it's an INT it would fail. Actually, JSON_SET on a NULL JSON column might not work, but we only protect against the crash which happens on non-JSON scalar types like INT).
-          if (isValid === 0 || isValid === "0" || isValid === false) {
-            throw new ValidationError(`Invalid JSON text in column \`${column}\`.`);
-          }
+        if (!checkResult.rows || checkResult.rows.length === 0) {
+          throw new MySQLMcpError(
+            `No row found matching WHERE ${where}`,
+            "NOT_FOUND",
+            ErrorCategory.RESOURCE,
+          );
+        }
+        const isValid = checkResult.rows[0]?.["is_valid"];
+        // 0, false, "0" mean invalid JSON. null means the column is null.
+        if (isValid === 0 || isValid === "0" || isValid === false) {
+          throw new ValidationError(`Invalid JSON text in column \`${column}\`.`);
         }
 
         // Use CAST(CONVERT(? USING utf8mb4) AS JSON) to ensure the value is interpreted as JSON, not as a raw string

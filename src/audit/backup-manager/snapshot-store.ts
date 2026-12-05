@@ -105,7 +105,9 @@ export async function listSnapshotsInDir(
     const snapshots: SnapshotMetadata[] = metaList.filter(
       (meta): meta is SnapshotMetadata => meta !== null,
     );
-    snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+    snapshots.sort((a, b) =>
+      a.timestamp > b.timestamp ? -1 : a.timestamp < b.timestamp ? 1 : 0,
+    );
     return snapshots;
   } catch (err) {
     logUnexpectedIoError("listSnapshots", err);
@@ -189,8 +191,10 @@ export async function cleanupSnapshotsInDir(
       MAX_LIST_CONCURRENCY,
       async (filePath) => {
         try {
-          await unlink(filePath);
-          await unlink(getSnapshotMetaPath(filePath)).catch(() => null);
+          await Promise.all([
+            unlink(filePath),
+            unlink(getSnapshotMetaPath(filePath)).catch(() => null),
+          ]);
           return 1;
         } catch {
           // skip undeletable

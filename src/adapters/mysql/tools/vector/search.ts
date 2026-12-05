@@ -14,7 +14,7 @@ import {
   VectorRangeSearchOutputSchema,
   VectorHybridSearchOutputSchema,
 } from "../../schemas/vector.js";
-import { ensureVectorSupport, formatVector, sanitizeIdentifier, resolveVectorColumn } from "./helpers.js";
+import { ensureVectorSupport, formatVector, sanitizeIdentifier, resolveVectorColumn, resolveVectorColumnWithMeta } from "./helpers.js";
 import {
   escapeIdentifier,
   escapeQualifiedTable,
@@ -59,8 +59,13 @@ async function handleVectorSearch(
     const validated = VectorSearchSchema.parse(params);
     validateQualifiedIdentifier(validated.table, "table");
     const table = sanitizeIdentifier(validated.table);
-    const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-    await ensureVectorSupport(adapter);
+    const [colOutcome, supportOutcome] = await Promise.allSettled([
+      resolveVectorColumn(adapter, validated.table, validated.column),
+      ensureVectorSupport(adapter),
+    ]);
+    if (colOutcome.status === "rejected") throw colOutcome.reason;
+    if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+    const targetColumn = colOutcome.value;
     validateIdentifier(targetColumn, "column");
     const column = escapeIdentifier(sanitizeIdentifier(targetColumn));
 
@@ -114,8 +119,13 @@ async function handleVectorRangeSearch(
     const validated = VectorRangeSearchSchema.parse(params);
     validateQualifiedIdentifier(validated.table, "table");
     const table = sanitizeIdentifier(validated.table);
-    const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-    await ensureVectorSupport(adapter);
+    const [colOutcome, supportOutcome] = await Promise.allSettled([
+      resolveVectorColumn(adapter, validated.table, validated.column),
+      ensureVectorSupport(adapter),
+    ]);
+    if (colOutcome.status === "rejected") throw colOutcome.reason;
+    if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+    const targetColumn = colOutcome.value;
     validateIdentifier(targetColumn, "column");
     const column = escapeIdentifier(sanitizeIdentifier(targetColumn));
 
@@ -268,8 +278,13 @@ async function handleVectorHybridSearch(
     const validated = VectorHybridSearchSchema.parse(params);
     validateQualifiedIdentifier(validated.table, "table");
     const table = sanitizeIdentifier(validated.table);
-    const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.vectorColumn);
-    await ensureVectorSupport(adapter);
+    const [metaOutcome, supportOutcome] = await Promise.allSettled([
+      resolveVectorColumnWithMeta(adapter, validated.table, validated.vectorColumn),
+      ensureVectorSupport(adapter),
+    ]);
+    if (metaOutcome.status === "rejected") throw metaOutcome.reason;
+    if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+    const { columnName: targetColumn, columns } = metaOutcome.value;
     validateIdentifier(targetColumn, "column");
     const vCol = escapeIdentifier(sanitizeIdentifier(targetColumn));
     const tCols = validated.textColumn
@@ -306,8 +321,7 @@ async function handleVectorHybridSearch(
       filterAnd = `AND (${validated.filter})`;
     }
 
-    const tableInfo = await adapter.describeTable(table);
-    const pkColumnInfo = tableInfo.columns?.find((c) => c.primaryKey);
+    const pkColumnInfo = columns.find((c) => c.primaryKey);
     const rawPkCol = pkColumnInfo ? sanitizeIdentifier(pkColumnInfo.name) : "id";
     validateIdentifier(rawPkCol, "column");
     const pkCol = escapeIdentifier(rawPkCol);

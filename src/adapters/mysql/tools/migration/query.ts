@@ -22,8 +22,7 @@ import {
 import {
   formatRecord,
   makeMigrationResponse,
-  resolveMigrationTarget,
-  trackingTableExists,
+  resolveMigrationTargetAndExists,
 } from "./helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 
@@ -158,14 +157,14 @@ export function createMigrationHistoryTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = MigrationHistorySchema.parse(params);
-        const resolved = await resolveMigrationTarget(adapter, parsed.database, true);
+        const resolved = await resolveMigrationTargetAndExists(adapter, parsed.database);
         if ("errorResponse" in resolved) {
           return resolved.errorResponse;
         }
         const limit = parsed.limit ?? 50;
         const offset = parsed.offset ?? 0;
 
-        if (!(await trackingTableExists(adapter, resolved.targetSchema))) {
+        if (!resolved.tableExists) {
           return makeMigrationResponse({
             success: true as const,
             data: { records: [], total: 0, limit, offset },
@@ -203,12 +202,12 @@ export function createMigrationStatusTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = MigrationStatusSchema.parse(params);
-        const resolved = await resolveMigrationTarget(adapter, parsed.database, true);
+        const resolved = await resolveMigrationTargetAndExists(adapter, parsed.database);
         if ("errorResponse" in resolved) {
           return resolved.errorResponse;
         }
 
-        if (!(await trackingTableExists(adapter, resolved.targetSchema))) {
+        if (!resolved.tableExists) {
           return makeMigrationResponse({
             success: true as const,
             data: {

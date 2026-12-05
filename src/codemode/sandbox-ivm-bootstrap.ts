@@ -34,22 +34,26 @@ ${SANDBOX_POLYFILLS_JS}
   const strSlice = (s, start, end) => nativeApply(nativeStrSlice, s, [start, end]);
   const strReplace = (s, pat, rep) => nativeApply(nativeStrReplace, s, [pat, rep]);
   const regexTest = (re, s) => nativeApply(nativeRegexTest, re, [s]);
+  const callArrayPop = nativeFnCall.bind(nativeArrayPop);
+  const callArrayPush = nativeFnCall.bind(nativeArrayPush);
+  const CRED_URI_RE =
+    /(\\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{0,64}:)([^\\s/"']{1,256})(@[^\\s/"'@]{1,256}|\\.\\.\\.$|$)/gi;
+  const CRED_PORT_RE = /^\\d{1,5}$/;
+  const AUTH_HDR_RE = /\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi;
+  const JSON_KEY_RE = /"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g;
+  const credUriReplacer = (full, p, cred, suf) =>
+    suf && suf[0] === "@" ? p + "[REDACTED]" + suf : (regexTest(CRED_PORT_RE, cred) ? full : p + "[REDACTED]" + suf);
+  const jsonKeyReplacer = (full, key) =>
+    regexTest(SAFE_TOKEN_KEYS_RE, key) || !regexTest(SENSITIVE_KEY_RE, key) ? full : '"' + key + '":"[REDACTED]"';
   const redactPreviewStr = (s) => {
-    const r1 = strReplace(
-      s,
-      /(\\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{0,64}:)([^\\s/"']{1,256})(@[^\\s/"'@]{1,256}|\\.\\.\\.$|$)/gi,
-      (full, p, cred, suf) => (suf && suf[0] === "@" ? p + "[REDACTED]" + suf : (regexTest(/^\\d{1,5}$/, cred) ? full : p + "[REDACTED]" + suf)),
-    );
-    const r2 = strReplace(r1, /\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi, "$1 [REDACTED]");
-    return strReplace(
-      r2,
-      /"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g,
-      (full, key) => (regexTest(SAFE_TOKEN_KEYS_RE, key) || !regexTest(SENSITIVE_KEY_RE, key) ? full : '"' + key + '":"[REDACTED]"'),
-    );
+    const r1 = strReplace(s, CRED_URI_RE, credUriReplacer);
+    const r2 = strReplace(r1, AUTH_HDR_RE, "$1 [REDACTED]");
+    return strReplace(r2, JSON_KEY_RE, jsonKeyReplacer);
   };
 
   const safeStringify = function(value, redactSensitive) {
     const ancestors = [];
+    const ancestorSet = new Set();
     return nativeJsonStringify(value, function(k, v) {
       if (redactSensitive && k && regexTest(SENSITIVE_KEY_RE, k) && !regexTest(SAFE_TOKEN_KEYS_RE, k) && v !== undefined && v !== null) {
         return "[REDACTED]";
@@ -64,12 +68,14 @@ ${SANDBOX_POLYFILLS_JS}
       }
       if (typeof v === "object" && v !== null) {
         while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
-          nativeApply(nativeArrayPop, ancestors, []);
+          const popped = callArrayPop(ancestors);
+          if (popped !== undefined) ancestorSet.delete(popped);
         }
-        if (nativeApply(nativeArrayIncludes, ancestors, [v])) {
+        if (ancestorSet.has(v)) {
           return "[Circular]";
         }
-        nativeApply(nativeArrayPush, ancestors, [v]);
+        callArrayPush(ancestors, v);
+        ancestorSet.add(v);
       }
       return v;
     });
@@ -272,7 +278,7 @@ ${SANDBOX_POLYFILLS_JS}
   const FAILED_RESULT_PASSTHROUGH = new Set([
     "then", "catch", "finally", "constructor", "prototype", "toJSON", "isError",
   ]);
-  const PREFERRED_ARRAY_KEYS = ["rows", "columns", "tables", "results", "items", "entries", "keys"];
+  const PREFERRED_ARRAY_KEYS = new Set(["rows", "columns", "tables", "results", "items", "entries", "keys"]);
   const ARRAY_PROXY_METHODS = new Set([
     "map", "filter", "reduce", "forEach", "find", "some", "every", "flatMap", "slice", "length",
   ]);
@@ -312,7 +318,7 @@ ${SANDBOX_POLYFILLS_JS}
           const k = keys[i];
           if (nativeArrayIsArray(searchObj[k])) {
             if (fallbackKey === undefined) fallbackKey = k;
-            if (PREFERRED_ARRAY_KEYS.includes(k)) { targetKey = k; break; }
+            if (PREFERRED_ARRAY_KEYS.has(k)) { targetKey = k; break; }
           }
         }
         const resolved = targetKey ?? fallbackKey;
@@ -328,7 +334,7 @@ ${SANDBOX_POLYFILLS_JS}
           const k = keys[i];
           if (nativeArrayIsArray(searchObj[k])) {
             if (fallbackKey === undefined) fallbackKey = k;
-            if (PREFERRED_ARRAY_KEYS.includes(k)) { targetKey = k; break; }
+            if (PREFERRED_ARRAY_KEYS.has(k)) { targetKey = k; break; }
           }
         }
         const resolved = targetKey ?? fallbackKey;

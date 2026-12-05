@@ -10,8 +10,14 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
-const INNODB_BUFFER_POOL_SQL = `
+const INNODB_STATUS_SQL = `
   SHOW GLOBAL STATUS WHERE Variable_name LIKE 'Innodb_buffer_pool%'
+    OR Variable_name IN (
+      'Innodb_rows_read', 'Innodb_rows_inserted',
+      'Innodb_rows_updated', 'Innodb_rows_deleted',
+      'Innodb_data_reads', 'Innodb_data_writes',
+      'Innodb_os_log_written', 'Innodb_log_writes'
+    )
 `;
 
 const INNODB_CONFIG_SQL = `
@@ -19,15 +25,6 @@ const INNODB_CONFIG_SQL = `
     'innodb_buffer_pool_size', 'innodb_buffer_pool_instances',
     'innodb_log_file_size', 'innodb_log_files_in_group',
     'innodb_flush_log_at_trx_commit', 'innodb_file_per_table'
-  )
-`;
-
-const INNODB_OPS_SQL = `
-  SHOW GLOBAL STATUS WHERE Variable_name IN (
-    'Innodb_rows_read', 'Innodb_rows_inserted',
-    'Innodb_rows_updated', 'Innodb_rows_deleted',
-    'Innodb_data_reads', 'Innodb_data_writes',
-    'Innodb_os_log_written', 'Innodb_log_writes'
   )
 `;
 
@@ -90,27 +87,26 @@ function buildInnodbResponse(
 async function handleInnodbResource(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
-  const [bufferPoolResult, configResult, opsResult] = await Promise.all([
-    adapter.executeReadQuery(INNODB_BUFFER_POOL_SQL),
+  const [statusResult, configResult] = await Promise.all([
+    adapter.executeReadQuery(INNODB_STATUS_SQL),
     adapter.executeReadQuery(INNODB_CONFIG_SQL),
-    adapter.executeReadQuery(INNODB_OPS_SQL),
   ]);
 
   const bufferPool: Record<string, number> = {};
-  for (const row of bufferPoolResult.rows ?? []) {
-    bufferPool[getString(row, "Variable_name")] =
-      toFiniteNumber(row["Value"]) ?? 0;
+  const operations: Record<string, number> = {};
+  for (const row of statusResult.rows ?? []) {
+    const varName = getString(row, "Variable_name");
+    const val = toFiniteNumber(row["Value"]) ?? 0;
+    if (varName.startsWith("Innodb_buffer_pool")) {
+      bufferPool[varName] = val;
+    } else {
+      operations[varName] = val;
+    }
   }
 
   const config: Record<string, string> = {};
   for (const row of configResult.rows ?? []) {
     config[getString(row, "Variable_name")] = getString(row, "Value");
-  }
-
-  const operations: Record<string, number> = {};
-  for (const row of opsResult.rows ?? []) {
-    operations[getString(row, "Variable_name")] =
-      toFiniteNumber(row["Value"]) ?? 0;
   }
 
   return buildInnodbResponse(bufferPool, config, operations);

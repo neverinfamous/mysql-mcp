@@ -3,6 +3,7 @@ import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import type { AuditInterceptor } from "../../../audit/interceptor.js";
 import { toolNameToMethodName, createGroupApi } from "../generator.js";
 import { buildSandboxBindings } from "./bindings.js";
+import { WRITE_ONLY_GROUPS } from "./readonly-filter.js";
 import { isAsyncFn } from "../../../utils/type-guards.js";
 
 type GroupApiRecord = Record<string, (...args: unknown[]) => Promise<unknown>>;
@@ -74,14 +75,17 @@ export class MysqlApi {
     this.writeFnSet = new Set();
 
     const audit: AuditInterceptor | null = adapter.getAuditInterceptor();
-    const buildGroup = (name: string): GroupApiRecord =>
-      createGroupApi(
-        adapter,
-        name,
-        this.toolsByGroup.get(name) ?? [],
-        audit,
-        ro,
-      );
+    const buildGroup = (name: string): GroupApiRecord => {
+      const groupTools = this.toolsByGroup.get(name) ?? [];
+      if (ro && WRITE_ONLY_GROUPS.has(name)) {
+        const stubGroup: GroupApiRecord = {};
+        for (const tool of groupTools) {
+          stubGroup[toolNameToMethodName(tool.name, name)] = () => Promise.resolve(undefined);
+        }
+        return stubGroup;
+      }
+      return createGroupApi(adapter, name, groupTools, audit, ro);
+    };
 
     this.core = buildGroup("core");
     this.transactions = buildGroup("transactions");

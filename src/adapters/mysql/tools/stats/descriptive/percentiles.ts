@@ -45,21 +45,40 @@ async function handlePercentiles(
       });
     }
 
-    const entries = await Promise.all(
-      percentiles.map(async (p): Promise<[string, unknown]> => {
-        const offset = Math.floor((p / 100) * (totalCount - 1));
-        const query = `
-          SELECT \`${column}\` as value
-          FROM ${escapeQualifiedTable(table)}
-          ${whereClause}
-          ORDER BY \`${column}\`
-          LIMIT 1 OFFSET ${String(offset)}
-        `;
-        const result = await adapter.executeReadQuery(query);
-        const valueRow = result.rows?.[0];
-        return [`p${String(p)}`, valueRow?.["value"] ?? null];
-      }),
-    );
+    const targetRows = percentiles.map((p) => ({
+      key: `p${String(p)}`,
+      rn: Math.floor((p / 100) * (totalCount - 1)) + 1,
+    }));
+    const uniqueRns = Array.from(new Set(targetRows.map((t) => t.rn)));
+    const rnList = uniqueRns.map(String).join(", ");
+    const query = `
+      WITH ordered AS (
+        SELECT \`${column}\` AS value,
+               ROW_NUMBER() OVER (ORDER BY \`${column}\`) AS rn
+        FROM ${escapeQualifiedTable(table)}
+        ${whereClause}
+      )
+      SELECT rn, value
+      FROM ordered
+      WHERE rn IN (${rnList})
+    `;
+    const result = await adapter.executeReadQuery(query);
+    const resultRows = result.rows ?? [];
+    const byRn = new Map<number, unknown>();
+    for (const row of resultRows) {
+      const rnVal = toFiniteNumber(row["rn"]);
+      if (rnVal !== null) {
+        byRn.set(rnVal, row["value"] ?? null);
+      }
+    }
+    const fallbackValue =
+      byRn.size === 0 && resultRows.length === 1
+        ? (resultRows[0]?.["value"] ?? null)
+        : null;
+    const entries: [string, unknown][] = targetRows.map(({ key, rn }) => [
+      key,
+      byRn.size > 0 ? (byRn.get(rn) ?? null) : fallbackValue,
+    ]);
 
     return withTokenEstimate({
       success: true,

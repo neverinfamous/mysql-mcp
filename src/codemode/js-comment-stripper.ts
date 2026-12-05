@@ -17,15 +17,13 @@ function copyQuotedLiteral(
   source: string,
   start: number,
   quote: string,
+  emitText: boolean,
 ): { text: string; nextPos: number } {
-  let out = quote;
   let i = start + 1;
   while (i < source.length) {
-    const c = source[i] ?? "";
-    out += c;
+    const c = source[i];
     i++;
     if (c === "\\" && i < source.length) {
-      out += source[i] ?? "";
       i++;
       continue;
     }
@@ -33,38 +31,34 @@ function copyQuotedLiteral(
       break;
     }
   }
-  return { text: out, nextPos: i };
+  return { text: emitText ? source.slice(start, i) : "", nextPos: i };
 }
 
 function copyTemplateBody(
   source: string,
   start: number,
   braceDepthStack: number[],
+  emitText: boolean,
 ): { text: string; nextPos: number; openedExpr: boolean } {
-  let out = "";
   let i = start;
   while (i < source.length) {
-    const ch = source[i] ?? "";
+    const ch = source[i];
     if (ch === "\\") {
-      out += ch;
-      i++;
-      if (i < source.length) {
-        out += source[i] ?? "";
-        i++;
-      }
+      i += i + 1 < source.length ? 2 : 1;
       continue;
     }
     if (ch === "`") {
-      return { text: out + ch, nextPos: i + 1, openedExpr: false };
+      const nextPos = i + 1;
+      return { text: emitText ? source.slice(start, nextPos) : "", nextPos, openedExpr: false };
     }
     if (ch === "$" && source[i + 1] === "{") {
       braceDepthStack.push(1);
-      return { text: out + "${", nextPos: i + 2, openedExpr: true };
+      const nextPos = i + 2;
+      return { text: emitText ? source.slice(start, nextPos) : "", nextPos, openedExpr: true };
     }
-    out += ch;
     i++;
   }
-  return { text: out, nextPos: i, openedExpr: false };
+  return { text: emitText ? source.slice(start, i) : "", nextPos: i, openedExpr: false };
 }
 
 const PAREN_STMT_KEYWORDS = new Set([
@@ -185,19 +179,19 @@ export function isRegexStart(preceding: string): boolean {
   return REGEX_PRECEDING_KEYWORDS.has(word);
 }
 
+const REGEX_FLAG_CHAR_RE = /[a-zA-Z]/;
+
 export function copyRegexLiteral(
   source: string,
   start: number,
+  emitText = true,
 ): { text: string; nextPos: number } {
-  let out = "/";
   let i = start + 1;
   let inClass = false;
   while (i < source.length) {
     const ch = source[i] ?? "";
-    out += ch;
     i++;
     if (ch === "\\" && i < source.length) {
-      out += source[i] ?? "";
       i++;
       continue;
     }
@@ -210,15 +204,14 @@ export function copyRegexLiteral(
       continue;
     }
     if (ch === "/" && !inClass) {
-      while (i < source.length && /[a-zA-Z]/.test(source[i] ?? "")) {
-        out += source[i] ?? "";
+      while (i < source.length && REGEX_FLAG_CHAR_RE.test(source[i] ?? "")) {
         i++;
       }
       break;
     }
     if (ch === "\n" || ch === "\r") break;
   }
-  return { text: out, nextPos: i };
+  return { text: emitText ? source.slice(start, i) : "", nextPos: i };
 }
 
 function advanceTemplateBrace(
@@ -227,6 +220,7 @@ function advanceTemplateBrace(
   ch: string,
   braceDepthStack: number[],
   tracker: JsRegexTracker,
+  emitPreserve: boolean,
 ): { text: string; stripText: string; nextPos: number } | null {
   if (braceDepthStack.length === 0) return null;
   const topIdx = braceDepthStack.length - 1;
@@ -243,11 +237,11 @@ function advanceTemplateBrace(
     return { text: ch, stripText: ch, nextPos: pos + 1 };
   }
   braceDepthStack.pop();
-  const res = copyTemplateBody(source, pos + 1, braceDepthStack);
+  const res = copyTemplateBody(source, pos + 1, braceDepthStack, emitPreserve);
   trackJsToken(tracker, ")");
   trackJsToken(tracker, res.openedExpr ? "(" : "_LIT_");
   return {
-    text: ch + res.text,
+    text: emitPreserve ? ch + res.text : "",
     stripText: "} ",
     nextPos: res.nextPos,
   };
@@ -336,18 +330,25 @@ function scanJsSourcePass(
     const ch = source[i] ?? "";
     const next = source[i + 1] ?? "";
     if (state.braceDepthStack.length > 0 && (ch === "{" || ch === "}")) {
-      const step = advanceTemplateBrace(source, i, ch, state.braceDepthStack, state.tracker);
+      const step = advanceTemplateBrace(
+        source,
+        i,
+        ch,
+        state.braceDepthStack,
+        state.tracker,
+        state.emitPreserve,
+      );
       if (step !== null) {
         i = emitJsToken(state, i, step.nextPos, step.text, step.stripText, null);
         continue;
       }
     }
     if (ch === "'" || ch === '"') {
-      const res = copyQuotedLiteral(source, i, ch);
+      const res = copyQuotedLiteral(source, i, ch, state.emitPreserve);
       i = emitJsToken(state, i, res.nextPos, res.text, " ", "_LIT_");
     } else if (ch === "`") {
-      const res = copyTemplateBody(source, i + 1, state.braceDepthStack);
-      i = emitJsToken(state, i, res.nextPos, "`" + res.text, " ", res.openedExpr ? "(" : "_LIT_");
+      const res = copyTemplateBody(source, i + 1, state.braceDepthStack, state.emitPreserve);
+      i = emitJsToken(state, i, res.nextPos, state.emitPreserve ? "`" + res.text : "", " ", res.openedExpr ? "(" : "_LIT_");
     } else if (ch === "/" && next === "*") {
       const res = skipJsBlockComment(source, i);
       i = emitJsToken(state, i, res.nextPos, res.text, res.text, null);
@@ -360,7 +361,7 @@ function scanJsSourcePass(
       flushJsPlain(state, i);
       state.chunkStart = i;
       if (isRegexAtTracker(state.tracker)) {
-        const res = copyRegexLiteral(source, i);
+        const res = copyRegexLiteral(source, i, state.emitPreserve);
         i = emitJsToken(state, i, res.nextPos, res.text, " ", "_REGEX_");
       } else {
         i++;

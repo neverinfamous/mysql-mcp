@@ -16,37 +16,43 @@ const SAFE_RESULT_TOKEN_KEYS = new Set([
 
 const CIRCULAR_ERR = new Error("Circular reference");
 
-function jsonCharByteLength(str: string, idx: number): { bytes: number; advance: number } {
-  const code = str.charCodeAt(idx);
-  if (
-    code === 34 ||
-    code === 92 ||
-    code === 8 ||
-    code === 12 ||
-    code === 10 ||
-    code === 13 ||
-    code === 9
-  ) {
-    return { bytes: 2, advance: 1 };
-  }
-  if (code < 32) return { bytes: 6, advance: 1 };
-  if (code < 0x80) return { bytes: 1, advance: 1 };
-  if (code < 0x800) return { bytes: 2, advance: 1 };
-  if (code >= 0xd800 && code <= 0xdbff && idx + 1 < str.length) {
-    const next = str.charCodeAt(idx + 1);
-    if (next >= 0xdc00 && next <= 0xdfff) {
-      return { bytes: 4, advance: 2 };
-    }
-  }
-  return { bytes: 3, advance: 1 };
+export interface ByteBudget {
+  bytes: number;
+  maxBytes: number;
 }
 
 function estimateJsonStringBytes(str: string): number {
   let bytes = 2;
-  for (let i = 0; i < str.length; ) {
-    const step = jsonCharByteLength(str, i);
-    bytes += step.bytes;
-    i += step.advance;
+  const len = str.length;
+  for (let i = 0; i < len; i++) {
+    const code = str.charCodeAt(i);
+    if (code >= 32 && code < 0x80 && code !== 34 && code !== 92) {
+      bytes += 1;
+    } else if (
+      code === 34 ||
+      code === 92 ||
+      code === 8 ||
+      code === 12 ||
+      code === 10 ||
+      code === 13 ||
+      code === 9
+    ) {
+      bytes += 2;
+    } else if (code < 32) {
+      bytes += 6;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+      const next = str.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
   }
   return bytes;
 }
@@ -78,17 +84,26 @@ function sanitizeLeafOrScalar(
 function sanitizeArrayCow(
   arr: unknown[],
   ancestors: Set<object>,
+  budget?: ByteBudget,
 ): { value: unknown[]; bytes: number } {
   ancestors.add(arr);
   let cloned: unknown[] | null = null;
   let bytes = 2;
+  if (budget) budget.bytes += 2;
   try {
     for (let i = 0; i < arr.length; i++) {
-      if (i > 0) bytes += 1;
+      if (budget && budget.bytes > budget.maxBytes) {
+        return { value: cloned ?? arr, bytes };
+      }
+      const sepBytes = i > 0 ? 1 : 0;
+      bytes += sepBytes;
+      if (budget) budget.bytes += sepBytes;
       const item: unknown = arr[i];
-      const next = sanitizeValueCow(item, ancestors);
+      const next = sanitizeValueCow(item, ancestors, budget);
+      const itemBytes = next.omit ? 4 : next.bytes;
+      bytes += itemBytes;
+      if (budget && next.omit) budget.bytes += 4;
       const outVal = next.omit ? null : next.value;
-      bytes += next.omit ? 4 : next.bytes;
       if (outVal !== item) {
         cloned ??= arr.slice();
         cloned[i] = outVal;
@@ -103,9 +118,13 @@ function sanitizeArrayCow(
 export function sanitizeValueCow(
   val: unknown,
   ancestors: Set<object>,
+  budget?: ByteBudget,
 ): { value: unknown; bytes: number; omit: boolean } {
   const leaf = sanitizeLeafOrScalar(val);
-  if (leaf !== null) return leaf;
+  if (leaf !== null) {
+    if (budget && !leaf.omit) budget.bytes += leaf.bytes;
+    return leaf;
+  }
   if (typeof val !== "object" || val === null) {
     return { value: undefined, bytes: 0, omit: true };
   }
@@ -114,11 +133,10 @@ export function sanitizeValueCow(
       name: sanitizeLogText(val.name),
       message: sanitizeLogText(val.message),
     };
-    return {
-      value: errObj,
-      bytes: 19 + estimateJsonStringBytes(errObj.name) + estimateJsonStringBytes(errObj.message),
-      omit: false,
-    };
+    const errBytes =
+      19 + estimateJsonStringBytes(errObj.name) + estimateJsonStringBytes(errObj.message);
+    if (budget) budget.bytes += errBytes;
+    return { value: errObj, bytes: errBytes, omit: false };
   }
   if (ancestors.has(val)) throw CIRCULAR_ERR;
 
@@ -127,50 +145,67 @@ export function sanitizeValueCow(
     ancestors.add(val);
     try {
       const jsonVal: unknown = Reflect.apply(toJsonFn, val, []);
-      return sanitizeValueCow(jsonVal, ancestors);
+      return sanitizeValueCow(jsonVal, ancestors, budget);
     } finally {
       ancestors.delete(val);
     }
   }
   if (Array.isArray(val)) {
-    const arrRes = sanitizeArrayCow(val, ancestors);
+    const arrRes = sanitizeArrayCow(val, ancestors, budget);
     return { value: arrRes.value, bytes: arrRes.bytes, omit: false };
   }
 
   ancestors.add(val);
   if (!isRecord(val)) {
     ancestors.delete(val);
+    if (budget) budget.bytes += 2;
     return { value: val, bytes: 2, omit: false };
   }
+  return sanitizeRecordCow(val, ancestors, budget);
+}
+
+function sanitizeRecordCow(
+  val: Record<string, unknown>,
+  ancestors: Set<object>,
+  budget?: ByteBudget,
+): { value: unknown; bytes: number; omit: boolean } {
   let cloned: Record<string, unknown> | null = null;
   let bytes = 2;
+  if (budget) budget.bytes += 2;
   let first = true;
   try {
     for (const key of Object.keys(val)) {
+      if (budget && budget.bytes > budget.maxBytes) {
+        return { value: cloned ?? val, bytes, omit: false };
+      }
       const orig = val[key];
-      let nextVal: unknown;
-      let valBytes: number;
-      if (
+      const keyBytes = estimateJsonStringBytes(key) + 1;
+      const isSensitive =
         key !== "" &&
         !SAFE_RESULT_TOKEN_KEYS.has(key) &&
         RESULT_SENSITIVE_KEY_PATTERN.test(key) &&
         orig !== undefined &&
-        orig !== null
-      ) {
-        nextVal = "[REDACTED]";
-        valBytes = 12;
-      } else {
-        const res = sanitizeValueCow(orig, ancestors);
-        if (res.omit) continue;
-        nextVal = res.value;
-        valBytes = res.bytes;
-      }
-      if (!first) bytes += 1;
-      first = false;
-      bytes += estimateJsonStringBytes(key) + 1 + valBytes;
-      if (nextVal !== orig) {
+        orig !== null;
+      const sepBytes = first ? 0 : 1;
+      if (isSensitive) {
+        first = false;
+        bytes += sepBytes + keyBytes + 12;
+        if (budget) budget.bytes += sepBytes + keyBytes + 12;
         cloned ??= { ...val };
-        cloned[key] = nextVal;
+        cloned[key] = "[REDACTED]";
+        continue;
+      }
+      if (budget) budget.bytes += sepBytes + keyBytes;
+      const res = sanitizeValueCow(orig, ancestors, budget);
+      if (res.omit) {
+        if (budget) budget.bytes -= sepBytes + keyBytes;
+        continue;
+      }
+      first = false;
+      bytes += sepBytes + keyBytes + res.bytes;
+      if (res.value !== orig) {
+        cloned ??= { ...val };
+        cloned[key] = res.value;
       }
     }
     return { value: cloned ?? val, bytes, omit: false };
@@ -179,22 +214,92 @@ export function sanitizeValueCow(
   }
 }
 
+interface PreviewBuilder {
+  parts: string[];
+  length: number;
+  limit: number;
+}
+
+function pushPreviewChunk(state: PreviewBuilder, chunk: string): void {
+  if (state.length >= state.limit) return;
+  const remaining = state.limit - state.length;
+  const slice = chunk.length > remaining ? chunk.slice(0, remaining) : chunk;
+  state.parts.push(slice);
+  state.length += slice.length;
+}
+
+function appendPreviewValue(val: unknown, state: PreviewBuilder, ancestors: Set<object>): void {
+  if (state.length >= state.limit) return;
+  if (val === null) { pushPreviewChunk(state, "null"); return; }
+  if (typeof val === "boolean") { pushPreviewChunk(state, val ? "true" : "false"); return; }
+  if (typeof val === "number") { pushPreviewChunk(state, Number.isFinite(val) ? String(val) : "null"); return; }
+  if (typeof val === "bigint") { pushPreviewChunk(state, JSON.stringify(val.toString())); return; }
+  if (typeof val === "string") {
+    const truncated = val.length > state.limit ? val.slice(0, state.limit) : val;
+    pushPreviewChunk(state, JSON.stringify(redactInlineSecrets(truncated)));
+    return;
+  }
+  if (typeof val !== "object" || ancestors.has(val)) return;
+  ancestors.add(val);
+  try {
+    if (Array.isArray(val)) {
+      pushPreviewChunk(state, "[");
+      for (let i = 0; i < val.length && state.length < state.limit; i++) {
+        if (i > 0) pushPreviewChunk(state, ",");
+        const item: unknown = val[i];
+        if (item === undefined || typeof item === "function" || typeof item === "symbol") {
+          pushPreviewChunk(state, "null");
+        } else {
+          appendPreviewValue(item, state, ancestors);
+        }
+      }
+      pushPreviewChunk(state, "]");
+      return;
+    }
+    if (!isRecord(val)) { pushPreviewChunk(state, "{}"); return; }
+    pushPreviewChunk(state, "{");
+    let first = true;
+    for (const k of Object.keys(val)) {
+      if (state.length >= state.limit) break;
+      const v = val[k];
+      if (v === undefined || typeof v === "function" || typeof v === "symbol") continue;
+      if (!first) pushPreviewChunk(state, ",");
+      first = false;
+      pushPreviewChunk(state, JSON.stringify(k) + ":");
+      if (k !== "" && !SAFE_RESULT_TOKEN_KEYS.has(k) && RESULT_SENSITIVE_KEY_PATTERN.test(k) && v !== null) {
+        pushPreviewChunk(state, '"[REDACTED]"');
+      } else {
+        appendPreviewValue(v, state, ancestors);
+      }
+    }
+    pushPreviewChunk(state, "}");
+  } finally {
+    ancestors.delete(val);
+  }
+}
+
+function buildBoundedJsonPreview(val: unknown, maxChars: number): string {
+  const state: PreviewBuilder = { parts: [], length: 0, limit: maxChars };
+  appendPreviewValue(val, state, new Set());
+  return redactInlineSecrets(state.parts.join("").slice(0, maxChars));
+}
+
 export function sanitizeResultWithBytes(
   result: unknown,
   maxResultSize: number,
 ): { value: unknown; byteLength: number } {
   try {
-    const sanitized = sanitizeValueCow(result, new Set());
+    const budget: ByteBudget = { bytes: 0, maxBytes: maxResultSize };
+    const sanitized = sanitizeValueCow(result, new Set(), budget);
     if (sanitized.omit) {
       return { value: result, byteLength: 4 };
     }
-    if (sanitized.bytes > maxResultSize) {
-      const serialized = JSON.stringify(sanitized.value) ?? "";
+    if (budget.bytes > maxResultSize) {
       const truncated = {
         _truncated: true,
-        _originalSize: sanitized.bytes,
+        _originalSize: budget.bytes,
         _maxSize: maxResultSize,
-        preview: redactInlineSecrets(serialized.substring(0, 1000)) + "...",
+        preview: buildBoundedJsonPreview(result, 1000) + "...",
       };
       return {
         value: truncated,

@@ -18,7 +18,7 @@ describe("InnoDB Resource", () => {
   });
 
   it("should return buffer pool statistics", async () => {
-    // Mock buffer pool status
+    // Mock combined status (buffer pool + row ops)
     mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "Innodb_buffer_pool_read_requests", Value: "10000" },
@@ -28,6 +28,8 @@ describe("InnoDB Resource", () => {
         { Variable_name: "Innodb_buffer_pool_pages_data", Value: "7000" },
         { Variable_name: "Innodb_buffer_pool_pages_dirty", Value: "50" },
         { Variable_name: "Innodb_buffer_pool_write_requests", Value: "5000" },
+        { Variable_name: "Innodb_rows_read", Value: "50000" },
+        { Variable_name: "Innodb_rows_inserted", Value: "1000" },
       ]),
     );
     // Mock config
@@ -35,13 +37,6 @@ describe("InnoDB Resource", () => {
       createMockQueryResult([
         { Variable_name: "innodb_buffer_pool_size", Value: "134217728" },
         { Variable_name: "innodb_buffer_pool_instances", Value: "1" },
-      ]),
-    );
-    // Mock row operations
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(
-      createMockQueryResult([
-        { Variable_name: "Innodb_rows_read", Value: "50000" },
-        { Variable_name: "Innodb_rows_inserted", Value: "1000" },
       ]),
     );
 
@@ -74,15 +69,14 @@ describe("InnoDB Resource", () => {
 
   it("should parse configuration integers correctly", async () => {
     mockAdapter.executeReadQuery
-      .mockResolvedValueOnce(createMockQueryResult([])) // buffer pool stats
+      .mockResolvedValueOnce(createMockQueryResult([])) // combined status
       .mockResolvedValueOnce(
         createMockQueryResult([
           // config
           { Variable_name: "innodb_buffer_pool_size", Value: "1024" },
           { Variable_name: "innodb_buffer_pool_instances", Value: "2" },
         ]),
-      )
-      .mockResolvedValueOnce(createMockQueryResult([])); // row ops
+      );
 
     const resource = createInnodbResource(
       mockAdapter as unknown as MySQLAdapter,

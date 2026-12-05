@@ -43,22 +43,27 @@ async function handleServerHealth(
       });
     }
 
-    const [uptimeResult, connectionsResult, queriesResult] = await Promise.all([
-      adapter.executeReadQuery("SHOW GLOBAL STATUS LIKE 'Uptime'"),
-      adapter.executeReadQuery("SHOW GLOBAL STATUS LIKE 'Threads_connected'"),
-      adapter.executeReadQuery("SHOW GLOBAL STATUS LIKE 'Questions'"),
-    ]);
+    const statusResult = await adapter.executeReadQuery(
+      "SHOW GLOBAL STATUS WHERE Variable_name IN ('Uptime', 'Threads_connected', 'Questions')",
+    );
+    const statusMap = new Map<string, unknown>();
+    for (const row of statusResult.rows ?? []) {
+      const varName = row["Variable_name"];
+      if (typeof varName === "string") {
+        statusMap.set(varName, row["Value"]);
+      }
+    }
 
     return withTokenEstimate({
       success: true,
       data: {
         serverHealth: {
           ...health,
-          uptime: parseStatusNumber(uptimeResult.rows?.[0]?.["Value"]),
+          uptime: parseStatusNumber(statusMap.get("Uptime")),
           activeConnections: parseStatusNumber(
-            connectionsResult.rows?.[0]?.["Value"],
+            statusMap.get("Threads_connected"),
           ),
-          totalQueries: parseStatusNumber(queriesResult.rows?.[0]?.["Value"]),
+          totalQueries: parseStatusNumber(statusMap.get("Questions")),
         },
       },
     });

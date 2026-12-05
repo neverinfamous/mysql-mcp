@@ -153,6 +153,35 @@ function resolveRealTargetPath(targetPath: string): string {
   return remainder ? join(existingRealPath, remainder) : existingRealPath;
 }
 
+const safeRootsCache = new WeakMap<
+  readonly string[],
+  { snapshot: readonly string[]; safeRoots: string[] }
+>();
+
+function getCanonicalSafeRoots(allowedRoots: readonly string[]): string[] {
+  const cached = safeRootsCache.get(allowedRoots);
+  if (
+    cached?.snapshot.length === allowedRoots.length &&
+    cached.snapshot.every((r, idx) => r === allowedRoots[idx])
+  ) {
+    return cached.safeRoots;
+  }
+  const safeRoots: string[] = [];
+  for (const root of allowedRoots) {
+    if (!isAbsolute(root)) continue;
+    try {
+      safeRoots.push(realpathSync(resolve(root)));
+    } catch {
+      safeRoots.push(resolve(root));
+    }
+  }
+  safeRootsCache.set(allowedRoots, {
+    snapshot: allowedRoots.slice(),
+    safeRoots,
+  });
+  return safeRoots;
+}
+
 /**
  * Validates that a target filesystem path is strictly bounded within the allowed IO roots.
  */
@@ -173,15 +202,7 @@ export function assertSafeIoPath(
     );
   }
 
-  const safeRoots: string[] = [];
-  for (const root of allowedRoots) {
-    if (!isAbsolute(root)) continue;
-    try {
-      safeRoots.push(realpathSync(resolve(root)));
-    } catch {
-      safeRoots.push(resolve(root));
-    }
-  }
+  const safeRoots = getCanonicalSafeRoots(allowedRoots);
 
   const isAllowed = safeRoots.some((root) => {
     const rel = relative(root, finalTargetPath);

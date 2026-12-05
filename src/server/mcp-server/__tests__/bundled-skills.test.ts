@@ -22,8 +22,8 @@ const EXPECTED_SKILLS = [
 ];
 
 describe("Bundled SEP-2640 Skills over MCP", () => {
-  it("resolves the bundled skills directory containing mysql-mcp/SKILL.md", () => {
-    const dir = resolveBundledSkillsDir();
+  it("resolves the bundled skills directory containing mysql-mcp/SKILL.md", async () => {
+    const dir = await resolveBundledSkillsDir();
     expect(dir).toBeDefined();
     expect(dir).toMatch(/skills$/);
   });
@@ -34,7 +34,7 @@ describe("Bundled SEP-2640 Skills over MCP", () => {
   });
 
   it("loads every bundled skill without warnings", async () => {
-    const dir = resolveBundledSkillsDir();
+    const dir = await resolveBundledSkillsDir();
     expect(dir).toBeDefined();
     if (dir === undefined) return;
     const warnings: string[] = [];
@@ -90,8 +90,8 @@ describe("Bundled SEP-2640 Skills over MCP", () => {
     }
   });
 
-  it("lists every bundled top-level skill explicitly in package.json files (no blanket skills/)", () => {
-    const dir = resolveBundledSkillsDir();
+  it("lists every bundled top-level skill explicitly in package.json files (no blanket skills/)", async () => {
+    const dir = await resolveBundledSkillsDir();
     expect(dir).toBeDefined();
     if (dir === undefined) return;
     const pkg = JSON.parse(
@@ -110,8 +110,8 @@ describe("Bundled SEP-2640 Skills over MCP", () => {
     }
   });
 
-  it("keeps every bundled skill file free of machine-local paths", () => {
-    const dir = resolveBundledSkillsDir();
+  it("keeps every bundled skill file free of machine-local paths", async () => {
+    const dir = await resolveBundledSkillsDir();
     expect(dir).toBeDefined();
     if (dir === undefined) return;
     const forbidden = /[A-Za-z]:\\Users\\|\/Users\/(?!me\/)[a-z]|\/home\/[a-z]|\/mnt\/[a-z]\/Users\//i;

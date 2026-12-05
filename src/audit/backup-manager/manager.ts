@@ -283,7 +283,7 @@ export class BackupManager {
     };
 
     const { finalJson, metaJson } = this.serializeSnapshotContent(content);
-    const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
+    const compressed = await gzipAsync(finalJson);
     const filePath = join(this.snapshotDir, filename);
     const tmpPath = `${filePath}.${randomUUID()}.tmp`;
     const metaPath = getSnapshotMetaPath(filePath);
@@ -291,13 +291,19 @@ export class BackupManager {
 
     const writePromise = (async (): Promise<void> => {
       try {
-        await writeFile(tmpPath, compressed, { flag: "wx", mode: 0o600 });
-        await rename(tmpPath, filePath);
-        await writeFile(tmpMetaPath, metaJson, { flag: "wx", mode: 0o600 });
-        await rename(tmpMetaPath, metaPath);
+        await Promise.all([
+          writeFile(tmpPath, compressed, { flag: "wx", mode: 0o600 }),
+          writeFile(tmpMetaPath, metaJson, { flag: "wx", mode: 0o600 }),
+        ]);
+        await Promise.all([
+          rename(tmpPath, filePath),
+          rename(tmpMetaPath, metaPath),
+        ]);
       } catch (err: unknown) {
-        await unlink(tmpPath).catch(() => null);
-        await unlink(tmpMetaPath).catch(() => null);
+        await Promise.all([
+          unlink(tmpPath).catch(() => null),
+          unlink(tmpMetaPath).catch(() => null),
+        ]);
         throw err;
       }
     })();

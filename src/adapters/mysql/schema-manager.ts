@@ -33,6 +33,14 @@ const INDEX_TYPES = ["BTREE", "HASH", "FULLTEXT", "SPATIAL"] as const;
 function isTableInfo(val: unknown): val is TableInfo {
   return isRecord(val);
 }
+function isSchemaInfo(val: unknown): val is SchemaInfo {
+  return (
+    isRecord(val) &&
+    Array.isArray(val["tables"]) &&
+    Array.isArray(val["views"]) &&
+    Array.isArray(val["indexes"])
+  );
+}
 function isIndexInfoArray(val: unknown): val is IndexInfo[] {
   return Array.isArray(val);
 }
@@ -145,26 +153,41 @@ export class SchemaManager {
   }
 
   async getSchema(): Promise<SchemaInfo> {
-    // Performance optimization: fetch tables, indexes, and columns concurrently in 1 RTT
-    const [cachedTables, indexes, allColumns] = await Promise.all([
-      this.listTables(),
-      this.getAllIndexes(),
-      this.getAllColumns(),
-    ]);
+    const cacheKey = `schema:${this.getDbNamespace()}`;
+    const cached = this.getCached(cacheKey);
+    if (isSchemaInfo(cached)) return cached;
 
-    // Clone cached table objects before attaching columns so listTables() cache stays immutable
-    const enrichedTables = cachedTables.map((table) => ({
-      ...table,
-      columns: table.columns ?? allColumns.get(table.name) ?? [],
-    }));
-    const views = enrichedTables.filter((t) => t.type === "view");
-    const realTables = enrichedTables.filter((t) => t.type === "table");
+    return this.runCoalesced(cacheKey, isSchemaInfo, async () => {
+      // Performance optimization: fetch tables, indexes, and columns concurrently in 1 RTT
+      const [cachedTables, indexes, allColumns] = await Promise.all([
+        this.listTables(),
+        this.getAllIndexes(),
+        this.getAllColumns(),
+      ]);
 
-    return {
-      tables: realTables,
-      views,
-      indexes,
-    };
+      // Clone cached table objects before attaching columns so listTables() cache stays immutable
+      const realTables: TableInfo[] = [];
+      const views: TableInfo[] = [];
+      for (const table of cachedTables) {
+        const enriched: TableInfo = {
+          ...table,
+          columns: table.columns ?? allColumns.get(table.name) ?? [],
+        };
+        if (enriched.type === "view") {
+          views.push(enriched);
+        } else if (enriched.type === "table") {
+          realTables.push(enriched);
+        }
+      }
+
+      const schemaInfo: SchemaInfo = {
+        tables: realTables,
+        views,
+        indexes,
+      };
+      this.setCache(cacheKey, schemaInfo);
+      return schemaInfo;
+    });
   }
 
   /**

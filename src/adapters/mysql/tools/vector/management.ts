@@ -45,9 +45,13 @@ export function createVectorInfoTool(adapter: MySQLAdapter): ToolDefinition {
         const table = sanitizeIdentifier(validated.table);
         validateQualifiedIdentifier(table, "table");
 
-        const tableInfo = await adapter.describeTable(table);
-
-        await ensureVectorSupport(adapter);
+        const [tableOutcome, supportOutcome] = await Promise.allSettled([
+          adapter.describeTable(table),
+          ensureVectorSupport(adapter),
+        ]);
+        if (tableOutcome.status === "rejected") throw tableOutcome.reason;
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+        const tableInfo = tableOutcome.value;
 
         const columns = (tableInfo.columns ?? [])
           .filter((col) => {
@@ -118,13 +122,15 @@ export function createVectorCreateIndexTool(adapter: MySQLAdapter): ToolDefiniti
         const validated = VectorCreateIndexSchema.parse(params);
 
         const table = sanitizeIdentifier(validated.table);
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
+        const [colOutcome, indexSupportOutcome] = await Promise.allSettled([
+          resolveVectorColumn(adapter, validated.table, validated.column),
+          // HNSW indexes were added in MySQL 9.1
+          ensureVectorIndexSupport(adapter),
+        ]);
+        if (colOutcome.status === "rejected") throw colOutcome.reason;
+        if (indexSupportOutcome.status === "rejected") throw indexSupportOutcome.reason;
+        const targetColumn = colOutcome.value;
         const column = sanitizeIdentifier(targetColumn);
-        
-        // Table existence pre-check is handled inside resolveVectorColumn
-
-        // HNSW indexes were added in MySQL 9.1
-        await ensureVectorIndexSupport(adapter);
         
         const bareTable = parseQualifiedTable(table).table || table;
         const rawIndexName = `idx_${bareTable}_${column}_vec`;
@@ -186,7 +192,12 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
         validateQualifiedIdentifier(table, "table");
         
         // Pre-check table existence and ensure it has a vector column to satisfy P154
-        const tableInfo = await adapter.describeTable(table);
+        const [tableOutcome, supportOutcome] = await Promise.allSettled([
+          adapter.describeTable(table),
+          ensureVectorSupport(adapter),
+        ]);
+        if (tableOutcome.status === "rejected") throw tableOutcome.reason;
+        const tableInfo = tableOutcome.value;
         const hasVector = tableInfo.columns?.some(c => typeof c.type === 'string' && c.type.toLowerCase().startsWith('vector'));
         
         if (!hasVector) {
@@ -199,7 +210,7 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
           );
         }
 
-        await ensureVectorSupport(adapter);
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
         
         const query = `ANALYZE TABLE ${escapeQualifiedTable(table)}`;
         const result = await adapter.rawQuery(query);
@@ -247,11 +258,15 @@ async function handleVectorStats(
     const validated = VectorStatsSchema.parse(params);
     const table = sanitizeIdentifier(validated.table);
     validateQualifiedIdentifier(table, "table");
-    const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
+    const [colOutcome, supportOutcome] = await Promise.allSettled([
+      resolveVectorColumn(adapter, validated.table, validated.column),
+      ensureVectorSupport(adapter),
+    ]);
+    if (colOutcome.status === "rejected") throw colOutcome.reason;
+    if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+    const targetColumn = colOutcome.value;
     const column = sanitizeIdentifier(targetColumn);
     validateIdentifier(column, "column");
-
-    await ensureVectorSupport(adapter);
 
     const safeCol = escapeIdentifier(column);
     const query = `(

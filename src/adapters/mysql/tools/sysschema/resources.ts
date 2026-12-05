@@ -164,20 +164,13 @@ async function resolveSysSchemaName(
   return { schemaName: dbRow["db"] };
 }
 
-async function handleSysSchemaStats(
-  adapter: MySQLAdapter,
-  params: unknown,
-): Promise<unknown> {
-  try {
-    const { schema, limit } = SchemaStatsSchema.parse(params);
-    const actualLimit = Math.min(limit, 100);
-
-    const resolved = await resolveSysSchemaName(adapter, schema);
-    if (resolved.error !== undefined) {
-      return resolved.error;
-    }
-
-    const tableStatsQuery = `
+function buildSysSchemaQueries(actualLimit: number): {
+  tableStatsQuery: string;
+  indexStatsQuery: string;
+  autoIncQuery: string;
+} {
+  return {
+    tableStatsQuery: `
       WITH sys_query AS (
       SELECT
           t.table_schema, t.table_name, t.rows_fetched,
@@ -190,8 +183,8 @@ async function handleSysSchemaStats(
       ORDER BY (t.fetch_latency + t.insert_latency + t.update_latency + t.delete_latency) DESC
       LIMIT ${String(actualLimit)}
       ) SELECT * FROM sys_query
-    `;
-    const indexStatsQuery = `
+    `,
+    indexStatsQuery: `
       WITH sys_query AS (
       SELECT
           t.table_schema, t.table_name, t.index_name, t.rows_selected,
@@ -204,8 +197,8 @@ async function handleSysSchemaStats(
       ORDER BY (t.select_latency + t.insert_latency + t.update_latency + t.delete_latency) DESC
       LIMIT ${String(actualLimit)}
       ) SELECT * FROM sys_query
-    `;
-    const autoIncQuery = `
+    `,
+    autoIncQuery: `
       WITH sys_query AS (
       SELECT
           table_schema, table_name, column_name, data_type, column_type, auto_increment_ratio
@@ -214,13 +207,46 @@ async function handleSysSchemaStats(
       ORDER BY auto_increment_ratio DESC
       LIMIT ${String(actualLimit)}
       ) SELECT * FROM sys_query
-    `;
+    `,
+  };
+}
 
-    const [tableStats, indexStats, autoIncStats] = await Promise.all([
-      adapter.executeReadQuery(tableStatsQuery, [schema ?? null]),
-      adapter.executeReadQuery(indexStatsQuery, [schema ?? null]),
-      adapter.executeReadQuery(autoIncQuery, [schema ?? null]),
-    ]);
+async function handleSysSchemaStats(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { schema, limit } = SchemaStatsSchema.parse(params);
+    const actualLimit = Math.min(limit, 100);
+    const { tableStatsQuery, indexStatsQuery, autoIncQuery } =
+      buildSysSchemaQueries(actualLimit);
+
+    let resolved: Awaited<ReturnType<typeof resolveSysSchemaName>>;
+    let tableStats: Awaited<ReturnType<typeof adapter.executeReadQuery>>;
+    let indexStats: Awaited<ReturnType<typeof adapter.executeReadQuery>>;
+    let autoIncStats: Awaited<ReturnType<typeof adapter.executeReadQuery>>;
+
+    if (schema !== undefined && schema !== "") {
+      resolved = await resolveSysSchemaName(adapter, schema);
+      if (resolved.error !== undefined) {
+        return resolved.error;
+      }
+      [tableStats, indexStats, autoIncStats] = await Promise.all([
+        adapter.executeReadQuery(tableStatsQuery, [schema]),
+        adapter.executeReadQuery(indexStatsQuery, [schema]),
+        adapter.executeReadQuery(autoIncQuery, [schema]),
+      ]);
+    } else {
+      [resolved, tableStats, indexStats, autoIncStats] = await Promise.all([
+        resolveSysSchemaName(adapter, undefined),
+        adapter.executeReadQuery(tableStatsQuery, [null]),
+        adapter.executeReadQuery(indexStatsQuery, [null]),
+        adapter.executeReadQuery(autoIncQuery, [null]),
+      ]);
+      if (resolved.error !== undefined) {
+        return resolved.error;
+      }
+    }
 
     return withTokenEstimate({
       success: true,

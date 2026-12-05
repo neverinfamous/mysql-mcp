@@ -144,7 +144,21 @@ function skipTemplateLiteral(code: string, start: number): number {
   return code.length;
 }
 
-function peekNextCodeStart(code: string, start: number, maxLen?: number): string {
+interface NextCodeMemo {
+  minStart: number;
+  nextIdx: number;
+  nextCode: string;
+}
+
+function peekNextCodeStart(
+  code: string,
+  start: number,
+  maxLen?: number,
+  memo?: NextCodeMemo,
+): string {
+  if (memo && start >= memo.minStart && start <= memo.nextIdx) {
+    return memo.nextCode;
+  }
   let i = start;
   while (i < code.length) {
     const ch = code.charAt(i);
@@ -155,17 +169,42 @@ function peekNextCodeStart(code: string, start: number, maxLen?: number): string
     }
     if (ch === "/" && next === "/") {
       const nl = findNextLineBreak(code, i + 2);
-      if (nl === -1) return "";
+      if (nl === -1) {
+        if (memo) {
+          memo.minStart = start;
+          memo.nextIdx = code.length;
+          memo.nextCode = "";
+        }
+        return "";
+      }
       i = nl + 1;
       continue;
     }
     if (ch === "/" && next === "*") {
       const end = code.indexOf("*/", i + 2);
-      if (end === -1) return "";
+      if (end === -1) {
+        if (memo) {
+          memo.minStart = start;
+          memo.nextIdx = code.length;
+          memo.nextCode = "";
+        }
+        return "";
+      }
       i = end + 2;
       continue;
     }
-    return maxLen !== undefined ? code.slice(i, i + maxLen) : code.slice(i);
+    const result = maxLen !== undefined ? code.slice(i, i + maxLen) : code.slice(i);
+    if (memo) {
+      memo.minStart = start;
+      memo.nextIdx = i;
+      memo.nextCode = result;
+    }
+    return result;
+  }
+  if (memo) {
+    memo.minStart = start;
+    memo.nextIdx = code.length;
+    memo.nextCode = "";
   }
   return "";
 }
@@ -184,10 +223,11 @@ function isNewlineContinuation(
   lastToken: string,
   tracker: JsRegexTracker,
   justEndedDoWhile = false,
+  memo?: NextCodeMemo,
 ): boolean {
-  if (justEndedDoWhile) return false;
+  if (justEndedDoWhile || lastToken === "") return false;
   if (endsWithContinuationToken(lastToken)) return true;
-  const nextCode = peekNextCodeStart(code, nlPos + 1, 16);
+  const nextCode = peekNextCodeStart(code, nlPos + 1, 16, memo);
   if (nextCode === "") return false;
   if (LEADING_CONT_RE.test(nextCode)) return true;
   if (AMBIGUOUS_BINARY_LEADING_RE.test(nextCode)) {
@@ -294,6 +334,16 @@ function updateHeaderOnToken(
   }
 }
 
+function hasLineBreakInRange(code: string, start: number, end: number): boolean {
+  for (let idx = start; idx < end; idx++) {
+    const ch = code.charCodeAt(idx);
+    if (ch === 10 || ch === 13 || ch === 0x2028 || ch === 0x2029) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function scanBlockComment(
   code: string,
   i: number,
@@ -302,15 +352,16 @@ function scanBlockComment(
   justEndedDoWhile: boolean,
   lastToken: string,
   tracker: JsRegexTracker,
+  memo?: NextCodeMemo,
 ): { commentEnd: number; boundary: number } {
   const end = code.indexOf("*/", i + 2);
+  const bodyEnd = end === -1 ? code.length : end;
   const commentEnd = end === -1 ? code.length : end + 2;
-  const commentBody = code.slice(i + 2, end === -1 ? code.length : end);
   const isNewlineSep =
     depth === 0 &&
-    /[\r\n\u2028\u2029]/.test(commentBody) &&
     !waitingBody &&
-    !isNewlineContinuation(code, commentEnd - 1, lastToken, tracker, justEndedDoWhile);
+    hasLineBreakInRange(code, i + 2, bodyEnd) &&
+    !isNewlineContinuation(code, commentEnd - 1, lastToken, tracker, justEndedDoWhile, memo);
   return { commentEnd, boundary: isNewlineSep ? commentEnd - 1 : -1 };
 }
 
@@ -321,6 +372,7 @@ function findLastStatementStart(code: string): {
   let depth = 0, splitIndex = -1, pendingBoundary = -1, hasTrailingSemicolon = false;
   let lastToken = "", i = 0;
   const tracker = createJsRegexTracker();
+  const nextCodeMemo: NextCodeMemo = { minStart: -1, nextIdx: -1, nextCode: "" };
   const hdr: HeaderTrackState = {
     awaitingParen: false,
     inHeaderParen: false,
@@ -347,7 +399,7 @@ function findLastStatementStart(code: string): {
       if (nl === -1) break;
       i = nl;
     } else if (ch === "/" && next === "*") {
-      const { commentEnd, boundary } = scanBlockComment(code, i, depth, hdr.waitingBody, hdr.justEndedDoWhile, lastToken, tracker);
+      const { commentEnd, boundary } = scanBlockComment(code, i, depth, hdr.waitingBody, hdr.justEndedDoWhile, lastToken, tracker, nextCodeMemo);
       if (boundary !== -1) pendingBoundary = boundary;
       i = commentEnd;
     } else if (ch === "/" && isRegexAtTracker(tracker)) {
@@ -357,7 +409,7 @@ function findLastStatementStart(code: string): {
       lastToken = "/";
       trackJsToken(tracker, "_REGEX_");
     } else if (ch === ";" || ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029") {
-      if (depth === 0 && (ch === ";" || (!hdr.waitingBody && !isNewlineContinuation(code, i, lastToken, tracker, hdr.justEndedDoWhile)))) {
+      if (depth === 0 && (ch === ";" || (!hdr.waitingBody && !isNewlineContinuation(code, i, lastToken, tracker, hdr.justEndedDoWhile, nextCodeMemo)))) {
         if (ch === ";") {
           hdr.waitingBody = false;
           hdr.justEndedDoWhile = false;

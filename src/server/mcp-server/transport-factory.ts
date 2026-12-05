@@ -37,9 +37,13 @@ interface HttpTransportHandle {
  * Create a fresh, isolated SdkMcpServer instance bound to the shared adapters,
  * resources, prompts, subscriptions, and tool filter for an HTTP session.
  */
-export function createSessionSdkServer(mcpServer: McpServer): SdkMcpServer {
+export function createSessionSdkServer(
+  mcpServer: McpServer,
+  options?: { stateless?: boolean },
+): SdkMcpServer {
   const config = mcpServer.getConfig();
   const toolFilter = mcpServer.getToolFilter();
+  const stateless = options?.stateless === true;
 
   const sessionServer = new SdkMcpServer(
     {
@@ -49,19 +53,19 @@ export function createSessionSdkServer(mcpServer: McpServer): SdkMcpServer {
     {
       capabilities: {
         logging: {},
-        resources: {
-          subscribe: true,
-        },
+        resources: stateless ? {} : { subscribe: true },
       },
       instructions: mcpServer.getInstructions(),
     },
   );
 
-  setupSubscriptions(
-    sessionServer,
-    mcpServer.subscriptionManager,
-    () => mcpServer.getAdapters().values().next().value?.getDefaultDatabase(),
-  );
+  if (!stateless) {
+    setupSubscriptions(
+      sessionServer,
+      mcpServer.subscriptionManager,
+      () => mcpServer.getAdapters().values().next().value?.getDefaultDatabase(),
+    );
+  }
   registerHelpResources(mcpServer, sessionServer);
   registerObservabilityResource(sessionServer);
   registerDynamicTableResource(mcpServer, sessionServer);
@@ -151,29 +155,44 @@ export async function createConfiguredHttpTransport(
         }
       : {};
 
+  const isStateless = config.stateless === true;
+  const statelessPool: SdkMcpServer[] = [];
+  const MAX_STATELESS_POOL = 8;
+
   return createHttpTransport(
     buildHttpTransportOptions(mcpServer, oauthConfig),
     async (mcpTransport: Transport) => {
-      if (config.stateless !== true) {
+      if (!isStateless) {
         logger.info("New client connection");
       }
-      const sessionServer = createSessionSdkServer(mcpServer);
+      const sessionServer = isStateless
+        ? (statelessPool.pop() ?? createSessionSdkServer(mcpServer, { stateless: true }))
+        : createSessionSdkServer(mcpServer);
       const prevOnClose = mcpTransport.onclose;
       mcpTransport.onclose = () => {
         try {
           prevOnClose?.();
         } finally {
-          mcpServer.subscriptionManager.unregisterServer(sessionServer);
-          void sessionServer.close().catch((err: unknown) => {
-            logger.warn("Error closing session MCP server", {
-              error: String(err),
+          if (!isStateless) {
+            mcpServer.subscriptionManager.unregisterServer(sessionServer);
+          }
+          void sessionServer
+            .close()
+            .then(() => {
+              if (isStateless && statelessPool.length < MAX_STATELESS_POOL) {
+                statelessPool.push(sessionServer);
+              }
+            })
+            .catch((err: unknown) => {
+              logger.warn("Error closing session MCP server", {
+                error: String(err),
+              });
             });
-          });
         }
       };
 
       await sessionServer.connect(mcpTransport);
-      if (config.stateless !== true) {
+      if (!isStateless) {
         notifySessionListChanges(sessionServer, config.transport);
       }
     },

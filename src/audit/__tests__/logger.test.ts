@@ -201,12 +201,13 @@ describe("AuditLogger", () => {
           tool: "test_tool",
           category: "test",
           success: 1,
+          __total_count: 1,
         }
       ];
 
       const mockDb = {
-        prepare: vi.fn().mockImplementation((query) => {
-          if (query.includes("COUNT")) {
+        prepare: vi.fn().mockImplementation((query: string) => {
+          if (query.startsWith("SELECT COUNT(*)")) {
             return { get: vi.fn().mockReturnValue({ c: 1 }) };
           }
           return { all: vi.fn().mockReturnValue(mockRows) };

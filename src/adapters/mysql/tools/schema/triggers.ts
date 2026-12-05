@@ -216,7 +216,6 @@ export function createDropTriggerTool(adapter: MySQLAdapter): ToolDefinition {
         const parsedParams = DropTriggerSchema.parse(params);
         let name = parsedParams.name;
         const targetSchema = parsedParams.schema;
-        await assertTriggerSchemaExists(adapter, targetSchema);
         if (targetSchema !== undefined && targetSchema !== "" && !name.includes(".")) {
           name = `${targetSchema}.${name}`;
         }
@@ -230,10 +229,16 @@ export function createDropTriggerTool(adapter: MySQLAdapter): ToolDefinition {
           unqualifiedName = parsedName.table || name;
         }
 
-        const check = await adapter.executeQuery(
-          "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = COALESCE(?, DATABASE()) AND TRIGGER_NAME = ?",
-          [schemaForCheck ?? null, unqualifiedName],
-        );
+        const [schemaOutcome, checkOutcome] = await Promise.allSettled([
+          assertTriggerSchemaExists(adapter, targetSchema),
+          adapter.executeQuery(
+            "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = COALESCE(?, DATABASE()) AND TRIGGER_NAME = ?",
+            [schemaForCheck ?? null, unqualifiedName],
+          ),
+        ]);
+        if (schemaOutcome.status === "rejected") throw schemaOutcome.reason;
+        if (checkOutcome.status === "rejected") throw checkOutcome.reason;
+        const check = checkOutcome.value;
         if (check.rows === undefined || check.rows.length === 0) {
           if (parsedParams.ifExists) {
             return withTokenEstimate({

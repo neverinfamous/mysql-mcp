@@ -5,6 +5,7 @@
  */
 
 import * as fs from "fs";
+import { open } from "node:fs/promises";
 import { findSuggestion, heuristicCategorize } from "../../../utils/error-suggestions.js";
 import { isRecord } from "../../../utils/type-guards.js";
 import { logger } from "../../../utils/logger.js";
@@ -332,45 +333,97 @@ function resolveAuditLogCliPath(): string | undefined {
   return found;
 }
 
-export function loadJsonlFallback(
+function buildSnapshotFromState(
   jsonlState: JsonlState,
   resources: Map<string, ResourceMetric>,
   cache: CacheMetric,
   since: string,
+  consumed: boolean,
 ): { liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[] } {
+  const cached = jsonlSnapshotCache.get(jsonlState);
+  if (!consumed && cached?.since === since) {
+    applyJsonlResourceStats(jsonlState, resources, cache);
+    return { liveRows: cached.liveRows, categoryRows: cached.categoryRows };
+  }
+
   const liveRows: LiveMetricRow[] = [];
   const categoryRows: LiveCategoryRow[] = [];
+  for (const [tool, stats] of jsonlState.toolStats.entries()) {
+    liveRows.push({
+      tool,
+      live_calls: stats.calls,
+      live_errors: stats.errors,
+      live_tokens: stats.tokens,
+      live_completion_tokens: stats.completionTokens,
+      durations: stats.durations,
+    });
+    for (const [type, count] of Object.entries(stats.errorTypes)) {
+      categoryRows.push({ tool, cat_errors: count, type });
+    }
+    for (const [cat, count] of Object.entries(stats.errorCategories)) {
+      categoryRows.push({ tool, category: cat, cat_errors: count });
+    }
+  }
+  jsonlSnapshotCache.set(jsonlState, { since, liveRows, categoryRows });
+  applyJsonlResourceStats(jsonlState, resources, cache);
+  return { liveRows, categoryRows };
+}
+
+async function parseJsonlChunkedAsync(
+  jsonlPath: string,
+  jsonlState: JsonlState,
+  since: string,
+): Promise<boolean> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  let consumedAny = false;
+  try {
+    handle = await open(jsonlPath, "r");
+    const fileStat = await handle.stat();
+    if (fileStat.size < jsonlState.offset) {
+      jsonlState.offset = 0;
+    }
+    if (fileStat.size <= jsonlState.offset) return false;
+
+    const buffer = Buffer.allocUnsafe(
+      Math.min(MAX_JSONL_CHUNK_BYTES, fileStat.size - jsonlState.offset),
+    );
+    const readLoop = async (): Promise<boolean> => {
+      if (!handle || jsonlState.offset >= fileStat.size) return consumedAny;
+      const toRead = Math.min(buffer.length, fileStat.size - jsonlState.offset);
+      const { bytesRead } = await handle.read(buffer, 0, toRead, jsonlState.offset);
+      if (bytesRead <= 0) return consumedAny;
+      const slice = buffer.subarray(0, bytesRead);
+      const lastNewline = slice.lastIndexOf(0x0a);
+      if (lastNewline === -1) return consumedAny;
+      jsonlState.offset += lastNewline + 1;
+      ingestJsonlContent(slice.subarray(0, lastNewline).toString("utf8"), jsonlState, since);
+      consumedAny = true;
+      return readLoop();
+    };
+    return await readLoop();
+  } catch (e: unknown) {
+    if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT") {
+      throw e;
+    }
+    return false;
+  } finally {
+    if (handle !== undefined) await handle.close();
+  }
+}
+
+export async function loadJsonlFallbackAsync(
+  jsonlState: JsonlState,
+  resources: Map<string, ResourceMetric>,
+  cache: CacheMetric,
+  since: string,
+): Promise<{ liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[] }> {
   try {
     const jsonlPath = process.env["AUDIT_LOG_PATH"] ?? resolveAuditLogCliPath();
     if (jsonlPath === undefined || jsonlPath === "" || jsonlPath.trim().toLowerCase() === "stderr") {
-      return { liveRows, categoryRows };
+      return { liveRows: [], categoryRows: [] };
     }
-
-    const consumed = parseJsonlChunked(jsonlPath, jsonlState, since);
-    const cached = jsonlSnapshotCache.get(jsonlState);
-    if (!consumed && cached?.since === since) {
-      applyJsonlResourceStats(jsonlState, resources, cache);
-      return { liveRows: cached.liveRows, categoryRows: cached.categoryRows };
-    }
-
-    for (const [tool, stats] of jsonlState.toolStats.entries()) {
-      liveRows.push({
-        tool,
-        live_calls: stats.calls,
-        live_errors: stats.errors,
-        live_tokens: stats.tokens,
-        live_completion_tokens: stats.completionTokens,
-        durations: stats.durations,
-      });
-      for (const [type, count] of Object.entries(stats.errorTypes)) {
-        categoryRows.push({ tool, cat_errors: count, type });
-      }
-      for (const [cat, count] of Object.entries(stats.errorCategories)) {
-        categoryRows.push({ tool, category: cat, cat_errors: count });
-      }
-    }
-    jsonlSnapshotCache.set(jsonlState, { since, liveRows, categoryRows });
-    applyJsonlResourceStats(jsonlState, resources, cache);
+    const consumed = await parseJsonlChunkedAsync(jsonlPath, jsonlState, since);
+    return buildSnapshotFromState(jsonlState, resources, cache, since, consumed);
   } catch (err: unknown) {
     const code = isRecord(err) ? err["code"] : undefined;
     if (code !== "ENOENT") {
@@ -379,6 +432,32 @@ export function loadJsonlFallback(
         error: err instanceof Error ? err.message : String(err),
       });
     }
+    return { liveRows: [], categoryRows: [] };
   }
-  return { liveRows, categoryRows };
+}
+
+export function loadJsonlFallback(
+  jsonlState: JsonlState,
+  resources: Map<string, ResourceMetric>,
+  cache: CacheMetric,
+  since: string,
+): { liveRows: LiveMetricRow[]; categoryRows: LiveCategoryRow[] } {
+  try {
+    const jsonlPath = process.env["AUDIT_LOG_PATH"] ?? resolveAuditLogCliPath();
+    if (jsonlPath === undefined || jsonlPath === "" || jsonlPath.trim().toLowerCase() === "stderr") {
+      return { liveRows: [], categoryRows: [] };
+    }
+
+    const consumed = parseJsonlChunked(jsonlPath, jsonlState, since);
+    return buildSnapshotFromState(jsonlState, resources, cache, since, consumed);
+  } catch (err: unknown) {
+    const code = isRecord(err) ? err["code"] : undefined;
+    if (code !== "ENOENT") {
+      logger.warn("Historical JSONL metrics fallback failed", {
+        module: "SERVER",
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return { liveRows: [], categoryRows: [] };
+  }
 }

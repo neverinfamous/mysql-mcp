@@ -205,8 +205,8 @@ class Logger {
     const formatted = this.formatEntry(entry);
 
     // Write to stderr to avoid interfering with MCP stdio transport
-    // Sanitize newlines to prevent log injection (CodeQL js/log-injection requires .replace(..., "") with \n)
-    const safeOutput = formatted.replace(/\n|\r/g, " ").replace(/\n|\r/g, "");
+    // Sanitize newlines to prevent log injection
+    const safeOutput = formatted.replace(/\n|\r/g, " ");
     console.error(safeOutput);
   }
 

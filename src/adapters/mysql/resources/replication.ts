@@ -11,12 +11,31 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const legacyFallbackCache = new WeakMap<MySQLAdapter, Set<string>>();
+
 async function queryWithLegacyFallback(
   adapter: MySQLAdapter,
   primarySql: string,
   legacySql: string,
   warnings: string[],
 ): Promise<Record<string, unknown>[]> {
+  let adapterFallbacks = legacyFallbackCache.get(adapter);
+  if (adapterFallbacks?.has(primarySql)) {
+    try {
+      const legacyResult = await adapter.executeReadQuery(legacySql);
+      return legacyResult.rows ?? [];
+    } catch (legacyErr: unknown) {
+      const msg =
+        legacyErr instanceof Error ? legacyErr.message : String(legacyErr);
+      logger.warn(`Replication fallback query failed: ${legacySql}`, {
+        module: "RESOURCES",
+        error: msg,
+      });
+      warnings.push(`${legacySql}: ${msg}`);
+      return [];
+    }
+  }
+
   try {
     const result = await adapter.executeReadQuery(primarySql);
     return result.rows ?? [];
@@ -30,6 +49,11 @@ async function queryWithLegacyFallback(
       warnings.push(`${primarySql}: ${msg}`);
       return [];
     }
+    if (!adapterFallbacks) {
+      adapterFallbacks = new Set<string>();
+      legacyFallbackCache.set(adapter, adapterFallbacks);
+    }
+    adapterFallbacks.add(primarySql);
     try {
       const legacyResult = await adapter.executeReadQuery(legacySql);
       return legacyResult.rows ?? [];

@@ -43,7 +43,7 @@ export {
 // Singleton instances (initialized on first use)
 let sandboxPool: ISandboxPool | null = null;
 let securityManager: CodeModeSecurityManager | null = null;
-let initPromise: Promise<{ pool: ISandboxPool; security: CodeModeSecurityManager }> | null = null;
+let poolInitPromise: Promise<ISandboxPool> | null = null;
 
 interface CachedCodemodeEntry {
   toolsRef: ToolDefinition[];
@@ -68,25 +68,27 @@ function getIsolationMode(): string {
   return getDefaultSandboxMode();
 }
 
+function getSecurityManager(): CodeModeSecurityManager {
+  securityManager ??= new CodeModeSecurityManager();
+  return securityManager;
+}
+
 /**
- * Initialize Code Mode infrastructure (memoized after first completion)
+ * Initialize Code Mode sandbox pool (memoized after first completion)
  */
-async function ensureInitialized(): Promise<{
-  pool: ISandboxPool;
-  security: CodeModeSecurityManager;
-}> {
-  if (sandboxPool && securityManager) {
-    return { pool: sandboxPool, security: securityManager };
+async function ensureSandboxPool(): Promise<ISandboxPool> {
+  if (sandboxPool) {
+    return sandboxPool;
   }
-  initPromise ??= (async () => {
-    sandboxPool ??= createSandboxPool(getIsolationMode());
-    await sandboxPool.initialize();
-    securityManager ??= new CodeModeSecurityManager();
-    return { pool: sandboxPool, security: securityManager };
+  poolInitPromise ??= (async () => {
+    const pool = createSandboxPool(getIsolationMode());
+    await pool.initialize();
+    sandboxPool = pool;
+    return pool;
   })().finally(() => {
-    initPromise = null;
+    poolInitPromise = null;
   });
-  return initPromise;
+  return poolInitPromise;
 }
 
 const TX_BEGIN_METHODS = new Set(["transactionBegin", "begin", "start"]);
@@ -326,18 +328,7 @@ async function runExecuteCode(
 ): Promise<unknown> {
   try {
     const { code, readonly, timeout } = ExecuteCodeSchema.parse(params);
-    const { pool, security } = await ensureInitialized();
-
-    const validation = security.validateCode(code);
-    if (!validation.valid) {
-      return withZeroMetricsEstimate({
-        success: false,
-        error: `Code validation failed: ${validation.errors.join("; ")}`,
-        code: "VALIDATION_ERROR",
-        category: "validation",
-        recoverable: false,
-      });
-    }
+    const security = getSecurityManager();
 
     const claims = getAuthContext()?.claims;
     const sub = typeof claims?.sub === "string" && claims.sub !== "" ? claims.sub : undefined;
@@ -355,6 +346,19 @@ async function runExecuteCode(
         recoverable: true,
       });
     }
+
+    const validation = security.validateCode(code);
+    if (!validation.valid) {
+      return withZeroMetricsEstimate({
+        success: false,
+        error: `Code validation failed: ${validation.errors.join("; ")}`,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      });
+    }
+
+    const pool = await ensureSandboxPool();
 
     const bindings = buildValidatedCodemodeBindings(adapter, readonly, context);
     if (!bindings) {
@@ -470,7 +474,7 @@ export function getCodeModeTools(adapter: MySQLAdapter): ToolDefinition[] {
  * Cleanup Code Mode resources (call on server shutdown)
  */
 export function cleanupCodeMode(): void {
-  initPromise = null;
+  poolInitPromise = null;
   if (sandboxPool) {
     sandboxPool.dispose();
     sandboxPool = null;

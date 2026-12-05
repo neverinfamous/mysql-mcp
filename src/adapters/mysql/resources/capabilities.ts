@@ -10,8 +10,6 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import {
-  TOOL_GROUPS,
-  META_GROUPS,
   getMetaGroupInfo,
   getToolGroupInfo,
 } from "../../../filtering/tool-filter.js";
@@ -63,8 +61,8 @@ export function createCapabilitiesResource(
           version,
           features,
         },
-        toolCategoryCount: Object.keys(TOOL_GROUPS).length,
-        metaGroupCount: Object.keys(META_GROUPS).length,
+        toolCategoryCount: toolGroupList.length,
+        metaGroupCount: metaGroupList.length,
         toolGroups: toolGroupList,
         metaGroups: metaGroupList,
       };

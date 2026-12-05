@@ -20,7 +20,7 @@ const MAX_PRUNE_BATCHES_PER_TABLE = 20;
 interface PruneStmts {
   span: Statement<[]>;
   cutoff: Statement<[number]>;
-  deleteBatch: Statement<[string, string, number]>;
+  deleteBatch: Statement<[string, number]>;
 }
 
 const pruneStmtCache = new WeakMap<Database, Map<string, PruneStmts>>();
@@ -34,12 +34,14 @@ function getPruneStmts(db: Database, table: string): PruneStmts {
   let cached = byTable.get(table);
   if (cached) return cached;
   cached = {
-    span: db.prepare<[]>(`SELECT (MAX(id) - MIN(id) + 1) AS span FROM ${table}`),
+    span: db.prepare<[]>(
+      `SELECT ((SELECT MAX(id) FROM ${table}) - (SELECT MIN(id) FROM ${table}) + 1) AS span`,
+    ),
     cutoff: db.prepare<[number]>(
       `SELECT timestamp, id FROM ${table} ORDER BY timestamp DESC, id DESC LIMIT 1 OFFSET ?`,
     ),
-    deleteBatch: db.prepare<[string, string, number]>(
-      `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE timestamp < ? OR (timestamp = ? AND id <= ?) LIMIT ${String(PRUNE_BATCH_SIZE)})`,
+    deleteBatch: db.prepare<[string, number]>(
+      `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE (timestamp, id) <= (?, ?) LIMIT ${String(PRUNE_BATCH_SIZE)})`,
     ),
   };
   byTable.set(table, cached);
@@ -298,7 +300,7 @@ export class SystemDb {
       if (pendingDeletes.length === 0) return;
 
       for (const item of pendingDeletes) {
-        const deleteTx = db.transaction(() => item.stmts.deleteBatch.run(item.ts, item.ts, item.id).changes);
+        const deleteTx = db.transaction(() => item.stmts.deleteBatch.run(item.ts, item.id).changes);
         for (let b = 0; b < MAX_PRUNE_BATCHES_PER_TABLE; b++) {
           const deleted = deleteTx.immediate();
           if (deleted < PRUNE_BATCH_SIZE) break;

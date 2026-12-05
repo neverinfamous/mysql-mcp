@@ -88,6 +88,50 @@ export async function resolveMigrationTarget(
 }
 
 /**
+ * Resolve target schema + tracking table name and check whether `_mcp_schema_versions` exists in one RTT when database is provided.
+ */
+export async function resolveMigrationTargetAndExists(
+  adapter: MySQLAdapter,
+  database?: string,
+): Promise<
+  | { targetSchema: string; qualifiedTable: string; tableExists: boolean }
+  | { errorResponse: unknown }
+> {
+  if (typeof database === "string") {
+    const [schemaCheck, tableExists] = await Promise.all([
+      adapter.executeReadQuery(
+        "SELECT EXISTS(SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?) AS schema_exists",
+        [database],
+      ),
+      trackingTableExists(adapter, database),
+    ]);
+    const schemaRow = (schemaCheck.rows ?? [])[0];
+    const schemaExists =
+      schemaRow?.["schema_exists"] === 1 || schemaRow?.["schema_exists"] === true;
+    if (!schemaExists) {
+      return {
+        errorResponse: makeMigrationResponse({
+          success: false as const,
+          error: `Database '${database}' does not exist.`,
+          code: "DATABASE_NOT_FOUND",
+          category: "resource",
+          suggestion:
+            "Database not found. Use mysql_list_schemas to see available databases.",
+          recoverable: true,
+        }),
+      };
+    }
+    const qualifiedTable = `\`${escapeIdentifier(database)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
+    return { targetSchema: database, qualifiedTable, tableExists };
+  }
+
+  const resolved = await resolveMigrationTarget(adapter, database, false);
+  if ("errorResponse" in resolved) return resolved;
+  const tableExists = await trackingTableExists(adapter, resolved.targetSchema);
+  return { ...resolved, tableExists };
+}
+
+/**
  * Check whether the _mcp_schema_versions tracking table exists in targetSchema.
  */
 export async function trackingTableExists(

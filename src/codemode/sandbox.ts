@@ -123,9 +123,12 @@ export class CodeModeSandbox {
       this.options.cpuLimitMs,
     );
 
-    const nextLogs = rawResult.logs.slice(0, MAX_ACCUMULATED_LOGS);
-    this.accumulatedLogs = nextLogs;
-    return { ...rawResult, logs: nextLogs.slice() };
+    const nextLogs =
+      rawResult.logs.length > MAX_ACCUMULATED_LOGS
+        ? rawResult.logs.slice(0, MAX_ACCUMULATED_LOGS)
+        : rawResult.logs;
+    this.accumulatedLogs = nextLogs.slice();
+    return { ...rawResult, logs: nextLogs };
   }
 
   getConsoleOutput(): string[] {

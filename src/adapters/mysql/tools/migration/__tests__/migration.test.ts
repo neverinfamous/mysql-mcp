@@ -119,6 +119,12 @@ describe("Migration Core Tools", () => {
 
     it("should reject duplicate applied migrations", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+        if (query.includes("SELECT DATABASE()")) {
+          return createMockQueryResult([{ db: "testdb" }]);
+        }
+        if (query.includes("information_schema.TABLES")) {
+          return createMockQueryResult([{ table_exists: 1 }]);
+        }
         if (query.includes("SELECT id, version, status")) {
           // Simulate duplicate
           return createMockQueryResult([

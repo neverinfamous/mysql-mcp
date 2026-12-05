@@ -111,15 +111,14 @@ function normalizeMultiArg(
 
   const result: Record<string, unknown> = {};
   const slotKey = paramMapping[args.length - 1];
-  const hasRestParam = paramMapping.some((k) => k.startsWith("..."));
-  const lastArgIsOptionsObject =
-    isPlainObject(lastArg) &&
-    (args.length > paramMapping.length ||
-      hasRestParam ||
+  let lastArgIsOptionsObject = false;
+  if (isPlainObject(lastArg)) {
+    lastArgIsOptionsObject =
+      args.length > paramMapping.length ||
       (slotKey !== undefined && !OBJECT_VALUE_SLOT_KEYS.has(slotKey)) ||
-      Object.keys(lastArg).some(
-        (k) => k !== slotKey && paramMapping.includes(k),
-      ));
+      paramMapping.some((k) => k.startsWith("...")) ||
+      Object.keys(lastArg).some((k) => k !== slotKey && paramMapping.includes(k));
+  }
 
   const argsToMap = lastArgIsOptionsObject ? args.length - 1 : args.length;
   for (let i = 0; i < paramMapping.length && i < argsToMap; i++) {

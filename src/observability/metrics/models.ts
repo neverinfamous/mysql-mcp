@@ -22,6 +22,7 @@ export class ToolMetric {
   public errorCategories: Record<string, number> = {};
   public tokens = 0;
   public completionTokens = 0;
+  public version = 0;
   // Circular buffer for latency samples
   private samples: number[] = new Array<number>(MAX_SAMPLES).fill(0);
   private sampleIndex = 0;
@@ -56,6 +57,7 @@ export class ToolMetric {
     }
     this.tokens += tokens;
     this.completionTokens += completionTokens;
+    this.version++;
 
     this.samples[this.sampleIndex] = durationMs;
     this.sampleIndex = (this.sampleIndex + 1) % MAX_SAMPLES;
@@ -149,12 +151,14 @@ export class ToolMetric {
 export class ResourceMetric {
   public reads = 0;
   public readBytes = 0;
+  public version = 0;
   private localReads = 0;
 
   record(bytes = 0): void {
     this.reads++;
     this.readBytes += bytes;
     this.localReads++;
+    this.version++;
   }
 
   hasLocalActivity(): boolean {
@@ -175,13 +179,16 @@ export class CacheMetric {
   public misses = 0;
   public items = 0;
   public evictions = 0;
+  public version = 0;
 
   recordHit(): void {
     this.hits++;
+    this.version++;
   }
 
   recordMiss(): void {
     this.misses++;
+    this.version++;
   }
 
   getSummary(): { hits: number; misses: number; items: number; evictions: number } {

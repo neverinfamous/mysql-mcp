@@ -29,6 +29,13 @@ import { escapeIdentifier } from "../../../../utils/validators.js";
 
 export { createOptimizerTraceTool } from "./optimizer-trace.js";
 
+const MASK_SQL_COMMENTS_AND_STRINGS_RE =
+  /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\//g;
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function analyzeQueryHeuristics(query: string): string[] {
   const suggestions: string[] = [];
   const upperQuery = query.toUpperCase();
@@ -266,8 +273,6 @@ async function handleForceIndex(
       );
     }
 
-    const escapeRegExp = (str: string): string =>
-      str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const tableParts = table.split(".");
     const tableMatchExpr =
       tableParts.length === 2 && tableParts[0] && tableParts[1]
@@ -277,11 +282,11 @@ async function handleForceIndex(
       `((?:FROM|JOIN|UPDATE|,)\\s+${tableMatchExpr}(?:\\s+(?:AS\\s+)?(?!(?:WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT)\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
       "ig",
     );
-    const maskRe = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\//g;
+    MASK_SQL_COMMENTS_AND_STRINGS_RE.lastIndex = 0;
     const segments: { start: number; end: number; code: boolean }[] = [];
     let cursor = 0;
     let m: RegExpExecArray | null;
-    while ((m = maskRe.exec(query)) !== null) {
+    while ((m = MASK_SQL_COMMENTS_AND_STRINGS_RE.exec(query)) !== null) {
       if (m.index > cursor) segments.push({ start: cursor, end: m.index, code: true });
       segments.push({ start: m.index, end: m.index + m[0].length, code: false });
       cursor = m.index + m[0].length;

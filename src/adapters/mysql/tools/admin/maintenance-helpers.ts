@@ -24,23 +24,53 @@ export async function checkTablesExist(
   adapter: MySQLAdapter,
   tables: string[],
 ): Promise<TableExistenceCheck> {
-  const results = await Promise.all(
-    tables.map(async (t) => {
-      const { schema, table: tableName } = parseQualifiedTable(t);
+  const bySchema = new Map<string, { fullName: string; bareName: string }[]>();
+  for (const fullName of tables) {
+    const { schema, table: bareName } = parseQualifiedTable(fullName);
+    const key = schema ?? "";
+    const group = bySchema.get(key);
+    if (group) {
+      group.push({ fullName, bareName });
+    } else {
+      bySchema.set(key, [{ fullName, bareName }]);
+    }
+  }
+
+  const foundTables = new Set<string>();
+  const batchEntries = Array.from(bySchema.entries());
+  await Promise.all(
+    batchEntries.map(async ([schemaKey, group]) => {
+      const bareNames = group.map((g) => g.bareName);
+      const placeholders = bareNames.map(() => "?").join(", ");
       const query =
-        schema !== undefined
-          ? "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"
-          : "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?";
-      const args = schema !== undefined ? [schema, tableName] : [tableName];
+        schemaKey !== ""
+          ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (${placeholders})`
+          : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (${placeholders})`;
+      const args = schemaKey !== "" ? [schemaKey, ...bareNames] : bareNames;
       const res = await adapter.executeReadQuery(query, args);
-      return { table: t, found: (res.rows ?? []).length > 0 };
+      const rows = res.rows ?? [];
+      const hasTableNameCol = rows.some((r) => typeof r["TABLE_NAME"] === "string");
+      if (!hasTableNameCol && rows.length > 0) {
+        for (const item of group) {
+          foundTables.add(item.fullName);
+        }
+        return;
+      }
+      const existingNames = new Set(
+        rows
+          .map((r) => r["TABLE_NAME"])
+          .filter((v): v is string => typeof v === "string")
+          .map((v) => v.toLowerCase()),
+      );
+      for (const item of group) {
+        if (existingNames.has(item.bareName.toLowerCase())) {
+          foundTables.add(item.fullName);
+        }
+      }
     }),
   );
 
-  const foundTables = new Set(
-    results.filter((r) => r.found).map((r) => r.table),
-  );
-  const notFound = results.filter((r) => !r.found).map((r) => r.table);
+  const notFound = tables.filter((t) => !foundTables.has(t));
   if (notFound.length === 0) {
     return { foundTables, notFound };
   }
@@ -87,6 +117,64 @@ export function formatMaintenanceResult(
 /**
  * Resolve backtick-escaped column list for ANALYZE TABLE ... UPDATE HISTOGRAM ON <cols>.
  */
+export async function getTableColumnLists(
+  adapter: MySQLAdapter,
+  qualifiedTables: string[],
+): Promise<Map<string, string>> {
+  const bySchema = new Map<string, { fullName: string; bareName: string }[]>();
+  for (const fullName of qualifiedTables) {
+    const { schema, table: bareName } = parseQualifiedTable(fullName);
+    const key = schema ?? "";
+    const group = bySchema.get(key);
+    if (group) {
+      group.push({ fullName, bareName });
+    } else {
+      bySchema.set(key, [{ fullName, bareName }]);
+    }
+  }
+
+  const colMap = new Map<string, string>();
+  await Promise.all(
+    Array.from(bySchema.entries()).map(async ([schemaKey, group]) => {
+      const bareNames = group.map((g) => g.bareName);
+      const placeholders = bareNames.map(() => "?").join(", ");
+      const query =
+        schemaKey !== ""
+          ? `SELECT TABLE_NAME AS tableName, COLUMN_NAME AS columnName
+             FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (${placeholders})
+             ORDER BY TABLE_NAME, ORDINAL_POSITION`
+          : `SELECT TABLE_NAME AS tableName, COLUMN_NAME AS columnName
+             FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (${placeholders})
+             ORDER BY TABLE_NAME, ORDINAL_POSITION`;
+      const args = schemaKey !== "" ? [schemaKey, ...bareNames] : bareNames;
+      const res = await adapter.executeReadQuery(query, args);
+      const colsByTable = new Map<string, string[]>();
+      for (const row of res.rows ?? []) {
+        const tbl = row["tableName"];
+        const col = row["columnName"];
+        if (typeof tbl === "string" && typeof col === "string" && col.length > 0) {
+          const list = colsByTable.get(tbl.toLowerCase());
+          const escaped = `\`${escapeIdentifier(col)}\``;
+          if (list) list.push(escaped);
+          else colsByTable.set(tbl.toLowerCase(), [escaped]);
+        }
+      }
+      for (const item of group) {
+        const cols = colsByTable.get(item.bareName.toLowerCase()) ?? [];
+        if (cols.length === 0) {
+          throw new ValidationError(
+            `Cannot update histograms for '${item.fullName}': no columns found.`,
+          );
+        }
+        colMap.set(item.fullName, cols.join(", "));
+      }
+    }),
+  );
+  return colMap;
+}
+
 export async function getTableColumnList(
   adapter: MySQLAdapter,
   qualifiedTable: string,

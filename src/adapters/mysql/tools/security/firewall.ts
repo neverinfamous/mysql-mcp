@@ -138,6 +138,8 @@ async function queryFirewallPluginRows(adapter: MySQLAdapter): Promise<{
 /**
  * Get MySQL Enterprise Firewall plugin status and variables.
  */
+const EMPTY_ARGS_SCHEMA = z.object({}).strict();
+
 export function createSecurityFirewallStatusTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
@@ -146,13 +148,13 @@ export function createSecurityFirewallStatusTool(
     title: "MySQL Firewall Status",
     description: "Get MySQL Enterprise Firewall plugin status.",
     group: "security",
-    inputSchema: z.object({}).strict(),
+    inputSchema: EMPTY_ARGS_SCHEMA,
     outputSchema: SecurityFirewallStatusOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        z.object({}).strict().parse(params);
+        EMPTY_ARGS_SCHEMA.parse(params);
         const { rawRows, plugins } = await queryFirewallPluginRows(adapter);
 
         if (plugins.length === 0) {

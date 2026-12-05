@@ -19,7 +19,7 @@ import {
   VectorDeleteOutputSchema,
   VectorGetOutputSchema,
 } from "../../schemas/vector.js";
-import { ensureVectorSupport, formatVector, parseVector, sanitizeIdentifier, resolveVectorColumn } from "./helpers.js";
+import { ensureVectorSupport, formatVector, parseVector, resolveVectorColumnWithMeta, sanitizeIdentifier } from "./helpers.js";
 
 export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -34,18 +34,21 @@ export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown) => {
       try {
         const validated = VectorStoreSchema.parse(params);
-        await ensureVectorSupport(adapter);
-
         const table = sanitizeIdentifier(validated.table);
         validateQualifiedIdentifier(table, "table");
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        const column = sanitizeIdentifier(targetColumn);
-        validateIdentifier(column, "column");
         const idCol = sanitizeIdentifier(validated.idColumn);
         validateIdentifier(idCol, "column");
+        const [supportOutcome, metaOutcome] = await Promise.allSettled([
+          ensureVectorSupport(adapter),
+          resolveVectorColumnWithMeta(adapter, validated.table, validated.column),
+        ]);
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+        if (metaOutcome.status === "rejected") throw metaOutcome.reason;
+        const { columnName: targetColumn, columns } = metaOutcome.value;
+        const column = sanitizeIdentifier(targetColumn);
+        validateIdentifier(column, "column");
 
-        const tableInfo = await adapter.describeTable(table);
-        const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
+        const idColInfo = columns.find(c => c.name.toLowerCase() === idCol.toLowerCase());
         if (!idColInfo) {
           throw new ValidationError(`Column '${idCol}' does not exist in table '${table}'.`);
         }
@@ -92,18 +95,21 @@ export function createVectorBatchStoreTool(adapter: MySQLAdapter): ToolDefinitio
     handler: async (params: unknown) => {
       try {
         const validated = VectorBatchStoreSchema.parse(params);
-        await ensureVectorSupport(adapter);
-
         const table = sanitizeIdentifier(validated.table);
         validateQualifiedIdentifier(table, "table");
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        const column = sanitizeIdentifier(targetColumn);
-        validateIdentifier(column, "column");
         const idCol = sanitizeIdentifier(validated.idColumn);
         validateIdentifier(idCol, "column");
+        const [supportOutcome, metaOutcome] = await Promise.allSettled([
+          ensureVectorSupport(adapter),
+          resolveVectorColumnWithMeta(adapter, validated.table, validated.column),
+        ]);
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+        if (metaOutcome.status === "rejected") throw metaOutcome.reason;
+        const { columnName: targetColumn, columns } = metaOutcome.value;
+        const column = sanitizeIdentifier(targetColumn);
+        validateIdentifier(column, "column");
 
-        const tableInfo = await adapter.describeTable(table);
-        const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
+        const idColInfo = columns.find(c => c.name.toLowerCase() === idCol.toLowerCase());
         if (!idColInfo) {
           throw new ValidationError(`Column '${idCol}' does not exist in table '${table}'.`);
         }
@@ -215,20 +221,23 @@ async function handleVectorGet(
 ): Promise<unknown> {
   try {
     const validated = VectorGetSchema.parse(params);
-    await ensureVectorSupport(adapter);
-
     const table = sanitizeIdentifier(validated.table);
     validateQualifiedIdentifier(table, "table");
     const idCol = sanitizeIdentifier(validated.idColumn);
     validateIdentifier(idCol, "column");
 
-    const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
+    const [supportOutcome, metaOutcome] = await Promise.allSettled([
+      ensureVectorSupport(adapter),
+      resolveVectorColumnWithMeta(adapter, validated.table, validated.column),
+    ]);
+    if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+    if (metaOutcome.status === "rejected") throw metaOutcome.reason;
+    const { columnName: targetColumn, columns } = metaOutcome.value;
 
     const col = sanitizeIdentifier(targetColumn);
     validateIdentifier(col, "column");
 
-    const tableInfo = await adapter.describeTable(table);
-    const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
+    const idColInfo = columns.find(c => c.name.toLowerCase() === idCol.toLowerCase());
     if (!idColInfo) {
       throw new ValidationError(`Column '${idCol}' does not exist in table '${table}'.`);
     }

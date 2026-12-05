@@ -372,6 +372,17 @@ export function createDropTableTool(adapter: MySQLAdapter): ToolDefinition {
           }
         }
 
+        if (tableAbsent) {
+          return withTokenEstimate({
+            success: true,
+            data: {
+              skipped: true,
+              tableName: table,
+              reason: "Table did not exist",
+            },
+          });
+        }
+
         const ifExistsClause = ifExists ? "IF EXISTS " : "";
         const tableName = escapeId(table);
 
@@ -390,17 +401,6 @@ export function createDropTableTool(adapter: MySQLAdapter): ToolDefinition {
         }
 
         adapter.clearSchemaCache();
-
-        if (tableAbsent) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              skipped: true,
-              tableName: table,
-              reason: "Table did not exist",
-            },
-          });
-        }
 
         return withTokenEstimate({ success: true, data: { tableName: table } });
       } catch (err) {

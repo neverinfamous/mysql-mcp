@@ -50,10 +50,22 @@ async function handleDescriptiveStats(
       assertNumericColumn(adapter, table, column),
     ]);
 
-    const countResult = await adapter.executeReadQuery(
-      `SELECT COUNT(*) as count FROM ${escapeQualifiedTable(table)} ${whereClause}`,
-    );
-    const totalCount = toFiniteNumber(countResult.rows?.[0]?.["count"]) ?? 0;
+    const query = `
+      SELECT
+          COUNT(\`${column}\`) as count,
+          AVG(\`${column}\`) as mean,
+          STD(\`${column}\`) as stddev,
+          VAR_POP(\`${column}\`) as variance,
+          MIN(\`${column}\`) as min,
+          MAX(\`${column}\`) as max,
+          MAX(\`${column}\`) - MIN(\`${column}\`) as \`range\`,
+          SUM(\`${column}\`) as sum
+      FROM ${escapeQualifiedTable(table)}
+      ${whereClause}
+    `;
+    const statsResult = await adapter.executeReadQuery(query);
+    const stats = statsResult.rows?.[0];
+    const totalCount = toFiniteNumber(stats?.["count"]) ?? 0;
 
     if (totalCount === 0) {
       return buildEmptyDescriptiveStats(column);
@@ -72,32 +84,14 @@ async function handleDescriptiveStats(
           OFFSET ${String(offset)}
       ) as median_calc
     `;
-    const query = `
-      SELECT
-          COUNT(\`${column}\`) as count,
-          AVG(\`${column}\`) as mean,
-          STD(\`${column}\`) as stddev,
-          VAR_POP(\`${column}\`) as variance,
-          MIN(\`${column}\`) as min,
-          MAX(\`${column}\`) as max,
-          MAX(\`${column}\`) - MIN(\`${column}\`) as \`range\`,
-          SUM(\`${column}\`) as sum
-      FROM ${escapeQualifiedTable(table)}
-      ${whereClause}
-    `;
-
-    const [statsResult, medianResult] = await Promise.all([
-      adapter.executeReadQuery(query),
-      adapter.executeReadQuery(medianQuery),
-    ]);
-    const stats = statsResult.rows?.[0];
+    const medianResult = await adapter.executeReadQuery(medianQuery);
     const medianRow = medianResult.rows?.[0];
 
     return withTokenEstimate({
       success: true,
       data: {
         column,
-        count: toFiniteNumber(stats?.["count"]) ?? 0,
+        count: totalCount,
         mean: toFiniteNumber(stats?.["mean"]),
         median: toFiniteNumber(medianRow?.["median"]),
         stddev: toFiniteNumber(stats?.["stddev"]),

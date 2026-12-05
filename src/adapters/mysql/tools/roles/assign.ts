@@ -268,7 +268,13 @@ async function executeRoleAssign(
   }
 }
 
-async function revokeRoleFromUser(
+function roleOrUserNotFound(msg: string): unknown {
+  return formatHandlerErrorResponse(
+    new MySQLMcpError(msg, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE),
+  );
+}
+
+async function revokeRoleFromUserWithRoleCheck(
   adapter: MySQLAdapter,
   role: string,
   roleHost: string,
@@ -278,7 +284,11 @@ async function revokeRoleFromUser(
   validateMySQLUserHost(user, "user");
   validateMySQLUserHost(host, "host");
 
-  const [userCheck, assignCheck] = await Promise.all([
+  const [roleCheck, userCheck, assignCheck] = await Promise.all([
+    adapter.executeQuery(
+      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
+      [role, roleHost],
+    ),
     adapter.executeQuery(
       `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
       [user, host],
@@ -288,24 +298,15 @@ async function revokeRoleFromUser(
       [role, roleHost, user, host],
     ),
   ]);
+  const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
+  if (!roleCheck.rows || roleCheck.rows.length === 0) {
+    return roleOrUserNotFound(`Role '${roleStr}' does not exist`);
+  }
   if (!userCheck.rows || userCheck.rows.length === 0) {
-    return formatHandlerErrorResponse(
-      new MySQLMcpError(
-        `User '${user}' at host '${host}' does not exist`,
-        "OBJECT_NOT_FOUND",
-        ErrorCategory.RESOURCE,
-      ),
-    );
+    return roleOrUserNotFound(`User '${user}' at host '${host}' does not exist`);
   }
   if (!assignCheck.rows || assignCheck.rows.length === 0) {
-    const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
-    return formatHandlerErrorResponse(
-      new MySQLMcpError(
-        `Role '${roleStr}' is not assigned to user '${user}'`,
-        "OBJECT_NOT_FOUND",
-        ErrorCategory.RESOURCE,
-      ),
-    );
+    return roleOrUserNotFound(`Role '${roleStr}' is not assigned to user '${user}'`);
   }
 
   await adapter.rawQuery(
@@ -353,25 +354,30 @@ async function executeRoleRevoke(
     validateMySQLUserHost(role, "role");
     validateMySQLUserHost(roleHost, "host");
 
-    const checkResult = await adapter.executeQuery(
-      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
-      [role, roleHost],
-    );
-    if (!checkResult.rows || checkResult.rows.length === 0) {
-      const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
-      return formatHandlerErrorResponse(
-        new MySQLMcpError(
-          `Role '${roleStr}' does not exist`,
-          "OBJECT_NOT_FOUND",
-          ErrorCategory.RESOURCE,
-        ),
+    if (user) {
+      return await revokeRoleFromUserWithRoleCheck(
+        adapter,
+        role,
+        roleHost,
+        user,
+        host,
       );
     }
-
-    if (user) {
-      return await revokeRoleFromUser(adapter, role, roleHost, user, host);
-    }
     if (privileges.length > 0) {
+      const checkResult = await adapter.executeQuery(
+        `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
+        [role, roleHost],
+      );
+      if (!checkResult.rows || checkResult.rows.length === 0) {
+        const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
+        return formatHandlerErrorResponse(
+          new MySQLMcpError(
+            `Role '${roleStr}' does not exist`,
+            "OBJECT_NOT_FOUND",
+            ErrorCategory.RESOURCE,
+          ),
+        );
+      }
       return await revokePrivilegesFromRole(
         adapter,
         role,

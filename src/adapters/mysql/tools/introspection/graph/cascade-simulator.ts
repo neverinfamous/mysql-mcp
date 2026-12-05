@@ -20,7 +20,6 @@ import {
   fetchForeignKeys,
   fetchTableNodes,
   qualifiedName,
-  checkTableExists,
 } from "../helpers.js";
 
 interface AffectedEntry {
@@ -143,20 +142,19 @@ async function executeCascadeSimulator(
   try {
     const parsed = CascadeSimulatorSchema.parse(params);
 
-    let schema = parsed.schema;
-    if (!schema) {
-      const dbRow = (
-        await adapter.executeReadQuery("SELECT DATABASE() as db")
-      ).rows?.[0];
-      schema = typeof dbRow?.["db"] === "string" ? dbRow["db"] : "mysql";
-    }
-
     const operation = parsed.operation ?? "DELETE";
-    const sourceQName = qualifiedName(schema, parsed.table);
-    const [, { fks, tableMap }] = await Promise.all([
-      checkTableExists(adapter, parsed.table, schema),
+    const [dbResult, { fks, tableMap }] = await Promise.all([
+      !parsed.schema
+        ? adapter.executeReadQuery("SELECT DATABASE() as db")
+        : Promise.resolve(undefined),
       loadScopedTopology(adapter),
     ]);
+
+    const dbRow = dbResult?.rows?.[0];
+    const schema =
+      parsed.schema ??
+      (typeof dbRow?.["db"] === "string" ? dbRow["db"] : "mysql");
+    const sourceQName = qualifiedName(schema, parsed.table);
 
     if (!tableMap.has(sourceQName)) {
       throw new MySQLMcpError(

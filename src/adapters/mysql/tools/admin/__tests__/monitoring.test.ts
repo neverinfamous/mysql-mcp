@@ -621,20 +621,13 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should query server status metrics", async () => {
-      mockAdapter.executeReadQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ Variable_name: "Uptime", Value: "86400" }]),
-        )
-        .mockResolvedValueOnce(
-          createMockQueryResult([
-            { Variable_name: "Threads_connected", Value: "10" },
-          ]),
-        )
-        .mockResolvedValueOnce(
-          createMockQueryResult([
-            { Variable_name: "Questions", Value: "12345" },
-          ]),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([
+          { Variable_name: "Uptime", Value: "86400" },
+          { Variable_name: "Threads_connected", Value: "10" },
+          { Variable_name: "Questions", Value: "12345" },
+        ]),
+      );
 
       const tool = createServerHealthTool(
         mockAdapter,
@@ -656,10 +649,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should handle missing status variables", async () => {
-      mockAdapter.executeReadQuery
-        .mockResolvedValueOnce(createMockQueryResult([]))
-        .mockResolvedValueOnce(createMockQueryResult([]))
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createServerHealthTool(
         mockAdapter,
@@ -678,12 +668,9 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should handle partial status variables", async () => {
-      mockAdapter.executeReadQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ Variable_name: "Uptime", Value: "3600" }]),
-        )
-        .mockResolvedValueOnce(createMockQueryResult([]))
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ Variable_name: "Uptime", Value: "3600" }]),
+      );
 
       const tool = createServerHealthTool(
         mockAdapter,

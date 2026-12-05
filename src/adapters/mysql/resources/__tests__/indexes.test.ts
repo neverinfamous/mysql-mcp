@@ -20,7 +20,10 @@ describe("createIndexesResource", () => {
   });
 
   it("should return error if no database selected", async () => {
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // DB select returns empty/null
+    mockAdapter.executeReadQuery
+      .mockResolvedValueOnce(createMockQueryResult([])) // DB select returns empty/null
+      .mockResolvedValueOnce(createMockQueryResult([]))
+      .mockResolvedValueOnce(createMockQueryResult([]));
 
     const result = await resource.handler(resource.uri, mockContext);
 
@@ -96,8 +99,11 @@ describe("createIndexesResource", () => {
     });
   });
   it("should handle undefined rows gracefully", async () => {
-    // Mock Database select with undefined rows
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    // Mock Database select + concurrent stats/unused returning empty/undefined rows
+    mockAdapter.executeReadQuery
+      .mockResolvedValueOnce(createMockQueryResult([]))
+      .mockResolvedValueOnce(createMockQueryResult([]))
+      .mockResolvedValueOnce(createMockQueryResult([]));
 
     // First attempt with undefined rows for database selection
     const result1 = await resource.handler(resource.uri, mockContext);

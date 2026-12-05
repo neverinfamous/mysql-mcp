@@ -87,6 +87,45 @@ function buildPathMutationResponse(
   });
 }
 
+async function executePathMutationWithFallback(
+  adapter: MySQLAdapter,
+  sql: string,
+  table: string,
+  column: string,
+  where: string,
+  escapedPathArgs: string,
+  computeUnchanged: (existingPaths: number, totalRows: number) => boolean,
+  unchangedSuggestion: string,
+): Promise<unknown> {
+  const result = await adapter.executeWriteQuery(sql);
+  const rowsAffected = result.rowsAffected ?? 0;
+  if (rowsAffected > 0) {
+    return buildPathMutationResponse(
+      rowsAffected,
+      rowsAffected,
+      false,
+      unchangedSuggestion,
+    );
+  }
+  const { existingPaths, totalRows, hasCheckRow } = await checkJsonPaths(
+    adapter,
+    table,
+    column,
+    where,
+    escapedPathArgs,
+  );
+  if (!hasCheckRow) {
+    return buildPathMutationResponse(0, 0, false, unchangedSuggestion);
+  }
+  const unchanged = computeUnchanged(existingPaths, totalRows);
+  return buildPathMutationResponse(
+    totalRows,
+    totalRows,
+    unchanged,
+    unchangedSuggestion,
+  );
+}
+
 export function createJsonSetTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_json_set",
@@ -146,31 +185,15 @@ export function createJsonInsertTool(adapter: MySQLAdapter): ToolDefinition {
         const safeCol = escapeIdentifier(column);
         const jsonValue = validateJsonString(value);
         const escapedPath = escape(path);
-        const { existingPaths, totalRows, hasCheckRow } = await checkJsonPaths(
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_INSERT(COALESCE(\`${safeCol}\`, '{}'), ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where}) AND (\`${safeCol}\` IS NULL OR NOT JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) OR NOT JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${escapedPath}))`;
+        return await executePathMutationWithFallback(
           adapter,
+          sql,
           table,
           column,
           where,
           escapedPath,
-        );
-
-        const unchanged = existingPaths === totalRows;
-        if (hasCheckRow && (totalRows === 0 || unchanged)) {
-          return buildPathMutationResponse(
-            totalRows,
-            totalRows,
-            unchanged,
-            "Path already exists in all matched rows; value was not modified (JSON_INSERT only inserts new paths)",
-          );
-        }
-
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_INSERT(COALESCE(\`${safeCol}\`, '{}'), ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
-
-        const result = await adapter.executeWriteQuery(sql);
-        return buildPathMutationResponse(
-          totalRows,
-          result.rowsAffected ?? 0,
-          unchanged,
+          (existingPaths, totalRows) => existingPaths === totalRows,
           "Path already exists in all matched rows; value was not modified (JSON_INSERT only inserts new paths)",
         );
       } catch (error: unknown) {
@@ -204,31 +227,15 @@ export function createJsonReplaceTool(adapter: MySQLAdapter): ToolDefinition {
         const safeCol = escapeIdentifier(column);
         const jsonValue = validateJsonString(value);
         const escapedPath = escape(path);
-        const { existingPaths, totalRows, hasCheckRow } = await checkJsonPaths(
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REPLACE(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where}) AND JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) AND JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${escapedPath})`;
+        return await executePathMutationWithFallback(
           adapter,
+          sql,
           table,
           column,
           where,
           escapedPath,
-        );
-
-        const unchanged = existingPaths === 0;
-        if (hasCheckRow && (totalRows === 0 || unchanged)) {
-          return buildPathMutationResponse(
-            totalRows,
-            totalRows,
-            unchanged,
-            "Path does not exist in any matched rows; value was not modified (JSON_REPLACE only updates existing paths)",
-          );
-        }
-
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REPLACE(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
-
-        const result = await adapter.executeWriteQuery(sql);
-        return buildPathMutationResponse(
-          totalRows,
-          result.rowsAffected ?? 0,
-          unchanged,
+          (existingPaths) => existingPaths === 0,
           "Path does not exist in any matched rows; value was not modified (JSON_REPLACE only updates existing paths)",
         );
       } catch (error: unknown) {
@@ -260,32 +267,16 @@ export function createJsonRemoveTool(adapter: MySQLAdapter): ToolDefinition {
         validateWhereClause(where);
 
         const pathArgs = paths.map((p) => escape(p)).join(", ");
-        const { existingPaths, totalRows, hasCheckRow } = await checkJsonPaths(
+        const safeCol = escapeIdentifier(column);
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REMOVE(\`${safeCol}\`, ${pathArgs}) WHERE (${where}) AND JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) AND JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${pathArgs})`;
+        return await executePathMutationWithFallback(
           adapter,
+          sql,
           table,
           column,
           where,
           pathArgs,
-        );
-
-        const unchanged = existingPaths === 0;
-        if (hasCheckRow && (totalRows === 0 || unchanged)) {
-          return buildPathMutationResponse(
-            totalRows,
-            totalRows,
-            unchanged,
-            "None of the specified paths exist in any matched rows; values were not removed",
-          );
-        }
-
-        const safeCol = escapeIdentifier(column);
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REMOVE(\`${safeCol}\`, ${pathArgs}) WHERE ${where}`;
-
-        const result = await adapter.executeWriteQuery(sql);
-        return buildPathMutationResponse(
-          totalRows,
-          result.rowsAffected ?? 0,
-          unchanged,
+          (existingPaths) => existingPaths === 0,
           "None of the specified paths exist in any matched rows; values were not removed",
         );
       } catch (error: unknown) {
@@ -322,31 +313,15 @@ export function createJsonArrayAppendTool(
         const safeCol = escapeIdentifier(column);
         const jsonValue = validateJsonString(value);
         const escapedPath = escape(path);
-        const { existingPaths, totalRows, hasCheckRow } = await checkJsonPaths(
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_ARRAY_APPEND(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE (${where}) AND JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) AND JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${escapedPath})`;
+        return await executePathMutationWithFallback(
           adapter,
+          sql,
           table,
           column,
           where,
           escapedPath,
-        );
-
-        const unchanged = existingPaths === 0;
-        if (hasCheckRow && (totalRows === 0 || unchanged)) {
-          return buildPathMutationResponse(
-            totalRows,
-            totalRows,
-            unchanged,
-            "Path does not exist in any matched rows; value was not appended (JSON_ARRAY_APPEND requires the target path to exist)",
-          );
-        }
-
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_ARRAY_APPEND(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
-
-        const result = await adapter.executeWriteQuery(sql);
-        return buildPathMutationResponse(
-          totalRows,
-          result.rowsAffected ?? 0,
-          unchanged,
+          (existingPaths) => existingPaths === 0,
           "Path does not exist in any matched rows; value was not appended (JSON_ARRAY_APPEND requires the target path to exist)",
         );
       } catch (error: unknown) {

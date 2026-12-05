@@ -11,6 +11,8 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const INDEX_NAME_COLLATOR = new Intl.Collator("en");
+
 const INDEX_STATS_SQL = `
   SELECT
     TABLE_NAME as table_name,
@@ -21,7 +23,7 @@ const INDEX_STATS_SQL = `
     CARDINALITY as cardinality,
     INDEX_TYPE as index_type
   FROM information_schema.STATISTICS
-  WHERE TABLE_SCHEMA = ?
+  WHERE TABLE_SCHEMA = DATABASE()
   ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX
 `;
 
@@ -31,7 +33,7 @@ const UNUSED_INDEXES_SQL = `
     object_name as table_name,
     index_name
   FROM performance_schema.table_io_waits_summary_by_index_usage
-  WHERE object_schema = ?
+  WHERE object_schema = DATABASE()
     AND index_name IS NOT NULL
     AND index_name != 'PRIMARY'
     AND count_star = 0
@@ -72,7 +74,7 @@ function detectPotentialDuplicates(
       (a, b) =>
         (indexColCounts.get(`${b.tableName}\0${b.indexName}`) ?? 0) -
           (indexColCounts.get(`${a.tableName}\0${a.indexName}`) ?? 0) ||
-        a.indexName.localeCompare(b.indexName),
+        INDEX_NAME_COLLATOR.compare(a.indexName, b.indexName),
     );
     const dominant = group[0];
     if (!dominant) continue;
@@ -93,17 +95,10 @@ function detectPotentialDuplicates(
 async function handleIndexesResource(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
-  const dbResult = await adapter.executeReadQuery("SELECT DATABASE() as db");
-  const dbRow = dbResult.rows?.[0];
-  const database = dbRow ? getString(dbRow, "db") : "";
-
-  if (!database) {
-    return { error: "No database selected" };
-  }
-
-  const [indexResult, unusedIndexes] = await Promise.all([
-    adapter.executeReadQuery(INDEX_STATS_SQL, [database]),
-    adapter.executeReadQuery(UNUSED_INDEXES_SQL, [database]).then(
+  const [dbResult, indexResult, unusedIndexes] = await Promise.all([
+    adapter.executeReadQuery("SELECT DATABASE() as db"),
+    adapter.executeReadQuery(INDEX_STATS_SQL),
+    adapter.executeReadQuery(UNUSED_INDEXES_SQL).then(
       (res) => res.rows ?? [],
       (err: unknown) => {
         logger.debug("Performance schema unused indexes query failed", {
@@ -113,6 +108,13 @@ async function handleIndexesResource(
       },
     ),
   ]);
+
+  const dbRow = dbResult.rows?.[0];
+  const database = dbRow ? getString(dbRow, "db") : "";
+
+  if (!database) {
+    return { error: "No database selected" };
+  }
 
   const indexRows = indexResult.rows ?? [];
   const duplicateIndexes = detectPotentialDuplicates(indexRows);

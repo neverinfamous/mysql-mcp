@@ -9,54 +9,45 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const DOCSTORE_COLLECTIONS_SQL = `
+  SELECT
+    t.TABLE_NAME AS collection_name,
+    t.TABLE_ROWS AS row_count,
+    COALESCE(t.DATA_LENGTH, 0) + COALESCE(t.INDEX_LENGTH, 0) AS size_bytes
+  FROM information_schema.TABLES t
+  INNER JOIN (
+    SELECT TABLE_NAME
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND (
+        (COLUMN_NAME = 'doc' AND LOWER(DATA_TYPE) LIKE '%json%')
+        OR COLUMN_NAME = '_id'
+      )
+    GROUP BY TABLE_NAME
+    HAVING COUNT(DISTINCT COLUMN_NAME) = 2
+  ) c ON c.TABLE_NAME = t.TABLE_NAME
+  WHERE t.TABLE_SCHEMA = DATABASE()
+`;
+
 async function fetchDocstoreOverview(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
-  const [pluginResult, tablesResult, columnsResult] = await Promise.all([
+  const [pluginResult, collectionsResult] = await Promise.all([
     adapter.executeReadQuery(
       "SELECT PLUGIN_STATUS FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'mysqlx'",
     ),
-    adapter.executeReadQuery("SHOW TABLE STATUS"),
-    adapter.executeReadQuery(
-      "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME IN ('doc', '_id')",
-    ),
+    adapter.executeReadQuery(DOCSTORE_COLLECTIONS_SQL),
   ]);
 
-  const tableCols = new Map<string, Set<string>>();
-  for (const col of columnsResult.rows ?? []) {
-    const tName = col["TABLE_NAME"];
-    const cName = col["COLUMN_NAME"];
-    const dType =
-      typeof col["DATA_TYPE"] === "string"
-        ? col["DATA_TYPE"].toLowerCase()
-        : "";
-    if (typeof tName !== "string" || typeof cName !== "string") continue;
-    let cols = tableCols.get(tName);
-    if (!cols) {
-      cols = new Set<string>();
-      tableCols.set(tName, cols);
-    }
-    if (cName === "doc" && dType.includes("json")) {
-      cols.add("doc");
-    } else if (cName === "_id") {
-      cols.add("_id");
-    }
-  }
-
   const collectionsResultRows: Record<string, unknown>[] = [];
-  for (const row of tablesResult.rows ?? []) {
-    const tableName = row["Name"];
+  for (const row of collectionsResult.rows ?? []) {
+    const tableName = row["collection_name"];
     if (typeof tableName !== "string") continue;
-    const cols = tableCols.get(tableName);
-    if (cols?.has("doc") && cols.has("_id")) {
-      collectionsResultRows.push({
-        collection_name: tableName,
-        row_count: toFiniteNumber(row["Rows"]) ?? 0,
-        size_bytes:
-          (toFiniteNumber(row["Data_length"]) ?? 0) +
-          (toFiniteNumber(row["Index_length"]) ?? 0),
-      });
-    }
+    collectionsResultRows.push({
+      collection_name: tableName,
+      row_count: toFiniteNumber(row["row_count"]) ?? 0,
+      size_bytes: toFiniteNumber(row["size_bytes"]) ?? 0,
+    });
   }
 
   const pluginRow = pluginResult.rows?.[0];

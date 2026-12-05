@@ -285,9 +285,12 @@ async function fetchLiveObjectDdl(
     const currentSchema = parsed.schema ?? schemaName;
     const tableName = parsed.table;
 
-    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db")).rows?.[0];
-    const dbName = dbRow?.["db"];
-    const dbRes = currentSchema ?? (typeof dbName === "string" ? dbName : "mysql");
+    let dbRes = currentSchema;
+    if (dbRes === undefined) {
+      const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db")).rows?.[0];
+      const dbName = dbRow?.["db"];
+      dbRes = typeof dbName === "string" ? dbName : "mysql";
+    }
 
     const escapedDb = escapeIdentifier(dbRes);
     const escapedTable = escapeIdentifier(tableName);

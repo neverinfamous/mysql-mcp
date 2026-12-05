@@ -95,6 +95,8 @@ export const SANDBOX_POLYFILLS_JS = `
     }
   };
 
+  const HEX_LUT = Array.from({ length: 256 }, (_, idx) => idx.toString(16).padStart(2, "0"));
+
   globalThis.Buffer = class Buffer extends Uint8Array {
     static from(data, encoding) {
       if (typeof data === "string") {
@@ -128,7 +130,11 @@ export const SANDBOX_POLYFILLS_JS = `
     }
     toString(encoding) {
       if (encoding === "hex") {
-        return Array.from(this).map(b => b.toString(16).padStart(2, "0")).join("");
+        let hex = "";
+        for (let i = 0; i < this.length; i++) {
+          hex += HEX_LUT[this[i]];
+        }
+        return hex;
       }
       if (encoding === "base64") {
         let bin = "";
@@ -146,9 +152,15 @@ export const SANDBOX_POLYFILLS_JS = `
 export const SANDBOX_MANIFEST_BINDER_JS = `
   globalThis.__bindMysqlManifest = function(dispatchRef, manifestJson) {
     const manifest = nativeJsonParse(manifestJson);
+    const SNAKE_CASE_RE = /([a-z0-9])([A-Z])/g;
+    const snakeReplacer = (_, prev, ch) => prev + "_" + ch.toLowerCase();
+    const toSnake = (name) => strReplace(name, SNAKE_CASE_RE, snakeReplacer);
     const makeMethod = (groupName, methodName) => (...args) => {
-      const safeStr = globalThis.__safe_stringify(args, false);
-      const argsJson = safeStr === undefined ? "[]" : safeStr;
+      let argsJson = "[]";
+      if (args.length > 0) {
+        const safeStr = globalThis.__safe_stringify(args, false);
+        argsJson = safeStr === undefined ? "[]" : safeStr;
+      }
       const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], {
         arguments: { copy: true },
         result: { promise: true, copy: true },
@@ -163,7 +175,6 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       });
       return globalThis.wrapPromise(promise, methodName);
     };
-    const toSnake = (name) => strReplace(name, /([a-z0-9])([A-Z])/g, (_, prev, ch) => prev + "_" + ch.toLowerCase());
     const defineLazyAlias = (target, prop, getFn) => {
       const snake = toSnake(prop);
       if (snake !== prop && !nativeApply(nativeHasOwn, target, [snake])) {

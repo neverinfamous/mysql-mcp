@@ -1,4 +1,5 @@
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
+import type { ColumnInfo } from "../../../../types/index.js";
 import { ExtensionNotAvailableError, ValidationError } from "../../../../types/modules/errors.js";
 import { logger } from "../../../../utils/logger.js";
 import { validateQualifiedIdentifier } from "../../../../utils/validators.js";
@@ -102,12 +103,16 @@ export function sanitizeIdentifier(id: string): string {
 }
 
 /**
- * Resolves the vector column if it is omitted
+ * Resolve vector column name along with the table's column metadata so callers avoid duplicate describeTable calls.
  */
-export async function resolveVectorColumn(adapter: MySQLAdapter, table: string, providedColumn?: string): Promise<string> {
+export async function resolveVectorColumnWithMeta(
+  adapter: MySQLAdapter,
+  table: string,
+  providedColumn?: string,
+): Promise<{ columnName: string; columns: ColumnInfo[] }> {
   const sanitizedTable = sanitizeIdentifier(table);
   validateQualifiedIdentifier(sanitizedTable, "table");
-  
+
   // Use cached describeTable instead of raw SHOW COLUMNS to avoid ProxySQL multiplexing locks
   const tableInfo = await adapter.describeTable(sanitizedTable);
 
@@ -125,10 +130,10 @@ export async function resolveVectorColumn(adapter: MySQLAdapter, table: string, 
     if (typeof type !== 'string' || !type.toLowerCase().startsWith('vector')) {
       throw new ValidationError(`Column '${providedColumn}' is not a VECTOR column (found type: ${type}).`);
     }
-    return colInfo.name;
+    return { columnName: colInfo.name, columns };
   }
 
-  const vectorColumns = columns.filter(col => 
+  const vectorColumns = columns.filter(col =>
     col.type === 'vector' || (typeof col.type === 'string' && col.type.toLowerCase().startsWith('vector'))
   );
 
@@ -145,5 +150,13 @@ export async function resolveVectorColumn(adapter: MySQLAdapter, table: string, 
   if (typeof columnName !== 'string') {
     throw new ValidationError(`No VECTOR column found in table '${sanitizedTable}'. Please specify the column parameter.`);
   }
+  return { columnName, columns };
+}
+
+/**
+ * Resolves the vector column if it is omitted
+ */
+export async function resolveVectorColumn(adapter: MySQLAdapter, table: string, providedColumn?: string): Promise<string> {
+  const { columnName } = await resolveVectorColumnWithMeta(adapter, table, providedColumn);
   return columnName;
 }

@@ -86,14 +86,11 @@ describe("Outliers Tool", () => {
         if (query.includes("COUNT(")) {
           return createMockQueryResult([{ cnt: 100, total_count: 100 }]);
         }
-        if (query.includes("LIMIT 1 OFFSET")) {
-          // Return q1 and q3 sequentially if mock doesn't inspect offset,
-          // but we can just use a simple state to return different values
-          if (query.includes("OFFSET 24"))
-            return createMockQueryResult([{ value: 10 }]); // Q1
-          if (query.includes("OFFSET 74"))
-            return createMockQueryResult([{ value: 20 }]); // Q3
-          return createMockQueryResult([{ value: 15 }]);
+        if (query.includes("ROW_NUMBER()")) {
+          return createMockQueryResult([
+            { rn: 25, value: 10 },
+            { rn: 75, value: 20 },
+          ]);
         }
         if (query.includes("OR")) {
           // Outlier results

@@ -8,10 +8,6 @@ import { parseArgs as nodeParseArgs } from "node:util";
 
 import { CLI_OPTIONS, PARSE_ARGS_CONFIG, scanCliFlag } from "./cli-options.js";
 import type { validateCliArgs } from "./cli-schema.js";
-import {
-  parseMySQLConnectionString,
-  DEFAULT_CONFIG,
-} from "../../server/mcp-server/config.js";
 import type {
   McpServerConfig,
   DatabaseConfig,
@@ -19,14 +15,8 @@ import type {
   OAuthConfig,
 } from "../../types/index.js";
 import type { AuditConfig, BackupConfig } from "../../audit/types.js";
-import { logger } from "../../utils/logger.js";
+import type { logger as LoggerInstance } from "../../utils/logger.js";
 import { getErrorCode, isStringArray } from "../../utils/type-guards.js";
-import { parseAllowedIoRoots } from "../../utils/security-utils.js";
-import {
-  loadEnvConfig,
-  parseBoundedInt,
-  parseMetricsExportValue,
-} from "./load-env-config.js";
 import { printHelp } from "./print-help.js";
 import { cliVersion } from "../output.js";
 
@@ -54,8 +44,7 @@ function parseRawCliArgs(
     return { earlyExit: { config: {}, databases: [], oauth: undefined, shouldExit: true } };
   }
   if (hasTopLevelFlag(argv, "--version", "-v")) {
-    cliVersion(DEFAULT_CONFIG.version);
-    return { earlyExit: { config: {}, databases: [], oauth: undefined, shouldExit: true } };
+    return { values: { __earlyVersion: true } };
   }
 
   try {
@@ -87,6 +76,8 @@ function parseRawCliArgs(
 function buildCliDatabases(
   validated: ReturnType<typeof validateCliArgs>,
   poolConfig: PoolConfig,
+  parseMySQLConnectionString: (connStr: string) => DatabaseConfig,
+  parseBoundedInt: (raw: string | undefined, min: number, max: number) => number | undefined,
 ): DatabaseConfig[] {
   const cliDatabases: DatabaseConfig[] = [];
   if (validated.mysql) {
@@ -182,6 +173,11 @@ function buildCliAuditLayer(
 
 function buildCliConfigAndOauth(
   validated: ReturnType<typeof validateCliArgs>,
+  deps: {
+    parseMetricsExportValue: (raw: string, flag: string) => boolean | "prometheus";
+    parseAllowedIoRoots: (raw: string | undefined) => string[] | undefined;
+    logger: typeof LoggerInstance;
+  },
 ): {
   cliConfig: Partial<McpServerConfig>;
   cliOauth: Partial<OAuthConfig> | undefined;
@@ -207,7 +203,10 @@ function buildCliConfigAndOauth(
   const cliAudit = buildCliAuditLayer(validated);
 
   if (validated["metrics-export"] !== undefined) {
-    cliConfig.metricsExport = parseMetricsExportValue(validated["metrics-export"], "--metrics-export");
+    cliConfig.metricsExport = deps.parseMetricsExportValue(
+      validated["metrics-export"],
+      "--metrics-export",
+    );
   }
 
   if (validated.transport) cliConfig.transport = validated.transport;
@@ -220,11 +219,11 @@ function buildCliConfigAndOauth(
   if (validated["enable-hsts"]) cliConfig.enableHSTS = true;
   if (validated["trust-proxy"]) cliConfig.trustProxy = true;
   if (validated["allowed-io-roots"]) {
-    const parsedRoots = parseAllowedIoRoots(validated["allowed-io-roots"]);
+    const parsedRoots = deps.parseAllowedIoRoots(validated["allowed-io-roots"]);
     if (parsedRoots !== undefined) cliConfig.allowedIoRoots = parsedRoots;
   }
   if (validated["log-level"] && !validated["dump-config"]) {
-    logger.setLevel(validated["log-level"]);
+    deps.logger.setLevel(validated["log-level"]);
   }
 
   const hasOauth =
@@ -331,6 +330,20 @@ function mergeFileDatabasePools(
   }));
 }
 
+function runCliValidation(
+  validateFn: typeof validateCliArgs,
+  values: Record<string, string | boolean | string[] | undefined>,
+): ReturnType<typeof validateCliArgs> {
+  try {
+    return validateFn(values);
+  } catch (err: unknown) {
+    if (err instanceof Error) {
+      process.stderr.write(`Validation error: ${err.message}\n`);
+    }
+    throw err instanceof Error ? err : new Error(String(err));
+  }
+}
+
 /**
  * Parse command line arguments
  */
@@ -343,17 +356,27 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
 }> {
   const raw = parseRawCliArgs(argv);
   if (raw.earlyExit) return raw.earlyExit;
-
-  let validated: ReturnType<typeof validateCliArgs>;
-  try {
-    const { validateCliArgs } = await import("./cli-schema.js");
-    validated = validateCliArgs(raw.values ?? {});
-  } catch (err: unknown) {
-    if (err instanceof Error) {
-      process.stderr.write(`Validation error: ${err.message}\n`);
-    }
-    throw err instanceof Error ? err : new Error(String(err));
+  if (raw.values?.["__earlyVersion"] === true) {
+    const { DEFAULT_CONFIG } = await import("../../server/mcp-server/config.js");
+    cliVersion(DEFAULT_CONFIG.version);
+    return { config: {}, databases: [], oauth: undefined, shouldExit: true };
   }
+
+  const [
+    { validateCliArgs: validateFn },
+    { parseMySQLConnectionString, DEFAULT_CONFIG },
+    { loadEnvConfig, parseBoundedInt, parseMetricsExportValue },
+    { parseAllowedIoRoots },
+    { logger },
+  ] = await Promise.all([
+    import("./cli-schema.js"),
+    import("../../server/mcp-server/config.js"),
+    import("./load-env-config.js"),
+    import("../../utils/security-utils.js"),
+    import("../../utils/logger.js"),
+  ]);
+
+  const validated = runCliValidation(validateFn, raw.values ?? {});
 
   const envPoolSize = parseBoundedInt(process.env["MYSQL_POOL_SIZE"], 1, 10000);
   const poolConfig: PoolConfig = {
@@ -363,8 +386,17 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
     ...(validated["pool-timeout"] !== undefined ? { acquireTimeout: validated["pool-timeout"] } : {}),
   };
 
-  const cliDatabases = buildCliDatabases(validated, poolConfig);
-  const { cliConfig, cliOauth, cliAudit } = buildCliConfigAndOauth(validated);
+  const cliDatabases = buildCliDatabases(
+    validated,
+    poolConfig,
+    parseMySQLConnectionString,
+    parseBoundedInt,
+  );
+  const { cliConfig, cliOauth, cliAudit } = buildCliConfigAndOauth(validated, {
+    parseMetricsExportValue,
+    parseAllowedIoRoots,
+    logger,
+  });
   const fileConfigData: Partial<McpServerConfig> & { databases?: DatabaseConfig[]; oauth?: OAuthConfig } =
     validated.config ? await (await import("./load-config-file.js")).loadConfigFile(validated.config) : {};
   const { databases: fileDatabases = [], oauth: fileOauth, ...fileConfig } = fileConfigData;

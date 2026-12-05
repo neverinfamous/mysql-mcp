@@ -319,24 +319,37 @@ async function detectZScoreOutliers(
 // IQR Detection
 // =============================================================================
 
-async function fetchPercentileValue(
+async function fetchQuartiles(
   adapter: MySQLAdapter,
   table: string,
   column: string,
   iqrWhereClause: string,
   totalRows: number,
-  p: number,
-): Promise<number> {
-  const offset = Math.floor((p / 100) * (totalRows - 1));
+): Promise<{ q1: number; q3: number }> {
+  const q1Rn = Math.floor(0.25 * (totalRows - 1)) + 1;
+  const q3Rn = Math.floor(0.75 * (totalRows - 1)) + 1;
+  const rnFilter = q1Rn === q3Rn ? String(q1Rn) : `${String(q1Rn)}, ${String(q3Rn)}`;
   const query = `
-    SELECT \`${column}\` as value
-    FROM ${table}
-    ${iqrWhereClause}
-    ORDER BY \`${column}\`
-    LIMIT 1 OFFSET ${String(offset)}
+    WITH ordered AS (
+      SELECT \`${column}\` AS value,
+             ROW_NUMBER() OVER (ORDER BY \`${column}\`) AS rn
+      FROM ${table}
+      ${iqrWhereClause}
+    )
+    SELECT rn, value
+    FROM ordered
+    WHERE rn IN (${rnFilter})
   `;
   const result = await adapter.executeReadQuery(query);
-  return toFiniteNumber(result.rows?.[0]?.["value"]) ?? 0;
+  let q1 = 0;
+  let q3 = 0;
+  for (const row of result.rows ?? []) {
+    const rn = toFiniteNumber(isRecord(row) ? row["rn"] : undefined);
+    const val = toFiniteNumber(isRecord(row) ? row["value"] : undefined) ?? 0;
+    if (rn === q1Rn) q1 = val;
+    if (rn === q3Rn) q3 = val;
+  }
+  return { q1, q3 };
 }
 
 async function detectIqrOutliers(
@@ -366,10 +379,13 @@ async function detectIqrOutliers(
     };
   }
 
-  const [q1, q3] = await Promise.all([
-    fetchPercentileValue(adapter, table, column, iqrWhereClause, totalRows, 25),
-    fetchPercentileValue(adapter, table, column, iqrWhereClause, totalRows, 75),
-  ]);
+  const { q1, q3 } = await fetchQuartiles(
+    adapter,
+    table,
+    column,
+    iqrWhereClause,
+    totalRows,
+  );
 
   if (Number.isNaN(q1) || Number.isNaN(q3)) {
     return {

@@ -55,14 +55,6 @@ async function handleHistogram(
     validateQualifiedIdentifier(table, "table");
     validateIdentifier(column, "column");
 
-    await adapter.executeReadQuery(
-      `SELECT \`${column}\` FROM ${escapeQualifiedTable(table)} LIMIT 1`,
-    );
-
-    const warning = update
-      ? await updateColumnHistogram(adapter, table, column, buckets)
-      : undefined;
-
     const { schema, table: parsedTableName } = parseQualifiedTable(table);
     const histogramQuery = `
       SELECT
@@ -82,7 +74,20 @@ async function handleHistogram(
     const queryParams = schema
       ? [parsedTableName, column, schema]
       : [parsedTableName, column];
-    const result = await adapter.executeReadQuery(histogramQuery, queryParams);
+
+    const colCheckQuery = `SELECT \`${column}\` FROM ${escapeQualifiedTable(table)} LIMIT 1`;
+    let warning: string | undefined;
+    let result: Awaited<ReturnType<typeof adapter.executeReadQuery>>;
+    if (update) {
+      await adapter.executeReadQuery(colCheckQuery);
+      warning = await updateColumnHistogram(adapter, table, column, buckets);
+      result = await adapter.executeReadQuery(histogramQuery, queryParams);
+    } else {
+      [, result] = await Promise.all([
+        adapter.executeReadQuery(colCheckQuery),
+        adapter.executeReadQuery(histogramQuery, queryParams),
+      ]);
+    }
 
     if (!result.rows || result.rows.length === 0) {
       if (update) {

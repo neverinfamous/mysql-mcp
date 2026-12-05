@@ -153,13 +153,11 @@ describe("Audit Backup Tools", () => {
         ddl: "CREATE TABLE users (id INT);",
         metadata: { target: "users", schema: "test" },
       });
-      mockAdapter.executeReadQuery
-        .mockResolvedValueOnce({ rows: [{ db: "test" }] })
-        .mockResolvedValueOnce({
-          rows: [
-            { "Create Table": "CREATE TABLE users (id INT, new_col INT);" },
-          ],
-        });
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
+        rows: [
+          { "Create Table": "CREATE TABLE users (id INT, new_col INT);" },
+        ],
+      });
 
       const tool = createAuditDiffBackupTool(mockAdapter);
       const result = await tool.handler(
@@ -176,9 +174,9 @@ describe("Audit Backup Tools", () => {
         ddl: "CREATE TABLE users (id INT);",
         metadata: { target: "db1.users" },
       });
-      mockAdapter.executeReadQuery
-        .mockResolvedValueOnce({ rows: [{ db: "test" }] })
-        .mockResolvedValueOnce({ rows: [{ "Create Table": "LIVE DDL" }] });
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
+        rows: [{ "Create Table": "LIVE DDL" }],
+      });
 
       const tool = createAuditDiffBackupTool(mockAdapter);
       const result = await tool.handler(

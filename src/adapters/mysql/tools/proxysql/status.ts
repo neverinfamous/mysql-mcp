@@ -14,7 +14,7 @@ import {
 } from "../../schemas/proxysql.js";
 import { proxySQLQuery, redactSensitiveVariables } from "./utils.js";
 
-const PROXYSQL_SUMMARY_METRICS = [
+const PROXYSQL_SUMMARY_METRICS: ReadonlySet<string> = new Set([
   "ProxySQL_Uptime",
   "Questions",
   "Slow_queries",
@@ -32,7 +32,17 @@ const PROXYSQL_SUMMARY_METRICS = [
   "Query_Cache_bytes_OUT",
   "mysql_backend_buffers_bytes",
   "mysql_frontend_buffers_bytes",
-];
+]);
+
+const KEY_ADMIN_VARS: ReadonlySet<string> = new Set([
+  "admin-version",
+  "admin-read_only",
+  "admin-cluster_username",
+  "admin-mysql_ifaces",
+  "admin-restapi_enabled",
+  "admin-web_enabled",
+  "admin-stats_mysql_connection_pool",
+]);
 
 async function executeProxySQLStatus(params: unknown): Promise<unknown> {
   try {
@@ -62,7 +72,7 @@ async function executeProxySQLStatus(params: unknown): Promise<unknown> {
           const varName = row["Variable_Name"];
           return (
             typeof varName === "string" &&
-            PROXYSQL_SUMMARY_METRICS.includes(varName)
+            PROXYSQL_SUMMARY_METRICS.has(varName)
           );
         })
       : rows;
@@ -134,18 +144,9 @@ export function createProxySQLRuntimeStatusTool(): ToolDefinition {
         const redactedVars = redactSensitiveVariables(adminVars);
 
         if (summary) {
-          const keyAdminVars = [
-            "admin-version",
-            "admin-read_only",
-            "admin-cluster_username",
-            "admin-mysql_ifaces",
-            "admin-restapi_enabled",
-            "admin-web_enabled",
-            "admin-stats_mysql_connection_pool",
-          ];
           const filteredVars = redactedVars.filter((row) => {
             const varName = row["variable_name"];
-            return typeof varName === "string" && keyAdminVars.includes(varName);
+            return typeof varName === "string" && KEY_ADMIN_VARS.has(varName);
           });
           return withTokenEstimate({
             success: true,

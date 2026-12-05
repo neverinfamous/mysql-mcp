@@ -32,9 +32,6 @@ describe("Descriptive Stats Tools", () => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
-        if (query.includes("COUNT(*)")) {
-          return createMockQueryResult([{ count: 10 }]);
-        }
         if (query.includes("median")) {
           return createMockQueryResult([{ median: 5.5 }]);
         }
@@ -73,7 +70,7 @@ describe("Descriptive Stats Tools", () => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
-        if (query.includes("COUNT(*)")) {
+        if (query.includes("COUNT(")) {
           return createMockQueryResult([{ count: 0 }]);
         }
         return createMockQueryResult([]);
@@ -116,8 +113,8 @@ describe("Descriptive Stats Tools", () => {
         if (query.includes("COUNT(*)")) {
           return createMockQueryResult([{ cnt: 100 }]);
         }
-        if (query.includes("LIMIT 1 OFFSET")) {
-          return createMockQueryResult([{ value: 42 }]); // Just mock same value for all for simplicity
+        if (query.includes("ROW_NUMBER()")) {
+          return createMockQueryResult([{ rn: 50, value: 42 }, { rn: 90, value: 42 }]);
         }
         return createMockQueryResult([]);
       });

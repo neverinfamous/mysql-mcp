@@ -128,6 +128,19 @@ export interface ResourceTarget {
   table?: string;
 }
 
+function isSqlIdentCharCode(code: number, ch: string): boolean {
+  if (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    (code >= 48 && code <= 57) ||
+    code === 95 ||
+    code === 36
+  ) {
+    return true;
+  }
+  return code >= 128 && IDENT_CHAR_RE.test(ch);
+}
+
 /**
  * Tokenize SQL string into structural tokens for target extraction.
  */
@@ -177,18 +190,6 @@ export function tokenizeSql(sql: string): SqlToken[] {
       i++;
       continue;
     }
-function isSqlIdentCharCode(code: number, ch: string): boolean {
-  if (
-    (code >= 65 && code <= 90) ||
-    (code >= 97 && code <= 122) ||
-    (code >= 48 && code <= 57) ||
-    code === 95 ||
-    code === 36
-  ) {
-    return true;
-  }
-  return code >= 128 && IDENT_CHAR_RE.test(ch);
-}
 
     const code = sql.charCodeAt(i);
     if (isSqlIdentCharCode(code, ch)) {

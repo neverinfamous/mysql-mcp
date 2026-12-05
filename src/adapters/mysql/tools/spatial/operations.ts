@@ -73,12 +73,12 @@ async function handleSpatialIntersection(
 ): Promise<unknown> {
   try {
     const { geometry1, geometry2, srid } = IntersectionSchema.parse(params);
-    await assertValidSrid(adapter, srid);
     if (srid !== 0) {
       throw new ValidationError(
         `Validation error: ST_Intersection is only implemented for Cartesian geometry (SRID 0). Geographic spatial reference systems (e.g. 4326) are not supported by MySQL for this operation.`,
       );
     }
+    await assertValidSrid(adapter, srid);
 
     // Use IF(ST_Intersects...) to avoid crashing MySQL on disjoint geometries
     const result = await adapter.executeReadQuery(
@@ -268,29 +268,31 @@ export function createSpatialTransformTool(
   };
 }
 
-function extractEmbeddedSrid(geoJson: string): number | undefined {
+function parseGeoJsonWithSrid(geoJson: string): {
+  embeddedSrid: number | undefined;
+  parsedGeoJson: unknown;
+} {
+  let parsed: unknown;
   try {
-    const parsed: unknown = JSON.parse(geoJson);
-    const crs =
-      typeof parsed === "object" && parsed !== null && "crs" in parsed
-        ? parsed.crs
-        : undefined;
-    const properties =
-      typeof crs === "object" && crs !== null && "properties" in crs
-        ? crs.properties
-        : undefined;
-    const crsName =
-      typeof properties === "object" && properties !== null && "name" in properties
-        ? properties.name
-        : undefined;
-    const match = typeof crsName === "string" ? /EPSG:{1,2}(\d+)/i.exec(crsName) : null;
-    if (match?.[1]) {
-      return parseInt(match[1], 10);
-    }
+    parsed = JSON.parse(geoJson);
   } catch {
-    // Ignore JSON parse errors here, let MySQL handle invalid JSON
+    return { embeddedSrid: undefined, parsedGeoJson: undefined };
   }
-  return undefined;
+  const crs =
+    typeof parsed === "object" && parsed !== null && "crs" in parsed
+      ? parsed.crs
+      : undefined;
+  const properties =
+    typeof crs === "object" && crs !== null && "properties" in crs
+      ? crs.properties
+      : undefined;
+  const crsName =
+    typeof properties === "object" && properties !== null && "name" in properties
+      ? properties.name
+      : undefined;
+  const match = typeof crsName === "string" ? /EPSG:{1,2}(\d+)/i.exec(crsName) : null;
+  const embeddedSrid = match?.[1] ? parseInt(match[1], 10) : undefined;
+  return { embeddedSrid, parsedGeoJson: parsed };
 }
 
 async function convertWktToGeoJson(
@@ -320,7 +322,7 @@ async function convertGeoJsonToWkt(
   geoJson: string,
   srid: number,
 ): Promise<unknown> {
-  const embeddedSrid = extractEmbeddedSrid(geoJson);
+  const { embeddedSrid, parsedGeoJson } = parseGeoJsonWithSrid(geoJson);
   const targetSrid = embeddedSrid ?? srid;
   await assertValidSrid(
     adapter,
@@ -333,7 +335,6 @@ async function convertGeoJsonToWkt(
     [geoJson],
   );
   const row = result.rows?.[0];
-  const parsedGeoJson: unknown = JSON.parse(geoJson);
   return withTokenEstimate({
     success: true,
     data: {

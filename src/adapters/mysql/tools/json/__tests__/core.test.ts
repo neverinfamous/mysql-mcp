@@ -159,7 +159,7 @@ describe("JSON Core Tools", () => {
         createMockQueryResult([{ existing_paths: 1, total_rows: 1 }]),
       );
       mockAdapter.executeWriteQuery.mockResolvedValue({
-        rowsAffected: 1,
+        rowsAffected: 0,
         insertId: 0,
       });
 
@@ -358,7 +358,7 @@ describe("JSON Core Tools", () => {
     const errorTests = [
       { name: "json_extract", toolFn: createJsonExtractTool, readQuery: true, args: { table: "nonexistent", column: "doc", path: "$.x" } },
       { name: "json_set", toolFn: createJsonSetTool, readQuery: false, args: { table: "nonexistent", column: "doc", path: "$.x", value: "1", where: "id = 1" } },
-      { name: "json_insert", toolFn: createJsonInsertTool, readQuery: true, args: { table: "nonexistent", column: "doc", path: "$.x", value: "1", where: "id = 1" } },
+      { name: "json_insert", toolFn: createJsonInsertTool, readQuery: false, args: { table: "nonexistent", column: "doc", path: "$.x", value: "1", where: "id = 1" } },
       { name: "json_replace", toolFn: createJsonReplaceTool, readQuery: false, args: { table: "nonexistent", column: "doc", path: "$.x", value: "1", where: "id = 1" } },
       { name: "json_remove", toolFn: createJsonRemoveTool, readQuery: false, args: { table: "nonexistent", column: "doc", paths: ["$.x"], where: "id = 1" } },
       { name: "json_contains", toolFn: createJsonContainsTool, readQuery: true, args: { table: "nonexistent", column: "doc", value: "1" } },

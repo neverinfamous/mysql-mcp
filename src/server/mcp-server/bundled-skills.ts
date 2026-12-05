@@ -5,7 +5,7 @@
  * server never executes) served read-only via `skills/list`, `skills/get`, and
  * `skill://` resource reads. HTTP auth/scope gating lives in transports/http.
  */
-import * as fs from "node:fs";
+import { access } from "node:fs/promises";
 import * as path from "node:path";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
@@ -15,20 +15,25 @@ import { logger } from "../../utils/logger.js";
  * Resolves the bundled `skills/` directory relative to this module,
  * supporting both source (`src/server/mcp-server/`) and compiled (`dist/`) layouts.
  */
-export function resolveBundledSkillsDir(
+export async function resolveBundledSkillsDir(
   startDir: string = import.meta.dirname,
-): string | undefined {
+): Promise<string | undefined> {
   let dir = startDir;
-  for (let i = 0; i < 5; i++) {
+  const checkLoop = async (remaining: number): Promise<string | undefined> => {
+    if (remaining <= 0) return undefined;
     const candidate = path.join(dir, "skills");
-    if (fs.existsSync(path.join(candidate, "mysql-mcp", "SKILL.md"))) {
+    try {
+      await access(path.join(candidate, "mysql-mcp", "SKILL.md"));
       return candidate;
+    } catch {
+      // Try next ancestor directory
     }
     const parent = path.dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir) return undefined;
     dir = parent;
-  }
-  return undefined;
+    return checkLoop(remaining - 1);
+  };
+  return checkLoop(5);
 }
 
 /**
@@ -38,7 +43,7 @@ export function resolveBundledSkillsDir(
 export async function loadBundledSkillCatalog(
   skillsDirOverride?: string,
 ): Promise<SkillCatalog | undefined> {
-  const skillsDir = skillsDirOverride ?? resolveBundledSkillsDir();
+  const skillsDir = skillsDirOverride ?? (await resolveBundledSkillsDir());
   if (skillsDir === undefined) {
     logger.warn("Bundled skills directory not found; skills are not served over MCP");
     return undefined;

@@ -12,9 +12,8 @@ import type {
   DatabaseConfig,
   OAuthConfig,
 } from "./types/index.js";
-import { parseArgs } from "./cli/args/index.js";
-import { parseToolFilter, getToolGroup } from "./filtering/tool-filter.js";
-import { logger } from "./utils/logger.js";
+import { parseArgs } from "./cli/args/parse-args.js";
+import type { logger as LoggerInstance } from "./utils/logger.js";
 import { isRecord } from "./utils/type-guards.js";
 import { cliError, cliInfo, cliFatal } from "./cli/output.js";
 
@@ -28,8 +27,9 @@ const MYSQL_OPTIONAL_GROUPS = new Set(["router", "proxysql", "shell"]);
  * Check if the tool filter only includes groups that don't need MySQL connection.
  * Returns true if MySQL connection can be skipped.
  */
-function canSkipMySQLConnection(toolFilter: string | undefined): boolean {
+async function canSkipMySQLConnection(toolFilter: string | undefined): Promise<boolean> {
   if (!toolFilter || toolFilter.trim() === "") return false;
+  const { parseToolFilter, getToolGroup } = await import("./filtering/tool-filter.js");
   const { rules, enabledTools } = parseToolFilter(toolFilter);
   if (enabledTools.size === 0 || !rules.some((r) => r.type === "include")) {
     return false;
@@ -109,6 +109,7 @@ function registerAdapters(
   databases: DatabaseConfig[],
   toolFilter: string | undefined,
   skipMySQLConnection: boolean,
+  log: typeof LoggerInstance,
 ): void {
   for (const dbConfig of databases) {
     if (dbConfig.type !== "mysql") continue;
@@ -117,13 +118,13 @@ function registerAdapters(
     server.registerAdapter(adapter, adapterName);
 
     if (skipMySQLConnection) {
-      logger.info("Skipping MySQL connection (not needed for selected tools)", { toolFilter });
+      log.info("Skipping MySQL connection (not needed for selected tools)", { toolFilter });
       continue;
     }
 
     // Register first, connect asynchronously to prevent client startup deadline timeouts
     adapter.connect(dbConfig).catch((error: unknown) => {
-      logger.error(
+      log.error(
         `Failed to connect to database ${dbConfig.database ?? "default"} in background`,
         { error: String(error) },
       );
@@ -131,12 +132,12 @@ function registerAdapters(
   }
 
   if (databases.length === 0 && skipMySQLConnection) {
-    logger.info("Running without MySQL connection (external tools only)", { toolFilter });
+    log.info("Running without MySQL connection (external tools only)", { toolFilter });
     server.registerAdapter(new AdapterCtor(), "mysql:external");
   }
 }
 
-function setupProcessSignalHandlers(server: McpServer): void {
+function setupProcessSignalHandlers(server: McpServer, log: typeof LoggerInstance): void {
   let shuttingDown = false;
   const shutdown = async (): Promise<void> => {
     if (shuttingDown) return;
@@ -145,7 +146,7 @@ function setupProcessSignalHandlers(server: McpServer): void {
     try {
       await server.stop();
     } catch (error) {
-      logger.error("Error stopping server during shutdown", { error: String(error) });
+      log.error("Error stopping server during shutdown", { error: String(error) });
     } finally {
       process.exit(0);
     }
@@ -155,12 +156,12 @@ function setupProcessSignalHandlers(server: McpServer): void {
   process.on("SIGTERM", () => void shutdown());
   process.on("unhandledRejection", (err: unknown) => {
     if (err instanceof Error && err.message === "Script execution timed out.") {
-      logger.warn("Caught unhandled isolated-vm timeout rejection to prevent server crash", {
+      log.warn("Caught unhandled isolated-vm timeout rejection to prevent server crash", {
         error: err.message,
       });
       return;
     }
-    logger.error("Unhandled promise rejection", { error: String(err) });
+    log.error("Unhandled promise rejection", { error: String(err) });
   });
 }
 
@@ -186,7 +187,7 @@ export async function main(args?: {
     process.exit(0);
   }
 
-  const skipMySQLConnection = canSkipMySQLConnection(config.toolFilter);
+  const skipMySQLConnection = await canSkipMySQLConnection(config.toolFilter);
   if (databases.length === 0 && !skipMySQLConnection) {
     cliError("No database connection specified", "Use --mysql or environment variables. Run with --help for usage information.");
     process.exit(1);
@@ -196,9 +197,10 @@ export async function main(args?: {
     cliInfo("OAuth authentication enabled");
   }
 
-  const [{ createServer }, { MySQLAdapter }] = await Promise.all([
+  const [{ createServer }, { MySQLAdapter }, { logger }] = await Promise.all([
     import("./server/mcp-server/index.js"),
     import("./adapters/mysql/mysql-adapter/index.js"),
+    import("./utils/logger.js"),
   ]);
 
   const server = createServer({
@@ -206,7 +208,7 @@ export async function main(args?: {
     databases,
     ...(oauth !== undefined ? { oauth } : {}),
   });
-  setupProcessSignalHandlers(server);
+  setupProcessSignalHandlers(server, logger);
 
   try {
     registerAdapters(
@@ -215,6 +217,7 @@ export async function main(args?: {
       databases,
       config.toolFilter,
       skipMySQLConnection,
+      logger,
     );
     await server.start();
   } catch (error) {

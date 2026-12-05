@@ -30,12 +30,35 @@ import {
   buildCreateTrackingTableSql,
   ensureTrackingTable,
   checkDuplicateHash,
+  hashMigrationSql,
   formatRecord,
   makeMigrationResponse,
   resolveMigrationTarget,
 } from "./helpers.js";
 import { WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
 import { logger } from "../../../../utils/logger.js";
+
+async function fetchInsertedMigrationRow(
+  adapter: MySQLAdapter,
+  qualifiedTable: string,
+  lastInsertId: number | bigint | undefined,
+  version: string,
+  migrationHash: string,
+): Promise<Record<string, unknown>[]> {
+  const hasValidId =
+    (typeof lastInsertId === "number" && Number.isFinite(lastInsertId) && lastInsertId > 0) ||
+    (typeof lastInsertId === "bigint" && lastInsertId > 0n);
+  const result = hasValidId
+    ? await adapter.executeReadQuery(
+        `SELECT * FROM ${qualifiedTable} WHERE id = ?`,
+        [Number(lastInsertId)],
+      )
+    : await adapter.executeReadQuery(
+        `SELECT * FROM ${qualifiedTable} WHERE version = ? AND migration_hash = ? ORDER BY id DESC LIMIT 1`,
+        [version, migrationHash],
+      );
+  return result.rows ?? [];
+}
 
 async function recordFailedApply(
   adapter: MySQLAdapter,
@@ -112,17 +135,18 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
           firstRow?.["table_exists"] === 1 ||
           firstRow?.["table_exists"] === true;
 
+        let existingRecords = 0;
         if (!existed) {
           await adapter.executeWriteQuery(
             buildCreateTrackingTableSql(qualifiedTable),
           );
+        } else {
+          const countResult = await adapter.executeReadQuery(
+            `SELECT COUNT(*) AS count FROM ${qualifiedTable}`,
+          );
+          const countRow = (countResult.rows ?? [])[0];
+          existingRecords = toFiniteNumber(countRow?.["count"]) ?? 0;
         }
-
-        const countResult = await adapter.executeReadQuery(
-          `SELECT COUNT(*) AS count FROM ${qualifiedTable}`,
-        );
-        const countRow = (countResult.rows ?? [])[0];
-        const existingRecords = toFiniteNumber(countRow?.["count"]) ?? 0;
 
         return makeMigrationResponse({
           success: true as const,
@@ -155,18 +179,24 @@ async function executeMigrationRecord(
     }
     const { qualifiedTable } = resolved;
 
-    await ensureTrackingTable(adapter, parsed.database, resolved);
+    const created = await ensureTrackingTable(adapter, parsed.database, resolved);
 
-    const { migrationHash, duplicateError } = await checkDuplicateHash(
-      adapter,
-      parsed.version,
-      parsed.migrationSql,
-      parsed.database,
-      resolved,
-    );
-    if (duplicateError) return duplicateError;
+    let migrationHash: string;
+    if (created) {
+      migrationHash = hashMigrationSql(parsed.migrationSql);
+    } else {
+      const dupCheck = await checkDuplicateHash(
+        adapter,
+        parsed.version,
+        parsed.migrationSql,
+        parsed.database,
+        resolved,
+      );
+      if (dupCheck.duplicateError) return dupCheck.duplicateError;
+      migrationHash = dupCheck.migrationHash;
+    }
 
-    await adapter.executeWriteQuery(
+    const insertRes = await adapter.executeWriteQuery(
       `INSERT INTO ${qualifiedTable}
      (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'recorded')`,
@@ -181,13 +211,13 @@ async function executeMigrationRecord(
       ],
     );
 
-    // Fetch the newly inserted record since MySQL doesn't support RETURNING
-    const result = await adapter.executeReadQuery(
-      `SELECT * FROM ${qualifiedTable} WHERE version = ? AND migration_hash = ? ORDER BY id DESC LIMIT 1`,
-      [parsed.version, migrationHash],
+    const resultRows = await fetchInsertedMigrationRow(
+      adapter,
+      qualifiedTable,
+      insertRes.lastInsertId,
+      parsed.version,
+      migrationHash,
     );
-
-    const resultRows = result.rows ?? [];
     if (resultRows.length === 0) {
       return makeMigrationResponse({
         success: false as const,
@@ -244,21 +274,27 @@ async function executeMigrationApply(
     }
     const { qualifiedTable } = resolved;
 
-    await ensureTrackingTable(adapter, parsed.database, resolved);
+    const created = await ensureTrackingTable(adapter, parsed.database, resolved);
 
-    const { migrationHash, duplicateError } = await checkDuplicateHash(
-      adapter,
-      parsed.version,
-      parsed.migrationSql,
-      parsed.database,
-      resolved,
-    );
-    if (duplicateError) return duplicateError;
+    let migrationHash: string;
+    if (created) {
+      migrationHash = hashMigrationSql(parsed.migrationSql);
+    } else {
+      const dupCheck = await checkDuplicateHash(
+        adapter,
+        parsed.version,
+        parsed.migrationSql,
+        parsed.database,
+        resolved,
+      );
+      if (dupCheck.duplicateError) return dupCheck.duplicateError;
+      migrationHash = dupCheck.migrationHash;
+    }
 
     // Do not wrap DDL in a transaction since MySQL DDL commits implicitly.
     try {
       await adapter.executeWriteQuery(parsed.migrationSql);
-      await adapter.executeWriteQuery(
+      const insertRes = await adapter.executeWriteQuery(
         `INSERT INTO ${qualifiedTable}
          (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'applied')`,
@@ -273,11 +309,13 @@ async function executeMigrationApply(
         ],
       );
 
-      const result = await adapter.executeReadQuery(
-        `SELECT * FROM ${qualifiedTable} WHERE version = ? AND migration_hash = ? ORDER BY id DESC LIMIT 1`,
-        [parsed.version, migrationHash],
+      const resultRows = await fetchInsertedMigrationRow(
+        adapter,
+        qualifiedTable,
+        insertRes.lastInsertId,
+        parsed.version,
+        migrationHash,
       );
-      const resultRows = result.rows ?? [];
       if (resultRows.length === 0) {
         return makeMigrationResponse({
           success: false as const,

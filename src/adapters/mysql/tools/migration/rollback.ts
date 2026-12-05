@@ -19,8 +19,7 @@ import {
 import {
   formatRecord,
   makeMigrationResponse,
-  resolveMigrationTarget,
-  trackingTableExists,
+  resolveMigrationTargetAndExists,
 } from "./helpers.js";
 import { DESTRUCTIVE } from "../../../../utils/annotations.js";
 
@@ -165,10 +164,10 @@ export function createMigrationRollbackTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = MigrationRollbackSchema.parse(params);
-        const resolved = await resolveMigrationTarget(adapter, parsed.database, true);
+        const resolved = await resolveMigrationTargetAndExists(adapter, parsed.database);
         if ("errorResponse" in resolved) return resolved.errorResponse;
-        const { targetSchema, qualifiedTable } = resolved;
-        if (!(await trackingTableExists(adapter, targetSchema))) {
+        const { targetSchema, qualifiedTable, tableExists } = resolved;
+        if (!tableExists) {
           return makeMigrationResponse({
             success: false as const,
             error: `Migration tracking table not found in database '${targetSchema}'. No migrations to roll back.`,

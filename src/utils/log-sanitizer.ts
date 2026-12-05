@@ -26,11 +26,17 @@ const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 
 const ESC_CHAR = String.fromCharCode(0x1b);
 const ANSI_ESCAPE_RE = new RegExp(`${ESC_CHAR}\\[[0-9;?]*[ -/]*[@-~]`, "g");
-const NEWLINE_RE = /[\r\n\u2028\u2029]/g;
 const STRIP_CONTROL_RE = new RegExp(
   `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x08)}${String.fromCharCode(0x0b)}${String.fromCharCode(0x0c)}${String.fromCharCode(0x0e)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}]`,
   "g",
 );
+
+const CONTROL_OR_NEWLINE_RE = new RegExp(
+  `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}\u2028\u2029]`,
+  "g",
+);
+const HAS_BEARER_OR_AUTH_RE = /bearer|basic|authorization/i;
+const PORT_NUM_RE = /^\d{1,5}$/;
 
 const MAX_REDACT_LENGTH = 10_000;
 
@@ -38,37 +44,51 @@ const MAX_REDACT_LENGTH = 10_000;
  * Redact inline credentials, bearer tokens, JSON-quoted secrets, and URL passwords from a string.
  */
 export function redactInlineSecrets(input: string): string {
+  if (input.length === 0) return input;
   if (input.length > MAX_REDACT_LENGTH) {
     return (
       redactInlineSecrets(input.slice(0, MAX_REDACT_LENGTH)) + "...[TRUNCATED]"
     );
   }
 
-  let result = input
-    .replace(URL_CREDENTIALS_RE, (full, prefix: string, cred: string, suffix: string) => {
-      if (suffix.startsWith("@")) return `${prefix}[REDACTED]${suffix}`;
-      if (/^\d{1,5}$/.test(cred)) return full;
-      return `${prefix}[REDACTED]${suffix}`;
-    })
-    .replace(BEARER_TOKEN_RE, "$1 [REDACTED]")
-    .replace(AUTH_HEADER_SECRET_RE, "$1: $2 [REDACTED]");
+  let result = input;
+  if (result.includes("://")) {
+    result = result.replace(
+      URL_CREDENTIALS_RE,
+      (full, prefix: string, cred: string, suffix: string) => {
+        if (suffix.startsWith("@")) return `${prefix}[REDACTED]${suffix}`;
+        if (PORT_NUM_RE.test(cred)) return full;
+        return `${prefix}[REDACTED]${suffix}`;
+      },
+    );
+  }
 
-  result = result.replace(JSON_QUOTED_SECRET_RE, (full, key: string) => {
-    if (SAFE_TOKEN_KEYS_RE.test(key) || !SENSITIVE_KEY_SUBSTRING_RE.test(key)) {
-      return full;
-    }
-    return `"${key}":"[REDACTED]"`;
-  });
+  if (HAS_BEARER_OR_AUTH_RE.test(result)) {
+    result = result
+      .replace(BEARER_TOKEN_RE, "$1 [REDACTED]")
+      .replace(AUTH_HEADER_SECRET_RE, "$1: $2 [REDACTED]");
+  }
 
-  result = result.replace(
-    KV_SECRET_RE,
-    (full, lead: string, key: string, sep: string) => {
-      if (SAFE_TOKEN_KEYS_RE.test(key)) {
+  if (result.includes('"')) {
+    result = result.replace(JSON_QUOTED_SECRET_RE, (full, key: string) => {
+      if (SAFE_TOKEN_KEYS_RE.test(key) || !SENSITIVE_KEY_SUBSTRING_RE.test(key)) {
         return full;
       }
-      return `${lead}${key}${sep}[REDACTED]`;
-    },
-  );
+      return `"${key}":"[REDACTED]"`;
+    });
+  }
+
+  if (result.includes("=") || result.includes(":")) {
+    result = result.replace(
+      KV_SECRET_RE,
+      (full, lead: string, key: string, sep: string) => {
+        if (SAFE_TOKEN_KEYS_RE.test(key)) {
+          return full;
+        }
+        return `${lead}${key}${sep}[REDACTED]`;
+      },
+    );
+  }
 
   return result;
 }
@@ -77,10 +97,16 @@ export function redactInlineSecrets(input: string): string {
  * Strip ANSI escapes and C0/C1 control characters (preserving tabs, converting newlines to spaces) and redact inline secrets.
  */
 export function sanitizeLogText(input: string): string {
-  const withoutAnsi = input.replace(ANSI_ESCAPE_RE, "");
-  const normalized = withoutAnsi
-    .replace(NEWLINE_RE, " ")
-    .replace(STRIP_CONTROL_RE, "");
+  const withoutAnsi = input.includes(ESC_CHAR)
+    ? input.replace(ANSI_ESCAPE_RE, "")
+    : input;
+  const normalized = withoutAnsi.replace(CONTROL_OR_NEWLINE_RE, (ch) =>
+    ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029"
+      ? " "
+      : ch === "\t"
+        ? "\t"
+        : "",
+  );
   return redactInlineSecrets(normalized);
 }
 

@@ -164,7 +164,6 @@ export function createDropViewTool(adapter: MySQLAdapter): ToolDefinition {
         const parsedParams = DropViewSchema.parse(params);
         let name = parsedParams.name;
         const targetSchema = parsedParams.schema;
-        await assertSchemaExistsIfProvided(adapter, targetSchema);
         if (targetSchema !== undefined && targetSchema !== "" && !name.includes(".")) {
           name = `${targetSchema}.${name}`;
         }
@@ -180,7 +179,13 @@ export function createDropViewTool(adapter: MySQLAdapter): ToolDefinition {
 
         const checkQuery =
           "SELECT TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?";
-        const check = await adapter.executeQuery(checkQuery, [schemaForCheck ?? null, unqualifiedName]);
+        const [schemaOutcome, checkOutcome] = await Promise.allSettled([
+          assertSchemaExistsIfProvided(adapter, targetSchema),
+          adapter.executeQuery(checkQuery, [schemaForCheck ?? null, unqualifiedName]),
+        ]);
+        if (schemaOutcome.status === "rejected") throw schemaOutcome.reason;
+        if (checkOutcome.status === "rejected") throw checkOutcome.reason;
+        const check = checkOutcome.value;
         const row = check.rows?.[0];
 
         if (row) {

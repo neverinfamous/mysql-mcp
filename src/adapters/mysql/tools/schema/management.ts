@@ -296,14 +296,12 @@ export function createCreateSchemaTool(adapter: MySQLAdapter): ToolDefinition {
         }
 
         // Pre-check: detect no-op when ifNotExists is true
-        const check = await adapter.executeQuery(
-          "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
-          [name],
-        );
-        const schemaExists = check.rows !== undefined && check.rows.length > 0;
-
-        if (schemaExists) {
-          if (ifNotExists) {
+        if (ifNotExists) {
+          const check = await adapter.executeQuery(
+            "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+            [name],
+          );
+          if (check.rows !== undefined && check.rows.length > 0) {
             return withTokenEstimate({
               success: true,
               data: {
@@ -311,10 +309,6 @@ export function createCreateSchemaTool(adapter: MySQLAdapter): ToolDefinition {
                 reason: `Schema already exists`,
               },
             });
-          } else {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${name}' already exists`),
-            );
           }
         }
 
@@ -371,14 +365,12 @@ async function handleDropSchema(
     }
 
     // Pre-check: detect no-op when ifExists is true
-    const check = await adapter.executeQuery(
-      "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
-      [name],
-    );
-    const schemaAbsent = check.rows === undefined || check.rows.length === 0;
-
-    if (schemaAbsent) {
-      if (ifExists) {
+    if (ifExists) {
+      const check = await adapter.executeQuery(
+        "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+        [name],
+      );
+      if (check.rows === undefined || check.rows.length === 0) {
         return withTokenEstimate({
           success: true,
           data: {
@@ -387,9 +379,6 @@ async function handleDropSchema(
           },
         });
       }
-      return formatHandlerErrorResponse(
-        new Error(`Schema '${name}' does not exist`),
-      );
     }
 
     const ifExistsClause = ifExists ? "IF EXISTS " : "";

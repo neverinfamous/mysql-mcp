@@ -98,13 +98,13 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(5);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(4);
 
       // Verify all queries were made
       const calls = mockAdapter.executeReadQuery.mock.calls.map(
         (c) => c[0],
       );
-      expect(calls.some((c) => c.includes("COUNT(*)"))).toBe(true);
+      expect(calls.some((c) => c.includes("COUNT(`total`)"))).toBe(true);
       expect(calls.some((c) => c.includes("as `range`"))).toBe(true);
 
       // Returns column, count, mean, median, stddev, etc
@@ -142,7 +142,7 @@ describe("Handler Execution", () => {
         if (query.includes("DATA_TYPE")) {
           return createMockQueryResult([{ DATA_TYPE: "int" }]);
         }
-        if (query.includes("COUNT(*) as count")) {
+        if (query.includes("COUNT(")) {
           return createMockQueryResult([{ count: 0 }]);
         }
         return createMockQueryResult([]);

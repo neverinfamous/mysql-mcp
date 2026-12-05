@@ -140,13 +140,10 @@ function checkObjectPatternProps(
     const key = prop["key"];
     if (!isRecord(key)) continue;
     const computed = prop["computed"] === true;
-    const staticKey = resolveStaticStringExpr(key, env);
-    let name: string | null = null;
-    if (!computed && key["type"] === "Identifier" && typeof key["name"] === "string") {
-      name = key["name"];
-    } else if (staticKey !== null) {
-      name = staticKey;
-    }
+    const name: string | null =
+      !computed && key["type"] === "Identifier" && typeof key["name"] === "string"
+        ? key["name"]
+        : resolveStaticStringExpr(key, env);
     if (
       name !== null &&
       (FORBIDDEN_MEMBER_PROPS.has(name) || DESTRUCTURE_PROTOTYPE_PROPS.has(name))
@@ -280,9 +277,11 @@ function validateAstNode(
     const value = node[key];
     if (Array.isArray(value)) {
       for (const item of value) {
-        validateAstNode(item, env, nodeType, key, ownComputed);
+        if (isRecord(item)) {
+          validateAstNode(item, env, nodeType, key, ownComputed);
+        }
       }
-    } else {
+    } else if (isRecord(value)) {
       validateAstNode(value, env, nodeType, key, ownComputed);
     }
   }
@@ -294,13 +293,13 @@ function validateAstNode(
  */
 export function validateAstOrError(code: string): SandboxResult | null {
   try {
-    const wrappedCode = `"use strict";\nasync function __wrapper() {\n${code}\n}`;
-    const codeHash = createHash("sha256").update(wrappedCode, "utf8").digest("hex");
+    const codeHash = createHash("sha256").update(code, "utf8").digest("hex");
     if (astHashCache.has(codeHash)) {
       // Refresh LRU recency
       astHashCache.delete(codeHash);
       astHashCache.add(codeHash);
     } else {
+      const wrappedCode = `"use strict";\nasync function __wrapper() {\n${code}\n}`;
       const ast = acorn.parse(wrappedCode, { ecmaVersion: "latest", sourceType: "script" });
       validateAstNode(ast, new Map<string, string>());
       if (astHashCache.size >= MAX_AST_CACHE_SIZE) {

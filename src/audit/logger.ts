@@ -7,6 +7,7 @@
 
 import { appendFile, mkdir, open, rename, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { Statement } from "better-sqlite3";
 import type { AuditConfig, AuditEntry, AuditCategory } from "./types.js";
 import type { SystemDb } from "../observability/system-db.js";
 import {
@@ -32,6 +33,23 @@ const AUDIT_CATEGORIES: readonly AuditCategory[] = [
   "error",
   "resource",
 ];
+
+type AuditDbHandle = ReturnType<SystemDb["getDb"]>;
+const auditSearchStmtCache = new WeakMap<AuditDbHandle, Map<string, Statement>>();
+
+function getCachedAuditStmt(db: AuditDbHandle, sql: string): Statement {
+  let bySql = auditSearchStmtCache.get(db);
+  if (!bySql) {
+    bySql = new Map<string, Statement>();
+    auditSearchStmtCache.set(db, bySql);
+  }
+  let stmt = bySql.get(sql);
+  if (!stmt) {
+    stmt = db.prepare(sql);
+    bySql.set(sql, stmt);
+  }
+  return stmt;
+}
 
 function optionalNumber(rec: Record<string, unknown>, key: string): number | undefined {
   return typeof rec[key] === "number" ? getNumber(rec, key) : undefined;
@@ -394,55 +412,54 @@ export class AuditLogger {
 
     try {
       const db = this.systemDb.getDb();
-      let sql = "SELECT * FROM audit_logs WHERE 1=1";
-      let countSql = "SELECT COUNT(*) as c FROM audit_logs WHERE 1=1";
+      let whereClause = " WHERE 1=1";
       const params: unknown[] = [];
 
       if (filters.tool) {
-        sql += " AND tool = ?";
-        countSql += " AND tool = ?";
+        whereClause += " AND tool = ?";
         params.push(filters.tool);
       }
       if (filters.category) {
-        sql += " AND category = ?";
-        countSql += " AND category = ?";
+        whereClause += " AND category = ?";
         params.push(filters.category);
       }
       if (filters.success !== undefined) {
-        sql += " AND success = ?";
-        countSql += " AND success = ?";
+        whereClause += " AND success = ?";
         params.push(filters.success ? 1 : 0);
       }
       if (filters.requestId) {
-        sql += " AND requestId = ?";
-        countSql += " AND requestId = ?";
+        whereClause += " AND requestId = ?";
         params.push(filters.requestId);
       }
       if (filters.fromTimestamp) {
-        sql += " AND timestamp >= ?";
-        countSql += " AND timestamp >= ?";
+        whereClause += " AND timestamp >= ?";
         params.push(filters.fromTimestamp);
       }
       if (filters.toTimestamp) {
-        sql += " AND timestamp <= ?";
-        countSql += " AND timestamp <= ?";
+        whereClause += " AND timestamp <= ?";
         params.push(filters.toTimestamp);
       }
       if (filters.search) {
-        sql += " AND (error LIKE ? OR argsJson LIKE ? OR tool LIKE ?)";
-        countSql += " AND (error LIKE ? OR argsJson LIKE ? OR tool LIKE ?)";
+        whereClause += " AND (error LIKE ? OR argsJson LIKE ? OR tool LIKE ?)";
         const searchTerm = `%${filters.search}%`;
         params.push(searchTerm, searchTerm, searchTerm);
       }
 
-      const countRow: unknown = db.prepare(countSql).get(...params);
-      const totalCount = isRecord(countRow) ? getNumber(countRow, "c") : 0;
+      const limit = filters.limit ?? 50;
+      const offset = filters.offset ?? 0;
+      const sql = `SELECT *, COUNT(*) OVER() AS __total_count FROM audit_logs${whereClause} ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?`;
+      const rows: unknown[] = getCachedAuditStmt(db, sql).all(...params, limit, offset);
 
-      sql += " ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?";
-      params.push(filters.limit ?? 50);
-      params.push(filters.offset ?? 0);
+      let totalCount = 0;
+      const firstRow = rows[0];
+      if (isRecord(firstRow) && typeof firstRow["__total_count"] === "number") {
+        totalCount = firstRow["__total_count"];
+      } else if (offset > 0) {
+        const countSql = `SELECT COUNT(*) as c FROM audit_logs${whereClause}`;
+        const countRow: unknown = getCachedAuditStmt(db, countSql).get(...params);
+        totalCount = isRecord(countRow) ? getNumber(countRow, "c") : 0;
+      }
 
-      const rows: unknown[] = db.prepare(sql).all(...params);
       return { entries: rows.map((row) => mapRowToAuditEntry(row)), totalCount };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

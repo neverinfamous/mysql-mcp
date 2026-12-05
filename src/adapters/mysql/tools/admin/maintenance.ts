@@ -47,8 +47,41 @@ import { escapeQualifiedTable } from "../../../../utils/validators.js";
 import {
   checkTablesExist,
   formatMaintenanceResult,
-  getTableColumnList,
+  getTableColumnLists,
 } from "./maintenance-helpers.js";
+
+const HISTOGRAM_CONCURRENCY = 4;
+
+async function runAnalyzeHistograms(
+  adapter: MySQLAdapter,
+  validTables: string[],
+  modifier: string,
+  reporter: ReturnType<typeof progressFactory.create>,
+): Promise<Record<string, unknown>[]> {
+  const columnLists = await getTableColumnLists(adapter, validTables);
+  const total = validTables.length;
+  const rows: Record<string, unknown>[] = [];
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    const idx = cursor++;
+    if (idx >= total) return;
+    const tbl = validTables[idx];
+    if (tbl !== undefined) {
+      const cols = columnLists.get(tbl) ?? "";
+      reporter?.progress(idx, total, `Analyzing table: ${tbl}`);
+      const query = `ANALYZE ${modifier}TABLE ${escapeQualifiedTable(tbl)} UPDATE HISTOGRAM ON ${cols}`;
+      const result = await adapter.rawQuery(query);
+      if (result.rows) {
+        rows.push(...result.rows);
+      }
+    }
+    return worker();
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(HISTOGRAM_CONCURRENCY, total) }, () => worker()),
+  );
+  return rows;
+}
 
 export function createOptimizeTableTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -113,24 +146,13 @@ export function createAnalyzeTableTool(adapter: MySQLAdapter): ToolDefinition {
             }
           }
         } else {
-          const tableColumns = await Promise.all(
-            validTables.map(async (t) => ({
-              table: t,
-              columnList: await getTableColumnList(adapter, t),
-            })),
+          const histRows = await runAnalyzeHistograms(
+            adapter,
+            validTables,
+            modifier,
+            reporter,
           );
-          const perTableResults = await Promise.all(
-            tableColumns.map(async ({ table: t, columnList }, i) => {
-              reporter?.progress(i, tableColumns.length, `Analyzing table: ${t}`);
-              const query = `ANALYZE ${modifier}TABLE ${escapeQualifiedTable(t)} UPDATE HISTOGRAM ON ${columnList}`;
-              return adapter.rawQuery(query);
-            }),
-          );
-          for (const result of perTableResults) {
-            if (result.rows) {
-              rows.push(...result.rows);
-            }
-          }
+          rows.push(...histRows);
         }
         reporter?.complete();
         return formatMaintenanceResult(rows);
