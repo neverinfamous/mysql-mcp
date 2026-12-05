@@ -11,7 +11,7 @@ import { validateCliArgs } from "./cli-schema.js";
 import {
   parseMySQLConnectionString,
   DEFAULT_CONFIG,
-} from "../../server/mcp-server/index.js";
+} from "../../server/mcp-server/config.js";
 import type {
   McpServerConfig,
   DatabaseConfig,

@@ -140,17 +140,20 @@ function serializeWithTokenEstimate(
   pretty: boolean,
 ): string {
   const indent = pretty ? 2 : undefined;
+  const normalized = Object.hasOwn(payload, "_meta")
+    ? Object.fromEntries(Object.entries(payload).filter(([k]) => k !== "_meta"))
+    : payload;
   const initial = JSON.stringify(
-    { ...payload, _meta: { tokenEstimate: 0 } },
+    { ...normalized, _meta: { tokenEstimate: 0 } },
     null,
     indent,
   );
   const tokenEstimate = Math.ceil(Buffer.byteLength(initial, "utf8") / 4);
-  return JSON.stringify(
-    { ...payload, _meta: { tokenEstimate } },
-    null,
-    indent,
-  );
+  const needle = pretty ? '"tokenEstimate": 0' : '"tokenEstimate":0';
+  const idx = initial.lastIndexOf(needle);
+  if (idx === -1) return initial;
+  const prefix = pretty ? '"tokenEstimate": ' : '"tokenEstimate":';
+  return `${initial.slice(0, idx)}${prefix}${String(tokenEstimate)}${initial.slice(idx + needle.length)}`;
 }
 
 /** Format a tool handler return value into MCP CallToolResult */

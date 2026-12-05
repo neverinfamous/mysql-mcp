@@ -81,25 +81,17 @@ async function executeDetectQueryAnomalies(
   try {
     const { threshold, minCalls } = DetectQueryAnomaliesSchema.parse(params);
 
-    try {
-      await adapter.executeReadQuery(
-        `SELECT 1 FROM performance_schema.events_statements_summary_by_digest LIMIT 1`,
-      );
-    } catch {
-      throw new ExtensionNotAvailableError("performance_schema", {
-        message: "performance_schema is disabled or inaccessible.",
-      });
-    }
-
-    const countResult = await adapter.executeReadQuery(
-      `SELECT COUNT(*) AS total FROM performance_schema.events_statements_summary_by_digest WHERE COUNT_STAR >= ?`,
-      [minCalls],
-    );
-    const totalAnalyzed = toNum(countResult.rows?.[0]?.["total"]);
-
     // PICO_TO_MS = 1,000,000,000
-    const result = await adapter.executeReadQuery(
-      `
+    let countResult;
+    let result;
+    try {
+      [countResult, result] = await Promise.all([
+        adapter.executeReadQuery(
+          `SELECT COUNT(*) AS total FROM performance_schema.events_statements_summary_by_digest WHERE COUNT_STAR >= ?`,
+          [minCalls],
+        ),
+        adapter.executeReadQuery(
+          `
       SELECT
         LEFT(DIGEST_TEXT, 150) AS query_preview,
         SCHEMA_NAME AS db_schema,
@@ -116,8 +108,15 @@ async function executeDetectQueryAnomalies(
       ORDER BY (MAX_TIMER_WAIT / AVG_TIMER_WAIT) DESC
       LIMIT 10
     `,
-      [minCalls, threshold],
-    );
+          [minCalls, threshold],
+        ),
+      ]);
+    } catch {
+      throw new ExtensionNotAvailableError("performance_schema", {
+        message: "performance_schema is disabled or inaccessible.",
+      });
+    }
+    const totalAnalyzed = toNum(countResult.rows?.[0]?.["total"]);
 
     const anomalies = (result.rows ?? []).map((row) => ({
       queryPreview: toStr(row["query_preview"]),

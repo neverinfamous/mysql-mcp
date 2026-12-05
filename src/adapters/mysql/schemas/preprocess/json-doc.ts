@@ -7,6 +7,49 @@ import { coerceBooleanFlag, ensureJsonPath } from "./core.js";
 import { isRecord, toRecord, toOptionalString } from "../../../../utils/type-guards.js";
 
 const COLUMN_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
+const JSON_PATH_ALIASES = [
+  "tableName",
+  "name",
+  "tbl",
+  "table_name",
+  "col",
+  "columnName",
+  "valueColumn",
+  "fieldName",
+  "c",
+  "json_path",
+  "jsonPath",
+  "key",
+  "keys",
+  "rowId",
+  "filter",
+  "condition",
+  "query",
+  "sql",
+  "searchString",
+  "searchStr",
+  "search",
+  "text",
+  "keyword",
+] as const;
+const DOC_COLLECTION_ALIASES = [
+  "collectionName",
+  "table",
+  "tableName",
+  "tbl",
+  "database",
+  "document",
+  "data",
+  "items",
+] as const;
+const DOC_FILTER_ALIAS_KEYS = [
+  "criteria",
+  "condition",
+  "query",
+  "sql",
+  "where",
+  "search",
+] as const;
 
 function escapeSqlString(raw: string): string {
   return `'${escapeSqlStringLiteral(raw)}'`;
@@ -98,34 +141,10 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
   }
 
   const result: Record<string, unknown> = { ...v };
-  for (const alias of [
-    "tableName",
-    "name",
-    "tbl",
-    "table_name",
-    "col",
-    "columnName",
-    "valueColumn",
-    "fieldName",
-    "c",
-    "json_path",
-    "jsonPath",
-    "key",
-    "keys",
-    "rowId",
-    "filter",
-    "condition",
-    "query",
-    "sql",
-    "searchString",
-    "searchStr",
-    "search",
-    "text",
-    "keyword",
-  ]) {
-    Reflect.deleteProperty(result, alias);
+  for (const alias of JSON_PATH_ALIASES) {
+    if (alias in result) Reflect.deleteProperty(result, alias);
   }
-  if (v["rowId"] !== undefined || v["id"] !== undefined) {
+  if ((v["rowId"] !== undefined || v["id"] !== undefined) && "idColumn" in result) {
     Reflect.deleteProperty(result, "idColumn");
   }
 
@@ -215,8 +234,8 @@ export function preprocessDocCollectionParams(input: unknown): unknown {
   if (result["ifExists"] !== undefined) {
     result["ifExists"] = coerceBooleanFlag(result["ifExists"]);
   }
-  for (const k of ["collectionName", "table", "tableName", "tbl", "database", "document", "data", "items"]) {
-    Reflect.deleteProperty(result, k);
+  for (const k of DOC_COLLECTION_ALIASES) {
+    if (k in result) Reflect.deleteProperty(result, k);
   }
   return result;
 }
@@ -228,7 +247,7 @@ function extractFilterAlias(result: Record<string, unknown>): unknown {
     if (typeof docId === "number" || typeof docId === "boolean") return String(docId);
     return docId;
   }
-  for (const key of ["criteria", "condition", "query", "sql", "where", "search"] as const) {
+  for (const key of DOC_FILTER_ALIAS_KEYS) {
     const val = result[key];
     if (val !== undefined) {
       return isRecord(val) ? JSON.stringify(val) : val;
@@ -248,7 +267,8 @@ function parseJsonOrCsvList(raw: string): unknown[] {
 
 export function preprocessDocFilterParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  const result = { ...toRecord(preprocessDocCollectionParams(val)) };
+  // preprocessDocCollectionParams already creates a fresh record shallow copy for object inputs
+  const result = toRecord(preprocessDocCollectionParams(val));
 
   if (result["schema"] === undefined && result["database"] !== undefined) {
     result["schema"] = result["database"];

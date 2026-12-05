@@ -402,12 +402,6 @@ export async function cleanupAuditFiles(logPath: string): Promise<void> {
     ...Array.from({length: 10}, (_, i) => `${logPath}.${i+1}`)
   ];
 
-  for (const file of files) {
-    try {
-      await rm(file, { force: true });
-    } catch {
-      // Ignore
-    }
-  }
+  await Promise.allSettled(files.map((file) => rm(file, { force: true })));
 }
 

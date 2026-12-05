@@ -25,7 +25,9 @@ export default defineConfig({
     "zod",
     "jose",
     "isolated-vm",
-    "acorn"
+    "acorn",
+    "yaml",
+    "picocolors"
   ],
   tsconfig: "tsconfig.json",
 });

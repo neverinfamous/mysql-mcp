@@ -19,8 +19,10 @@ function isStandardSchema(value: unknown): value is StandardSchemaLike {
   return value !== null && typeof value === 'object' && '~standard' in value;
 }
 
+const jsonSchemaCache = new WeakMap<object, Record<string, unknown> | null>();
+
 /**
- * Safely extract JSON Schema from a Zod schema.
+ * Safely extract JSON Schema from a Zod schema (memoized by schema object identity).
  * Returns the schema properties/required fields, or null if extraction fails.
  *
  * Uses the Standard Schema protocol (~standard.jsonSchema.input())
@@ -33,12 +35,17 @@ export function extractJsonSchema(
     return null;
   }
 
+  const cached = jsonSchemaCache.get(inputSchema);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   try {
     const jsonSchema = inputSchema['~standard'].jsonSchema.input();
-    // Verify it's safely serializable (should always be, but defensive)
-    JSON.stringify(jsonSchema);
+    jsonSchemaCache.set(inputSchema, jsonSchema);
     return jsonSchema;
   } catch {
+    jsonSchemaCache.set(inputSchema, null);
     return null;
   }
 }

@@ -51,19 +51,14 @@ export function createClusterResource(
                     FROM performance_schema.replication_group_members
                 `);
 
-        // Get primary
-        const primaryResult = await adapter.executeReadQuery(`
-                    SELECT MEMBER_HOST as host, MEMBER_PORT as port
-                    FROM performance_schema.replication_group_members
-                    WHERE MEMBER_ROLE = 'PRIMARY'
-                `);
-        const primaryRow = primaryResult.rows?.[0];
+        const members = membersResult.rows ?? [];
+        const primaryRow = members.find((r) => r["role"] === "PRIMARY");
 
         return {
           groupReplicationEnabled: true,
           groupName,
-          memberCount: membersResult.rows?.length ?? 0,
-          members: membersResult.rows ?? [],
+          memberCount: members.length,
+          members,
           primary: primaryRow
             ? `${String(primaryRow["host"])}:${String(primaryRow["port"])}`
             : null,

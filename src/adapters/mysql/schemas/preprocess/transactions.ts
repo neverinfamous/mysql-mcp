@@ -3,6 +3,25 @@ import { toRecord } from "../../../../utils/type-guards.js";
  * Transaction and query parameter preprocessors.
  */
 
+const TX_ALIAS_KEYS = ["transactionId", "txId", "tx", "transaction_id"] as const;
+const SAVEPOINT_ALIAS_KEYS = [
+  "savepoint",
+  "name",
+  "savepointName",
+  "id",
+  "savepoint_name",
+] as const;
+const SAVEPOINT_EXTRA_ALIASES = [
+  "txId",
+  "tx",
+  "transaction_id",
+  "name",
+  "savepointName",
+  "id",
+  "savepoint_name",
+] as const;
+const ISO_ALIAS_KEYS = ["isolationLevel", "isolation_level", "level"] as const;
+
 function coerceTxField(raw: unknown, aliasKeys: readonly string[]): unknown {
   if (raw === undefined) return undefined;
   if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
@@ -45,18 +64,13 @@ export function preprocessTransactionIdParams(input: unknown): unknown {
   const rawTx =
     normalized["transactionId"] ?? normalized["txId"] ?? normalized["tx"] ?? normalized["transaction_id"];
 
-  const coercedTx = coerceTxField(rawTx, [
-    "transactionId",
-    "txId",
-    "tx",
-    "transaction_id",
-  ]);
+  const coercedTx = coerceTxField(rawTx, TX_ALIAS_KEYS);
   if (coercedTx !== undefined) normalized["transactionId"] = coercedTx;
-  else Reflect.deleteProperty(normalized, "transactionId");
+  else if ("transactionId" in normalized) Reflect.deleteProperty(normalized, "transactionId");
 
-  delete normalized["txId"];
-  delete normalized["tx"];
-  delete normalized["transaction_id"];
+  if ("txId" in normalized) delete normalized["txId"];
+  if ("tx" in normalized) delete normalized["tx"];
+  if ("transaction_id" in normalized) delete normalized["transaction_id"];
   return normalized;
 }
 
@@ -71,27 +85,16 @@ export function preprocessSavepointParams(input: unknown): unknown {
     result["id"] ??
     result["savepoint_name"];
 
-  const coercedTx = coerceTxField(rawTx, [
-    "transactionId",
-    "txId",
-    "tx",
-    "transaction_id",
-  ]);
+  const coercedTx = coerceTxField(rawTx, TX_ALIAS_KEYS);
   if (coercedTx !== undefined) result["transactionId"] = coercedTx;
-  else Reflect.deleteProperty(result, "transactionId");
+  else if ("transactionId" in result) Reflect.deleteProperty(result, "transactionId");
 
-  const coercedSp = coerceTxField(rawSp, [
-    "savepoint",
-    "name",
-    "savepointName",
-    "id",
-    "savepoint_name",
-  ]);
+  const coercedSp = coerceTxField(rawSp, SAVEPOINT_ALIAS_KEYS);
   if (coercedSp !== undefined) result["savepoint"] = coercedSp;
-  else Reflect.deleteProperty(result, "savepoint");
+  else if ("savepoint" in result) Reflect.deleteProperty(result, "savepoint");
 
-  for (const k of ["txId", "tx", "transaction_id", "name", "savepointName", "id", "savepoint_name"]) {
-    Reflect.deleteProperty(result, k);
+  for (const k of SAVEPOINT_EXTRA_ALIASES) {
+    if (k in result) Reflect.deleteProperty(result, k);
   }
   return result;
 }
@@ -101,17 +104,13 @@ export function preprocessTransactionBeginParams(input: unknown): unknown {
   const result = { ...toRecord(input) };
   const rawIso = result["isolationLevel"] ?? result["isolation_level"] ?? result["level"];
 
-  const coerced = coerceTxField(rawIso, [
-    "isolationLevel",
-    "isolation_level",
-    "level",
-  ]);
+  const coerced = coerceTxField(rawIso, ISO_ALIAS_KEYS);
   const normalizedIso = typeof coerced === "string" ? coerced.toUpperCase() : coerced;
   if (normalizedIso !== undefined) result["isolationLevel"] = normalizedIso;
-  else Reflect.deleteProperty(result, "isolationLevel");
+  else if ("isolationLevel" in result) Reflect.deleteProperty(result, "isolationLevel");
 
-  delete result["isolation_level"];
-  delete result["level"];
+  if ("isolation_level" in result) delete result["isolation_level"];
+  if ("level" in result) delete result["level"];
   return result;
 }
 

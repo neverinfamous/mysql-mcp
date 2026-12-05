@@ -264,7 +264,7 @@ async function detectZScoreOutliers(
     SELECT \`${column}\` AS value
     FROM ${table}
     ${whereClause ? whereClause + " AND" : "WHERE"}
-      ABS((\`${column}\` - ${String(mean)}) / ${String(stdDev)}) > ${String(threshold)}
+      (\`${column}\` < ${String(lowerBound)} OR \`${column}\` > ${String(upperBound)})
     ORDER BY ABS(\`${column}\` - ${String(mean)}) DESC
     LIMIT ${String(limit)}
   `;
@@ -339,8 +339,10 @@ async function detectIqrOutliers(
     };
   }
 
-  const q1 = await fetchPercentileValue(adapter, table, column, iqrWhereClause, totalRows, 25);
-  const q3 = await fetchPercentileValue(adapter, table, column, iqrWhereClause, totalRows, 75);
+  const [q1, q3] = await Promise.all([
+    fetchPercentileValue(adapter, table, column, iqrWhereClause, totalRows, 25),
+    fetchPercentileValue(adapter, table, column, iqrWhereClause, totalRows, 75),
+  ]);
 
   if (Number.isNaN(q1) || Number.isNaN(q3)) {
     return {

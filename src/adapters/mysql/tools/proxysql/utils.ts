@@ -63,12 +63,69 @@ function isNetworkConnectionError(err: unknown): boolean {
   );
 }
 
+const proxyPoolCache = new Map<string, mysql.Pool>();
+const resolvedProxyHostCache = new Map<string, string>();
+
+function getProxyPool(host: string, cfg: ProxySQLConfig): mysql.Pool {
+  const key = `${host}:${String(cfg.port)}:${cfg.user}`;
+  let pool = proxyPoolCache.get(key);
+  if (!pool) {
+    pool = mysql.createPool({
+      host,
+      port: cfg.port,
+      user: cfg.user,
+      password: cfg.password,
+      connectionLimit: 4,
+      waitForConnections: true,
+      enableKeepAlive: true,
+    });
+    proxyPoolCache.set(key, pool);
+  }
+  return pool;
+}
+
+function invalidateProxyPool(host: string, cfg: ProxySQLConfig): void {
+  const key = `${host}:${String(cfg.port)}:${cfg.user}`;
+  const pool = proxyPoolCache.get(key);
+  if (pool) {
+    proxyPoolCache.delete(key);
+    void pool.end().catch(() => undefined);
+  }
+}
+
+function extractProxyRows(rows: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(rows)) return [];
+  const validRows: Record<string, unknown>[] = [];
+  for (const r of rows) {
+    if (typeof r === "object" && r !== null) {
+      validRows.push({ ...(isRecord(r) ? r : {}) });
+    }
+  }
+  return validRows;
+}
+
 async function runProxyQueryOnHost(
   host: string,
   cfg: ProxySQLConfig,
   sql: string,
   params?: unknown[],
 ): Promise<Record<string, unknown>[]> {
+  if (typeof mysql.createPool === "function") {
+    const pool = getProxyPool(host, cfg);
+    try {
+      const [rows] =
+        params !== undefined && params.length > 0
+          ? await pool.query(sql, params)
+          : await pool.query(sql);
+      return extractProxyRows(rows);
+    } catch (err) {
+      if (isNetworkConnectionError(err)) {
+        invalidateProxyPool(host, cfg);
+      }
+      throw err;
+    }
+  }
+
   let connection;
   try {
     connection = await mysql.createConnection({
@@ -81,15 +138,7 @@ async function runProxyQueryOnHost(
       params !== undefined && params.length > 0
         ? await connection.query(sql, params)
         : await connection.query(sql);
-    const validRows: Record<string, unknown>[] = [];
-    if (Array.isArray(rows)) {
-      for (const r of rows) {
-        if (typeof r === "object" && r !== null) {
-          validRows.push({ ...(isRecord(r) ? r : {}) });
-        }
-      }
-    }
-    return validRows;
+    return extractProxyRows(rows);
   } finally {
     if (connection) {
       try {
@@ -111,10 +160,14 @@ async function retryOnWslHost(
   if (!wslIp) {
     throw originalError;
   }
+  const cacheKey = `${cfg.host}:${String(cfg.port)}`;
   try {
-    return await runProxyQueryOnHost(wslIp, cfg, sql, params);
+    const rows = await runProxyQueryOnHost(wslIp, cfg, sql, params);
+    resolvedProxyHostCache.set(cacheKey, wslIp);
+    return rows;
   } catch (fallbackErr) {
     if (isNetworkConnectionError(fallbackErr)) {
+      resolvedProxyHostCache.delete(cacheKey);
       invalidateWslHostIpCache();
     }
     throw fallbackErr;
@@ -127,10 +180,16 @@ export async function proxySQLQuery(
   params?: unknown[],
 ): Promise<Record<string, unknown>[]> {
   const cfg = config ?? getProxySQLConfig();
+  const cacheKey = `${cfg.host}:${String(cfg.port)}`;
+  const effectiveHost = resolvedProxyHostCache.get(cacheKey) ?? cfg.host;
 
   try {
-    return await runProxyQueryOnHost(cfg.host, cfg, sql, params);
+    return await runProxyQueryOnHost(effectiveHost, cfg, sql, params);
   } catch (error) {
+    if (effectiveHost !== cfg.host && isNetworkConnectionError(error)) {
+      resolvedProxyHostCache.delete(cacheKey);
+      invalidateWslHostIpCache();
+    }
     const canTryWsl =
       process.platform === "win32" &&
       (cfg.host === "127.0.0.1" || cfg.host === "localhost") &&

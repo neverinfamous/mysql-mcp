@@ -6,8 +6,14 @@ import type {
   SnapshotContent,
 } from "../types.js";
 import { SNAPSHOT_EXT, SNAPSHOT_EXT_LEGACY } from "./constants.js";
-import { decodeSnapshotBuffer } from "./snapshot-io.js";
+import { decodeSnapshotBuffer, toSnapshotMetadata } from "./snapshot-io.js";
 import { logger } from "../../utils/logger.js";
+
+const MAX_LIST_CONCURRENCY = 6;
+
+export function getSnapshotMetaPath(snapshotPath: string): string {
+  return `${snapshotPath}.meta.json`;
+}
 
 function logUnexpectedIoError(op: string, err: unknown): void {
   const code =
@@ -33,10 +39,34 @@ export async function readSnapshotFile(
     return null;
   }
   const raw = await readFile(filePath);
-  return decodeSnapshotBuffer(raw);
+  return await decodeSnapshotBuffer(raw);
 }
 
-/** List snapshot metadata sorted newest-first. */
+async function readSnapshotMetadata(
+  snapshotDir: string,
+  filename: string,
+): Promise<SnapshotMetadata | null> {
+  const filePath = join(snapshotDir, filename);
+  const metaPath = getSnapshotMetaPath(filePath);
+  try {
+    const metaStats = await lstat(metaPath);
+    if (!metaStats.isSymbolicLink()) {
+      const metaRaw = await readFile(metaPath, "utf-8");
+      const meta = toSnapshotMetadata(JSON.parse(metaRaw));
+      return { ...meta, filename };
+    }
+  } catch {
+    // Fall back to decompressing full snapshot for legacy entries lacking sidecar .meta.json
+  }
+  try {
+    const parsed = await readSnapshotFile(snapshotDir, filename);
+    return parsed ? { ...parsed.metadata, filename } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** List snapshot metadata sorted newest-first using sidecars + bounded concurrency. */
 export async function listSnapshotsInDir(
   snapshotDir: string,
   ensureDirectory: () => Promise<void>,
@@ -47,18 +77,20 @@ export async function listSnapshotsInDir(
     const matchingFiles = files.filter(
       (file) => file.endsWith(SNAPSHOT_EXT) || file.endsWith(SNAPSHOT_EXT_LEGACY),
     );
-    const loaded = await Promise.all(
-      matchingFiles.map(async (file): Promise<SnapshotMetadata | null> => {
-        try {
-          const parsed = await readSnapshotFile(snapshotDir, file);
-          return parsed ? { ...parsed.metadata, filename: file } : null;
-        } catch {
-          // Skip corrupt or symlink entries
-          return null;
-        }
-      }),
-    );
-    const snapshots = loaded.filter((s): s is SnapshotMetadata => s !== null);
+    const snapshots: SnapshotMetadata[] = [];
+    let cursor = 0;
+    const workerCount = Math.min(MAX_LIST_CONCURRENCY, matchingFiles.length);
+    const runWorker = async (): Promise<void> => {
+      const idx = cursor++;
+      const file = matchingFiles[idx];
+      if (file === undefined) return;
+      const meta = await readSnapshotMetadata(snapshotDir, file);
+      if (meta !== null) {
+        snapshots.push(meta);
+      }
+      await runWorker();
+    };
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
     snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     return snapshots;
   } catch (err) {
@@ -140,6 +172,7 @@ export async function cleanupSnapshotsInDir(
       toDelete.map(async (filePath) => {
         try {
           await unlink(filePath);
+          await unlink(getSnapshotMetaPath(filePath)).catch(() => null);
           return 1;
         } catch {
           // skip undeletable

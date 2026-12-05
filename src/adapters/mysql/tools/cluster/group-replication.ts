@@ -56,19 +56,17 @@ async function executeGRStatus(
       );
     }
 
-    const statusResult = await adapter.executeReadQuery(`/* readonly */
+    const [statusResult, memberResult] = await Promise.all([
+      adapter.executeReadQuery(`/* readonly */
                 SELECT 
                     @@group_replication_group_name as groupName,
                     @@group_replication_single_primary_mode as singlePrimaryMode,
                     @@group_replication_local_address as localAddress,
                     @@group_replication_group_seeds as groupSeeds,
-                    @@group_replication_bootstrap_group as bootstrapGroup
-            `);
-
-    const config = statusResult.rows?.[0];
-
-    // Get member status from performance_schema
-    const memberResult = await adapter.executeReadQuery(`/* readonly */
+                    @@group_replication_bootstrap_group as bootstrapGroup,
+                    @@server_uuid as serverUuid
+            `),
+      adapter.executeReadQuery(`/* readonly */
                 SELECT 
                     CHANNEL_NAME,
                     MEMBER_ID,
@@ -78,14 +76,11 @@ async function executeGRStatus(
                     MEMBER_ROLE,
                     MEMBER_VERSION
                 FROM performance_schema.replication_group_members
-            `);
+            `),
+    ]);
 
-    // Get local member info
-    const localResult = await adapter.executeReadQuery(`/* readonly */
-                SELECT @@server_uuid as serverUuid
-            `);
-
-    const localUuidVal = localResult.rows?.[0]?.["serverUuid"];
+    const config = statusResult.rows?.[0];
+    const localUuidVal = config?.["serverUuid"];
     const localUuid = typeof localUuidVal === "string" ? localUuidVal : "";
     const members = memberResult.rows ?? [];
     const mappedMembers = members.map((m) => ({
@@ -232,7 +227,21 @@ export function createGRPrimaryTool(adapter: MySQLAdapter): ToolDefinition {
           );
         }
 
-        const modeResult = await adapter.executeReadQuery("/* readonly */ SELECT @@group_replication_single_primary_mode as singlePrimaryMode");
+        const [modeResult, result] = await Promise.all([
+          adapter.executeReadQuery(
+            "/* readonly */ SELECT @@group_replication_single_primary_mode as singlePrimaryMode, @@server_uuid as serverUuid",
+          ),
+          adapter.executeReadQuery(`/* readonly */
+                SELECT 
+                    MEMBER_ID as memberId,
+                    MEMBER_HOST as host,
+                    MEMBER_PORT as port,
+                    MEMBER_STATE as state,
+                    MEMBER_VERSION as version
+                FROM performance_schema.replication_group_members
+                WHERE MEMBER_ROLE = 'PRIMARY'
+            `),
+        ]);
         if (Number(modeResult.rows?.[0]?.["singlePrimaryMode"]) !== 1) {
           return formatHandlerErrorResponse(
             new MySQLMcpError(
@@ -247,17 +256,6 @@ export function createGRPrimaryTool(adapter: MySQLAdapter): ToolDefinition {
           );
         }
 
-        const result = await adapter.executeReadQuery(`/* readonly */
-                SELECT 
-                    MEMBER_ID as memberId,
-                    MEMBER_HOST as host,
-                    MEMBER_PORT as port,
-                    MEMBER_STATE as state,
-                    MEMBER_VERSION as version
-                FROM performance_schema.replication_group_members
-                WHERE MEMBER_ROLE = 'PRIMARY'
-            `);
-
         const rawPrimary = result.rows?.[0];
         let primary = null;
         if (rawPrimary) {
@@ -271,10 +269,7 @@ export function createGRPrimaryTool(adapter: MySQLAdapter): ToolDefinition {
         }
 
         // Check if we are the primary
-        const localResult = await adapter.executeReadQuery(
-          "/* readonly */ SELECT @@server_uuid as serverUuid",
-        );
-        const localUuidVal = localResult.rows?.[0]?.["serverUuid"];
+        const localUuidVal = modeResult.rows?.[0]?.["serverUuid"];
         const localUuid = typeof localUuidVal === "string" ? localUuidVal : "";
 
         const data = {
@@ -315,8 +310,9 @@ export function createGRTransactionsTool(
           );
         }
 
-        // Get transaction statistics
-        const statsResult = await adapter.executeReadQuery(`/* readonly */
+        // Get transaction statistics and GTID info in parallel
+        const [statsResult, gtidResult] = await Promise.all([
+          adapter.executeReadQuery(`/* readonly */
                 SELECT 
                     MEMBER_ID as memberId,
                     COUNT_TRANSACTIONS_IN_QUEUE as txInQueue,
@@ -328,14 +324,13 @@ export function createGRTransactionsTool(
                     COUNT_TRANSACTIONS_LOCAL_PROPOSED as localProposed,
                     COUNT_TRANSACTIONS_LOCAL_ROLLBACK as localRollback
                 FROM performance_schema.replication_group_member_stats
-            `);
-
-        // Get GTID info
-        const gtidResult = await adapter.executeReadQuery(`/* readonly */
+            `),
+          adapter.executeReadQuery(`/* readonly */
                 SELECT 
                     @@gtid_executed as gtidExecuted,
                     @@gtid_purged as gtidPurged
-            `);
+            `),
+        ]);
 
         const gtid = gtidResult.rows?.[0];
 
@@ -390,8 +385,9 @@ export function createGRFlowControlTool(adapter: MySQLAdapter): ToolDefinition {
           );
         }
 
-        // Get flow control configuration
-        const configResult = await adapter.executeReadQuery(`/* readonly */
+        // Get flow control configuration and queue depths in parallel
+        const [configResult, queueResult] = await Promise.all([
+          adapter.executeReadQuery(`/* readonly */
                 (SELECT 
                     @@group_replication_flow_control_mode as flowControlMode,
                     @@group_replication_flow_control_certifier_threshold as certifierThreshold,
@@ -399,18 +395,17 @@ export function createGRFlowControlTool(adapter: MySQLAdapter): ToolDefinition {
                     @@group_replication_flow_control_min_quota as minQuota,
                     @@group_replication_flow_control_min_recovery_quota as minRecoveryQuota,
                     @@group_replication_flow_control_max_quota as maxQuota)
-            `);
-
-        const config = configResult.rows?.[0];
-
-        // Get current queue depths
-        const queueResult = await adapter.executeReadQuery(`/* readonly */
+            `),
+          adapter.executeReadQuery(`/* readonly */
                 (SELECT 
                     MEMBER_ID as memberId,
                     COUNT_TRANSACTIONS_IN_QUEUE as certifyQueue,
                     COUNT_TRANSACTIONS_REMOTE_IN_APPLIER_QUEUE as applierQueue
                 FROM performance_schema.replication_group_member_stats)
-            `);
+            `),
+        ]);
+
+        const config = configResult.rows?.[0];
 
         // Determine if flow control is active
         const isThrottling = (queueResult.rows ?? []).some((row) => {

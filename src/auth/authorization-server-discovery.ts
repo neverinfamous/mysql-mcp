@@ -32,6 +32,7 @@ export class AuthorizationServerDiscovery {
   private readonly config: AuthServerDiscoveryConfig;
   private metadataCache: AuthorizationServerMetadata | null = null;
   private cacheTime = 0;
+  private pendingDiscovery: Promise<AuthorizationServerMetadata> | null = null;
 
   constructor(config: AuthServerDiscoveryConfig) {
     this.config = {
@@ -53,6 +54,19 @@ export class AuthorizationServerDiscovery {
       return this.metadataCache;
     }
 
+    if (this.pendingDiscovery !== null) {
+      return this.pendingDiscovery;
+    }
+
+    this.pendingDiscovery = this.fetchAndValidateMetadata(now).finally(() => {
+      this.pendingDiscovery = null;
+    });
+    return this.pendingDiscovery;
+  }
+
+  private async fetchAndValidateMetadata(
+    startedAt: number,
+  ): Promise<AuthorizationServerMetadata> {
     try {
       // RFC 8414 §3: insert well-known suffix before any issuer path component
       const parsedIssuer = new URL(this.config.authServerUrl);
@@ -97,7 +111,7 @@ export class AuthorizationServerDiscovery {
 
       // Cache the metadata
       this.metadataCache = metadata;
-      this.cacheTime = now;
+      this.cacheTime = startedAt;
 
       logger.debug("Auth server metadata discovered", {
         issuer: metadata.issuer,

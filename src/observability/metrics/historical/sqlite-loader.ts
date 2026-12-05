@@ -4,6 +4,7 @@
  * Extracted from historical.ts for modularity.
  */
 
+import type { Statement } from "better-sqlite3";
 import type { SystemDb } from "../../system-db.js";
 import { logger } from "../../../utils/logger.js";
 import { findSuggestion, heuristicCategorize } from "../../../utils/error-suggestions.js";
@@ -46,6 +47,82 @@ export interface SnapshotBaselines {
 
 export type SqliteDbHandle = NonNullable<ReturnType<SystemDb["getDb"]>>;
 
+const SnapshotRowArraySchema = z.array(SnapshotRowSchema);
+const LiveRowArraySchema = z.array(LiveRowSchema);
+const LiveErrorRowArraySchema = z.array(
+  z.object({ tool: z.string(), error: z.string().nullable() }),
+);
+const PercentileRowArraySchema = z.array(PercentileRowSchema);
+const CacheSnapshotRowArraySchema = z.array(CacheSnapshotRowSchema);
+const ResourceSnapshotRowArraySchema = z.array(ResourceSnapshotRowSchema);
+
+interface CachedLoaderStatements {
+  snapshotsLatest: Statement<[]>;
+  lastSnapshotTs: Statement<[]>;
+  liveDeltas: Statement<[string]>;
+  liveErrors: Statement<[string]>;
+  percentiles: Statement<[]>;
+  cacheLatest: Statement<[]>;
+  resourceLatest: Statement<[]>;
+}
+
+const loaderStmtCache = new WeakMap<SqliteDbHandle, CachedLoaderStatements>();
+
+function getLoaderStatements(db: SqliteDbHandle): CachedLoaderStatements {
+  let cached = loaderStmtCache.get(db);
+  if (cached) return cached;
+  cached = {
+    snapshotsLatest: db.prepare(
+      `SELECT tool, calls as max_calls, errors as max_errors, tokens as max_tokens, completion_tokens as max_completion_tokens, p50, p95, p99, categories_json, errors_json
+       FROM metrics_snapshots
+       WHERE id IN (SELECT MAX(id) FROM metrics_snapshots GROUP BY tool)`,
+    ),
+    lastSnapshotTs: db.prepare("SELECT MAX(timestamp) as last_ts FROM metrics_snapshots"),
+    liveDeltas: db.prepare(
+      `SELECT tool,
+              COUNT(*) as live_calls,
+              SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) as live_errors,
+              SUM(COALESCE(tokenEstimate, 0)) as live_tokens,
+              SUM(COALESCE(completionTokens, 0)) as live_completion_tokens
+       FROM audit_logs
+       WHERE timestamp > ?
+       GROUP BY tool`,
+    ),
+    liveErrors: db.prepare(
+      "SELECT tool, error FROM audit_logs WHERE timestamp > ? AND success = 0",
+    ),
+    percentiles: db.prepare(
+      `WITH ranked AS (
+        SELECT
+          tool,
+          durationMs,
+          ROW_NUMBER() OVER (PARTITION BY tool ORDER BY durationMs) AS rn,
+          COUNT(*) OVER (PARTITION BY tool) AS cnt
+        FROM (SELECT tool, durationMs FROM audit_logs ORDER BY id DESC LIMIT 10000)
+      )
+      SELECT
+        tool,
+        MAX(CASE WHEN rn = MAX(1, CAST(cnt * 0.50 AS INTEGER)) THEN CAST(durationMs AS INTEGER) END) AS p50,
+        MAX(CASE WHEN rn = MAX(1, CAST(cnt * 0.95 AS INTEGER)) THEN CAST(durationMs AS INTEGER) END) AS p95,
+        MAX(CASE WHEN rn = MAX(1, CAST(cnt * 0.99 AS INTEGER)) THEN CAST(durationMs AS INTEGER) END) AS p99
+      FROM ranked
+      GROUP BY tool`,
+    ),
+    cacheLatest: db.prepare(
+      `SELECT hits as max_hits, misses as max_misses
+       FROM cache_metrics_snapshots
+       WHERE id = (SELECT MAX(id) FROM cache_metrics_snapshots)`,
+    ),
+    resourceLatest: db.prepare(
+      `SELECT uri, reads as max_reads, COALESCE(read_bytes, 0) as max_read_bytes
+       FROM resource_metrics_snapshots
+       WHERE id IN (SELECT MAX(id) FROM resource_metrics_snapshots GROUP BY uri)`,
+    ),
+  };
+  loaderStmtCache.set(db, cached);
+  return cached;
+}
+
 export function createEmptyBaselines(): SnapshotBaselines {
   return {
     calls: new Map<string, number>(),
@@ -66,26 +143,14 @@ function parseJsonCounts(
     const json: unknown = JSON.parse(raw);
     if (!isRecord(json)) return undefined;
     const parsed: Record<string, number> = {};
-    Object.setPrototypeOf(parsed, null);
     for (const [k, count] of Object.entries(json)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
       if (typeof count === "number") {
-        Object.defineProperty(parsed, k, {
-          value: count,
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
+        parsed[k] = count;
+        const existing = Object.hasOwn(target, k) ? target[k] : undefined;
+        const nextVal = Math.max(typeof existing === "number" ? existing : 0, count);
+        target[k] = nextVal;
       }
-    }
-    for (const [k, count] of Object.entries(parsed)) {
-      const existing = Object.hasOwn(target, k) ? target[k] : undefined;
-      const nextVal = Math.max(typeof existing === "number" ? existing : 0, count);
-      Object.defineProperty(target, k, {
-        value: nextVal,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
     }
     return parsed;
   } catch {
@@ -98,15 +163,10 @@ function applySnapshotBaselines(
   tools: Map<string, ToolMetric>,
   baselines: SnapshotBaselines,
 ): void {
-  const rows = db
-    .prepare(
-      `SELECT tool, calls as max_calls, errors as max_errors, tokens as max_tokens, completion_tokens as max_completion_tokens, p50, p95, p99, categories_json, errors_json
-       FROM metrics_snapshots
-       WHERE id IN (SELECT MAX(id) FROM metrics_snapshots GROUP BY tool)`,
-    )
-    .all();
+  const stmts = getLoaderStatements(db);
+  const rows = stmts.snapshotsLatest.all();
 
-  for (const row of z.array(SnapshotRowSchema).parse(rows)) {
+  for (const row of SnapshotRowArraySchema.parse(rows)) {
     let metric = tools.get(row.tool);
     if (!metric) {
       metric = new ToolMetric();
@@ -138,46 +198,28 @@ function queryLiveAuditDeltas(db: SqliteDbHandle): {
   parsedLiveRows: LiveMetricRow[];
   parsedLiveCategoryRows: LiveCategoryRow[];
 } {
-  const lastSnapshotResult: unknown = db
-    .prepare("SELECT MAX(timestamp) as last_ts FROM metrics_snapshots")
-    .get();
+  const stmts = getLoaderStatements(db);
+  const lastSnapshotResult: unknown = stmts.lastSnapshotTs.get();
   const since =
     isRecord(lastSnapshotResult) && typeof lastSnapshotResult["last_ts"] === "string"
       ? lastSnapshotResult["last_ts"]
       : "1970-01-01T00:00:00.000Z";
 
-  const liveRows = db
-    .prepare(
-      `SELECT tool,
-              COUNT(*) as live_calls,
-              SUM(CASE WHEN success = 0 THEN 1 ELSE 0 END) as live_errors,
-              SUM(COALESCE(tokenEstimate, 0)) as live_tokens,
-              SUM(COALESCE(completionTokens, 0)) as live_completion_tokens
-       FROM audit_logs
-       WHERE timestamp > ?
-       GROUP BY tool`,
-    )
-    .all(since);
-  const parsedLiveRows = z.array(LiveRowSchema).parse(liveRows);
+  const liveRows = stmts.liveDeltas.all(since);
+  const parsedLiveRows = LiveRowArraySchema.parse(liveRows);
 
-  const liveErrorRows = z
-    .array(z.object({ tool: z.string(), error: z.string().nullable() }))
-    .parse(
-      db
-        .prepare("SELECT tool, error FROM audit_logs WHERE timestamp > ? AND success = 0")
-        .all(since),
-    );
+  const liveErrorRows = LiveErrorRowArraySchema.parse(stmts.liveErrors.all(since));
 
   const parsedLiveCategoryRows: LiveCategoryRow[] = [];
   for (const row of liveErrorRows) {
     if (!row.error) continue;
     const match = findSuggestion(row.error);
-    const fallback = heuristicCategorize(row.error);
+    const fallback = !match?.category || !match?.code ? heuristicCategorize(row.error) : undefined;
     parsedLiveCategoryRows.push({
       tool: row.tool,
-      category: match?.category ?? fallback.category ?? "unknown",
+      category: match?.category ?? fallback?.category ?? "unknown",
       cat_errors: 1,
-      type: match?.code ?? fallback.type ?? "unknown",
+      type: match?.code ?? fallback?.type ?? "unknown",
     });
   }
 
@@ -222,27 +264,9 @@ function refreshSqlitePercentiles(
   if (now - lastPercentileUpdate.value <= 15_000) return;
   lastPercentileUpdate.value = now;
 
-  const percentileRows = db
-    .prepare(
-      `WITH ranked AS (
-        SELECT
-          tool,
-          durationMs,
-          ROW_NUMBER() OVER (PARTITION BY tool ORDER BY durationMs) AS rn,
-          COUNT(*) OVER (PARTITION BY tool) AS cnt
-        FROM (SELECT tool, durationMs FROM audit_logs ORDER BY id DESC LIMIT 10000)
-      )
-      SELECT
-        tool,
-        MAX(CASE WHEN rn = MAX(1, CAST(cnt * 0.50 AS INTEGER)) THEN CAST(durationMs AS INTEGER) END) AS p50,
-        MAX(CASE WHEN rn = MAX(1, CAST(cnt * 0.95 AS INTEGER)) THEN CAST(durationMs AS INTEGER) END) AS p95,
-        MAX(CASE WHEN rn = MAX(1, CAST(cnt * 0.99 AS INTEGER)) THEN CAST(durationMs AS INTEGER) END) AS p99
-      FROM ranked
-      GROUP BY tool`,
-    )
-    .all();
+  const percentileRows = getLoaderStatements(db).percentiles.all();
 
-  for (const row of z.array(PercentileRowSchema).parse(percentileRows)) {
+  for (const row of PercentileRowArraySchema.parse(percentileRows)) {
     const metric = tools.get(row.tool);
     if (!metric || metric.hasLocalActivity()) continue;
     metric.loaded_p50 = row.p50 ?? 0;
@@ -256,27 +280,16 @@ function loadSqliteAssetSnapshots(
   resources: Map<string, ResourceMetric>,
   cache: CacheMetric,
 ): void {
-  const cacheRows = db
-    .prepare(
-      `SELECT hits as max_hits, misses as max_misses
-       FROM cache_metrics_snapshots
-       WHERE id = (SELECT MAX(id) FROM cache_metrics_snapshots)`,
-    )
-    .all();
-  const firstCache = z.array(CacheSnapshotRowSchema).parse(cacheRows)[0];
+  const stmts = getLoaderStatements(db);
+  const cacheRows = stmts.cacheLatest.all();
+  const firstCache = CacheSnapshotRowArraySchema.parse(cacheRows)[0];
   if (firstCache) {
     cache.hits = Math.max(cache.hits, firstCache.max_hits);
     cache.misses = Math.max(cache.misses, firstCache.max_misses);
   }
 
-  const resourceRows = db
-    .prepare(
-      `SELECT uri, reads as max_reads, COALESCE(read_bytes, 0) as max_read_bytes
-       FROM resource_metrics_snapshots
-       WHERE id IN (SELECT MAX(id) FROM resource_metrics_snapshots GROUP BY uri)`,
-    )
-    .all();
-  for (const row of z.array(ResourceSnapshotRowSchema).parse(resourceRows)) {
+  const resourceRows = stmts.resourceLatest.all();
+  for (const row of ResourceSnapshotRowArraySchema.parse(resourceRows)) {
     let metric = resources.get(row.uri);
     if (!metric) {
       metric = new ResourceMetric();

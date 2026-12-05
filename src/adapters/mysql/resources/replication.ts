@@ -91,28 +91,29 @@ async function handleReplicationResource(
   adapter: MySQLAdapter,
 ): Promise<Record<string, unknown>> {
   const warnings: string[] = [];
-  const replicaRows = await queryWithLegacyFallback(
-    adapter,
-    "SHOW REPLICA STATUS",
-    "SHOW SLAVE STATUS",
-    warnings,
-  );
+  const [replicaRows, sourceRows, gtidInfo, replicas] = await Promise.all([
+    queryWithLegacyFallback(
+      adapter,
+      "SHOW REPLICA STATUS",
+      "SHOW SLAVE STATUS",
+      warnings,
+    ),
+    queryWithLegacyFallback(
+      adapter,
+      "SHOW BINARY LOG STATUS",
+      "SHOW MASTER STATUS",
+      warnings,
+    ),
+    fetchGtidInfo(adapter, warnings),
+    queryWithLegacyFallback(
+      adapter,
+      "SHOW REPLICAS",
+      "SHOW SLAVE HOSTS",
+      warnings,
+    ),
+  ]);
   const replicaStatus: Record<string, unknown> | null = replicaRows[0] ?? null;
-
-  const sourceRows = await queryWithLegacyFallback(
-    adapter,
-    "SHOW BINARY LOG STATUS",
-    "SHOW MASTER STATUS",
-    warnings,
-  );
   const sourceStatus: Record<string, unknown> | null = sourceRows[0] ?? null;
-  const gtidInfo = await fetchGtidInfo(adapter, warnings);
-  const replicas: unknown[] = await queryWithLegacyFallback(
-    adapter,
-    "SHOW REPLICAS",
-    "SHOW SLAVE HOSTS",
-    warnings,
-  );
 
   let role = "standalone";
   if (replicaStatus) role = sourceStatus ? "replica-source" : "replica";

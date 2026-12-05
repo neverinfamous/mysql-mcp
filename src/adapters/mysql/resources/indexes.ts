@@ -37,24 +37,58 @@ const UNUSED_INDEXES_SQL = `
     AND count_star = 0
 `;
 
-const DUPLICATE_INDEXES_SQL = `
-  SELECT
-    a.TABLE_NAME as table_name,
-    a.INDEX_NAME as redundant_index,
-    a.COLUMN_NAME as column_name,
-    b.INDEX_NAME as dominant_index
-  FROM information_schema.STATISTICS a
-  JOIN information_schema.STATISTICS b
-    ON a.TABLE_SCHEMA = b.TABLE_SCHEMA
-    AND a.TABLE_NAME = b.TABLE_NAME
-    AND a.COLUMN_NAME = b.COLUMN_NAME
-    AND a.SEQ_IN_INDEX = b.SEQ_IN_INDEX
-    AND a.INDEX_NAME != b.INDEX_NAME
-  WHERE a.TABLE_SCHEMA = ?
-    AND a.SEQ_IN_INDEX = 1
-    AND (a.INDEX_NAME != 'PRIMARY' AND b.INDEX_NAME != 'PRIMARY')
-  GROUP BY a.TABLE_NAME, a.INDEX_NAME, a.COLUMN_NAME, b.INDEX_NAME
-`;
+function detectPotentialDuplicates(
+  indexRows: readonly Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const indexColCounts = new Map<string, number>();
+  const leadingGroups = new Map<string, { indexName: string; tableName: string; columnName: string }[]>();
+
+  for (const row of indexRows) {
+    const tableName = getString(row, "table_name");
+    const indexName = getString(row, "index_name");
+    const columnName = getString(row, "column_name");
+    if (!tableName || !indexName || indexName === "PRIMARY") continue;
+
+    const fullKey = `${tableName}\0${indexName}`;
+    indexColCounts.set(fullKey, (indexColCounts.get(fullKey) ?? 0) + 1);
+
+    if (Number(row["seq_in_index"]) === 1 && columnName) {
+      const leadKey = `${tableName}\0${columnName}`;
+      let list = leadingGroups.get(leadKey);
+      if (!list) {
+        list = [];
+        leadingGroups.set(leadKey, list);
+      }
+      if (!list.some((item) => item.indexName === indexName)) {
+        list.push({ indexName, tableName, columnName });
+      }
+    }
+  }
+
+  const duplicates: Record<string, unknown>[] = [];
+  for (const group of leadingGroups.values()) {
+    if (group.length < 2) continue;
+    group.sort(
+      (a, b) =>
+        (indexColCounts.get(`${b.tableName}\0${b.indexName}`) ?? 0) -
+          (indexColCounts.get(`${a.tableName}\0${a.indexName}`) ?? 0) ||
+        a.indexName.localeCompare(b.indexName),
+    );
+    const dominant = group[0];
+    if (!dominant) continue;
+    for (let i = 1; i < group.length; i++) {
+      const redundant = group[i];
+      if (!redundant) continue;
+      duplicates.push({
+        table_name: redundant.tableName,
+        redundant_index: redundant.indexName,
+        column_name: redundant.columnName,
+        dominant_index: dominant.indexName,
+      });
+    }
+  }
+  return duplicates;
+}
 
 async function handleIndexesResource(
   adapter: MySQLAdapter,
@@ -67,30 +101,26 @@ async function handleIndexesResource(
     return { error: "No database selected" };
   }
 
-  const indexResult = await adapter.executeReadQuery(INDEX_STATS_SQL, [database]);
+  const [indexResult, unusedIndexes] = await Promise.all([
+    adapter.executeReadQuery(INDEX_STATS_SQL, [database]),
+    adapter.executeReadQuery(UNUSED_INDEXES_SQL, [database]).then(
+      (res) => res.rows ?? [],
+      (err: unknown) => {
+        logger.debug("Performance schema unused indexes query failed", {
+          error: String(err),
+        });
+        return [] as Record<string, unknown>[];
+      },
+    ),
+  ]);
 
-  let unusedIndexes: unknown[];
-  try {
-    const unusedResult = await adapter.executeReadQuery(UNUSED_INDEXES_SQL, [database]);
-    unusedIndexes = unusedResult.rows ?? [];
-  } catch (err) {
-    logger.debug("Performance schema unused indexes query failed", { error: String(err) });
-    unusedIndexes = [];
-  }
-
-  let duplicateIndexes: unknown[];
-  try {
-    const dupResult = await adapter.executeReadQuery(DUPLICATE_INDEXES_SQL, [database]);
-    duplicateIndexes = dupResult.rows ?? [];
-  } catch (err) {
-    logger.debug("Best-effort duplicate index check failed", { error: String(err) });
-    duplicateIndexes = [];
-  }
+  const indexRows = indexResult.rows ?? [];
+  const duplicateIndexes = detectPotentialDuplicates(indexRows);
 
   return {
     database,
-    total_indexes: (indexResult.rows ?? []).length,
-    indexes: indexResult.rows ?? [],
+    total_indexes: indexRows.length,
+    indexes: indexRows,
     unused_indexes: unusedIndexes,
     potential_duplicates: duplicateIndexes,
   };

@@ -65,55 +65,41 @@ function buildJsonIndexSuggestion(
   };
 }
 
-async function analyzeJsonKeyCardinality(
-  adapter: MySQLAdapter,
+function aggregateJsonIndexSuggestions(
   table: string,
   column: string,
-  sampleSize: number,
-  key: string,
-): Promise<JsonIndexSuggestion | null> {
-  const jsonPath = `$."${key.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-  const cardQuery = `
-    SELECT 
-        t.value_type,
-        COUNT(DISTINCT t.val) as cardinality
-    FROM (
-        SELECT 
-            JSON_TYPE(JSON_EXTRACT(\`sub\`.\`${column}\`, ?)) as value_type,
-            JSON_EXTRACT(\`sub\`.\`${column}\`, ?) as val
-        FROM (
-            SELECT \`${column}\` 
-            FROM ${escapeQualifiedTable(table)} 
-            WHERE JSON_VALID(\`${column}\`) = 1
-            LIMIT ${String(sampleSize)}
-        ) as sub
-        WHERE JSON_EXTRACT(\`sub\`.\`${column}\`, ?) IS NOT NULL
-    ) as t
-    GROUP BY t.value_type
-    ORDER BY cardinality DESC
-    LIMIT 1
-  `;
-  const cardResult = await adapter.executeReadQuery(cardQuery, [
-    jsonPath,
-    jsonPath,
-    jsonPath,
-  ]);
-  const cardRow = cardResult.rows?.[0];
-  const valueType =
-    typeof cardRow?.["value_type"] === "string"
-      ? cardRow["value_type"]
-      : undefined;
-  const cardinality = toFiniteNumber(cardRow?.["cardinality"]) ?? 0;
+  rows: Record<string, unknown>[],
+): JsonIndexSuggestion[] {
+  const bestByKey = new Map<string, { valueType: string | undefined; cardinality: number }>();
+  for (const row of rows) {
+    const key = row["key_name"];
+    if (typeof key !== "string" || key.length === 0) continue;
+    const cardinality = toFiniteNumber(row["cardinality"]) ?? 0;
+    const valueType =
+      typeof row["value_type"] === "string" ? row["value_type"] : undefined;
+    const prev = bestByKey.get(key);
+    if (!prev || cardinality > prev.cardinality) {
+      bestByKey.set(key, { valueType, cardinality });
+    }
+  }
 
-  if (cardinality <= 1) return null;
-  return buildJsonIndexSuggestion(
-    table,
-    column,
-    key,
-    jsonPath,
-    valueType,
-    cardinality,
-  );
+  const suggestions: JsonIndexSuggestion[] = [];
+  for (const [key, stat] of bestByKey) {
+    if (stat.cardinality <= 1) continue;
+    const jsonPath = `$."${key.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+    suggestions.push(
+      buildJsonIndexSuggestion(
+        table,
+        column,
+        key,
+        jsonPath,
+        stat.valueType,
+        stat.cardinality,
+      ),
+    );
+  }
+  suggestions.sort((a, b) => b.cardinality - a.cardinality);
+  return suggestions;
 }
 
 async function executeJsonIndexSuggest(
@@ -126,41 +112,45 @@ async function executeJsonIndexSuggest(
     validateQualifiedIdentifier(table, "table");
     validateIdentifier(column, "column");
 
-    const keysQuery = `
-      SELECT DISTINCT jt.key_name
-      FROM (
-          SELECT \`${column}\`
-          FROM ${escapeQualifiedTable(table)}
-          WHERE JSON_VALID(\`${column}\`) = 1
-          LIMIT ${String(sampleSize)}
-      ) as sub,
-      JSON_TABLE(
-          JSON_KEYS(sub.\`${column}\`),
+    // Single-pass CTE scan + JSON_TABLE extraction (evaluates JSON_EXTRACT once per row/key)
+    const suggestQuery = `
+      WITH sample AS (
+        SELECT \`${column}\` AS doc
+        FROM ${escapeQualifiedTable(table)}
+        WHERE JSON_VALID(\`${column}\`) = 1
+        LIMIT ${String(sampleSize)}
+      ),
+      extracted AS (
+        SELECT
+          jt.key_name,
+          JSON_EXTRACT(
+            s.doc,
+            CONCAT('$."', REPLACE(REPLACE(jt.key_name, '\\\\', '\\\\\\\\'), '"', '\\\\"'), '"')
+          ) AS val
+        FROM sample s
+        JOIN JSON_TABLE(
+          JSON_KEYS(s.doc),
           '$[*]' COLUMNS (key_name VARCHAR(255) PATH '$')
-      ) as jt
+        ) AS jt
+      )
+      SELECT
+        key_name,
+        JSON_TYPE(val) AS value_type,
+        COUNT(DISTINCT val) AS cardinality
+      FROM extracted
+      WHERE val IS NOT NULL
+      GROUP BY key_name, value_type
     `;
 
-    const keysResult = await adapter.executeReadQuery(keysQuery);
-    const keys = (keysResult.rows ?? [])
-      .map((r) => r["key_name"])
-      .filter((k): k is string => typeof k === "string" && k.length > 0);
-
-    if (keys.length === 0) {
+    const result = await adapter.executeReadQuery(suggestQuery);
+    const rows = result.rows ?? [];
+    if (rows.length === 0) {
       throw new ValidationError(
         `The target column contains no valid JSON objects to analyze.`,
       );
     }
 
-    const rawSuggestions = await Promise.all(
-      keys
-        .slice(0, 10)
-        .map((key) =>
-          analyzeJsonKeyCardinality(adapter, table, column, sampleSize, key),
-        ),
-    );
-    const suggestions = rawSuggestions
-      .filter((s): s is JsonIndexSuggestion => s !== null)
-      .sort((a, b) => b.cardinality - a.cardinality);
+    const suggestions = aggregateJsonIndexSuggestions(table, column, rows);
 
     return withTokenEstimate({
       success: true,

@@ -26,6 +26,13 @@ export class ToolMetric {
   private samples: number[] = new Array<number>(MAX_SAMPLES).fill(0);
   private sampleIndex = 0;
   private sampleCount = 0;
+  private cachedPercentiles: {
+    sampleIndex: number;
+    sampleCount: number;
+    p50: number;
+    p95: number;
+    p99: number;
+  } | null = null;
 
   /** True if this process has recorded at least one tool call into the buffer. */
   hasLocalActivity(): boolean {
@@ -55,6 +62,7 @@ export class ToolMetric {
     if (this.sampleCount < MAX_SAMPLES) {
       this.sampleCount++;
     }
+    this.cachedPercentiles = null;
   }
 
   // Historical loaded percentiles for stdio-based background export
@@ -75,19 +83,46 @@ export class ToolMetric {
       };
     }
 
+    if (
+      this.cachedPercentiles !== null &&
+      this.cachedPercentiles.sampleIndex === this.sampleIndex &&
+      this.cachedPercentiles.sampleCount === this.sampleCount
+    ) {
+      return {
+        calls: this.calls,
+        errors: this.errors,
+        tokens: this.tokens,
+        completionTokens: this.completionTokens,
+        p50: this.cachedPercentiles.p50,
+        p95: this.cachedPercentiles.p95,
+        p99: this.cachedPercentiles.p99,
+      };
+    }
+
     // Sort active samples to calculate percentiles
     const activeSamples = this.samples
       .slice(0, this.sampleCount)
       .sort((a, b) => a - b);
+
+    const p50 = this.getPercentile(activeSamples, 0.5);
+    const p95 = this.getPercentile(activeSamples, 0.95);
+    const p99 = this.getPercentile(activeSamples, 0.99);
+    this.cachedPercentiles = {
+      sampleIndex: this.sampleIndex,
+      sampleCount: this.sampleCount,
+      p50,
+      p95,
+      p99,
+    };
 
     return {
       calls: this.calls,
       errors: this.errors,
       tokens: this.tokens,
       completionTokens: this.completionTokens,
-      p50: this.getPercentile(activeSamples, 0.5),
-      p95: this.getPercentile(activeSamples, 0.95),
-      p99: this.getPercentile(activeSamples, 0.99),
+      p50,
+      p95,
+      p99,
     };
   }
 

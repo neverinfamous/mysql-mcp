@@ -5,140 +5,12 @@
  * `evalClosureSync` scopes. Zero host `ivm.Reference` globals are exposed.
  */
 
+import { SANDBOX_POLYFILLS_JS } from "./sandbox-ivm-polyfills.js";
+
 export const SANDBOX_SETUP_CLOSURE = `
   "use strict";
   const logRef = $0;
-
-  const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-  globalThis.btoa = function(input) {
-    const str = String(input);
-    let out = "";
-    for (let i = 0; i < str.length; i += 3) {
-      const c1 = str.charCodeAt(i);
-      const hasC2 = i + 1 < str.length;
-      const c2 = hasC2 ? str.charCodeAt(i + 1) : 0;
-      const hasC3 = i + 2 < str.length;
-      const c3 = hasC3 ? str.charCodeAt(i + 2) : 0;
-      if (c1 > 0xff || c2 > 0xff || c3 > 0xff) {
-        throw new Error("'btoa' failed: The string to be encoded contains characters outside of the Latin1 range.");
-      }
-      const triplet = (c1 << 16) | (c2 << 8) | c3;
-      out += BASE64_CHARS.charAt((triplet >> 18) & 63);
-      out += BASE64_CHARS.charAt((triplet >> 12) & 63);
-      out += hasC2 ? BASE64_CHARS.charAt((triplet >> 6) & 63) : "=";
-      out += hasC3 ? BASE64_CHARS.charAt(triplet & 63) : "=";
-    }
-    return out;
-  };
-
-  globalThis.atob = function(input) {
-    const clean = String(input).replace(/[\\t\\n\\f\\r ]+/g, "");
-    if (clean.length % 4 === 1 || /[^A-Za-z0-9+/=]/.test(clean)) {
-      throw new Error("'atob' failed: The string to be decoded is not correctly encoded.");
-    }
-    const padIdx = clean.indexOf("=");
-    if (padIdx !== -1 && (padIdx < clean.length - 2 || (padIdx === clean.length - 2 && clean.charAt(clean.length - 1) !== "="))) {
-      throw new Error("'atob' failed: Invalid base64 padding.");
-    }
-    let out = "";
-    for (let i = 0; i < clean.length; i += 4) {
-      const c1 = BASE64_CHARS.indexOf(clean.charAt(i));
-      const c2 = BASE64_CHARS.indexOf(clean.charAt(i + 1));
-      const ch3 = clean.charAt(i + 2);
-      const ch4 = clean.charAt(i + 3);
-      const c3 = ch3 === "=" ? 0 : BASE64_CHARS.indexOf(ch3);
-      const c4 = ch4 === "=" ? 0 : BASE64_CHARS.indexOf(ch4);
-      const triplet = (c1 << 18) | (c2 << 12) | (c3 << 6) | c4;
-      out += String.fromCharCode((triplet >> 16) & 0xff);
-      if (ch3 !== "=") out += String.fromCharCode((triplet >> 8) & 0xff);
-      if (ch4 !== "=") out += String.fromCharCode(triplet & 0xff);
-    }
-    return out;
-  };
-
-  globalThis.TextEncoder = class TextEncoder {
-    encode(str) {
-      const out = [];
-      let p = 0;
-      for (let i = 0; i < str.length; i++) {
-        let c = str.charCodeAt(i);
-        if (c < 128) out[p++] = c;
-        else if (c < 2048) { out[p++] = (c >> 6) | 192; out[p++] = (c & 63) | 128; }
-        else if (((c & 0xFC00) == 0xD800) && (i + 1) < str.length && ((str.charCodeAt(i + 1) & 0xFC00) == 0xDC00)) {
-          c = 0x10000 + ((c & 0x03FF) << 10) + (str.charCodeAt(++i) & 0x03FF);
-          out[p++] = (c >> 18) | 240; out[p++] = ((c >> 12) & 63) | 128; out[p++] = ((c >> 6) & 63) | 128; out[p++] = (c & 63) | 128;
-        } else {
-          out[p++] = (c >> 12) | 224; out[p++] = ((c >> 6) & 63) | 128; out[p++] = (c & 63) | 128;
-        }
-      }
-      return new Uint8Array(out);
-    }
-  };
-
-  globalThis.TextDecoder = class TextDecoder {
-    decode(arr) {
-      let str = "";
-      for (let i = 0; i < arr.length; i++) {
-        let c = arr[i];
-        if (c < 128) str += String.fromCharCode(c);
-        else if (c > 191 && c < 224) { str += String.fromCharCode(((c & 31) << 6) | (arr[++i] & 63)); }
-        else if (c > 223 && c < 240) { str += String.fromCharCode(((c & 15) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)); }
-        else {
-          c = (((c & 7) << 18) | ((arr[++i] & 63) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)) - 0x10000;
-          str += String.fromCharCode(0xD800 | (c >> 10), 0xDC00 | (c & 0x3FF));
-        }
-      }
-      return str;
-    }
-  };
-
-  globalThis.Buffer = class Buffer extends Uint8Array {
-    static from(data, encoding) {
-      if (typeof data === "string") {
-        if (encoding === "hex") {
-          const arr = new Uint8Array(Math.floor(data.length / 2));
-          for (let i = 0; i < arr.length * 2; i += 2) {
-            arr[i / 2] = parseInt(data.substring(i, i + 2), 16);
-          }
-          return new Buffer(arr);
-        } else if (encoding === "base64") {
-          const raw = globalThis.atob(data);
-          const arr = new Uint8Array(raw.length);
-          for (let i = 0; i < raw.length; i++) {
-            arr[i] = raw.charCodeAt(i);
-          }
-          return new Buffer(arr);
-        }
-        const encoder = new globalThis.TextEncoder();
-        return new Buffer(encoder.encode(data));
-      }
-      if (Array.isArray(data) || data instanceof Uint8Array || data instanceof ArrayBuffer) {
-        return new Buffer(data);
-      }
-      if (data && data.type === "Buffer" && Array.isArray(data.data)) {
-        return new Buffer(data.data);
-      }
-      throw new TypeError("Unsupported Buffer.from arguments in sandbox");
-    }
-    static isBuffer(obj) {
-      return obj instanceof Buffer || (obj !== null && typeof obj === "object" && obj.type === "Buffer");
-    }
-    toString(encoding) {
-      if (encoding === "hex") {
-        return Array.from(this).map(b => b.toString(16).padStart(2, "0")).join("");
-      }
-      if (encoding === "base64") {
-        let bin = "";
-        for (let i = 0; i < this.length; i++) {
-          bin += String.fromCharCode(this[i]);
-        }
-        return globalThis.btoa(bin);
-      }
-      const decoder = new globalThis.TextDecoder();
-      return decoder.decode(this);
-    }
-  };
+${SANDBOX_POLYFILLS_JS}
 
   const nativeFnCall = Function.prototype.call;
   const nativeApply = Reflect.apply;
@@ -214,7 +86,7 @@ export const SANDBOX_SETUP_CLOSURE = `
   const utf8ByteLength = function(str) {
     let bytes = 0;
     for (let i = 0; i < str.length; i++) {
-      const code = nativeApply(nativeStrCharCodeAt, str, [i]);
+      const code = nativeFnCall.call(nativeStrCharCodeAt, str, i);
       if (code < 0x80) bytes += 1;
       else if (code < 0x800) bytes += 2;
       else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
@@ -241,7 +113,7 @@ export const SANDBOX_SETUP_CLOSURE = `
   const finalizeResult = function(value, maxSize) {
     const rawStr = safeStringify(value, false);
     if (rawStr === undefined) {
-      return { __isIsolateSuccess: true, data: undefined };
+      return { __isIsolateSuccess: true };
     }
     if (rawStr.length > maxSize || rawStr.length * 3 > maxSize) {
       const byteSize = utf8ByteLength(rawStr);
@@ -250,16 +122,16 @@ export const SANDBOX_SETUP_CLOSURE = `
         const previewSlice = redactPreviewStr(strSlice(redactedStr, 0, 1000)) + "...";
         return {
           __isIsolateSuccess: true,
-          data: {
+          dataJson: nativeJsonStringify({
             _truncated: true,
             _originalSize: byteSize,
             _maxSize: maxSize,
             preview: previewSlice,
-          },
+          }),
         };
       }
     }
-    return { __isIsolateSuccess: true, data: nativeJsonParse(rawStr) };
+    return { __isIsolateSuccess: true, dataJson: rawStr };
   };
 
   const finalizeError = function(e) {
@@ -283,23 +155,52 @@ export const SANDBOX_SETUP_CLOSURE = `
 
   const reviveSandboxBuffers = function(obj) {
     if (obj === null || typeof obj !== "object") return obj;
-    if (nativeArrayIsArray(obj)) return obj.map(item => reviveSandboxBuffers(item));
+    if (nativeArrayIsArray(obj)) {
+      let cloned = null;
+      for (let i = 0; i < obj.length; i++) {
+        const item = obj[i];
+        const next = reviveSandboxBuffers(item);
+        if (next !== item) {
+          if (cloned === null) cloned = obj.slice();
+          cloned[i] = next;
+        }
+      }
+      return cloned === null ? obj : cloned;
+    }
     if (obj.type === "Buffer" && nativeArrayIsArray(obj.data)) {
       return globalThis.Buffer.from(obj.data);
     }
-    const revived = {};
+    let revived = null;
     for (const k in obj) {
       if (k === "__proto__") continue;
       if (nativeApply(nativeHasOwn, obj, [k])) {
-        nativeDefineProperty(revived, k, {
-          value: reviveSandboxBuffers(obj[k]),
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
+        const orig = obj[k];
+        const next = reviveSandboxBuffers(orig);
+        if (next !== orig) {
+          if (revived === null) {
+            revived = {};
+            for (const copyKey in obj) {
+              if (copyKey === "__proto__" || copyKey === k) continue;
+              if (nativeApply(nativeHasOwn, obj, [copyKey])) {
+                nativeDefineProperty(revived, copyKey, {
+                  value: obj[copyKey],
+                  enumerable: true,
+                  writable: true,
+                  configurable: true,
+                });
+              }
+            }
+          }
+          nativeDefineProperty(revived, k, {
+            value: next,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
       }
     }
-    return revived;
+    return revived === null ? obj : revived;
   };
   nativeDefineProperty(globalThis, "__revive_sandbox_buffers", {
     value: reviveSandboxBuffers,
@@ -365,59 +266,89 @@ export const SANDBOX_SETUP_CLOSURE = `
   });
 
   const NativeProxy = globalThis.Proxy;
+  const FAILED_RESULT_PASSTHROUGH = new Set([
+    "then", "catch", "finally", "constructor", "prototype", "toJSON", "isError",
+  ]);
+  const PREFERRED_ARRAY_KEYS = ["rows", "columns", "tables", "results", "items", "entries", "keys"];
+  const ARRAY_PROXY_METHODS = new Set([
+    "map", "filter", "reduce", "forEach", "find", "some", "every", "flatMap", "slice", "length",
+  ]);
+  const PROMISE_PASSTHROUGH = new Set(["constructor", "toString", "valueOf", "toJSON"]);
+
+  const failedResultHandler = {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      if (typeof prop === "string" && !FAILED_RESULT_PASSTHROUGH.has(prop)) {
+        const errVal = target.error;
+        const errorMsg = typeof errVal === "string" ? errVal : "Unknown error";
+        throw new Error("Attempted to access missing property '" + prop + "' on a failed operation. API Error: " + errorMsg);
+      }
+      return undefined;
+    },
+  };
+
+  const successResultHandler = {
+    get(target, prop) {
+      if (prop in target) {
+        const val = target[prop];
+        return typeof val === "function" ? val.bind(target) : val;
+      }
+      const searchObj = (target.data && typeof target.data === "object") ? target.data : target;
+      if (prop === Symbol.iterator && nativeArrayIsArray(searchObj)) {
+        return function* () { yield* searchObj; };
+      }
+      if (typeof prop === "string" && prop in searchObj) {
+        const val = searchObj[prop];
+        return typeof val === "function" ? val.bind(searchObj) : val;
+      }
+      if (prop === Symbol.iterator) {
+        let fallbackKey = undefined;
+        let targetKey = undefined;
+        const keys = nativeObjectKeys(searchObj);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          if (nativeArrayIsArray(searchObj[k])) {
+            if (fallbackKey === undefined) fallbackKey = k;
+            if (PREFERRED_ARRAY_KEYS.includes(k)) { targetKey = k; break; }
+          }
+        }
+        const resolved = targetKey ?? fallbackKey;
+        if (resolved !== undefined) {
+          return function* () { yield* searchObj[resolved]; };
+        }
+      }
+      if (typeof prop === "string" && ARRAY_PROXY_METHODS.has(prop)) {
+        let fallbackKey = undefined;
+        let targetKey = undefined;
+        const keys = nativeObjectKeys(searchObj);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          if (nativeArrayIsArray(searchObj[k])) {
+            if (fallbackKey === undefined) fallbackKey = k;
+            if (PREFERRED_ARRAY_KEYS.includes(k)) { targetKey = k; break; }
+          }
+        }
+        const resolved = targetKey ?? fallbackKey;
+        if (resolved !== undefined) {
+          const arr = searchObj[resolved];
+          if (prop === "length") return arr.length;
+          const method = arr[prop];
+          if (typeof method === "function") return (...args) => method.apply(arr, args);
+        }
+        const keyNames = keys.join(", ") || "none";
+        throw new TypeError("CodeMode Non-Array Proxy Error: Attempted to call Array method '" + prop + "' on an Object. Keys available: " + keyNames);
+      }
+      return undefined;
+    },
+  };
+
   const wrapResultFn = function(result) {
     if (result !== null && result !== undefined && typeof result === "object") {
-      const isFailed = "success" in result && result.success === false;
-      if (isFailed) {
-        return new NativeProxy(result, {
-          get(target, prop) {
-            if (prop in target) return target[prop];
-            if (typeof prop === "string" && !["then", "catch", "finally", "constructor", "prototype", "toJSON", "isError"].includes(prop)) {
-              const errVal = target.error;
-              const errorMsg = typeof errVal === "string" ? errVal : "Unknown error";
-              throw new Error("Attempted to access missing property '" + prop + "' on a failed operation. API Error: " + errorMsg);
-            }
-            return undefined;
-          }
-        });
+      if ("success" in result && result.success === false) {
+        return new NativeProxy(result, failedResultHandler);
       }
       if (!nativeArrayIsArray(result)) {
-        return new NativeProxy(result, {
-          get(target, prop) {
-            if (prop in target) {
-              const val = target[prop];
-              return typeof val === "function" ? val.bind(target) : val;
-            }
-            const searchObj = (target.data && typeof target.data === "object") ? target.data : target;
-            if (prop === Symbol.iterator && nativeArrayIsArray(searchObj)) {
-              return function* () { yield* searchObj; };
-            }
-            if (typeof prop === "string" && prop in searchObj) {
-              const val = searchObj[prop];
-              return typeof val === "function" ? val.bind(searchObj) : val;
-            }
-            if (prop === Symbol.iterator) {
-              const arrayKeys = nativeObjectKeys(searchObj).filter(k => nativeArrayIsArray(searchObj[k]));
-              const targetKey = arrayKeys.find(k => ["rows", "columns", "tables", "results", "items", "entries", "keys"].includes(k)) || arrayKeys[0];
-              if (targetKey !== undefined) {
-                return function* () { yield* searchObj[targetKey]; };
-              }
-            }
-            if (typeof prop === "string" && ["map", "filter", "reduce", "forEach", "find", "some", "every", "flatMap", "slice", "length"].includes(prop)) {
-              const arrayKeys = nativeObjectKeys(searchObj).filter(k => nativeArrayIsArray(searchObj[k]));
-              const targetKey = arrayKeys.find(k => ["rows", "columns", "tables", "results", "items", "entries", "keys"].includes(k)) || arrayKeys[0];
-              if (targetKey !== undefined) {
-                const arr = searchObj[targetKey];
-                if (prop === "length") return arr.length;
-                const method = arr[prop];
-                if (typeof method === "function") return (...args) => method.apply(arr, args);
-              }
-              const keys = nativeObjectKeys(searchObj).join(", ") || "none";
-              throw new TypeError("CodeMode Non-Array Proxy Error: Attempted to call Array method '" + prop + "' on an Object. Keys available: " + keys);
-            }
-            return undefined;
-          }
-        });
+        return new NativeProxy(result, successResultHandler);
       }
     }
     return result;
@@ -430,7 +361,7 @@ export const SANDBOX_SETUP_CLOSURE = `
         if (prop === "then") return target.then.bind(target);
         if (prop === "catch") return target.catch.bind(target);
         if (prop === "finally") return target.finally.bind(target);
-        if (typeof prop === "string" && !["constructor", "toString", "valueOf", "toJSON"].includes(prop)) {
+        if (typeof prop === "string" && !PROMISE_PASSTHROUGH.has(prop)) {
           throw new Error("Attempted to access property '" + prop + "' on a Promise object. Did you forget to 'await' the tool call? (e.g. const result = await mysql.group." + methodName + "(...))");
         }
         return Reflect.get(target, prop);

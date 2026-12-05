@@ -59,74 +59,122 @@ function copyTemplateBody(
   return { text: out, nextPos: i, openedExpr: false };
 }
 
-const REGEX_KEYWORD_BEFORE_PAREN_RE =
-  /(?:^|[^a-zA-Z0-9_$.])(?:if|while|for|with|catch|switch)$/;
+const PAREN_STMT_KEYWORDS = new Set([
+  "if",
+  "while",
+  "for",
+  "with",
+  "catch",
+  "switch",
+]);
 
-function isStatementParenEnd(trimmed: string): boolean {
+const BLOCK_STMT_KEYWORDS = new Set([
+  "else",
+  "do",
+  "try",
+  "catch",
+  "finally",
+]);
+
+const REGEX_PRECEDING_KEYWORDS = new Set([
+  "return",
+  "throw",
+  "case",
+  "in",
+  "of",
+  "typeof",
+  "void",
+  "delete",
+  "await",
+  "yield",
+  "else",
+  "do",
+]);
+
+function skipWsBackward(str: string, from: number): number {
+  let i = from;
+  while (i >= 0 && /\s/.test(str[i] ?? "")) {
+    i--;
+  }
+  return i;
+}
+
+function extractTrailingWord(
+  str: string,
+  endIdx: number,
+): { word: string; prevIdx: number } {
+  let i = endIdx;
+  while (i >= 0 && /[a-zA-Z0-9_$]/.test(str[i] ?? "")) {
+    i--;
+  }
+  return { word: str.slice(i + 1, endIdx + 1), prevIdx: i };
+}
+
+function isStatementParenEndAt(str: string, closeIdx: number): boolean {
   let depth = 0;
-  for (let i = trimmed.length - 1; i >= 0; i--) {
-    const ch = trimmed.charAt(i);
+  for (let i = closeIdx; i >= 0; i--) {
+    const ch = str.charAt(i);
     if (ch === ")") {
       depth++;
     } else if (ch === "(") {
       depth--;
       if (depth === 0) {
-        return REGEX_KEYWORD_BEFORE_PAREN_RE.test(
-          trimmed.slice(0, i).trimEnd(),
-        );
+        const kwEnd = skipWsBackward(str, i - 1);
+        if (kwEnd < 0) return false;
+        const { word, prevIdx } = extractTrailingWord(str, kwEnd);
+        if (!PAREN_STMT_KEYWORDS.has(word)) return false;
+        return prevIdx < 0 || str[prevIdx] !== ".";
       }
     }
   }
   return false;
 }
 
-const STATEMENT_BLOCK_PREFIX_RE =
-  /(?:^|[;{]|[^a-zA-Z0-9_$](?:else|do|try|catch|finally))$/;
-
-export function isStatementBlockEnd(trimmed: string): boolean {
+function isStatementBlockEndAt(str: string, closeIdx: number): boolean {
   let depth = 0;
-  for (let i = trimmed.length - 1; i >= 0; i--) {
-    const ch = trimmed.charAt(i);
+  for (let i = closeIdx; i >= 0; i--) {
+    const ch = str.charAt(i);
     if (ch === "}") {
       depth++;
     } else if (ch === "{") {
       depth--;
       if (depth === 0) {
-        const beforeBrace = trimmed.slice(0, i).trimEnd();
-        if (beforeBrace === "" || STATEMENT_BLOCK_PREFIX_RE.test(beforeBrace)) {
-          return true;
-        }
-        if (beforeBrace.endsWith(")")) {
-          return isStatementParenEnd(beforeBrace);
-        }
-        return false;
+        const prevEnd = skipWsBackward(str, i - 1);
+        if (prevEnd < 0) return true;
+        const prevCh = str[prevEnd] ?? "";
+        if (prevCh === ";" || prevCh === "{") return true;
+        if (prevCh === ")") return isStatementParenEndAt(str, prevEnd);
+        const { word } = extractTrailingWord(str, prevEnd);
+        return BLOCK_STMT_KEYWORDS.has(word);
       }
     }
   }
   return false;
 }
 
+export function isStatementBlockEnd(trimmed: string): boolean {
+  return isStatementBlockEndAt(trimmed, trimmed.length - 1);
+}
+
 export function isRegexStart(preceding: string): boolean {
-  const trimmed = preceding.trimEnd();
-  if (trimmed === "") return true;
-  const last = trimmed[trimmed.length - 1] ?? "";
+  const end = skipWsBackward(preceding, preceding.length - 1);
+  if (end < 0) return true;
+  const last = preceding[end] ?? "";
   if (last === ")") {
-    return isStatementParenEnd(trimmed);
+    return isStatementParenEndAt(preceding, end);
   }
   if (last === "}") {
-    return isStatementBlockEnd(trimmed);
+    return isStatementBlockEndAt(preceding, end);
   }
   if (last === "+" || last === "-") {
-    const prev = trimmed.length >= 2 ? (trimmed[trimmed.length - 2] ?? "") : "";
-    if (prev === last) return false;
-    return true;
+    const prev = end >= 1 ? (preceding[end - 1] ?? "") : "";
+    return prev !== last;
   }
   if ("([,{;:?!=&|^~*/%<>".includes(last)) {
     return true;
   }
-  return /(?:^|[^a-zA-Z0-9_$])(?:return|throw|case|in|of|typeof|void|delete|await|yield|else|do)$/.test(
-    trimmed,
-  );
+  const { word } = extractTrailingWord(preceding, end);
+  return REGEX_PRECEDING_KEYWORDS.has(word);
 }
 
 export function copyRegexLiteral(
@@ -194,85 +242,129 @@ function advanceTemplateBrace(
 }
 
 function skipJsBlockComment(source: string, start: number): { text: string; nextPos: number } {
-  let out = "";
-  let i = start + 2;
-  while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
-    if (source[i] === "\n") out += "\n";
-    i++;
+  const closeIdx = source.indexOf("*/", start + 2);
+  const end = closeIdx === -1 ? source.length : closeIdx;
+  const nextPos = closeIdx === -1 ? source.length : closeIdx + 2;
+  let nlIdx = source.indexOf("\n", start + 2);
+  if (nlIdx === -1 || nlIdx >= end) {
+    return { text: " ", nextPos };
   }
-  return { text: out + " ", nextPos: i + 2 };
+  let out = "";
+  while (nlIdx !== -1 && nlIdx < end) {
+    out += "\n";
+    nlIdx = source.indexOf("\n", nlIdx + 1);
+  }
+  return { text: out + " ", nextPos };
 }
 
-function scanJsSource(source: string, preserveLiterals: boolean): string {
-  let out = "";
-  let structural = "";
+function findNextJsLineBreak(source: string, start: number): number {
+  for (let i = start; i < source.length; i++) {
+    const c = source[i];
+    if (c === "\n" || c === "\r" || c === "\u2028" || c === "\u2029") {
+      return i;
+    }
+  }
+  return source.length;
+}
+
+interface JsScanState {
+  source: string;
+  emitPreserve: boolean;
+  emitStrip: boolean;
+  preserveParts: string[];
+  stripParts: string[];
+  chunkStart: number;
+  structural: string;
+  braceDepthStack: number[];
+}
+
+function flushJsPlain(state: JsScanState, endIdx: number): void {
+  if (endIdx <= state.chunkStart) return;
+  const chunk = state.source.slice(state.chunkStart, endIdx);
+  if (state.emitPreserve) state.preserveParts.push(chunk);
+  if (state.emitStrip) state.stripParts.push(chunk);
+  state.structural += chunk;
+}
+
+function emitJsToken(
+  state: JsScanState,
+  pos: number,
+  nextPos: number,
+  preserveText: string,
+  stripText: string,
+  structuralToken: string,
+): number {
+  flushJsPlain(state, pos);
+  if (state.emitPreserve) state.preserveParts.push(preserveText);
+  if (state.emitStrip && stripText !== "") state.stripParts.push(stripText);
+  state.structural += structuralToken;
+  state.chunkStart = nextPos;
+  return nextPos;
+}
+
+function scanJsSourcePass(
+  source: string,
+  emitPreserve: boolean,
+  emitStrip: boolean,
+): { preserveStrings: string; nonLiteral: string } {
+  const state: JsScanState = {
+    source,
+    emitPreserve,
+    emitStrip,
+    preserveParts: [],
+    stripParts: [],
+    chunkStart: 0,
+    structural: "",
+    braceDepthStack: [],
+  };
   const len = source.length;
   let i = 0;
-  const braceDepthStack: number[] = [];
 
   while (i < len) {
     const ch = source[i] ?? "";
     const next = source[i + 1] ?? "";
-    const templateStep = advanceTemplateBrace(
-      source,
-      i,
-      ch,
-      braceDepthStack,
-      preserveLiterals,
-    );
-    if (templateStep !== null) {
-      out += templateStep.text;
-      structural += templateStep.structuralToken;
-      i = templateStep.nextPos;
-      continue;
+    if (state.braceDepthStack.length > 0 && (ch === "{" || ch === "}")) {
+      const step = advanceTemplateBrace(source, i, ch, state.braceDepthStack, true);
+      if (step !== null) {
+        const stripText = ch === "}" && step.text !== "}" ? "} " : ch;
+        i = emitJsToken(state, i, step.nextPos, step.text, stripText, step.structuralToken);
+        continue;
+      }
     }
     if (ch === "'" || ch === '"') {
       const res = copyQuotedLiteral(source, i, ch);
-      out += preserveLiterals ? res.text : " ";
-      structural += " _LIT_ ";
-      i = res.nextPos;
-      continue;
-    }
-    if (ch === "`") {
-      const res = copyTemplateBody(source, i + 1, braceDepthStack);
-      out += preserveLiterals ? "`" + res.text : " ";
-      structural += res.openedExpr ? "(" : " ` ";
-      i = res.nextPos;
-      continue;
-    }
-    if (ch === "/" && next === "*") {
+      i = emitJsToken(state, i, res.nextPos, res.text, " ", " _LIT_ ");
+    } else if (ch === "`") {
+      const res = copyTemplateBody(source, i + 1, state.braceDepthStack);
+      i = emitJsToken(state, i, res.nextPos, "`" + res.text, " ", res.openedExpr ? "(" : " ` ");
+    } else if (ch === "/" && next === "*") {
       const res = skipJsBlockComment(source, i);
-      out += res.text;
-      structural += res.text;
-      i = res.nextPos;
-      continue;
-    }
-    if (ch === "/" && next === "/") {
-      i += 2;
-      while (
-        i < len &&
-        source[i] !== "\n" &&
-        source[i] !== "\r" &&
-        source[i] !== "\u2028" &&
-        source[i] !== "\u2029"
-      ) {
-        i++;
-      }
-      continue;
-    }
-    if (ch === "/" && isRegexStart(structural)) {
+      i = emitJsToken(state, i, res.nextPos, res.text, res.text, res.text);
+    } else if (ch === "/" && next === "/") {
+      flushJsPlain(state, i);
+      i = findNextJsLineBreak(source, i + 2);
+      state.chunkStart = i;
+    } else if (ch === "/" && isRegexStart(state.structural)) {
       const res = copyRegexLiteral(source, i);
-      out += preserveLiterals ? res.text : " ";
-      structural += " _REGEX_ ";
-      i = res.nextPos;
-      continue;
+      i = emitJsToken(state, i, res.nextPos, res.text, " ", " _REGEX_ ");
+    } else {
+      i++;
     }
-    out += ch;
-    structural += ch;
-    i++;
   }
 
-  return out;
+  flushJsPlain(state, len);
+  return {
+    preserveStrings: emitPreserve
+      ? state.chunkStart === 0 && state.preserveParts.length <= 1
+        ? (state.preserveParts[0] ?? "")
+        : state.preserveParts.join("")
+      : "",
+    nonLiteral: emitStrip
+      ? state.chunkStart === 0 && state.stripParts.length <= 1
+        ? (state.stripParts[0] ?? "")
+        : state.stripParts.join("")
+      : "",
+  };
 }
 
 /**
@@ -280,7 +372,7 @@ function scanJsSource(source: string, preserveLiterals: boolean): string {
  * preserving string literals, regex literals, and `${...}` template expressions.
  */
 export function stripJsCommentsPreserveStrings(source: string): string {
-  return scanJsSource(source, true);
+  return scanJsSourcePass(source, true, false).preserveStrings;
 }
 
 /**
@@ -288,5 +380,15 @@ export function stripJsCommentsPreserveStrings(source: string): string {
  * bodies (while keeping `${...}` expressions intact) for identifier-level scanning.
  */
 export function stripJsCommentsAndLiterals(source: string): string {
-  return scanJsSource(source, false);
+  return scanJsSourcePass(source, false, true).nonLiteral;
+}
+
+/**
+ * Single-pass helper returning both `preserveStrings` and `nonLiteral` outputs.
+ */
+export function stripJsCommentsBoth(source: string): {
+  preserveStrings: string;
+  nonLiteral: string;
+} {
+  return scanJsSourcePass(source, true, true);
 }

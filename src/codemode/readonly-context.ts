@@ -66,6 +66,36 @@ function execBangEnd(sql: string, i: number): number {
   return -1;
 }
 
+function findLineCommentEnd(sql: string, start: number): number {
+  const nl = sql.indexOf("\n", start);
+  const cr = sql.indexOf("\r", start);
+  if (nl === -1 && cr === -1) return sql.length;
+  if (nl === -1) return cr;
+  if (cr === -1) return nl;
+  return nl < cr ? nl : cr;
+}
+
+function advanceSlashStarComment(
+  sql: string,
+  pos: number,
+  execDepth: number,
+): { nextPos: number; nextExecDepth: number } | null {
+  const bangEnd = execBangEnd(sql, pos);
+  if (bangEnd !== -1) {
+    const nextExecDepth = execDepth + 1;
+    if (nextExecDepth > 10) return null;
+    let cursor = bangEnd;
+    while (cursor < sql.length) {
+      const code = sql.charCodeAt(cursor);
+      if (code < 48 || code > 57) break;
+      cursor++;
+    }
+    return { nextPos: cursor, nextExecDepth };
+  }
+  const closeIdx = sql.indexOf("*/", pos + 2);
+  return closeIdx === -1 ? null : { nextPos: closeIdx + 2, nextExecDepth: execDepth };
+}
+
 /**
  * Single-pass SQL lexer: strips standard comments, unwraps MySQL (`/*!`) and
  * MariaDB (`/*M!`) executable comments, and replaces literals with placeholders.
@@ -74,7 +104,8 @@ function normalizeMysqlForReadonlyCheck(sql: string): {
   normalized: string;
   valid: boolean;
 } {
-  let out = "";
+  const parts: string[] = [];
+  let chunkStart = 0;
   let execDepth = 0;
   let i = 0;
   const len = sql.length;
@@ -84,43 +115,42 @@ function normalizeMysqlForReadonlyCheck(sql: string): {
     const next = sql[i + 1] ?? "";
 
     if (ch === "'" || ch === '"' || ch === "`") {
+      if (i > chunkStart) parts.push(sql.slice(chunkStart, i));
       i = skipLiteralEnd(sql, i, ch);
-      out += ch === "`" ? "`__ID__`" : "'__STR__'";
-    } else if (isDashCommentAt(sql, i)) {
-      i += 2;
-      while (i < len && sql[i] !== "\n" && sql[i] !== "\r") i++;
-      out += " ";
-    } else if (ch === "#") {
-      i++;
-      while (i < len && sql[i] !== "\n" && sql[i] !== "\r") i++;
-      out += " ";
+      parts.push(ch === "`" ? "`__ID__`" : "'__STR__'");
+      chunkStart = i;
+    } else if (isDashCommentAt(sql, i) || ch === "#") {
+      if (i > chunkStart) parts.push(sql.slice(chunkStart, i));
+      i = findLineCommentEnd(sql, ch === "#" ? i + 1 : i + 2);
+      parts.push(" ");
+      chunkStart = i;
     } else if (execDepth > 0 && ch === "*" && next === "/") {
+      if (i > chunkStart) parts.push(sql.slice(chunkStart, i));
       execDepth--;
       i += 2;
-      out += " ";
+      parts.push(" ");
+      chunkStart = i;
     } else if (ch === "/" && next === "*") {
-      const bangEnd = execBangEnd(sql, i);
-      if (bangEnd !== -1) {
-        execDepth++;
-        if (execDepth > 10) return { normalized: "", valid: false };
-        i = bangEnd;
-        while (i < len && /\d/.test(sql[i] ?? "")) i++;
-        out += " ";
-      } else {
-        const closeIdx = sql.indexOf("*/", i + 2);
-        if (closeIdx === -1) return { normalized: "", valid: false };
-        i = closeIdx + 2;
-        out += " ";
-      }
+      if (i > chunkStart) parts.push(sql.slice(chunkStart, i));
+      const res = advanceSlashStarComment(sql, i, execDepth);
+      if (res === null) return { normalized: "", valid: false };
+      execDepth = res.nextExecDepth;
+      i = res.nextPos;
+      parts.push(" ");
+      chunkStart = i;
     } else {
-      out += ch;
       i++;
     }
   }
 
-  return execDepth === 0
-    ? { normalized: out, valid: true }
-    : { normalized: "", valid: false };
+  if (execDepth !== 0) {
+    return { normalized: "", valid: false };
+  }
+  const normalized =
+    chunkStart === 0
+      ? sql
+      : (parts.push(sql.slice(chunkStart)), parts.join(""));
+  return { normalized, valid: true };
 }
 
 function unwrapOuterParentheses(sql: string): string {

@@ -53,6 +53,11 @@ export class MysqlApi {
   private readonly writeFnSet: Set<AsyncMethodFn>;
   private readonly isReadonly: boolean;
   public readonly baseContext: RequestContext | undefined;
+  private cachedHelpResult: {
+    success: true;
+    data: { groups: Record<string, string[]> };
+    metrics: { tokenEstimate: number };
+  } | null = null;
 
   constructor(
     adapter: MySQLAdapter,
@@ -178,16 +183,20 @@ export class MysqlApi {
     data: { groups: Record<string, string[]> };
     metrics: { tokenEstimate: number };
   } {
+    if (this.cachedHelpResult) {
+      return this.cachedHelpResult;
+    }
     const result: Record<string, string[]> = {};
     for (const [group, tools] of this.toolsByGroup) {
       if (group === "codemode") continue;
       result[group] = tools.map((t) => toolNameToMethodName(t.name, group));
     }
-    return {
+    this.cachedHelpResult = {
       success: true,
       data: { groups: result },
       metrics: { tokenEstimate: 50 },
     };
+    return this.cachedHelpResult;
   }
 
   createSandboxBindings(): Record<string, unknown> {

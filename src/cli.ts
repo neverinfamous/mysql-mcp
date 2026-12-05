@@ -5,8 +5,8 @@
  * Entry point for running the mysql-mcp server from the command line.
  */
 
-import { createServer } from "./server/mcp-server/index.js";
-import { MySQLAdapter } from "./adapters/mysql/mysql-adapter/index.js";
+import type { McpServer } from "./server/mcp-server/mcp-server.js";
+import type { MySQLAdapter } from "./adapters/mysql/mysql-adapter/index.js";
 import type {
   McpServerConfig,
   DatabaseConfig,
@@ -104,14 +104,15 @@ function redactConfigForDump(payload: {
 }
 
 function registerAdapters(
-  server: ReturnType<typeof createServer>,
+  server: McpServer,
+  AdapterCtor: new () => MySQLAdapter,
   databases: DatabaseConfig[],
   toolFilter: string | undefined,
   skipMySQLConnection: boolean,
 ): void {
   for (const dbConfig of databases) {
     if (dbConfig.type !== "mysql") continue;
-    const adapter = new MySQLAdapter();
+    const adapter = new AdapterCtor();
     const adapterName = `mysql:${dbConfig.database ?? "default"}`;
     server.registerAdapter(adapter, adapterName);
 
@@ -131,11 +132,11 @@ function registerAdapters(
 
   if (databases.length === 0 && skipMySQLConnection) {
     logger.info("Running without MySQL connection (external tools only)", { toolFilter });
-    server.registerAdapter(new MySQLAdapter(), "mysql:external");
+    server.registerAdapter(new AdapterCtor(), "mysql:external");
   }
 }
 
-function setupProcessSignalHandlers(server: ReturnType<typeof createServer>): void {
+function setupProcessSignalHandlers(server: McpServer): void {
   let shuttingDown = false;
   const shutdown = async (): Promise<void> => {
     if (shuttingDown) return;
@@ -195,6 +196,11 @@ export async function main(args?: {
     cliInfo("OAuth authentication enabled");
   }
 
+  const [{ createServer }, { MySQLAdapter }] = await Promise.all([
+    import("./server/mcp-server/index.js"),
+    import("./adapters/mysql/mysql-adapter/index.js"),
+  ]);
+
   const server = createServer({
     ...config,
     databases,
@@ -203,7 +209,13 @@ export async function main(args?: {
   setupProcessSignalHandlers(server);
 
   try {
-    registerAdapters(server, databases, config.toolFilter, skipMySQLConnection);
+    registerAdapters(
+      server,
+      MySQLAdapter,
+      databases,
+      config.toolFilter,
+      skipMySQLConnection,
+    );
     await server.start();
   } catch (error) {
     try {

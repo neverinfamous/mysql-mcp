@@ -72,37 +72,39 @@ async function executeClusterStatus(
       );
     }
 
-    const clusterResult = await adapter.executeReadQuery(`/* readonly */
-                (SELECT cluster_id, cluster_name, description, cluster_type, primary_mode
+    const [clusterResult, instanceResult, routerResult, grResult] =
+      await Promise.all([
+        adapter.executeReadQuery(`/* readonly */
+                (SELECT ${summary ? "cluster_id, cluster_name, description, cluster_type, primary_mode" : "*"}
                 FROM mysql_innodb_cluster_metadata.clusters
                 LIMIT 1)
-            `);
-    const clusterBasic = clusterResult.rows?.[0];
-
-    const instanceResult = await adapter.executeReadQuery(`/* readonly */
+            `),
+        adapter.executeReadQuery(`/* readonly */
                 (SELECT COUNT(*) as count
                 FROM mysql_innodb_cluster_metadata.instances)
-            `);
-    const routerResult = await adapter.executeReadQuery(`/* readonly */
+            `),
+        adapter.executeReadQuery(`/* readonly */
                 (SELECT COUNT(*) as count
                 FROM mysql_innodb_cluster_metadata.routers)
-            `);
-    const grResult = await adapter.executeReadQuery(`/* readonly */
+            `),
+        adapter.executeReadQuery(`/* readonly */
         (SELECT MEMBER_HOST as host, MEMBER_PORT as port, MEMBER_STATE as state, MEMBER_ROLE as role
         FROM performance_schema.replication_group_members)
-    `);
+    `),
+      ]);
+    const cluster = clusterResult.rows?.[0] ?? null;
 
     const { status, topology } = computeTopologyStatus(grResult.rows ?? []);
     const instanceCount = Number(instanceResult.rows?.[0]?.["count"] ?? 0);
     const routerCount = Number(routerResult.rows?.[0]?.["count"] ?? 0);
-    const isInnoDBCluster = clusterBasic?.["cluster_type"] === "gr";
+    const isInnoDBCluster = cluster?.["cluster_type"] === "gr";
 
     if (summary) {
       return withTokenEstimate({
         success: true,
         data: {
           isInnoDBCluster,
-          cluster: clusterBasic ?? null,
+          cluster,
           instanceCount,
           routerCount,
           status,
@@ -111,12 +113,6 @@ async function executeClusterStatus(
       });
     }
 
-    const fullClusterResult = await adapter.executeReadQuery(`/* readonly */
-                SELECT *
-                FROM mysql_innodb_cluster_metadata.clusters
-                LIMIT 1
-            `);
-    const cluster = fullClusterResult.rows?.[0] ?? null;
     stripRouterConfiguration(cluster);
 
     return withTokenEstimate({

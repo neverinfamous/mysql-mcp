@@ -17,11 +17,16 @@ import {
 } from "./types.js";
 import { createClient, type RedisClientType } from "redis";
 
-import {
-  stripJsCommentsAndLiterals,
-  stripJsCommentsPreserveStrings,
-} from "./js-comment-stripper.js";
+import { stripJsCommentsBoth } from "./js-comment-stripper.js";
 import { validateAstOrError } from "./ast-validator.js";
+
+const REDIS_RL_LUA_SCRIPT = `
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return current
+`;
 
 const SENSITIVE_KEY_PATTERN = /password|secret|token|key|auth|cred/i;
 const RESULT_SENSITIVE_KEY_PATTERN =
@@ -93,7 +98,8 @@ export class CodeModeSecurityManager {
     }
 
     const normalizedCode = code.normalize("NFKC");
-    const nonLiteralCode = stripJsCommentsAndLiterals(normalizedCode);
+    const { preserveStrings: strippedCode, nonLiteral: nonLiteralCode } =
+      stripJsCommentsBoth(normalizedCode);
     const hasUnicodeEscapes =
       /\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}|\\x[0-9a-fA-F]{2}/i.test(
         nonLiteralCode,
@@ -102,8 +108,6 @@ export class CodeModeSecurityManager {
       errors.push("Unicode escape sequences in identifiers are not allowed");
       return { valid: false, errors };
     }
-
-    const strippedCode = stripJsCommentsPreserveStrings(normalizedCode);
 
     for (const pattern of this.config.blockedPatterns) {
       if (pattern.test(strippedCode)) {
@@ -132,15 +136,8 @@ export class CodeModeSecurityManager {
     if (this.redisClient?.isOpen) {
       try {
         const key = `codemode:rl:${clientId}`;
-        const luaScript = `
-local current = redis.call('INCR', KEYS[1])
-if current == 1 then
-  redis.call('PEXPIRE', KEYS[1], ARGV[1])
-end
-return current
-`;
         const evalStart = performance.now();
-        const evalResult: unknown = await this.redisClient.eval(luaScript, {
+        const evalResult: unknown = await this.redisClient.eval(REDIS_RL_LUA_SCRIPT, {
           keys: [key],
           arguments: [this.windowMs.toString()],
         });
@@ -164,7 +161,7 @@ return current
     const existing = this.rateLimitMap.get(clientId);
 
     if (!existing || now >= existing.resetTime) {
-      if (this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+      if (!existing && this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
         const firstKey = this.rateLimitMap.keys().next().value;
         if (firstKey !== undefined) this.rateLimitMap.delete(firstKey);
       }
@@ -210,7 +207,7 @@ return current
    * Sanitize, redact credentials/secrets, and truncate result if too large
    * (supports BigInt & Error values).
    */
-  sanitizeResult(result: unknown): unknown {
+  sanitizeResultWithBytes(result: unknown): { value: unknown; byteLength: number } {
     try {
       const serialized = JSON.stringify(result, (key, v: unknown) => {
         if (
@@ -235,24 +232,36 @@ return current
         return v;
       });
       if (serialized === undefined) {
-        return result;
+        return { value: result, byteLength: 4 };
       }
       const byteSize = Buffer.byteLength(serialized, "utf8");
       if (byteSize > this.config.maxResultSize) {
-        return {
+        const truncated = {
           _truncated: true,
           _originalSize: byteSize,
           _maxSize: this.config.maxResultSize,
           preview: redactInlineSecrets(serialized.substring(0, 1000)) + "...",
         };
+        return {
+          value: truncated,
+          byteLength: Buffer.byteLength(JSON.stringify(truncated), "utf8"),
+        };
       }
-      return JSON.parse(serialized) as unknown;
+      return { value: JSON.parse(serialized) as unknown, byteLength: byteSize };
     } catch {
-      return {
+      const errObj = {
         _error: "Result could not be serialized",
         _type: typeof result,
       };
+      return {
+        value: errObj,
+        byteLength: Buffer.byteLength(JSON.stringify(errObj), "utf8"),
+      };
     }
+  }
+
+  sanitizeResult(result: unknown): unknown {
+    return this.sanitizeResultWithBytes(result).value;
   }
 
   private redactCode(code: string): string {
@@ -279,7 +288,8 @@ return current
       memoryUsedMb: result.metrics.memoryUsedMb,
     };
 
-    const redactedPreview = this.redactCode(codePreview);
+    // codePreview was already redacted in createExecutionRecord when created via it; avoid duplicate work when unchanged
+    const redactedPreview = codePreview;
 
     if (result.success) {
       logger.info(

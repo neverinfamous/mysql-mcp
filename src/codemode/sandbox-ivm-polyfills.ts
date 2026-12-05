@@ -1,0 +1,144 @@
+/**
+ * mysql-mcp - V8 Isolate Polyfill Templates
+ *
+ * Extracted from `sandbox-ivm-bootstrap.ts` to keep modules well below 450 lines.
+ * Pure JS polyfills (`btoa`, `atob`, `TextEncoder`, `TextDecoder`, `Buffer`)
+ * executed inside `isolated-vm` via `SANDBOX_SETUP_CLOSURE`.
+ */
+
+export const SANDBOX_POLYFILLS_JS = `
+  const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const BASE64_LOOKUP = new Int16Array(128).fill(-1);
+  for (let i = 0; i < BASE64_CHARS.length; i++) {
+    BASE64_LOOKUP[BASE64_CHARS.charCodeAt(i)] = i;
+  }
+
+  globalThis.btoa = function(input) {
+    const str = String(input);
+    let out = "";
+    for (let i = 0; i < str.length; i += 3) {
+      const c1 = str.charCodeAt(i);
+      const hasC2 = i + 1 < str.length;
+      const c2 = hasC2 ? str.charCodeAt(i + 1) : 0;
+      const hasC3 = i + 2 < str.length;
+      const c3 = hasC3 ? str.charCodeAt(i + 2) : 0;
+      if (c1 > 0xff || c2 > 0xff || c3 > 0xff) {
+        throw new Error("'btoa' failed: The string to be encoded contains characters outside of the Latin1 range.");
+      }
+      const triplet = (c1 << 16) | (c2 << 8) | c3;
+      out += BASE64_CHARS.charAt((triplet >> 18) & 63);
+      out += BASE64_CHARS.charAt((triplet >> 12) & 63);
+      out += hasC2 ? BASE64_CHARS.charAt((triplet >> 6) & 63) : "=";
+      out += hasC3 ? BASE64_CHARS.charAt(triplet & 63) : "=";
+    }
+    return out;
+  };
+
+  globalThis.atob = function(input) {
+    const clean = String(input).replace(/[\\t\\n\\f\\r ]+/g, "");
+    if (clean.length % 4 === 1 || /[^A-Za-z0-9+/=]/.test(clean)) {
+      throw new Error("'atob' failed: The string to be decoded is not correctly encoded.");
+    }
+    const padIdx = clean.indexOf("=");
+    if (padIdx !== -1 && (padIdx < clean.length - 2 || (padIdx === clean.length - 2 && clean.charAt(clean.length - 1) !== "="))) {
+      throw new Error("'atob' failed: Invalid base64 padding.");
+    }
+    let out = "";
+    for (let i = 0; i < clean.length; i += 4) {
+      const c1 = BASE64_LOOKUP[clean.charCodeAt(i)] ?? -1;
+      const c2 = BASE64_LOOKUP[clean.charCodeAt(i + 1)] ?? -1;
+      const ch3 = clean.charCodeAt(i + 2);
+      const ch4 = clean.charCodeAt(i + 3);
+      const c3 = ch3 === 61 ? 0 : (BASE64_LOOKUP[ch3] ?? -1);
+      const c4 = ch4 === 61 ? 0 : (BASE64_LOOKUP[ch4] ?? -1);
+      const triplet = (c1 << 18) | (c2 << 12) | (c3 << 6) | c4;
+      out += String.fromCharCode((triplet >> 16) & 0xff);
+      if (ch3 !== 61) out += String.fromCharCode((triplet >> 8) & 0xff);
+      if (ch4 !== 61) out += String.fromCharCode(triplet & 0xff);
+    }
+    return out;
+  };
+
+  globalThis.TextEncoder = class TextEncoder {
+    encode(str) {
+      const out = [];
+      let p = 0;
+      for (let i = 0; i < str.length; i++) {
+        let c = str.charCodeAt(i);
+        if (c < 128) out[p++] = c;
+        else if (c < 2048) { out[p++] = (c >> 6) | 192; out[p++] = (c & 63) | 128; }
+        else if (((c & 0xFC00) == 0xD800) && (i + 1) < str.length && ((str.charCodeAt(i + 1) & 0xFC00) == 0xDC00)) {
+          c = 0x10000 + ((c & 0x03FF) << 10) + (str.charCodeAt(++i) & 0x03FF);
+          out[p++] = (c >> 18) | 240; out[p++] = ((c >> 12) & 63) | 128; out[p++] = ((c >> 6) & 63) | 128; out[p++] = (c & 63) | 128;
+        } else {
+          out[p++] = (c >> 12) | 224; out[p++] = ((c >> 6) & 63) | 128; out[p++] = (c & 63) | 128;
+        }
+      }
+      return new Uint8Array(out);
+    }
+  };
+
+  globalThis.TextDecoder = class TextDecoder {
+    decode(arr) {
+      let str = "";
+      for (let i = 0; i < arr.length; i++) {
+        let c = arr[i];
+        if (c < 128) str += String.fromCharCode(c);
+        else if (c > 191 && c < 224) { str += String.fromCharCode(((c & 31) << 6) | (arr[++i] & 63)); }
+        else if (c > 223 && c < 240) { str += String.fromCharCode(((c & 15) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)); }
+        else {
+          c = (((c & 7) << 18) | ((arr[++i] & 63) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)) - 0x10000;
+          str += String.fromCharCode(0xD800 | (c >> 10), 0xDC00 | (c & 0x3FF));
+        }
+      }
+      return str;
+    }
+  };
+
+  globalThis.Buffer = class Buffer extends Uint8Array {
+    static from(data, encoding) {
+      if (typeof data === "string") {
+        if (encoding === "hex") {
+          const arr = new Uint8Array(Math.floor(data.length / 2));
+          for (let i = 0; i < arr.length * 2; i += 2) {
+            arr[i / 2] = parseInt(data.substring(i, i + 2), 16);
+          }
+          return new Buffer(arr);
+        } else if (encoding === "base64") {
+          const raw = globalThis.atob(data);
+          const arr = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i++) {
+            arr[i] = raw.charCodeAt(i);
+          }
+          return new Buffer(arr);
+        }
+        const encoder = new globalThis.TextEncoder();
+        return new Buffer(encoder.encode(data));
+      }
+      if (Array.isArray(data) || data instanceof Uint8Array || data instanceof ArrayBuffer) {
+        return new Buffer(data);
+      }
+      if (data && data.type === "Buffer" && Array.isArray(data.data)) {
+        return new Buffer(data.data);
+      }
+      throw new TypeError("Unsupported Buffer.from arguments in sandbox");
+    }
+    static isBuffer(obj) {
+      return obj instanceof Buffer || (obj !== null && typeof obj === "object" && obj.type === "Buffer");
+    }
+    toString(encoding) {
+      if (encoding === "hex") {
+        return Array.from(this).map(b => b.toString(16).padStart(2, "0")).join("");
+      }
+      if (encoding === "base64") {
+        let bin = "";
+        for (let i = 0; i < this.length; i++) {
+          bin += String.fromCharCode(this[i]);
+        }
+        return globalThis.btoa(bin);
+      }
+      const decoder = new globalThis.TextDecoder();
+      return decoder.decode(this);
+    }
+  };
+`;

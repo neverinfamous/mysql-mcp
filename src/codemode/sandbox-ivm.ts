@@ -30,18 +30,31 @@ const DDL_TOOL_NAMES = new Set([
   "dropSchema",
   "createView",
   "dropView",
-  "drop",
-  "create",
-  "indexCreate",
-  "enable",
-  "disable",
-  "versioning",
-  "unversioning",
 ]);
 
+const parsedDdlDelayMs = Number.parseInt(
+  process.env["CODEMODE_DDL_DELAY_MS"] ?? "0",
+  10,
+);
+const DEFAULT_DDL_DELAY_MS = Number.isFinite(parsedDdlDelayMs)
+  ? Math.min(Math.max(0, parsedDdlDelayMs), 10_000)
+  : 0;
+
+/** Copy-on-write Buffer reviver: returns original reference untouched when no serialized Buffers exist. */
 function reviveBuffers(obj: unknown): unknown {
   if (obj === null || typeof obj !== "object") return obj;
-  if (Array.isArray(obj)) return obj.map((item) => reviveBuffers(item));
+  if (Array.isArray(obj)) {
+    let cloned: unknown[] | null = null;
+    for (let i = 0; i < obj.length; i++) {
+      const item: unknown = obj[i];
+      const next = reviveBuffers(item);
+      if (next !== item) {
+        cloned ??= obj.slice();
+        cloned[i] = next;
+      }
+    }
+    return cloned ?? obj;
+  }
   if (!isRecord(obj)) return obj;
   const record = obj;
   const bufData = record["data"];
@@ -52,17 +65,39 @@ function reviveBuffers(obj: unknown): unknown {
   ) {
     return Buffer.from(bufData);
   }
+function defineOwnProp(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+function cloneRecordWithKey(
+  record: Record<string, unknown>,
+  overrideKey: string,
+): Record<string, unknown> {
   const revived: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(record)) {
-    if (k === "__proto__") continue;
-    Object.defineProperty(revived, k, {
-      value: reviveBuffers(v),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+  for (const copyKey in record) {
+    if (copyKey !== "__proto__" && copyKey !== overrideKey && Object.hasOwn(record, copyKey)) {
+      defineOwnProp(revived, copyKey, record[copyKey]);
+    }
   }
   return revived;
+}
+
+  let revived: Record<string, unknown> | null = null;
+  for (const k in record) {
+    if (k === "__proto__" || !Object.hasOwn(record, k)) continue;
+    const orig = record[k];
+    const next = reviveBuffers(orig);
+    if (next !== orig) {
+      revived ??= cloneRecordWithKey(record, k);
+      defineOwnProp(revived, k, next);
+    }
+  }
+  return revived ?? record;
 }
 
 const READ_WRITE_QUERY_LABELS = new Set([
@@ -102,24 +137,36 @@ function shouldDelayAfterDdl(
   return sql !== "" && /^\s*(?:CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i.test(sql);
 }
 
-function buildRpcBindingSnippet(
-  targetExpr: string,
-  refIdx: number,
-  methodLabel: string,
-): string {
-  return `{
-    const ref = $${String(refIdx)};
-    ${targetExpr} = (...args) => {
-      const safeStr = globalThis.__safe_stringify(args);
-      const safeArgs = safeStr === undefined ? [] : JSON.parse(safeStr);
-      const promise = ref.apply(undefined, safeArgs, { arguments: { copy: true }, result: { promise: true, copy: true } }).then(res => {
-        if (res && typeof res === 'object' && res.__isHostError) throw new Error(res.message);
-        return globalThis.wrapResult(globalThis.__revive_sandbox_buffers(res));
-      });
-      return globalThis.wrapPromise(promise, ${JSON.stringify(methodLabel)});
-    };
-  }\n`;
-}
+const BIND_MANIFEST_CLOSURE = `
+  "use strict";
+  const dispatchRef = $0;
+  const manifest = JSON.parse($1);
+  const makeMethod = (groupName, methodName) => (...args) => {
+    const safeStr = globalThis.__safe_stringify(args);
+    const argsJson = safeStr === undefined ? "[]" : safeStr;
+    const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], { arguments: { copy: true }, result: { promise: true, copy: true } }).then(resJson => {
+      if (resJson === "") return undefined;
+      const res = JSON.parse(resJson);
+      if (res && typeof res === 'object' && res.__isHostError) throw new Error(res.message);
+      return globalThis.wrapResult(globalThis.__revive_sandbox_buffers(res));
+    });
+    return globalThis.wrapPromise(promise, methodName);
+  };
+  for (const groupName of Object.keys(manifest.groups)) {
+    const methods = manifest.groups[groupName];
+    const targetGroup = {};
+    for (let i = 0; i < methods.length; i++) {
+      const m = methods[i];
+      targetGroup[m] = makeMethod(groupName, m);
+    }
+    globalThis.mysql[groupName] = targetGroup;
+  }
+  for (let i = 0; i < manifest.topLevel.length; i++) {
+    const m = manifest.topLevel[i];
+    globalThis.mysql[m] = makeMethod("", m);
+  }
+  globalThis.__finalizeMysqlSurface();
+`;
 
 function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
@@ -137,47 +184,36 @@ function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function createRpcReferenceFactory(
-  ivmLib: typeof ivm,
-  refCleanup: ivm.Reference<unknown>[],
-  closureRefs: ivm.Reference<unknown>[],
-  abortSignal: AbortSignal,
-): (fn: (...args: unknown[]) => Promise<unknown>, methodLabel: string) => number {
-  let rpcCount = 0;
-  return (fn: (...args: unknown[]) => Promise<unknown>, methodLabel: string): number => {
-    const fnRef = new ivmLib.Reference(async (...args: unknown[]) => {
-      try {
-        if (++rpcCount > MAX_RPC_CALLS) {
-          return {
-            __isHostError: true,
-            message: `RateLimitError: QuotaExceededError: Maximum number of host tool calls (${String(MAX_RPC_CALLS)}) exceeded (attempted call ${String(rpcCount)}).`,
-          };
-        }
-        const revived = reviveBuffers(args);
-        const revivedArgs: unknown[] = Array.isArray(revived) ? revived : [];
-        const res = await fn(...revivedArgs);
-        const jsonStr = JSON.stringify(res, (_k, v: unknown) => {
-          if (typeof v === "bigint") return v.toString();
-          if (v instanceof Error) return { name: v.name, message: v.message };
-          return v;
-        });
-        const parsed: unknown = jsonStr === undefined ? undefined : JSON.parse(jsonStr);
+function collectDispatchManifest(apiBindings: Record<string, unknown>): {
+  groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
+  topLevelDispatch: Map<string, (...args: unknown[]) => Promise<unknown>>;
+  manifestJson: string;
+} {
+  const groupDispatch = new Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>();
+  const topLevelDispatch = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+  const manifestGroups: Record<string, string[]> = {};
+  const manifestTopLevel: string[] = [];
 
-        if (shouldDelayAfterDdl(methodLabel, args, parsed)) {
-          await sleepWithAbort(1200, abortSignal);
-        }
-        return parsed;
-      } catch (e: unknown) {
-        return {
-          __isHostError: true,
-          message: redactInlineSecrets(e instanceof Error ? e.message : String(e)),
-        };
+  for (const [groupName, groupValue] of Object.entries(apiBindings)) {
+    if (isRecord(groupValue)) {
+      const methodMap = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+      const methodNames: string[] = [];
+      for (const [methodName, methodFn] of Object.entries(groupValue)) {
+        if (!isAsyncFn(methodFn)) continue;
+        methodMap.set(methodName, methodFn);
+        methodNames.push(methodName);
       }
-    });
-    refCleanup.push(fnRef);
-    const idx = closureRefs.length;
-    closureRefs.push(fnRef);
-    return idx;
+      groupDispatch.set(groupName, methodMap);
+      manifestGroups[groupName] = methodNames;
+    } else if (isAsyncFn(groupValue)) {
+      topLevelDispatch.set(groupName, groupValue);
+      manifestTopLevel.push(groupName);
+    }
+  }
+  return {
+    groupDispatch,
+    topLevelDispatch,
+    manifestJson: JSON.stringify({ groups: manifestGroups, topLevel: manifestTopLevel }),
   };
 }
 
@@ -188,34 +224,58 @@ function bindApiToIsolate(
   refCleanup: ivm.Reference<unknown>[],
   abortSignal: AbortSignal,
 ): void {
-  const closureRefs: ivm.Reference<unknown>[] = [];
-  const makeRpcRef = createRpcReferenceFactory(ivmLib, refCleanup, closureRefs, abortSignal);
-  let batchedClosureBody = "";
+  const { groupDispatch, topLevelDispatch, manifestJson } = collectDispatchManifest(apiBindings);
 
-  for (const [groupName, groupValue] of Object.entries(apiBindings)) {
-    if (isRecord(groupValue)) {
-      batchedClosureBody += `globalThis.mysql[${JSON.stringify(groupName)}] = {};\n`;
-      for (const [methodName, methodFn] of Object.entries(groupValue)) {
-        if (!isAsyncFn(methodFn)) continue;
-        const idx = makeRpcRef(methodFn, methodName);
-        batchedClosureBody += buildRpcBindingSnippet(
-          `globalThis.mysql[${JSON.stringify(groupName)}][${JSON.stringify(methodName)}]`,
-          idx,
-          methodName,
-        );
+  let rpcCount = 0;
+  const dispatchRef = new ivmLib.Reference(
+    async (groupName: string, methodName: string, argsJson: string): Promise<string> => {
+      try {
+        if (++rpcCount > MAX_RPC_CALLS) {
+          return JSON.stringify({
+            __isHostError: true,
+            message: `RateLimitError: QuotaExceededError: Maximum number of host tool calls (${String(MAX_RPC_CALLS)}) exceeded (attempted call ${String(rpcCount)}).`,
+          });
+        }
+        const fn =
+          groupName === ""
+            ? topLevelDispatch.get(methodName)
+            : groupDispatch.get(groupName)?.get(methodName);
+        if (!fn) {
+          return JSON.stringify({
+            __isHostError: true,
+            message: `Unknown API method: ${groupName ? `${groupName}.${methodName}` : methodName}`,
+          });
+        }
+        const rawArgs: unknown = argsJson === "[]" ? [] : JSON.parse(argsJson);
+        const parsedArgs: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
+        const revived = reviveBuffers(parsedArgs);
+        const revivedArgs: unknown[] = Array.isArray(revived) ? revived : [];
+        const res = await fn(...revivedArgs);
+        const jsonStr = JSON.stringify(res, (_k, v: unknown) => {
+          if (typeof v === "bigint") return v.toString();
+          if (v instanceof Error) return { name: v.name, message: v.message };
+          return v;
+        });
+
+        if (DEFAULT_DDL_DELAY_MS > 0) {
+          const parsedForDelay: unknown =
+            jsonStr === undefined ? undefined : JSON.parse(jsonStr);
+          if (shouldDelayAfterDdl(methodName, parsedArgs, parsedForDelay)) {
+            await sleepWithAbort(DEFAULT_DDL_DELAY_MS, abortSignal);
+          }
+        }
+        return jsonStr ?? "";
+      } catch (e: unknown) {
+        return JSON.stringify({
+          __isHostError: true,
+          message: redactInlineSecrets(e instanceof Error ? e.message : String(e)),
+        });
       }
-    } else if (isAsyncFn(groupValue)) {
-      const idx = makeRpcRef(groupValue, groupName);
-      batchedClosureBody += buildRpcBindingSnippet(
-        `globalThis.mysql[${JSON.stringify(groupName)}]`,
-        idx,
-        groupName,
-      );
-    }
-  }
+    },
+  );
+  refCleanup.push(dispatchRef);
 
-  batchedClosureBody += `globalThis.__finalizeMysqlSurface();\n`;
-  context.evalClosureSync(batchedClosureBody, closureRefs);
+  context.evalClosureSync(BIND_MANIFEST_CLOSURE, [dispatchRef, manifestJson]);
 }
 
 function createSanitizedLogReference(
@@ -303,7 +363,7 @@ async function runIsolateScriptWithTimeout(
   context: ivm.Context,
   wallTimeoutMs: number,
   cpuTimeoutMs: number,
-): Promise<{ __isIsolateSuccess?: boolean; data?: unknown; message?: string } | undefined> {
+): Promise<{ __isIsolateSuccess?: boolean; dataJson?: string; data?: unknown; message?: string } | undefined> {
   let timeoutTimer: NodeJS.Timeout | undefined;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timeoutTimer = setTimeout(() => {
@@ -324,8 +384,10 @@ async function runIsolateScriptWithTimeout(
     if (!isRecord(raw)) return undefined;
     const success = raw["__isIsolateSuccess"];
     const message = raw["message"];
+    const dataJson = raw["dataJson"];
     return {
       ...(typeof success === "boolean" ? { __isIsolateSuccess: success } : {}),
+      ...(typeof dataJson === "string" ? { dataJson } : {}),
       ...("data" in raw ? { data: raw["data"] } : {}),
       ...(typeof message === "string" ? { message } : {}),
     };
@@ -369,18 +431,18 @@ export async function executeMysqlIsolate(
   let errorMsg: string | undefined;
   let metricsSnapshot = { cpuTimeMs: 0, memoryUsedMb: 0 };
 
+  const hasCpuLimit = cpuLimitMs !== undefined && Number.isFinite(cpuLimitMs) && cpuLimitMs > 0;
+  const cpuTimeoutMs = hasCpuLimit ? Math.min(effectiveTimeout, cpuLimitMs) : effectiveTimeout;
+  const wrappedSource = buildIsolateWrappedCode(code, maxResultSize);
+
   try {
     isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb });
     context = isolate.createContextSync();
     jail = context.global;
-
     logRef = createSanitizedLogReference(ivmLib, logs);
     context.evalClosureSync(SANDBOX_SETUP_CLOSURE, [logRef]);
     bindApiToIsolate(ivmLib, context, apiBindings, refCleanup, abortController.signal);
-
-    const hasCpuLimit = cpuLimitMs !== undefined && Number.isFinite(cpuLimitMs) && cpuLimitMs > 0;
-    const cpuTimeoutMs = hasCpuLimit ? Math.min(effectiveTimeout, cpuLimitMs) : effectiveTimeout;
-    script = isolate.compileScriptSync(buildIsolateWrappedCode(code, maxResultSize), {
+    script = isolate.compileScriptSync(wrappedSource, {
       filename: `code-mode-${crypto.randomUUID()}.js`,
     });
     const isolateRes = await runIsolateScriptWithTimeout(script, context, effectiveTimeout, cpuTimeoutMs);
@@ -392,7 +454,11 @@ export async function executeMysqlIsolate(
     if (isolateRes?.__isIsolateSuccess === false) {
       throw new Error(isolateRes.message ?? "Unknown isolate error");
     }
-    result = isolateRes?.__isIsolateSuccess ? isolateRes.data : isolateRes;
+    result = isolateRes?.__isIsolateSuccess
+      ? isolateRes.dataJson !== undefined
+        ? (JSON.parse(isolateRes.dataJson) as unknown)
+        : isolateRes.data
+      : isolateRes;
   } catch (error: unknown) {
     success = false;
     errorMsg = redactInlineSecrets(error instanceof Error ? error.message : String(error));

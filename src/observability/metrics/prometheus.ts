@@ -6,7 +6,18 @@
  */
 
 import type { ToolMetric, ResourceMetric, CacheMetric, RedisMetric } from "./models.js";
-import type { PoolStats } from "./types.js";
+import type { MetricSummary, PoolStats, ResourceMetricSummary } from "./types.js";
+
+interface PrecomputedToolEntry {
+  safeName: string;
+  summary: MetricSummary;
+  errorCategories: Record<string, number>;
+}
+
+interface PrecomputedResourceEntry {
+  safeUri: string;
+  summary: ResourceMetricSummary;
+}
 
 /**
  * Escape a Prometheus label value per the OpenMetrics / Prometheus text format specification.
@@ -20,22 +31,19 @@ export function escapePromLabel(value: string): string {
 
 function appendToolMetrics(
   lines: string[],
-  tools: Map<string, ToolMetric>,
+  entries: readonly PrecomputedToolEntry[],
 ): void {
   lines.push("# HELP mysql_mcp_tool_calls_total Total tool calls");
   lines.push("# TYPE mysql_mcp_tool_calls_total counter");
-  for (const [name, metric] of tools.entries()) {
-    const safeName = escapePromLabel(name);
+  for (const { safeName, summary } of entries) {
     lines.push(
-      `mysql_mcp_tool_calls_total{tool="${safeName}"} ${metric.getSummary().calls}`,
+      `mysql_mcp_tool_calls_total{tool="${safeName}"} ${summary.calls}`,
     );
   }
 
   lines.push("# HELP mysql_mcp_tool_errors_total Total tool errors");
   lines.push("# TYPE mysql_mcp_tool_errors_total counter");
-  for (const [name, metric] of tools.entries()) {
-    const safeName = escapePromLabel(name);
-    const summary = metric.getSummary();
+  for (const { safeName, summary } of entries) {
     for (const [errorType, count] of Object.entries(summary.errors)) {
       lines.push(
         `mysql_mcp_tool_errors_total{tool="${safeName}",error_type="${escapePromLabel(errorType)}"} ${count}`,
@@ -47,9 +55,8 @@ function appendToolMetrics(
     "# HELP mysql_mcp_tool_errors_by_category_total Tool errors by category",
   );
   lines.push("# TYPE mysql_mcp_tool_errors_by_category_total counter");
-  for (const [name, metric] of tools.entries()) {
-    const safeName = escapePromLabel(name);
-    for (const [category, count] of Object.entries(metric.errorCategories)) {
+  for (const { safeName, errorCategories } of entries) {
+    for (const [category, count] of Object.entries(errorCategories)) {
       lines.push(
         `mysql_mcp_tool_errors_by_category_total{tool="${safeName}",category="${escapePromLabel(category)}"} ${count}`,
       );
@@ -60,9 +67,9 @@ function appendToolMetrics(
     "# HELP gen_ai_usage_prompt_tokens_total Total tokens estimated",
   );
   lines.push("# TYPE gen_ai_usage_prompt_tokens_total counter");
-  for (const [name, metric] of tools.entries()) {
+  for (const { safeName, summary } of entries) {
     lines.push(
-      `gen_ai_usage_prompt_tokens_total{tool="${escapePromLabel(name)}"} ${metric.getSummary().tokens}`,
+      `gen_ai_usage_prompt_tokens_total{tool="${safeName}"} ${summary.tokens}`,
     );
   }
 
@@ -70,38 +77,38 @@ function appendToolMetrics(
     "# HELP gen_ai_usage_completion_tokens_total Total completion tokens estimated",
   );
   lines.push("# TYPE gen_ai_usage_completion_tokens_total counter");
-  for (const [name, metric] of tools.entries()) {
+  for (const { safeName, summary } of entries) {
     lines.push(
-      `gen_ai_usage_completion_tokens_total{tool="${escapePromLabel(name)}"} ${metric.getSummary().completionTokens}`,
+      `gen_ai_usage_completion_tokens_total{tool="${safeName}"} ${summary.completionTokens}`,
     );
   }
 }
 
 function appendLatencyAndTokenRateMetrics(
   lines: string[],
-  tools: Map<string, ToolMetric>,
+  entries: readonly PrecomputedToolEntry[],
 ): void {
   lines.push("# HELP mysql_mcp_tool_latency_ms_p50 P50 Latency (ms)");
   lines.push("# TYPE mysql_mcp_tool_latency_ms_p50 gauge");
-  for (const [name, metric] of tools.entries()) {
+  for (const { safeName, summary } of entries) {
     lines.push(
-      `mysql_mcp_tool_latency_ms_p50{tool="${escapePromLabel(name)}"} ${metric.getSummary().p50}`,
+      `mysql_mcp_tool_latency_ms_p50{tool="${safeName}"} ${summary.p50}`,
     );
   }
 
   lines.push("# HELP mysql_mcp_tool_latency_ms_p95 P95 Latency (ms)");
   lines.push("# TYPE mysql_mcp_tool_latency_ms_p95 gauge");
-  for (const [name, metric] of tools.entries()) {
+  for (const { safeName, summary } of entries) {
     lines.push(
-      `mysql_mcp_tool_latency_ms_p95{tool="${escapePromLabel(name)}"} ${metric.getSummary().p95}`,
+      `mysql_mcp_tool_latency_ms_p95{tool="${safeName}"} ${summary.p95}`,
     );
   }
 
   lines.push("# HELP mysql_mcp_tool_latency_ms_p99 P99 Latency (ms)");
   lines.push("# TYPE mysql_mcp_tool_latency_ms_p99 gauge");
-  for (const [name, metric] of tools.entries()) {
+  for (const { safeName, summary } of entries) {
     lines.push(
-      `mysql_mcp_tool_latency_ms_p99{tool="${escapePromLabel(name)}"} ${metric.getSummary().p99}`,
+      `mysql_mcp_tool_latency_ms_p99{tool="${safeName}"} ${summary.p99}`,
     );
   }
 
@@ -109,12 +116,11 @@ function appendLatencyAndTokenRateMetrics(
     "# HELP gen_ai_usage_prompt_tokens_per_call Average tokens per tool call",
   );
   lines.push("# TYPE gen_ai_usage_prompt_tokens_per_call gauge");
-  for (const [name, metric] of tools.entries()) {
-    const summary = metric.getSummary();
+  for (const { safeName, summary } of entries) {
     const avg =
       summary.calls > 0 ? Math.round(summary.tokens / summary.calls) : 0;
     lines.push(
-      `gen_ai_usage_prompt_tokens_per_call{tool="${escapePromLabel(name)}"} ${avg}`,
+      `gen_ai_usage_prompt_tokens_per_call{tool="${safeName}"} ${avg}`,
     );
   }
 }
@@ -125,21 +131,27 @@ function appendResourceAndCacheMetrics(
   cache: CacheMetric,
   redis: RedisMetric,
 ): void {
+  const resourceEntries: PrecomputedResourceEntry[] = [];
+  for (const [uri, metric] of resources.entries()) {
+    resourceEntries.push({
+      safeUri: escapePromLabel(uri),
+      summary: metric.getSummary(),
+    });
+  }
+
   lines.push("# HELP mysql_mcp_resource_reads_total Total resource reads");
   lines.push("# TYPE mysql_mcp_resource_reads_total counter");
-  for (const [uri, metric] of resources.entries()) {
-    const summary = metric.getSummary();
+  for (const { safeUri, summary } of resourceEntries) {
     lines.push(
-      `mysql_mcp_resource_reads_total{resource="${escapePromLabel(uri)}"} ${summary.reads}`,
+      `mysql_mcp_resource_reads_total{resource="${safeUri}"} ${summary.reads}`,
     );
   }
 
   lines.push("# HELP mysql_mcp_resource_read_bytes_total Total resource bytes read");
   lines.push("# TYPE mysql_mcp_resource_read_bytes_total counter");
-  for (const [uri, metric] of resources.entries()) {
-    const summary = metric.getSummary();
+  for (const { safeUri, summary } of resourceEntries) {
     lines.push(
-      `mysql_mcp_resource_read_bytes_total{resource="${escapePromLabel(uri)}"} ${summary.readBytes}`,
+      `mysql_mcp_resource_read_bytes_total{resource="${safeUri}"} ${summary.readBytes}`,
     );
   }
 
@@ -278,9 +290,17 @@ export function formatPrometheus(
   startedAt: number,
 ): string {
   const lines: string[] = [];
+  const toolEntries: PrecomputedToolEntry[] = [];
+  for (const [name, metric] of tools.entries()) {
+    toolEntries.push({
+      safeName: escapePromLabel(name),
+      summary: metric.getSummary(),
+      errorCategories: metric.errorCategories,
+    });
+  }
 
-  appendToolMetrics(lines, tools);
-  appendLatencyAndTokenRateMetrics(lines, tools);
+  appendToolMetrics(lines, toolEntries);
+  appendLatencyAndTokenRateMetrics(lines, toolEntries);
   appendResourceAndCacheMetrics(lines, resources, cache, redis);
   appendPoolMetrics(lines, poolStatsProvider, jsonlPoolStats);
   appendHttpAndRuntimeMetrics(

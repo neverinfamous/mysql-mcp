@@ -12,6 +12,7 @@ import {
   type PoolOptions,
   type SandboxResult,
 } from "./types.js";
+import type { SandboxExecuteOptions } from "./sandbox-factory.js";
 import { logger } from "../utils/logger.js";
 import { PoolError } from "../types/modules/errors.js";
 import { executeMysqlIsolate } from "./sandbox-ivm.js";
@@ -62,6 +63,7 @@ export class CodeModeSandbox {
     code: string,
     apiBindings: Record<string, unknown>,
     timeoutMs?: number,
+    options?: SandboxExecuteOptions,
   ): Promise<SandboxResult> {
     if (this.disposed) {
       return {
@@ -78,8 +80,10 @@ export class CodeModeSandbox {
     const bindingError = this.validateApiBindings(apiBindings);
     if (bindingError) return bindingError;
 
-    const astError = validateAstOrError(code);
-    if (astError) return astError;
+    if (options?.skipAstValidation !== true) {
+      const astError = validateAstOrError(code);
+      if (astError) return astError;
+    }
 
     const requestedTimeout = timeoutMs ?? this.options.timeoutMs;
     const finiteTimeout = Number.isFinite(requestedTimeout)
@@ -89,7 +93,9 @@ export class CodeModeSandbox {
 
     let ivmLib: typeof ivm | null = null;
     try {
-      await SandboxPool.initialize();
+      if (!SandboxPool.hasLoadedIvmLib()) {
+        await SandboxPool.initialize();
+      }
       ivmLib = SandboxPool.getIvmLib();
     } catch {
       // isolated-vm unavailable
@@ -185,6 +191,10 @@ export class SandboxPool {
     this.idleTimers.set(sandbox, timer);
   }
 
+  static hasLoadedIvmLib(): boolean {
+    return SandboxPool.cachedIvmLib !== null;
+  }
+
   static getIvmLib(): typeof ivm {
     if (!SandboxPool.cachedIvmLib) {
       throw new Error("ivmLib not initialized");
@@ -224,6 +234,7 @@ export class SandboxPool {
     code: string,
     apiBindings: Record<string, unknown>,
     timeoutMs?: number,
+    options?: SandboxExecuteOptions,
   ): Promise<SandboxResult> {
     if (this.disposed) {
       throw new PoolError("Sandbox pool has been disposed");
@@ -249,7 +260,7 @@ export class SandboxPool {
     }
 
     try {
-      return await sandbox.execute(code, apiBindings, timeoutMs);
+      return await sandbox.execute(code, apiBindings, timeoutMs, options);
     } finally {
       this.inUseCount--;
       const maxIdle = Math.max(this.options.minInstances, Math.min(this.options.maxInstances, 4));

@@ -85,15 +85,11 @@ async function executeJsonStats(
       FROM (SELECT \`${column}\` FROM ${escapeQualifiedTable(table)} ${whereClause} LIMIT ${String(sampleSize)}) as sample
     `;
 
-    const result = await adapter.executeReadQuery(statsQuery);
+    const [result, topKeysResult] = await Promise.all([
+      adapter.executeReadQuery(statsQuery),
+      fetchTopJsonKeys(adapter, table, column, whereClause, sampleSize),
+    ]);
     const row = result.rows?.[0];
-    const topKeysResult = await fetchTopJsonKeys(
-      adapter,
-      table,
-      column,
-      whereClause,
-      sampleSize,
-    );
 
     return withTokenEstimate({
       success: true,

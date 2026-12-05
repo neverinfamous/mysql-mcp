@@ -162,8 +162,8 @@ function attachShellOutputReaders(
   child: PipedChild,
   fail: (err: Error) => void,
 ): { getStdout: () => string; getStderr: () => string } {
-  let stdout = "";
-  let stderr = "";
+  const stdoutChunks: Buffer[] = [];
+  const stderrChunks: Buffer[] = [];
   let totalBytes = 0;
 
   const onChunk = (data: Buffer, target: "stdout" | "stderr"): void => {
@@ -183,15 +183,18 @@ function attachShellOutputReaders(
       );
       return;
     }
-    if (target === "stdout") stdout += data.toString();
-    else stderr += data.toString();
+    if (target === "stdout") stdoutChunks.push(data);
+    else stderrChunks.push(data);
   };
 
   child.stdout.on("data", (data: Buffer) => onChunk(data, "stdout"));
   child.stderr.on("data", (data: Buffer) => onChunk(data, "stderr"));
   child.stdin?.on?.("error", () => undefined);
 
-  return { getStdout: () => stdout, getStderr: () => stderr };
+  return {
+    getStdout: () => Buffer.concat(stdoutChunks).toString("utf8"),
+    getStderr: () => Buffer.concat(stderrChunks).toString("utf8"),
+  };
 }
 
 function isDockerDaemonError(code: number | null, stderr: string): boolean {
@@ -310,15 +313,15 @@ export async function executeWrappedShellScript(
   const args = ["--uri", uri, "--js"];
 
   if (config.dockerContainer && config.dockerScratchDir) {
-    fs.mkdirSync(config.dockerScratchDir, { recursive: true });
+    await fs.promises.mkdir(config.dockerScratchDir, { recursive: true });
     const tempFile = path.join(config.dockerScratchDir, `mysqlsh-${crypto.randomUUID()}.js`);
-    fs.writeFileSync(tempFile, wrappedCode, { encoding: "utf8", mode: 0o600 });
+    await fs.promises.writeFile(tempFile, wrappedCode, { encoding: "utf8", mode: 0o600 });
     try {
       args.push("-f", mapHostPathToContainer(tempFile));
       return await execMySQLShell(args, options);
     } finally {
       try {
-        fs.unlinkSync(tempFile);
+        await fs.promises.unlink(tempFile);
       } catch {
         // Ignore cleanup failure
       }
@@ -343,13 +346,13 @@ export async function executeWrappedShellScript(
 
   if (wrappedCode.length > 4000 || (process.platform !== "win32" && config.password)) {
     const tempFile = path.join(os.tmpdir(), `mysqlsh-${crypto.randomUUID()}.js`);
-    fs.writeFileSync(tempFile, wrappedCode, { encoding: "utf8", mode: 0o600 });
+    await fs.promises.writeFile(tempFile, wrappedCode, { encoding: "utf8", mode: 0o600 });
     try {
       args.push("-f", tempFile);
       return await execMySQLShell(args, options);
     } finally {
       try {
-        fs.unlinkSync(tempFile);
+        await fs.promises.unlink(tempFile);
       } catch {
         // Ignore cleanup failure
       }

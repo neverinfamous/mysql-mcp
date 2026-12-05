@@ -17,7 +17,9 @@ import {
   type ISandboxPool,
 } from "../../../../codemode/sandbox-factory.js";
 import { CodeModeSecurityManager } from "../../../../codemode/security.js";
+import type { AuditInterceptor } from "../../../../audit/interceptor.js";
 import { createMysqlApi } from "../../../../codemode/api/index.js";
+import { createReportProgressBinding } from "../../../../codemode/api/mysql-api/bindings.js";
 import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
 import { redactInlineSecrets } from "../../../../utils/log-sanitizer.js";
 import { logger } from "../../../../utils/logger.js";
@@ -41,6 +43,19 @@ export {
 // Singleton instances (initialized on first use)
 let sandboxPool: ISandboxPool | null = null;
 let securityManager: CodeModeSecurityManager | null = null;
+let initPromise: Promise<{ pool: ISandboxPool; security: CodeModeSecurityManager }> | null = null;
+
+interface CachedCodemodeEntry {
+  toolsRef: ToolDefinition[];
+  auditRef: AuditInterceptor | null;
+  bindings: Record<string, unknown>;
+  totalMethods: number;
+}
+
+const codemodeBindingsCache = new WeakMap<
+  MySQLAdapter,
+  { rw?: CachedCodemodeEntry; ro?: CachedCodemodeEntry }
+>();
 
 /**
  * Get isolation mode from environment variable
@@ -54,16 +69,24 @@ function getIsolationMode(): string {
 }
 
 /**
- * Initialize Code Mode infrastructure
+ * Initialize Code Mode infrastructure (memoized after first completion)
  */
 async function ensureInitialized(): Promise<{
   pool: ISandboxPool;
   security: CodeModeSecurityManager;
 }> {
-  sandboxPool ??= createSandboxPool(getIsolationMode());
-  await sandboxPool.initialize();
-  securityManager ??= new CodeModeSecurityManager();
-  return { pool: sandboxPool, security: securityManager };
+  if (sandboxPool && securityManager) {
+    return { pool: sandboxPool, security: securityManager };
+  }
+  initPromise ??= (async () => {
+    sandboxPool ??= createSandboxPool(getIsolationMode());
+    await sandboxPool.initialize();
+    securityManager ??= new CodeModeSecurityManager();
+    return { pool: sandboxPool, security: securityManager };
+  })().finally(() => {
+    initPromise = null;
+  });
+  return initPromise;
 }
 
 const TX_BEGIN_METHODS = new Set(["transactionBegin", "begin", "start"]);
@@ -209,15 +232,38 @@ function buildValidatedCodemodeBindings(
   readonly: boolean | undefined,
   context: RequestContext,
 ): Record<string, unknown> | null {
-  const mysqlApi = createMysqlApi(adapter, readonly, context);
-  const bindings = mysqlApi.createSandboxBindings();
-  const totalMethods = Object.values(bindings).reduce((sum: number, group) => {
-    if (typeof group === "object" && group !== null) {
-      return sum + Object.keys(group).length;
+  const isRo = readonly === true;
+  const toolsRef = adapter.getToolDefinitions();
+  const auditRef = adapter.getAuditInterceptor();
+  let adapterCache = codemodeBindingsCache.get(adapter);
+  const slotKey = isRo ? "ro" : "rw";
+  let cached = adapterCache?.[slotKey];
+
+  if (cached?.toolsRef !== toolsRef || cached.auditRef !== auditRef) {
+    const mysqlApi = createMysqlApi(adapter, isRo);
+    const bindings = mysqlApi.createSandboxBindings();
+    let totalMethods = 0;
+    for (const group of Object.values(bindings)) {
+      if (typeof group === "object" && group !== null) {
+        totalMethods += Object.keys(group).length;
+      }
     }
-    return sum;
-  }, 0);
-  return totalMethods === 0 ? null : bindings;
+    cached = { toolsRef, auditRef, bindings, totalMethods };
+    if (!adapterCache) {
+      adapterCache = {};
+      codemodeBindingsCache.set(adapter, adapterCache);
+    }
+    adapterCache[slotKey] = cached;
+  }
+
+  if (cached.totalMethods === 0) return null;
+
+  const perRequestBindings: Record<string, unknown> = { ...cached.bindings };
+  if (isRecord(perRequestBindings["transactions"])) {
+    perRequestBindings["transactions"] = { ...perRequestBindings["transactions"] };
+  }
+  perRequestBindings["reportProgress"] = createReportProgressBinding(context.progressToken);
+  return perRequestBindings;
 }
 
 function finalizeCodemodeResult(
@@ -227,8 +273,11 @@ function finalizeCodemodeResult(
   clientId: string,
   security: CodeModeSecurityManager,
 ): Record<string, unknown> {
+  let resultBytes = 4; // "null"
   if (result.success && result.result !== undefined) {
-    result.result = security.sanitizeResult(result.result);
+    const sanitized = security.sanitizeResultWithBytes(result.result);
+    result.result = sanitized.value;
+    resultBytes = sanitized.byteLength;
   }
   if (!result.success) {
     if (result.error !== undefined) {
@@ -241,11 +290,11 @@ function finalizeCodemodeResult(
   const record = security.createExecutionRecord(code, result, readonly ?? false, clientId);
   security.auditLog(record);
 
-  const tokenPayload = JSON.stringify({
-    result: result.result ?? null,
-    logs: result.logs ?? [],
-  });
-  const tokenEstimate = Math.ceil(Buffer.byteLength(tokenPayload, "utf8") / 4);
+  const logsBytes =
+    result.logs && result.logs.length > 0
+      ? Buffer.byteLength(JSON.stringify(result.logs), "utf8")
+      : 2;
+  const tokenEstimate = Math.ceil((resultBytes + logsBytes + 20) / 4);
 
   return {
     ...result,
@@ -326,11 +375,12 @@ async function runExecuteCode(
       () => executionEnded,
     );
 
+    const execOptions = { skipAstValidation: code === code.normalize("NFKC") };
     let result;
     try {
       result = readonly === true
-        ? await runInReadonlyContext(true, () => pool.execute(code, bindings, timeout))
-        : await pool.execute(code, bindings, timeout);
+        ? await runInReadonlyContext(true, () => pool.execute(code, bindings, timeout, execOptions))
+        : await pool.execute(code, bindings, timeout, execOptions);
     } finally {
       executionEnded = true;
       await cleanupExecutionTransactions(adapter, executionTxIds);
@@ -417,6 +467,7 @@ export function getCodeModeTools(adapter: MySQLAdapter): ToolDefinition[] {
  * Cleanup Code Mode resources (call on server shutdown)
  */
 export function cleanupCodeMode(): void {
+  initPromise = null;
   if (sandboxPool) {
     sandboxPool.dispose();
     sandboxPool = null;

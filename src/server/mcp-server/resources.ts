@@ -17,6 +17,19 @@ import {
 } from "./schema-extractor.js";
 import { toolNameToMethodName } from "../../codemode/api/generator.js";
 
+function stringifyWithTokenEstimate(payload: Record<string, unknown>): string {
+  const initial = JSON.stringify({ ...payload, _meta: { tokenEstimate: 0 } }, null, 2);
+  const tokenEstimate = Math.ceil(initial.length / 4);
+  const needle = '"tokenEstimate": 0';
+  const idx = initial.lastIndexOf(needle);
+  if (idx === -1) return initial;
+  return `${initial.slice(0, idx)}"tokenEstimate": ${String(tokenEstimate)}${initial.slice(idx + needle.length)}`;
+}
+
+const TOOL_GROUP_SETS = new Map<string, ReadonlySet<string>>(
+  Object.entries(TOOL_GROUPS).map(([k, list]) => [k, new Set<string>(list)]),
+);
+
 function isKnownToolGroup(name: string): name is ToolGroup {
   return Object.hasOwn(TOOL_GROUPS, name);
 }
@@ -95,9 +108,6 @@ export function buildHelpDirectory(
 
   groups["gotchas"] = { tools: [], allReadOnly: true };
 
-  const payloadString = JSON.stringify(groups);
-  const tokenEstimate = Math.ceil(payloadString.length / 4);
-
   const formattedGroups = Object.keys(groups).map((groupName) => {
     const groupInfo = groups[groupName];
     const toolCount = groupInfo?.tools.length ?? 0;
@@ -120,17 +130,12 @@ export function buildHelpDirectory(
       {
         uri: "mysql://help",
         mimeType: "application/json",
-        text: JSON.stringify(
-          {
-            totalTools: allTools.length,
-            totalGroups: formattedGroups.length,
-            groups: formattedGroups,
-            hint: "Read mysql://help/{group} for detailed parameter info on each tool.",
-            _meta: { tokenEstimate },
-          },
-          null,
-          2,
-        ),
+        text: stringifyWithTokenEstimate({
+          totalTools: allTools.length,
+          totalGroups: formattedGroups.length,
+          groups: formattedGroups,
+          hint: "Read mysql://help/{group} for detailed parameter info on each tool.",
+        }),
       },
     ],
     ttlMs: 3600000,
@@ -155,9 +160,10 @@ function formatGroupToolsForHelp(
   annotations: Record<string, unknown>;
   hasOutputSchema: boolean;
 }[] {
-  const groupEntry = Object.entries(TOOL_GROUPS).find(([k]) => k === group);
-  const groupToolsList: readonly string[] = groupEntry?.[1] ?? [];
-  const toolDefs = allTools.filter((t) => groupToolsList.includes(t.name));
+  const groupToolSet = TOOL_GROUP_SETS.get(group);
+  const toolDefs = groupToolSet
+    ? allTools.filter((t) => groupToolSet.has(t.name))
+    : [];
 
   return toolDefs.map((tool) => {
     let parameters: {
@@ -234,22 +240,12 @@ function buildHelpGroupResponse(
     helpContent: content,
   };
 
-  const payloadString = JSON.stringify(payload);
-  const tokenEstimate = Math.ceil(payloadString.length / 4);
-
   return {
     contents: [
       {
         uri: uri.href,
         mimeType: "application/json",
-        text: JSON.stringify(
-          {
-            ...payload,
-            _meta: { tokenEstimate },
-          },
-          null,
-          2,
-        ),
+        text: stringifyWithTokenEstimate(payload),
       },
     ],
     ttlMs: 3600000,

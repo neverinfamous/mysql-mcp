@@ -5,6 +5,7 @@
  */
 
 import { ToolMetric } from "../models.js";
+import { getCachedRingPercentiles } from "./jsonl-loader.js";
 import type {
   LiveCategoryRow,
   LiveMetricRow,
@@ -44,14 +45,10 @@ export function applyLiveDeltas(
 
     const durations = row.durations;
     if (!metric.hasLocalActivity() && durations && durations.length > 0) {
-      durations.sort((a, b) => a - b);
-      const getP = (p: number): number => {
-        const idx = Math.floor((durations.length - 1) * p);
-        return durations[idx] ?? 0;
-      };
-      metric.loaded_p50 = getP(0.5);
-      metric.loaded_p95 = getP(0.95);
-      metric.loaded_p99 = getP(0.99);
+      const pct = getCachedRingPercentiles(durations);
+      metric.loaded_p50 = pct.p50;
+      metric.loaded_p95 = pct.p95;
+      metric.loaded_p99 = pct.p99;
     }
   }
 }

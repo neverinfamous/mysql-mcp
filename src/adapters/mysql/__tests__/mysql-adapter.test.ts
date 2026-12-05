@@ -350,17 +350,12 @@ describe("MySQLAdapter", () => {
     });
 
     it("should accept valid isolation levels", async () => {
-      // Mock the SELECT query to return the current isolation level
-      mockConnection.query.mockResolvedValueOnce([
-        [{ iso: "REPEATABLE-READ" }],
-        undefined,
-      ]);
       mockConnection.query.mockResolvedValueOnce([[], undefined]);
 
       const txId = await adapter.beginTransaction("READ COMMITTED");
       expect(txId).toBeDefined();
       expect(mockConnection.query).toHaveBeenCalledWith(
-        "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
       );
     });
 

@@ -42,7 +42,6 @@ export class MySQLAdapter extends DatabaseAdapter {
 
   public pool: ConnectionPool | null = null;
   public activeTransactions = new Map<string, PoolConnection>();
-  public origIsolationLevels = new Map<string, string>();
 
   private config: DatabaseConfig | null = null;
   private connectPromise: Promise<void> | null = null;
@@ -111,26 +110,10 @@ export class MySQLAdapter extends DatabaseAdapter {
       connectTimeout: config.options?.connectTimeout ?? 30000,
     };
 
-    const attemptHosts = await this.buildAttemptHosts(poolConfig.host);
-    const result = await this.tryConnectHosts(poolConfig, attemptHosts, 0);
+    const result = await this.tryConnectHosts(poolConfig, [poolConfig.host], 0);
     if (result.connected) return;
 
     throw new ConnectionError(`Failed to connect: ${String(result.lastError)}`);
-  }
-
-  private async buildAttemptHosts(primaryHost: string): Promise<string[]> {
-    const attemptHosts = [primaryHost];
-    if (
-      process.platform === "win32" &&
-      (primaryHost === "127.0.0.1" || primaryHost === "localhost")
-    ) {
-      const wslIp = await resolveWslHostIp();
-      if (wslIp !== null) {
-        attemptHosts.push(wslIp);
-        logger.debug(`Added WSL native fallback IP: ${wslIp}`);
-      }
-    }
-    return attemptHosts;
   }
 
   private async tryConnectHosts(
@@ -164,6 +147,18 @@ export class MySQLAdapter extends DatabaseAdapter {
       const errMessage = String(error);
       if (!errMessage.includes("ECONNREFUSED") && !errMessage.includes("connect ETIMEDOUT")) {
         return { connected: false, lastError: error };
+      }
+      if (
+        index === 0 &&
+        attemptHosts.length === 1 &&
+        process.platform === "win32" &&
+        (poolConfig.host === "127.0.0.1" || poolConfig.host === "localhost")
+      ) {
+        const wslIp = await resolveWslHostIp();
+        if (wslIp !== null) {
+          logger.debug(`Added WSL native fallback IP: ${wslIp}`);
+          attemptHosts.push(wslIp);
+        }
       }
       const next = await this.tryConnectHosts(poolConfig, attemptHosts, index + 1);
       return next.connected ? next : { connected: false, lastError: next.lastError ?? error };
@@ -215,7 +210,6 @@ export class MySQLAdapter extends DatabaseAdapter {
       }),
     );
     this.activeTransactions.clear();
-    this.origIsolationLevels.clear();
 
     await this.pool.shutdown();
     this.pool = null;

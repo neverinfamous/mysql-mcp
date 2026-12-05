@@ -28,6 +28,14 @@ export interface ScopeAuthorizationResult {
   reason?: string;
 }
 
+const NESTED_TABLE_KEYS = ["name", "table", "tableName", "tbl", "table_name", "collection", "view", "viewName"] as const;
+const NESTED_SQL_KEYS = ["sql", "query", "statement", "statements", "queries", "sqls", "ddlQuery"] as const;
+const EXTRA_DB_KEYS = ["schemas", "includeSchemas", "includeSchema"] as const;
+const SENSITIVE_DB_ALIASES = ["table", "tableName"] as const;
+const BASE_SQL_ARG_KEYS = ["query", "sql", "statement", "statements", "queries", "sqls", "ddlQuery"] as const;
+const VIEW_SQL_ARG_KEYS = [...BASE_SQL_ARG_KEYS, "definition"] as const;
+const TRIGGER_SQL_ARG_KEYS = [...BASE_SQL_ARG_KEYS, "definition", "body"] as const;
+
 const RESTRICTED_WITHOUT_SQL_PARSER = new Set<string>(["mysql_execute_code"]);
 
 const DB_ARG_KEYS = [
@@ -124,10 +132,8 @@ function extractStrings(val: unknown, depth = 0): string[] {
   if (Array.isArray(val)) return val.flatMap((item) => extractStrings(item, depth + 1));
   if (isRecord(val)) {
     const out: string[] = [];
-    for (const nested of ["name", "table", "tableName", "tbl", "table_name", "collection", "view", "viewName"]) {
-      if (nested in val) {
-        out.push(...extractStrings(val[nested], depth + 1));
-      }
+    for (const nested of NESTED_TABLE_KEYS) {
+      if (val[nested] !== undefined) out.push(...extractStrings(val[nested], depth + 1));
     }
     return out;
   }
@@ -148,10 +154,8 @@ function extractSqlStrings(val: unknown, depth = 0): string[] {
   if (Array.isArray(val)) return val.flatMap((item) => extractSqlStrings(item, depth + 1));
   if (isRecord(val)) {
     const out: string[] = [];
-    for (const nested of ["sql", "query", "statement", "statements", "queries", "sqls", "ddlQuery"]) {
-      if (nested in val) {
-        out.push(...extractSqlStrings(val[nested], depth + 1));
-      }
+    for (const nested of NESTED_SQL_KEYS) {
+      if (val[nested] !== undefined) out.push(...extractSqlStrings(val[nested], depth + 1));
     }
     return out;
   }
@@ -173,14 +177,14 @@ function collectExplicitDatabases(args: Record<string, unknown>, toolName?: stri
     if (typeof val === "string" && val.trim() !== "") addDb(val);
   }
   if (toolName === "mysql_security_sensitive_tables") {
-    for (const dbAlias of ["table", "tableName"]) {
-      extractStrings(args[dbAlias]).forEach(addDb);
+    for (const dbAlias of SENSITIVE_DB_ALIASES) {
+      if (args[dbAlias] !== undefined) extractStrings(args[dbAlias]).forEach(addDb);
     }
   } else if (toolName === "mysql_create_schema" || toolName === "mysql_drop_schema") {
-    extractStrings(args["name"]).forEach(addDb);
+    if (args["name"] !== undefined) extractStrings(args["name"]).forEach(addDb);
   }
-  for (const extraDbKey of ["schemas", "includeSchemas", "includeSchema"]) {
-    extractStrings(args[extraDbKey]).forEach(addDb);
+  for (const extraDbKey of EXTRA_DB_KEYS) {
+    if (args[extraDbKey] !== undefined) extractStrings(args[extraDbKey]).forEach(addDb);
   }
   return explicitDbs;
 }
@@ -204,17 +208,22 @@ function collectArgTableTargets(args: Record<string, unknown>, toolName?: string
     if (toolName === "mysql_security_sensitive_tables" && (key === "table" || key === "tableName")) {
       continue;
     }
-    extractStrings(args[key]).forEach(pushTableTarget);
+    if (args[key] !== undefined) extractStrings(args[key]).forEach(pushTableTarget);
   }
   if (toolName === "mysql_create_trigger" || toolName === "mysql_drop_trigger") {
-    for (const tName of [...extractStrings(args["name"]), ...extractStrings(args["triggerName"]), ...extractStrings(args["otherTrigger"])]) {
-      const parsed = parseQualifiedName(tName);
-      if (parsed?.database !== undefined) targets.push({ database: parsed.database });
+    for (const k of ["name", "triggerName", "otherTrigger"] as const) {
+      if (args[k] === undefined) continue;
+      for (const tName of extractStrings(args[k])) {
+        const parsed = parseQualifiedName(tName);
+        if (parsed?.database !== undefined) targets.push({ database: parsed.database });
+      }
     }
   } else if (toolName !== undefined && !NON_TABLE_NAME_TOOLS.has(toolName)) {
     const isViewOp = toolName === "mysql_create_view" || toolName === "mysql_drop_view" || toolName === "mysql_list_views";
-    if (targets.length === 0 || isViewOp) extractStrings(args["name"]).forEach(pushTableTarget);
-  } else if (toolName === undefined && targets.length === 0) {
+    if ((targets.length === 0 || isViewOp) && args["name"] !== undefined) {
+      extractStrings(args["name"]).forEach(pushTableTarget);
+    }
+  } else if (toolName === undefined && targets.length === 0 && args["name"] !== undefined) {
     extractStrings(args["name"]).forEach(pushTableTarget);
   }
   return targets;
@@ -230,11 +239,15 @@ function extractArgTargets(
 } {
   const explicitDbs = collectExplicitDatabases(args, toolName);
   const targets = collectArgTableTargets(args, toolName);
-  const sqlKeys = ["query", "sql", "statement", "statements", "queries", "sqls", "ddlQuery"];
-  if (toolName === "mysql_create_view" || toolName === "mysql_create_trigger") sqlKeys.push("definition");
-  if (toolName === "mysql_create_trigger") sqlKeys.push("body");
+  const sqlKeys =
+    toolName === "mysql_create_trigger"
+      ? TRIGGER_SQL_ARG_KEYS
+      : toolName === "mysql_create_view"
+        ? VIEW_SQL_ARG_KEYS
+        : BASE_SQL_ARG_KEYS;
 
   for (const sqlKey of sqlKeys) {
+    if (args[sqlKey] === undefined) continue;
     for (const sqlVal of extractSqlStrings(args[sqlKey])) {
       const extracted = extractSqlTargets(sqlVal);
       if (extracted.hasDynamicOrGlobal) {

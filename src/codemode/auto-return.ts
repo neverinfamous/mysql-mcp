@@ -138,7 +138,7 @@ function skipTemplateLiteral(code: string, start: number): number {
   return code.length;
 }
 
-function peekNextCodeStart(code: string, start: number): string {
+function peekNextCodeStart(code: string, start: number, maxLen?: number): string {
   let i = start;
   while (i < code.length) {
     const ch = code.charAt(i);
@@ -159,7 +159,7 @@ function peekNextCodeStart(code: string, start: number): string {
       i = end + 2;
       continue;
     }
-    return code.slice(i);
+    return maxLen !== undefined ? code.slice(i, i + maxLen) : code.slice(i);
   }
   return "";
 }
@@ -181,7 +181,7 @@ function isNewlineContinuation(
 ): boolean {
   if (justEndedDoWhile) return false;
   if (endsWithContinuationToken(lastToken)) return true;
-  const nextCode = peekNextCodeStart(code, nlPos + 1);
+  const nextCode = peekNextCodeStart(code, nlPos + 1, 16);
   if (nextCode === "") return false;
   if (LEADING_CONT_RE.test(nextCode)) return true;
   if (AMBIGUOUS_BINARY_LEADING_RE.test(nextCode)) {

@@ -82,7 +82,7 @@ export function registerDynamicTableResource(
         }
       }
 
-      metrics.recordResourceRead(`mysql://table/${tableName}`);
+      metrics.recordResourceRead("mysql://table/{name}");
       const tableInfo = await adapter.describeTable(tableName);
       return {
         contents: [

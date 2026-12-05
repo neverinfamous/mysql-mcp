@@ -59,15 +59,16 @@ async function handleListCollections(
     }
 
     const showTablesQuery = schema ? `SHOW TABLE STATUS FROM \`${schema}\`` : `SHOW TABLE STATUS`;
-    const tablesResult = await adapter.executeReadQuery(showTablesQuery);
-    const tables = tablesResult.rows ?? [];
-
     const schemaClause = schema
       ? `TABLE_SCHEMA = '${schema.replace(/'/g, "''")}'`
       : `TABLE_SCHEMA = DATABASE()`;
     const infoQuery = `SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.columns WHERE ${schemaClause} AND COLUMN_NAME IN ('doc', '_id')`;
 
-    const infoResult = await adapter.executeReadQuery(infoQuery);
+    const [tablesResult, infoResult] = await Promise.all([
+      adapter.executeReadQuery(showTablesQuery),
+      adapter.executeReadQuery(infoQuery),
+    ]);
+    const tables = tablesResult.rows ?? [];
     const tableCols = new Map<string, Set<string>>();
     for (const row of infoResult.rows ?? []) {
       const tName = getString(row, "TABLE_NAME");
@@ -304,10 +305,14 @@ async function handleCollectionInfo(
     }
 
     const schemaPrefix = schema ? `FROM \`${schema}\` ` : "";
-    const tableStatus = await adapter.executeReadQuery(
-      `SHOW TABLE STATUS ${schemaPrefix}WHERE Name = ?`,
-      [collection],
-    );
+    const tableRef = escapeTableRef(collection, schema);
+    const [tableStatus, keysResult] = await Promise.all([
+      adapter.executeReadQuery(
+        `SHOW TABLE STATUS ${schemaPrefix}WHERE Name = ?`,
+        [collection],
+      ),
+      adapter.executeReadQuery(`SHOW KEYS FROM ${tableRef}`),
+    ]);
 
     if (!tableStatus.rows || tableStatus.rows.length === 0) {
       throw new MySQLMcpError(`Collection '${collection}' does not exist`, "TABLE_NOT_FOUND", ErrorCategory.RESOURCE);
@@ -317,9 +322,6 @@ async function handleCollectionInfo(
     const rowCount = stats && typeof stats === "object" && "Rows" in stats ? (toFiniteNumber(stats["Rows"]) ?? 0) : 0;
     const dataSize = stats && typeof stats === "object" && "Data_length" in stats ? (toFiniteNumber(stats["Data_length"]) ?? 0) : 0;
     const indexSize = stats && typeof stats === "object" && "Index_length" in stats ? (toFiniteNumber(stats["Index_length"]) ?? 0) : 0;
-
-    const tableRef = escapeTableRef(collection, schema);
-    const keysResult = await adapter.executeReadQuery(`SHOW KEYS FROM ${tableRef}`);
 
     const indexes = (keysResult.rows ?? []).map((r) => ({
       INDEX_NAME: r["Key_name"],

@@ -54,30 +54,29 @@ describe("Replication Resource", () => {
       new Error("You have an error in your SQL syntax near 'REPLICA'"),
       { errno: 1064 },
     );
-    // SHOW REPLICA STATUS (syntax error triggers legacy fallback)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(syntaxErr);
-    // SHOW SLAVE STATUS (fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("Not found"));
-
-    // SHOW BINARY LOG STATUS
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(
-      createMockQueryResult([
-        {
-          File: "bin.001",
-          Position: 100,
-          Binlog_Do_DB: "",
-          Binlog_Ignore_DB: "",
-        },
-      ]),
-    );
-
-    // GTID
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
-
-    // SHOW REPLICAS
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(
-      createMockQueryResult([{ Host: "slave1" }]),
-    );
+    mockAdapter.executeReadQuery.mockImplementation((sql: string) => {
+      if (sql.includes("SHOW REPLICA STATUS")) return Promise.reject(syntaxErr);
+      if (sql.includes("SHOW SLAVE STATUS")) return Promise.reject(new Error("Not found"));
+      if (sql.includes("SHOW BINARY LOG STATUS")) {
+        return Promise.resolve(
+          createMockQueryResult([
+            {
+              File: "bin.001",
+              Position: 100,
+              Binlog_Do_DB: "",
+              Binlog_Ignore_DB: "",
+            },
+          ]),
+        );
+      }
+      if (sql.includes("SHOW GLOBAL VARIABLES")) {
+        return Promise.resolve(createMockQueryResult([]));
+      }
+      if (sql.includes("SHOW REPLICAS")) {
+        return Promise.resolve(createMockQueryResult([{ Host: "slave1" }]));
+      }
+      return Promise.resolve(createMockQueryResult([]));
+    });
 
     const resource = createReplicationResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -192,26 +191,21 @@ describe("Replication Resource", () => {
   });
 
   it("should fallback to older syntax for replicas", async () => {
-    // SHOW REPLICA STATUS (fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("Syntax error"));
-
-    // SHOW SLAVE STATUS
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(
-      createMockQueryResult([{ Master_Host: "master1" }]),
-    );
-
-    // SHOW BINARY LOG STATUS (fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("Syntax error"));
-    // SHOW MASTER STATUS (fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("fail"));
-
-    // GTID
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
-
-    // SHOW REPLICAS (fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("Syntax error"));
-    // SHOW SLAVE HOSTS (fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("fail"));
+    mockAdapter.executeReadQuery.mockImplementation((sql: string) => {
+      if (sql.includes("SHOW REPLICA STATUS")) {
+        return Promise.reject(new Error("Syntax error"));
+      }
+      if (sql.includes("SHOW SLAVE STATUS")) {
+        return Promise.resolve(createMockQueryResult([{ Master_Host: "master1" }]));
+      }
+      if (sql.includes("SHOW BINARY LOG STATUS") || sql.includes("SHOW REPLICAS")) {
+        return Promise.reject(new Error("Syntax error"));
+      }
+      if (sql.includes("SHOW MASTER STATUS") || sql.includes("SHOW SLAVE HOSTS")) {
+        return Promise.reject(new Error("fail"));
+      }
+      return Promise.resolve(createMockQueryResult([]));
+    });
 
     const resource = createReplicationResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -226,29 +220,24 @@ describe("Replication Resource", () => {
   });
 
   it("should fallback to older syntax for source", async () => {
-    // SHOW REPLICA STATUS (syntax fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("Syntax error"));
-    // SHOW SLAVE STATUS (fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("fail"));
-
-    // SHOW BINARY LOG STATUS (syntax fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("Syntax error"));
-
-    // SHOW MASTER STATUS
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(
-      createMockQueryResult([{ File: "bin.001" }]),
-    );
-
-    // GTID
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
-
-    // SHOW REPLICAS (syntax fail)
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(new Error("Syntax error"));
-
-    // SHOW SLAVE HOSTS
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(
-      createMockQueryResult([{ Host: "slave1" }]),
-    );
+    mockAdapter.executeReadQuery.mockImplementation((sql: string) => {
+      if (sql.includes("SHOW REPLICA STATUS")) {
+        return Promise.reject(new Error("Syntax error"));
+      }
+      if (sql.includes("SHOW SLAVE STATUS")) {
+        return Promise.reject(new Error("fail"));
+      }
+      if (sql.includes("SHOW BINARY LOG STATUS") || sql.includes("SHOW REPLICAS")) {
+        return Promise.reject(new Error("Syntax error"));
+      }
+      if (sql.includes("SHOW MASTER STATUS")) {
+        return Promise.resolve(createMockQueryResult([{ File: "bin.001" }]));
+      }
+      if (sql.includes("SHOW SLAVE HOSTS")) {
+        return Promise.resolve(createMockQueryResult([{ Host: "slave1" }]));
+      }
+      return Promise.resolve(createMockQueryResult([]));
+    });
 
     const resource = createReplicationResource(
       mockAdapter as unknown as MySQLAdapter,

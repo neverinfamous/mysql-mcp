@@ -76,6 +76,9 @@ export default defineConfig({
           setupFiles: ["./src/__tests__/vitest-setup.ts"],
           include: ["src/**/*.test.ts"],
           exclude: isolatedExcludes,
+          benchmark: {
+            include: [],
+          },
         },
       },
       {
@@ -86,6 +89,9 @@ export default defineConfig({
           pool: "threads",
           setupFiles: ["./src/__tests__/vitest-setup.ts"],
           include: isolatedThreadTestFiles,
+          benchmark: {
+            include: [],
+          },
         },
       },
       ...(isolatedForksTestFiles.length > 0
@@ -98,10 +104,27 @@ export default defineConfig({
                 pool: "forks",
                 setupFiles: ["./src/__tests__/vitest-setup.ts"],
                 include: isolatedForksTestFiles,
+                benchmark: {
+                  include: [],
+                },
               },
             },
           ]
         : []),
+      {
+        extends: true,
+        test: {
+          name: "benchmarks",
+          isolate: false,
+          pool: "forks",
+          testTimeout: 60000,
+          include: [],
+          setupFiles: ["./src/__tests__/vitest-setup.ts"],
+          benchmark: {
+            include: ["src/**/*.bench.ts"],
+          },
+        },
+      },
     ],
   },
 });

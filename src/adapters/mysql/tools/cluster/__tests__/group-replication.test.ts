@@ -27,7 +27,7 @@ describe("Group Replication Tools", () => {
         .mockResolvedValueOnce({
           rows: [{ Name: "group_replication", Status: "ACTIVE" }],
         })
-        // Config status
+        // Config status (includes @@server_uuid)
         .mockResolvedValueOnce({
           rows: [
             {
@@ -36,6 +36,7 @@ describe("Group Replication Tools", () => {
               localAddress: "127.0.0.1:33061",
               groupSeeds: "127.0.0.1:33061",
               bootstrapGroup: 0,
+              serverUuid: "member-1",
             },
           ],
         })
@@ -52,10 +53,6 @@ describe("Group Replication Tools", () => {
               MEMBER_VERSION: "8.0.32",
             },
           ],
-        })
-        // Local UUID
-        .mockResolvedValueOnce({
-          rows: [{ serverUuid: "member-1" }],
         });
 
       const result = await tool.handler({}, {});

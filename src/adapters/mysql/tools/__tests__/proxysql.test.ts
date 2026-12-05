@@ -171,27 +171,28 @@ describe("Handler Execution", () => {
 
   describe("proxysql_runtime_status", () => {
     it("should return version and admin variables", async () => {
-      mockQuery
-        .mockResolvedValueOnce([[{ variable_value: "3.0.3" }]])
-        .mockResolvedValueOnce([
-          [{ variable_name: "admin-read_only", variable_value: "false" }],
-        ]);
+      mockQuery.mockResolvedValueOnce([
+        [
+          { variable_name: "admin-version", variable_value: "3.0.3" },
+          { variable_name: "admin-read_only", variable_value: "false" },
+        ],
+      ]);
 
       const tool = tools.find((t) => t.name === "proxysql_runtime_status");
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({ summary: false }, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT variable_value FROM global_variables WHERE variable_name = 'admin-version'",
+        "SELECT * FROM global_variables WHERE variable_name LIKE 'admin-%'",
       );
       expect(result).toHaveProperty("success", true);
       expect(result).toHaveProperty("data.version", "3.0.3");
       expect(result).toHaveProperty("data.summary", false);
-      expect(result).toHaveProperty("data.totalAdminVarsAvailable", 1);
+      expect(result).toHaveProperty("data.totalAdminVarsAvailable", 2);
     });
 
     it("should handle missing version", async () => {
-      mockQuery.mockResolvedValueOnce([[{}]]).mockResolvedValueOnce([[]]);
+      mockQuery.mockResolvedValueOnce([[]]);
 
       const tool = tools.find((t) => t.name === "proxysql_runtime_status");
       if (!tool) throw new Error('Tool not found');;
@@ -201,19 +202,18 @@ describe("Handler Execution", () => {
     });
 
     it("should redact sensitive admin variables", async () => {
-      mockQuery
-        .mockResolvedValueOnce([[{ variable_value: "3.0.3" }]])
-        .mockResolvedValueOnce([
-          [
-            { variable_name: "admin-read_only", variable_value: "false" },
-            {
-              variable_name: "admin-admin_credentials",
-              variable_value: "admin:admin" },
-            {
-              variable_name: "admin-cluster_password",
-              variable_value: "secret123" },
-          ],
-        ]);
+      mockQuery.mockResolvedValueOnce([
+        [
+          { variable_name: "admin-version", variable_value: "3.0.3" },
+          { variable_name: "admin-read_only", variable_value: "false" },
+          {
+            variable_name: "admin-admin_credentials",
+            variable_value: "admin:admin" },
+          {
+            variable_name: "admin-cluster_password",
+            variable_value: "secret123" },
+        ],
+      ]);
 
       const tool = tools.find((t) => t.name === "proxysql_runtime_status");
       if (!tool) throw new Error('Tool not found');;
@@ -257,9 +257,7 @@ describe("Handler Execution", () => {
           variable_name: "admin-refresh_interval",
           variable_value: "2000" },
       ];
-      mockQuery
-        .mockResolvedValueOnce([[{ variable_value: "3.0.3" }]])
-        .mockResolvedValueOnce([mockAdminVars]);
+      mockQuery.mockResolvedValueOnce([mockAdminVars]);
 
       const tool = tools.find((t) => t.name === "proxysql_runtime_status");
       if (!tool) throw new Error('Tool not found');;

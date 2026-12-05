@@ -28,7 +28,7 @@ describe("Cluster Resource", () => {
       ]),
     );
 
-    // Mock replication_group_members
+    // Mock replication_group_members (primary derived directly from members)
     mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         {
@@ -48,11 +48,6 @@ describe("Cluster Resource", () => {
           version: "8.0.35",
         },
       ]),
-    );
-
-    // Mock primary member query
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(
-      createMockQueryResult([{ host: "host1", port: 3306 }]),
     );
 
     const resource = createClusterResource(
@@ -131,9 +126,6 @@ describe("Cluster Resource", () => {
     mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ id: "1", role: "SECONDARY" }]),
     );
-
-    // Mock primary query (empty)
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const resource = createClusterResource(
       mockAdapter as unknown as MySQLAdapter,

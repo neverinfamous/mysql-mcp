@@ -30,6 +30,7 @@ import {
 } from "./capture.js";
 import { extractStringOrNested } from "./snapshot-io.js";
 import {
+  getSnapshotMetaPath,
   listSnapshotsInDir,
   getSnapshotInDir,
   cleanupSnapshotsInDir,
@@ -193,12 +194,10 @@ export class BackupManager {
         ? parsed.schema
         : schema;
 
-    const ddl = await buildTableDdl(tableName, schemaName, adapter);
-    const { rowCount, totalSizeBytes } = await captureVolumeMetadata(
-      tableName,
-      schemaName,
-      adapter,
-    );
+    const [ddl, { rowCount, totalSizeBytes }] = await Promise.all([
+      buildTableDdl(tableName, schemaName, adapter),
+      captureVolumeMetadata(tableName, schemaName, adapter),
+    ]);
     const { data, dataSkipped, dataSkippedReason } = await captureTableData(
       tableName,
       schemaName,
@@ -221,6 +220,21 @@ export class BackupManager {
         ...(dataSkippedReason !== undefined && { dataSkippedReason }),
       },
     );
+  }
+
+  private serializeSnapshotContent(
+    content: SnapshotContent,
+  ): { finalJson: string; metaJson: string } {
+    const initialJson = JSON.stringify(content, null, 2);
+    const sizeBytes = Buffer.byteLength(initialJson, "utf-8");
+    content.metadata.sizeBytes = sizeBytes;
+    const sizeNeedle = '"sizeBytes": 0';
+    const sizeIdx = initialJson.indexOf(sizeNeedle);
+    const finalJson =
+      sizeIdx !== -1
+        ? `${initialJson.slice(0, sizeIdx)}"sizeBytes": ${String(sizeBytes)}${initialJson.slice(sizeIdx + sizeNeedle.length)}`
+        : JSON.stringify(content, null, 2);
+    return { finalJson, metaJson: JSON.stringify(content.metadata) };
   }
 
   private async writeSnapshot(
@@ -268,20 +282,22 @@ export class BackupManager {
       data,
     };
 
-    const initialJson = JSON.stringify(content, null, 2);
-    content.metadata.sizeBytes = Buffer.byteLength(initialJson, "utf-8");
-    const finalJson = JSON.stringify(content, null, 2);
-
+    const { finalJson, metaJson } = this.serializeSnapshotContent(content);
     const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
     const filePath = join(this.snapshotDir, filename);
     const tmpPath = `${filePath}.${randomUUID()}.tmp`;
+    const metaPath = getSnapshotMetaPath(filePath);
+    const tmpMetaPath = `${metaPath}.${randomUUID()}.tmp`;
 
     const writePromise = (async (): Promise<void> => {
       try {
         await writeFile(tmpPath, compressed, { flag: "wx", mode: 0o600 });
         await rename(tmpPath, filePath);
+        await writeFile(tmpMetaPath, metaJson, { flag: "wx", mode: 0o600 });
+        await rename(tmpMetaPath, metaPath);
       } catch (err: unknown) {
         await unlink(tmpPath).catch(() => null);
+        await unlink(tmpMetaPath).catch(() => null);
         throw err;
       }
     })();

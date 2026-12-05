@@ -151,16 +151,53 @@ function handleBlockOrExecComment(
   return { nextPos: closeIdx + 2, nextExecDepth: execDepth };
 }
 
+interface LexCursorState {
+  sanitizedParts: string[];
+  unwrappedParts: string[];
+  sanitizedChunkStart: number;
+  unwrappedChunkStart: number;
+  hasTrailingDashComment: boolean;
+  execDepth: number;
+}
+
+function appendCommentReplacement(
+  sql: string,
+  tokenStart: number,
+  nextPos: number,
+  needUnwrapped: boolean,
+  state: LexCursorState,
+): void {
+  if (tokenStart > state.sanitizedChunkStart) {
+    state.sanitizedParts.push(sql.slice(state.sanitizedChunkStart, tokenStart));
+  }
+  state.sanitizedParts.push(" ");
+  state.sanitizedChunkStart = nextPos;
+  if (needUnwrapped) {
+    if (tokenStart > state.unwrappedChunkStart) {
+      state.unwrappedParts.push(sql.slice(state.unwrappedChunkStart, tokenStart));
+    }
+    state.unwrappedParts.push(" ");
+    state.unwrappedChunkStart = nextPos;
+  }
+}
+
 /**
  * Single-pass state-machine SQL lexer.
  * Unwraps valid MySQL/MariaDB executable comments (`/*!` / `/*M!`), strips
  * standard comments (`-- `, `#`, `/* ... *\/`), and preserves literals accurately.
  */
-function lexSqlSinglePass(sql: string): LexedSqlResult {
-  let sanitized = "";
-  let unwrapped = "";
-  let hasTrailingDashComment = false;
-  let execDepth = 0;
+function lexSqlSinglePass(
+  sql: string,
+  needUnwrapped = true,
+): LexedSqlResult {
+  const state: LexCursorState = {
+    sanitizedParts: [],
+    unwrappedParts: [],
+    sanitizedChunkStart: 0,
+    unwrappedChunkStart: 0,
+    hasTrailingDashComment: false,
+    execDepth: 0,
+  };
   let i = 0;
   const len = sql.length;
 
@@ -168,54 +205,53 @@ function lexSqlSinglePass(sql: string): LexedSqlResult {
     const ch = sql[i] ?? "";
     const next = sql[i + 1] ?? "";
 
-    if (ch === "'" || ch === '"') {
-      const end = consumeQuotedString(sql, i, ch);
-      sanitized += " '__STR__' ";
-      unwrapped += sql.slice(i, end);
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const end = ch === "`" ? consumeBacktickIdent(sql, i) : consumeQuotedString(sql, i, ch);
+      if (i > state.sanitizedChunkStart) state.sanitizedParts.push(sql.slice(state.sanitizedChunkStart, i));
+      state.sanitizedParts.push(ch === "`" ? " `__ID__` " : " '__STR__' ");
+      state.sanitizedChunkStart = end;
       i = end;
-    } else if (ch === "`") {
-      const end = consumeBacktickIdent(sql, i);
-      sanitized += " `__ID__` ";
-      unwrapped += sql.slice(i, end);
-      i = end;
-    } else if (isDashCommentStart(sql, i)) {
-      const res = consumeLineToEnd(sql, i + 2);
-      if (res.trailingEmpty) hasTrailingDashComment = true;
-      sanitized += " ";
-      unwrapped += " ";
+    } else if (isDashCommentStart(sql, i) || ch === "#") {
+      const res = consumeLineToEnd(sql, ch === "#" ? i + 1 : i + 2);
+      if (res.trailingEmpty) state.hasTrailingDashComment = true;
+      appendCommentReplacement(sql, i, res.nextPos, needUnwrapped, state);
       i = res.nextPos;
-    } else if (ch === "#") {
-      const res = consumeLineToEnd(sql, i + 1);
-      if (res.trailingEmpty) hasTrailingDashComment = true;
-      sanitized += " ";
-      unwrapped += " ";
-      i = res.nextPos;
-    } else if (execDepth > 0 && ch === "*" && next === "/") {
-      execDepth--;
-      sanitized += " ";
-      unwrapped += " ";
+    } else if (state.execDepth > 0 && ch === "*" && next === "/") {
+      state.execDepth--;
+      appendCommentReplacement(sql, i, i + 2, needUnwrapped, state);
       i += 2;
     } else if (ch === "/" && next === "*") {
-      const res = handleBlockOrExecComment(sql, i, execDepth);
-      execDepth = res.nextExecDepth;
-      sanitized += " ";
-      unwrapped += " ";
+      const res = handleBlockOrExecComment(sql, i, state.execDepth);
+      state.execDepth = res.nextExecDepth;
+      appendCommentReplacement(sql, i, res.nextPos, needUnwrapped, state);
       i = res.nextPos;
     } else {
-      sanitized += ch;
-      unwrapped += ch;
       i++;
     }
   }
 
-  if (execDepth > 0) {
+  if (state.execDepth > 0) {
     throw new ValidationError("Query contains potentially dangerous patterns");
+  }
+
+  const sanitized =
+    state.sanitizedChunkStart === 0
+      ? sql
+      : (state.sanitizedParts.push(sql.slice(state.sanitizedChunkStart)), state.sanitizedParts.join(""));
+
+  let strippedLeading = "";
+  if (needUnwrapped) {
+    const unwrapped =
+      state.unwrappedChunkStart === 0
+        ? sql
+        : (state.unwrappedParts.push(sql.slice(state.unwrappedChunkStart)), state.unwrappedParts.join(""));
+    strippedLeading = unwrapped.trimStart();
   }
 
   return {
     sanitized,
-    strippedLeading: unwrapped.trimStart(),
-    hasTrailingDashComment,
+    strippedLeading,
+    hasTrailingDashComment: state.hasTrailingDashComment,
   };
 }
 
@@ -224,7 +260,7 @@ function lexSqlSinglePass(sql: string): LexedSqlResult {
  * after single-pass unwrapping of MySQL/MariaDB executable comments.
  */
 export function stripLeadingSqlComments(sql: string): string {
-  return lexSqlSinglePass(sql).strippedLeading;
+  return lexSqlSinglePass(sql, true).strippedLeading;
 }
 
 /**
@@ -232,7 +268,7 @@ export function stripLeadingSqlComments(sql: string): string {
  * lexing so downstream keyword scanners (e.g., LIMIT/OFFSET checks) cannot misread literals.
  */
 export function sanitizeSqlForKeywordScan(sql: string): string {
-  return lexSqlSinglePass(sql).sanitized;
+  return lexSqlSinglePass(sql, false).sanitized;
 }
 
 function extractTopLevelTokens(sanitizedSql: string): string[] {
@@ -255,13 +291,43 @@ function extractTopLevelTokens(sanitizedSql: string): string[] {
   return tokens;
 }
 
+function extractFirstKeyword(sql: string): string {
+  let i = 0;
+  const len = sql.length;
+  while (i < len) {
+    const c = sql.charCodeAt(i);
+    if (
+      c === 32 ||
+      c === 9 ||
+      c === 10 ||
+      c === 13 ||
+      c === 12 ||
+      c === 11 ||
+      c === 40 ||
+      (c > 127 && /\s/.test(sql[i] ?? ""))
+    ) {
+      i++;
+    } else {
+      break;
+    }
+  }
+  const start = i;
+  const maxEnd = Math.min(len, start + 32);
+  while (i < maxEnd) {
+    const c = sql.charCodeAt(i);
+    if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95) {
+      i++;
+    } else {
+      break;
+    }
+  }
+  return i > start ? sql.slice(start, i).toUpperCase() : "";
+}
+
 function enforceReadOnlyQuery(
-  strippedLeading: string,
   sanitizedSql: string,
 ): void {
-  const leadingStatement = strippedLeading.replace(/^[\s(]+/, "").toUpperCase();
-  const firstWordMatch = /^([A-Z_]+)/.exec(leadingStatement);
-  const firstKeyword = firstWordMatch?.[1] ?? "";
+  const firstKeyword = extractFirstKeyword(sanitizedSql);
 
   if (WRITE_KEYWORD_SET.has(firstKeyword)) {
     throw new ValidationError(
@@ -316,8 +382,7 @@ function enforceReadOnlyQuery(
 
   if (
     /\bFOR\s+(?:UPDATE|SHARE)\b/i.test(sanitizedSql) ||
-    /\bLOCK\s+IN\s+SHARE\s+MODE\b/i.test(sanitizedSql) ||
-    /\bINTO\s+(?:OUTFILE|DUMPFILE)\b/i.test(sanitizedSql)
+    /\bLOCK\s+IN\s+SHARE\s+MODE\b/i.test(sanitizedSql)
   ) {
     throw new ValidationError(
       "Read-only mode: locking or file export clauses are not allowed",
@@ -333,10 +398,10 @@ export function validateSqlSafety(sql: string, isReadOnly: boolean): void {
     throw new ValidationError("Query must be a non-empty string");
   }
 
-  const { sanitized, strippedLeading, hasTrailingDashComment } =
-    lexSqlSinglePass(sql);
+  const { sanitized, hasTrailingDashComment } =
+    lexSqlSinglePass(sql, false);
 
-  if (strippedLeading.length === 0) {
+  if (sanitized.trim().length === 0) {
     throw new ValidationError("Query must be a non-empty string");
   }
 
@@ -353,6 +418,6 @@ export function validateSqlSafety(sql: string, isReadOnly: boolean): void {
   }
 
   if (isReadOnly) {
-    enforceReadOnlyQuery(strippedLeading, sanitized);
+    enforceReadOnlyQuery(sanitized);
   }
 }

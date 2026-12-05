@@ -216,9 +216,11 @@ async function handleSysSchemaStats(
       ) SELECT * FROM sys_query
     `;
 
-    const tableStats = await adapter.executeReadQuery(tableStatsQuery, [schema ?? null]);
-    const indexStats = await adapter.executeReadQuery(indexStatsQuery, [schema ?? null]);
-    const autoIncStats = await adapter.executeReadQuery(autoIncQuery, [schema ?? null]);
+    const [tableStats, indexStats, autoIncStats] = await Promise.all([
+      adapter.executeReadQuery(tableStatsQuery, [schema ?? null]),
+      adapter.executeReadQuery(indexStatsQuery, [schema ?? null]),
+      adapter.executeReadQuery(autoIncQuery, [schema ?? null]),
+    ]);
 
     return withTokenEstimate({
       success: true,
@@ -375,8 +377,10 @@ export function createSysMemorySummaryTool(
                 ) SELECT * FROM sys_query
             `;
 
-        const globalStats = await adapter.executeReadQuery(globalQuery);
-        const userStats = await adapter.executeReadQuery(userQuery);
+        const [globalStats, userStats] = await Promise.all([
+          adapter.executeReadQuery(globalQuery),
+          adapter.executeReadQuery(userQuery),
+        ]);
 
         return withTokenEstimate({
           success: true,

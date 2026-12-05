@@ -147,6 +147,16 @@ async function handleInitializePost(
   onConnect?: (transport: Transport) => void | Promise<void>,
   onSessionClose?: (sessionId: string) => void,
 ): Promise<void> {
+  if (sessionManager.isFull()) {
+    res.writeHead(503, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        error: "Service Unavailable: Maximum active sessions reached",
+      }),
+    );
+    return;
+  }
+
   const generatedSessionId = randomUUID();
   const newTransport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: () => generatedSessionId,

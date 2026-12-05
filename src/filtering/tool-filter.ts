@@ -191,24 +191,22 @@ function applyToolFilterPart(
 export function parseToolFilter(
   filterString: string | undefined,
 ): ToolFilterConfig {
-  const allTools = getAllToolNames();
-  const enabledTools = new Set<string>(allTools);
-
   if (!filterString || filterString.trim() === "") {
     return { raw: "", rules: [], enabledTools: new Set(getMetaGroupTools("starter")) };
   }
 
+  const allTools = getAllToolNames();
   const rules: ToolFilterConfig["rules"] = [];
   const parts = filterString.split(",").map((p) => p.trim()).filter((p) => p);
   const firstPart = parts[0];
   if (!firstPart) {
-    return { raw: filterString, rules: [], enabledTools };
+    return { raw: filterString, rules: [], enabledTools: new Set<string>(allTools) };
   }
 
   const startsWithExclude = firstPart.startsWith("-");
-  if (!startsWithExclude) {
-    enabledTools.clear();
-  }
+  const enabledTools = startsWithExclude
+    ? new Set<string>(allTools)
+    : new Set<string>();
 
   for (const part of parts) {
     if (part) applyToolFilterPart(part, allTools, enabledTools, rules);

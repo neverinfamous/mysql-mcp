@@ -38,16 +38,6 @@ describe("InnoDB Cluster Tools", () => {
           ]),
         ) // Schema check
         .mockResolvedValueOnce(
-          createMockQueryResult([{ cluster_name: "myCluster", cluster_type: "gr" }]),
-        ) // Cluster info (basic)
-        .mockResolvedValueOnce(createMockQueryResult([{ count: 3 }])) // Instance count
-        .mockResolvedValueOnce(createMockQueryResult([{ count: 2 }])) // Router count
-        .mockResolvedValueOnce(
-          createMockQueryResult([
-            { host: "node1", port: 3306, state: "ONLINE", role: "PRIMARY" },
-          ]),
-        ) // GR result for status and topology
-        .mockResolvedValueOnce(
           createMockQueryResult([
             {
               cluster_name: "myCluster",
@@ -56,7 +46,14 @@ describe("InnoDB Cluster Tools", () => {
               cluster_type: "gr",
             },
           ]),
-        ); // Full cluster info (non-summary mode)
+        ) // Cluster info
+        .mockResolvedValueOnce(createMockQueryResult([{ count: 3 }])) // Instance count
+        .mockResolvedValueOnce(createMockQueryResult([{ count: 2 }])) // Router count
+        .mockResolvedValueOnce(
+          createMockQueryResult([
+            { host: "node1", port: 3306, state: "ONLINE", role: "PRIMARY" },
+          ]),
+        ); // GR result for status and topology
 
       const tool = createClusterStatusTool(
         mockAdapter,
@@ -271,16 +268,6 @@ describe("InnoDB Cluster Tools", () => {
           ]),
         )
         .mockResolvedValueOnce(
-          createMockQueryResult([{ cluster_name: "myCluster", cluster_type: "gr" }]),
-        )
-        .mockResolvedValueOnce(createMockQueryResult([{ count: 3 }]))
-        .mockResolvedValueOnce(createMockQueryResult([{ count: 1 }]))
-        .mockResolvedValueOnce(
-          createMockQueryResult([
-            { host: "node1", port: 3306, state: "ONLINE", role: "PRIMARY" },
-          ]),
-        )
-        .mockResolvedValueOnce(
           createMockQueryResult([
             {
               cluster_name: "myCluster",
@@ -299,6 +286,13 @@ describe("InnoDB Cluster Tools", () => {
                 SomeTopLevelOption: "preserved",
               }),
             },
+          ]),
+        )
+        .mockResolvedValueOnce(createMockQueryResult([{ count: 3 }]))
+        .mockResolvedValueOnce(createMockQueryResult([{ count: 1 }]))
+        .mockResolvedValueOnce(
+          createMockQueryResult([
+            { host: "node1", port: 3306, state: "ONLINE", role: "PRIMARY" },
           ]),
         );
 

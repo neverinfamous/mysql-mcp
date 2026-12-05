@@ -1,28 +1,27 @@
 import type { PoolConnection } from "mysql2/promise";
 import type { MySQLAdapter } from "./mysql-adapter.js";
-import { isRecord } from "../../../utils/type-guards.js";
 import { ConnectionError, TransactionError } from "../../../types/index.js";
 import { assertWriteAllowedInContext } from "../../../codemode/readonly-context.js";
+
+const VALID_ISOLATION_LEVEL_LIST = [
+  "READ UNCOMMITTED",
+  "READ COMMITTED",
+  "REPEATABLE READ",
+  "SERIALIZABLE",
+] as const;
+
+const VALID_ISOLATION_LEVELS: ReadonlySet<string> = new Set(
+  VALID_ISOLATION_LEVEL_LIST,
+);
 
 export class TransactionManager {
   constructor(private adapter: MySQLAdapter) {}
 
-  /** Restore session isolation level (if overridden), clean maps, and release connection. */
-  private async resetAndReleaseConnection(
+  /** Clean active transaction map and release connection back to the pool. */
+  private resetAndReleaseConnection(
     transactionId: string,
     connection: PoolConnection,
-  ): Promise<void> {
-    const origIso = this.adapter.origIsolationLevels.get(transactionId);
-    if (origIso) {
-      try {
-        await connection.query(
-          `SET SESSION TRANSACTION ISOLATION LEVEL ${origIso}`,
-        );
-      } catch {
-        // Ignore reset errors on dead/closed connections
-      }
-      this.adapter.origIsolationLevels.delete(transactionId);
-    }
+  ): void {
     try {
       if (typeof this.adapter.pool?.releaseConnection === "function") {
         this.adapter.pool.releaseConnection(connection);
@@ -42,18 +41,10 @@ export class TransactionManager {
       throw new ConnectionError("Not connected");
     }
 
-    const VALID_ISOLATION_LEVELS = [
-      "READ UNCOMMITTED",
-      "READ COMMITTED",
-      "REPEATABLE READ",
-      "SERIALIZABLE",
-    ];
-    if (
-      isolationLevel &&
-      !VALID_ISOLATION_LEVELS.includes(isolationLevel.toUpperCase())
-    ) {
+    const normalizedIsolation = isolationLevel?.toUpperCase();
+    if (normalizedIsolation && !VALID_ISOLATION_LEVELS.has(normalizedIsolation)) {
       throw new TransactionError(
-        `Invalid isolation level: ${isolationLevel}. Must be one of: ${VALID_ISOLATION_LEVELS.join(", ")}`,
+        `Invalid isolation level: ${isolationLevel}. Must be one of: ${VALID_ISOLATION_LEVEL_LIST.join(", ")}`,
       );
     }
 
@@ -61,25 +52,17 @@ export class TransactionManager {
     const transactionId = crypto.randomUUID();
 
     try {
-      if (isolationLevel) {
-        const [rows] = await connection.query(
-          "SELECT @@SESSION.transaction_isolation AS iso",
-        );
-        const first: unknown = Array.isArray(rows) ? rows[0] : undefined;
-        if (isRecord(first) && typeof first["iso"] === "string") {
-          const origIso = first["iso"].replace("-", " ");
-          this.adapter.origIsolationLevels.set(transactionId, origIso);
-        }
-
+      if (normalizedIsolation) {
+        // Transaction-scoped SET TRANSACTION applies only to the next transaction and auto-reverts.
         await connection.query(
-          `SET SESSION TRANSACTION ISOLATION LEVEL ${isolationLevel}`,
+          `SET TRANSACTION ISOLATION LEVEL ${normalizedIsolation}`,
         );
       }
       await connection.beginTransaction();
       this.adapter.activeTransactions.set(transactionId, connection);
       return transactionId;
     } catch (error) {
-      await this.resetAndReleaseConnection(transactionId, connection);
+      this.resetAndReleaseConnection(transactionId, connection);
       throw new TransactionError(
         `Failed to begin transaction: ${String(error)}`,
       );
@@ -98,7 +81,7 @@ export class TransactionManager {
     try {
       await connection.commit();
     } finally {
-      await this.resetAndReleaseConnection(transactionId, connection);
+      this.resetAndReleaseConnection(transactionId, connection);
     }
   }
 
@@ -114,7 +97,7 @@ export class TransactionManager {
     try {
       await connection.rollback();
     } finally {
-      await this.resetAndReleaseConnection(transactionId, connection);
+      this.resetAndReleaseConnection(transactionId, connection);
     }
   }
 }

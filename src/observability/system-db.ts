@@ -1,9 +1,18 @@
 import type { Database } from "better-sqlite3";
 import { logger } from "../utils/logger.js";
 import { dirname } from "path";
-import { mkdirSync } from "fs";
+import { mkdir } from "fs/promises";
 import { MySQLMcpError, ErrorCategory } from "../types/index.js";
 import { isRecord } from "../utils/type-guards.js";
+
+const CURRENT_SCHEMA_VERSION = 2;
+
+const PRUNE_TARGETS: readonly { table: string; limit: number }[] = [
+  { table: "audit_logs", limit: 100_000 },
+  { table: "metrics_snapshots", limit: 10_000 },
+  { table: "cache_metrics_snapshots", limit: 10_000 },
+  { table: "resource_metrics_snapshots", limit: 10_000 },
+];
 
 export interface SystemDbConfig {
   dbPath: string;
@@ -46,7 +55,7 @@ export class SystemDb {
     }).immediate();
   }
 
-  private initializeSchemaAndMigrations(db: Database): void {
+  private createSchemaTables(db: Database): void {
     db.exec(`
         CREATE TABLE IF NOT EXISTS audit_logs (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -65,10 +74,6 @@ export class SystemDb {
           scopesJson TEXT,
           backupPath TEXT
         );
-        CREATE INDEX IF NOT EXISTS idx_audit_logs_timestamp ON audit_logs(timestamp);
-        CREATE INDEX IF NOT EXISTS idx_audit_logs_tool ON audit_logs(tool);
-        CREATE INDEX IF NOT EXISTS idx_audit_logs_category ON audit_logs(category);
-        CREATE INDEX IF NOT EXISTS idx_audit_logs_success ON audit_logs(success);
         CREATE TABLE IF NOT EXISTS metrics_snapshots (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           timestamp TEXT NOT NULL,
@@ -101,6 +106,15 @@ export class SystemDb {
         CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_timestamp ON resource_metrics_snapshots(timestamp);
         CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_uri ON resource_metrics_snapshots(uri);
       `);
+  }
+
+  private initializeSchemaAndMigrations(db: Database): void {
+    const versionRaw: unknown = db.pragma("user_version", { simple: true });
+    if (typeof versionRaw === "number" && versionRaw >= CURRENT_SCHEMA_VERSION) {
+      return;
+    }
+
+    this.createSchemaTables(db);
     this.ensureTableColumns(db, "metrics_snapshots", {
       categories_json: "ALTER TABLE metrics_snapshots ADD COLUMN categories_json TEXT",
       errors_json: "ALTER TABLE metrics_snapshots ADD COLUMN errors_json TEXT",
@@ -112,6 +126,23 @@ export class SystemDb {
     this.ensureTableColumns(db, "resource_metrics_snapshots", {
       read_bytes: "ALTER TABLE resource_metrics_snapshots ADD COLUMN read_bytes INTEGER DEFAULT 0",
     });
+
+    db.transaction(() => {
+      db.exec(`
+        DROP INDEX IF EXISTS idx_audit_logs_timestamp;
+        DROP INDEX IF EXISTS idx_audit_logs_tool;
+        DROP INDEX IF EXISTS idx_audit_logs_category;
+        DROP INDEX IF EXISTS idx_audit_logs_success;
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_ts_id ON audit_logs(timestamp DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_tool_ts_id ON audit_logs(tool, timestamp DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_cat_ts_id ON audit_logs(category, timestamp DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_succ_ts_id ON audit_logs(success, timestamp DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_request_id ON audit_logs(requestId);
+        CREATE INDEX IF NOT EXISTS idx_cache_metrics_snapshots_ts_id ON cache_metrics_snapshots(timestamp DESC, id DESC);
+      `);
+      db.pragma(`user_version = ${String(CURRENT_SCHEMA_VERSION)}`);
+    }).immediate();
+    db.pragma("optimize");
   }
 
   private schedulePruning(): void {
@@ -140,7 +171,7 @@ export class SystemDb {
       const BetterSqlite3 = (await import("better-sqlite3")).default;
 
       if (this.config.dbPath !== ":memory:") {
-        mkdirSync(dirname(this.config.dbPath), { recursive: true });
+        await mkdir(dirname(this.config.dbPath), { recursive: true });
       }
 
       this.db = new BetterSqlite3(this.config.dbPath);
@@ -153,9 +184,9 @@ export class SystemDb {
       // at-rest encryption is required in the future, migrate the database
       // and set consistent cipher parameters across all platforms first.
       this.db.pragma("trusted_schema = OFF");
-      this.db.pragma("journal_mode = TRUNCATE");
-      this.db.pragma("synchronous = NORMAL");
       this.db.pragma("busy_timeout = 5000");
+      this.db.pragma("journal_mode = WAL");
+      this.db.pragma("synchronous = NORMAL");
 
       this.initializeSchemaAndMigrations(this.db);
       logger.info(`System database initialized at ${this.config.dbPath}`);
@@ -190,6 +221,11 @@ export class SystemDb {
       this.pruneInterval = null;
     }
     if (this.db) {
+      try {
+        this.db.pragma("optimize");
+      } catch {
+        /* ignore optimize error on closing */
+      }
       this.db.close();
       this.db = null;
     }
@@ -203,13 +239,33 @@ export class SystemDb {
     if (!this.db) return;
     try {
       const db = this.db;
+      const pendingDeletes: { table: string; ts: string; id: number }[] = [];
+      for (const target of PRUNE_TARGETS) {
+        const cutoff: unknown = db
+          .prepare(
+            `SELECT timestamp, id FROM ${target.table} ORDER BY timestamp DESC, id DESC LIMIT 1 OFFSET ?`,
+          )
+          .get(target.limit);
+        if (
+          isRecord(cutoff) &&
+          typeof cutoff["timestamp"] === "string" &&
+          typeof cutoff["id"] === "number"
+        ) {
+          pendingDeletes.push({
+            table: target.table,
+            ts: cutoff["timestamp"],
+            id: cutoff["id"],
+          });
+        }
+      }
+      if (pendingDeletes.length === 0) return;
+
       db.transaction(() => {
-        db.exec(`
-          DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT 100000);
-          DELETE FROM metrics_snapshots WHERE id NOT IN (SELECT id FROM metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
-          DELETE FROM cache_metrics_snapshots WHERE id NOT IN (SELECT id FROM cache_metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
-          DELETE FROM resource_metrics_snapshots WHERE id NOT IN (SELECT id FROM resource_metrics_snapshots ORDER BY timestamp DESC, id DESC LIMIT 10000);
-        `);
+        for (const item of pendingDeletes) {
+          db.prepare(
+            `DELETE FROM ${item.table} WHERE timestamp < ? OR (timestamp = ? AND id <= ?)`,
+          ).run(item.ts, item.ts, item.id);
+        }
       }).immediate();
     } catch (err) {
       logger.error("Failed to prune SystemDb", {

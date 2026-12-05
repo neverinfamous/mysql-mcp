@@ -180,17 +180,19 @@ export async function captureSchemaDropSnapshot(
 ): Promise<string> {
   let ddl = `-- Pre-drop snapshot of database "${schema}"\n`;
   try {
-    const tables = await adapter.executeQuery(
-      `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
-      [schema],
-    );
+    const [tables, views] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
+        [schema],
+      ),
+      adapter.executeQuery(
+        `SELECT TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ?`,
+        [schema],
+      ),
+    ]);
     if (tables.rows) {
       ddl += `-- Tables: ${tables.rows.map((r) => String(r["TABLE_NAME"])).join(", ")}\n`;
     }
-    const views = await adapter.executeQuery(
-      `SELECT TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ?`,
-      [schema],
-    );
     if (views.rows) {
       ddl += `-- Views: ${views.rows.map((r) => String(r["TABLE_NAME"])).join(", ")}\n`;
     }

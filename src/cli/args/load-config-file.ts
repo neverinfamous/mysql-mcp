@@ -2,7 +2,6 @@ import { logger } from "../../utils/logger.js";
 import { isRecord } from "../../utils/type-guards.js";
 import fs from "node:fs";
 import path from "node:path";
-import yaml from "yaml";
 import { z } from "zod";
 import type {
   McpServerConfig,
@@ -97,6 +96,7 @@ export async function loadConfigFile(configPath: string): Promise<LoadedConfig> 
     const fileContent = await fs.promises.readFile(configPath, "utf-8");
     let parsed: unknown;
     if (configPath.endsWith(".yaml") || configPath.endsWith(".yml")) {
+      const yaml = (await import("yaml")).default;
       parsed = yaml.parse(fileContent);
     } else {
       parsed = JSON.parse(fileContent);

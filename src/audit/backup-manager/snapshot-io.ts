@@ -1,19 +1,21 @@
-import { gunzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
 import type { SnapshotContent, SnapshotMetadata } from "../types.js";
 import { getNumber, getString, isRecord } from "../../utils/type-guards.js";
 
-/** [BOUNDARY] Narrow untrusted snapshot JSON into SnapshotContent. */
-export function toSnapshotContent(val: unknown): SnapshotContent {
-  const meta = isRecord(val) ? val["metadata"] : undefined;
-  if (!isRecord(val) || !isRecord(meta) || typeof val["ddl"] !== "string") {
-    throw new Error("Invalid snapshot content");
+const gunzipAsync = promisify(gunzip);
+
+/** [BOUNDARY] Narrow untrusted metadata JSON into SnapshotMetadata. */
+export function toSnapshotMetadata(meta: unknown): SnapshotMetadata {
+  if (!isRecord(meta)) {
+    throw new Error("Invalid snapshot metadata");
   }
   const rowCount = meta["rowCount"];
   const totalSizeBytes = meta["totalSizeBytes"];
   const reason = meta["dataSkippedReason"];
   const filename = meta["filename"];
   const dataSkipped = meta["dataSkipped"];
-  const metadata: SnapshotMetadata = {
+  return {
     timestamp: getString(meta, "timestamp"),
     tool: getString(meta, "tool"),
     target: getString(meta, "target"),
@@ -27,17 +29,25 @@ export function toSnapshotContent(val: unknown): SnapshotContent {
     ...(typeof dataSkipped === "boolean" ? { dataSkipped } : {}),
     ...(typeof reason === "string" ? { dataSkippedReason: reason } : {}),
   };
+}
+
+/** [BOUNDARY] Narrow untrusted snapshot JSON into SnapshotContent. */
+export function toSnapshotContent(val: unknown): SnapshotContent {
+  const meta = isRecord(val) ? val["metadata"] : undefined;
+  if (!isRecord(val) || !isRecord(meta) || typeof val["ddl"] !== "string") {
+    throw new Error("Invalid snapshot content");
+  }
   return {
-    metadata,
+    metadata: toSnapshotMetadata(meta),
     ddl: val["ddl"],
     ...(typeof val["data"] === "string" ? { data: val["data"] } : {}),
   };
 }
 
-/** Decode a raw snapshot buffer (gzipped or plain UTF-8 JSON). */
-export function decodeSnapshotBuffer(raw: Buffer): SnapshotContent {
+/** Decode a raw snapshot buffer asynchronously (gzipped or plain UTF-8 JSON). */
+export async function decodeSnapshotBuffer(raw: Buffer): Promise<SnapshotContent> {
   if (raw[0] === 0x1f && raw[1] === 0x8b) {
-    const decompressed = gunzipSync(raw);
+    const decompressed = await gunzipAsync(raw);
     return toSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
   }
   return toSnapshotContent(JSON.parse(raw.toString("utf-8")));

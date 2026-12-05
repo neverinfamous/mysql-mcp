@@ -180,19 +180,16 @@ export function createSchedulerStatusTool(adapter: MySQLAdapter): ToolDefinition
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         SchedulerStatusSchema.parse(params ?? {});
-        const statusResult = await adapter.executeReadQuery(
-          "SHOW VARIABLES LIKE 'event_scheduler'",
-        );
-
-        const countResult = await adapter.executeReadQuery(`
+        const [statusResult, countResult, recentResult] = await Promise.all([
+          adapter.executeReadQuery("SHOW VARIABLES LIKE 'event_scheduler'"),
+          adapter.executeReadQuery(`
           (SELECT
               STATUS as status,
               COUNT(*) as count
           FROM information_schema.EVENTS
           GROUP BY STATUS)
-        `);
-
-        const recentResult = await adapter.executeReadQuery(`
+        `),
+          adapter.executeReadQuery(`
           (SELECT
               EVENT_NAME as name,
               EVENT_SCHEMA as schemaName,
@@ -201,7 +198,8 @@ export function createSchedulerStatusTool(adapter: MySQLAdapter): ToolDefinition
           WHERE LAST_EXECUTED IS NOT NULL
           ORDER BY LAST_EXECUTED DESC
           LIMIT 10)
-        `);
+        `),
+        ]);
 
         const schedulerStatus = statusResult.rows?.[0];
 

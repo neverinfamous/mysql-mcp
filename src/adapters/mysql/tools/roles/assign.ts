@@ -204,10 +204,16 @@ async function executeRoleAssign(
     validateMySQLUserHost(user, "user");
     validateMySQLUserHost(host, "host");
 
-    const checkResult = await adapter.executeQuery(
-      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
-      [role, roleHost],
-    );
+    const [checkResult, userCheck] = await Promise.all([
+      adapter.executeQuery(
+        `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
+        [role, roleHost],
+      ),
+      adapter.executeQuery(
+        `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
+        [user, host],
+      ),
+    ]);
     if (!checkResult.rows || checkResult.rows.length === 0) {
       const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
       return formatHandlerErrorResponse(
@@ -218,11 +224,6 @@ async function executeRoleAssign(
         ),
       );
     }
-
-    const userCheck = await adapter.executeQuery(
-      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
-      [user, host],
-    );
     if (!userCheck.rows || userCheck.rows.length === 0) {
       return formatHandlerErrorResponse(
         new MySQLMcpError(
@@ -277,10 +278,16 @@ async function revokeRoleFromUser(
   validateMySQLUserHost(user, "user");
   validateMySQLUserHost(host, "host");
 
-  const userCheck = await adapter.executeQuery(
-    `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
-    [user, host],
-  );
+  const [userCheck, assignCheck] = await Promise.all([
+    adapter.executeQuery(
+      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ?)`,
+      [user, host],
+    ),
+    adapter.executeQuery(
+      `(SELECT 1 FROM mysql.role_edges WHERE FROM_USER = ? AND FROM_HOST = ? AND TO_USER = ? AND TO_HOST = ?)`,
+      [role, roleHost, user, host],
+    ),
+  ]);
   if (!userCheck.rows || userCheck.rows.length === 0) {
     return formatHandlerErrorResponse(
       new MySQLMcpError(
@@ -290,11 +297,6 @@ async function revokeRoleFromUser(
       ),
     );
   }
-
-  const assignCheck = await adapter.executeQuery(
-    `(SELECT 1 FROM mysql.role_edges WHERE FROM_USER = ? AND FROM_HOST = ? AND TO_USER = ? AND TO_HOST = ?)`,
-    [role, roleHost, user, host],
-  );
   if (!assignCheck.rows || assignCheck.rows.length === 0) {
     const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
     return formatHandlerErrorResponse(

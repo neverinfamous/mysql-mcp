@@ -25,6 +25,8 @@ export interface ManagedSession {
   inFlightRequests: number;
 }
 
+const MAX_SESSIONS = 1000;
+
 /**
  * Manages HTTP session lifecycle
  */
@@ -33,12 +35,22 @@ export class SessionManager {
   private sweepTimer: NodeJS.Timeout | null = null;
 
   /**
+   * Check whether the active session table has reached capacity
+   */
+  isFull(): boolean {
+    return this.sessions.size >= MAX_SESSIONS;
+  }
+
+  /**
    * Register a new session
    */
   register(
     sessionId: string,
     transport: NodeStreamableHTTPServerTransport,
   ): void {
+    if (!this.sessions.has(sessionId) && this.sessions.size >= MAX_SESSIONS) {
+      throw new Error(`Maximum active HTTP sessions reached (${String(MAX_SESSIONS)})`);
+    }
     const now = Date.now();
     this.sessions.set(sessionId, {
       sessionId,

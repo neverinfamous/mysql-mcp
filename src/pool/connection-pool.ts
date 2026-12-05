@@ -52,7 +52,7 @@ export interface ConnectionPoolConfig {
 export class ConnectionPool {
   private pool: Pool | null = null;
   private config: ConnectionPoolConfig;
-  private initializedConnections = new WeakSet<PoolConnection>();
+  private initializedConnections = new WeakSet();
   private stats: PoolStats = {
     total: 0,
     active: 0,
@@ -174,6 +174,7 @@ export class ConnectionPool {
           ),
         );
       }, timeoutMs);
+      timer.unref?.();
     });
 
     try {
@@ -185,8 +186,20 @@ export class ConnectionPool {
     }
   }
 
+  /** [INVARIANT] mysql2/promise allocates a fresh PromisePoolConnection wrapper per acquire; key WeakSet on the underlying core connection. */
+  private getCoreConnectionKey(connection: PoolConnection): object {
+    if (isRecord(connection)) {
+      const inner = connection.connection;
+      if (typeof inner === "object" && inner !== null) {
+        return inner;
+      }
+    }
+    return connection;
+  }
+
   private async initializeConnection(connection: PoolConnection): Promise<void> {
-    if (this.initializedConnections.has(connection)) return;
+    const connKey = this.getCoreConnectionKey(connection);
+    if (this.initializedConnections.has(connKey)) return;
     try {
       await connection.query(
         "SET SESSION sql_mode = 'STRICT_ALL_TABLES,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'",
@@ -197,7 +210,7 @@ export class ConnectionPool {
           Promise.resolve(),
         );
       }
-      this.initializedConnections.add(connection);
+      this.initializedConnections.add(connKey);
     } catch (error) {
       connection.release();
       const err = toError(error);
@@ -320,12 +333,9 @@ export class ConnectionPool {
     const startTime = Date.now();
 
     try {
-      const connection = await this.pool.getConnection();
+      const connection = await this.acquireWithTimeout();
       try {
-        // Ping to verify connection
-        await connection.ping();
-
-        // Get server version
+        // Get server version (also verifies connection liveness in 1 RTT)
         const [rows] = await connection.query("SELECT VERSION() as version");
         const first: unknown = Array.isArray(rows) ? rows[0] : undefined;
         const version =

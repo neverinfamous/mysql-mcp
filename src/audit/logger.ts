@@ -117,11 +117,57 @@ function sanitizeAuditEntry(entry: AuditLogInput): AuditLogInput {
   };
 }
 
+type SystemDbHandle = ReturnType<SystemDb["getDb"]>;
+
+interface BufferedAuditEntry {
+  json: string;
+  entry: AuditLogInput;
+  scopesJson: string | null;
+  argsJson: string | null;
+}
+
+const insertTxCache = new WeakMap<
+  SystemDbHandle,
+  (entries: BufferedAuditEntry[]) => void
+>();
+
+function getInsertTx(db: SystemDbHandle): (entries: BufferedAuditEntry[]) => void {
+  let cached = insertTxCache.get(db);
+  if (cached) return cached;
+  const stmt = db.prepare(`
+    INSERT INTO audit_logs (timestamp, requestId, tool, category, scope, user, scopesJson, durationMs, success, tokenEstimate, completionTokens, error, argsJson, backupPath)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  cached = db.transaction((entries: BufferedAuditEntry[]) => {
+    for (const item of entries) {
+      const log = item.entry;
+      stmt.run(
+        log.timestamp,
+        log.requestId,
+        log.tool,
+        log.category,
+        log.scope,
+        log.user ?? null,
+        item.scopesJson,
+        log.durationMs,
+        log.success ? 1 : 0,
+        log.tokenEstimate ?? null,
+        log.completionTokens ?? null,
+        log.error ?? null,
+        item.argsJson,
+        log.backup ?? null,
+      );
+    }
+  });
+  insertTxCache.set(db, cached);
+  return cached;
+}
+
 export class AuditLogger {
   readonly config: AuditConfig;
 
-  private buffer: string[] = [];
-  private sqliteRetryQueue: string[] = [];
+  private buffer: BufferedAuditEntry[] = [];
+  private sqliteRetryQueue: BufferedAuditEntry[] = [];
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private activeFlush: Promise<void> | null = null;
   private closed = false;
@@ -149,16 +195,22 @@ export class AuditLogger {
 
     try {
       const cleanEntry = sanitizeAuditEntry(entry);
+      const scopesJson =
+        cleanEntry.scopes !== undefined ? JSON.stringify(cleanEntry.scopes) : null;
+      let argsJson: string | null = null;
+      let json: string;
       try {
-        this.buffer.push(JSON.stringify(cleanEntry));
+        argsJson = cleanEntry.args ? JSON.stringify(cleanEntry.args) : null;
+        json = JSON.stringify(cleanEntry);
       } catch {
-        this.buffer.push(
-          JSON.stringify({
-            ...cleanEntry,
-            args: { error: "Unserializable args" },
-          }),
-        );
+        const fallbackArgs = { error: "Unserializable args" };
+        argsJson = JSON.stringify(fallbackArgs);
+        json = JSON.stringify({
+          ...cleanEntry,
+          args: fallbackArgs,
+        });
       }
+      this.buffer.push({ json, entry: cleanEntry, scopesJson, argsJson });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       process.stderr.write(`[AUDIT] Entry sanitization failed: ${message}\n`);
@@ -174,40 +226,17 @@ export class AuditLogger {
     this.systemDb = systemDb;
   }
 
-  private flushToSystemDb(lines: string[]): void {
+  private flushToSystemDb(entries: BufferedAuditEntry[]): void {
     if (!this.systemDb) return;
-    const batch = [...this.sqliteRetryQueue, ...lines];
+    const batch =
+      this.sqliteRetryQueue.length > 0
+        ? [...this.sqliteRetryQueue, ...entries]
+        : entries;
     if (batch.length === 0) return;
 
     try {
       const db = this.systemDb.getDb();
-      const stmt = db.prepare(`
-        INSERT INTO audit_logs (timestamp, requestId, tool, category, scope, user, scopesJson, durationMs, success, tokenEstimate, completionTokens, error, argsJson, backupPath)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-
-      const transaction = db.transaction((entries: string[]) => {
-        for (const line of entries) {
-          const log = toAuditEntry(JSON.parse(line));
-          stmt.run(
-            log.timestamp,
-            log.requestId,
-            log.tool,
-            log.category,
-            log.scope,
-            log.user ?? null,
-            log.scopes !== undefined ? JSON.stringify(log.scopes) : null,
-            log.durationMs,
-            log.success ? 1 : 0,
-            log.tokenEstimate ?? null,
-            log.completionTokens ?? null,
-            log.error ?? null,
-            log.args ? JSON.stringify(log.args) : null,
-            log.backup ?? null,
-          );
-        }
-      });
-
+      const transaction = getInsertTx(db);
       transaction(batch);
       this.sqliteRetryQueue = [];
     } catch (err) {
@@ -233,29 +262,26 @@ export class AuditLogger {
     }
 
     const doFlush = async (): Promise<void> => {
-      await this.rotateIfNeeded();
-      const lines = this.buffer;
+      const items = this.buffer;
       this.buffer = [];
 
       const MAX_BUFFER_RETRY = 10_000;
 
-      if (lines.length > 0) {
+      if (items.length > 0) {
+        await this.rotateIfNeeded();
         try {
+          const payload = items.map((item) => item.json).join("\n") + "\n";
           if (this.stderrMode) {
-            process.stderr.write(lines.join("\n") + "\n");
+            process.stderr.write(payload);
           } else {
             await this.ensureDirectory();
-            await appendFile(
-              this.config.logPath,
-              lines.join("\n") + "\n",
-              "utf-8",
-            );
+            await appendFile(this.config.logPath, payload, "utf-8");
           }
-          this.flushToSystemDb(lines);
+          this.flushToSystemDb(items);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           process.stderr.write(`[AUDIT] Write failed: ${message}\n`);
-          const combined = [...lines, ...this.buffer];
+          const combined = [...items, ...this.buffer];
           this.buffer =
             combined.length > MAX_BUFFER_RETRY
               ? combined.slice(-MAX_BUFFER_RETRY)

@@ -55,11 +55,11 @@ export async function assertNumericColumns(
   errorMode: "correlation" | "regression",
 ): Promise<void> {
   const { schema, table: parsedTableName } = parseQualifiedTable(table);
-  const placeholders = columns.map(() => "LOWER(?)").join(", ");
+  const placeholders = columns.map(() => "?").join(", ");
   const colCheck = await adapter.executeReadQuery(
     `SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS 
      WHERE TABLE_SCHEMA = ${schema ? "?" : "DATABASE()"} AND TABLE_NAME = ? 
-     AND LOWER(COLUMN_NAME) IN (${placeholders})`,
+     AND COLUMN_NAME IN (${placeholders})`,
     schema
       ? [schema, parsedTableName, ...columns]
       : [parsedTableName, ...columns],
@@ -119,10 +119,20 @@ export async function verifyNumericColumnOrResponse(
     SELECT 1 FROM information_schema.TABLES
     WHERE TABLE_NAME = ? ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
   `;
-  const tableRes = await adapter.executeReadQuery(
-    tableCheckSql,
-    dbPart ? [tblPart, dbPart] : [tblPart],
-  );
+  const typeCheckSql = `
+    SELECT DATA_TYPE FROM information_schema.COLUMNS
+    WHERE TABLE_NAME = ? AND COLUMN_NAME = ? ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
+  `;
+  const [tableRes, typeRes] = await Promise.all([
+    adapter.executeReadQuery(
+      tableCheckSql,
+      dbPart ? [tblPart, dbPart] : [tblPart],
+    ),
+    adapter.executeReadQuery(
+      typeCheckSql,
+      dbPart ? [tblPart, column, dbPart] : [tblPart, column],
+    ),
+  ]);
   if (!tableRes.rows || tableRes.rows.length === 0) {
     return withTokenEstimate({
       success: false,
@@ -133,14 +143,6 @@ export async function verifyNumericColumnOrResponse(
     });
   }
 
-  const typeCheckSql = `
-    SELECT DATA_TYPE FROM information_schema.COLUMNS
-    WHERE TABLE_NAME = ? AND COLUMN_NAME = ? ${dbPart ? "AND TABLE_SCHEMA = ?" : "AND TABLE_SCHEMA = DATABASE()"}
-  `;
-  const typeRes = await adapter.executeReadQuery(
-    typeCheckSql,
-    dbPart ? [tblPart, column, dbPart] : [tblPart, column],
-  );
   const firstRow = typeRes.rows?.[0];
   if (!firstRow) {
     return withTokenEstimate({

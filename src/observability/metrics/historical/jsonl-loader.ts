@@ -112,6 +112,55 @@ function recordJsonlErrorStats(
   });
 }
 
+const DURATION_CAP = 10_000;
+const durationRingState = new WeakMap<
+  number[],
+  { cursor: number; dirty: boolean; p50: number; p95: number; p99: number }
+>();
+
+export function recordRingDuration(durations: number[], durationMs: number): void {
+  let state = durationRingState.get(durations);
+  if (!state) {
+    state = { cursor: 0, dirty: true, p50: 0, p95: 0, p99: 0 };
+    durationRingState.set(durations, state);
+  }
+  if (durations.length < DURATION_CAP) {
+    durations.push(durationMs);
+  } else {
+    durations[state.cursor] = durationMs;
+    state.cursor = (state.cursor + 1) % DURATION_CAP;
+  }
+  state.dirty = true;
+}
+
+export function getCachedRingPercentiles(
+  durations: number[],
+): { p50: number; p95: number; p99: number } {
+  const state = durationRingState.get(durations);
+  if (state && !state.dirty) {
+    return { p50: state.p50, p95: state.p95, p99: state.p99 };
+  }
+  const sorted = [...durations].sort((a, b) => a - b);
+  const getP = (p: number): number => {
+    const idx = Math.floor((sorted.length - 1) * p);
+    return sorted[idx] ?? 0;
+  };
+  const result = { p50: getP(0.5), p95: getP(0.95), p99: getP(0.99) };
+  if (state) {
+    state.p50 = result.p50;
+    state.p95 = result.p95;
+    state.p99 = result.p99;
+    state.dirty = false;
+  } else {
+    durationRingState.set(durations, {
+      cursor: 0,
+      dirty: false,
+      ...result,
+    });
+  }
+  return result;
+}
+
 function processJsonlEntry(
   entry: Record<string, unknown>,
   jsonlState: JsonlState,
@@ -151,8 +200,7 @@ function processJsonlEntry(
   };
 
   if (typeof entry["durationMs"] === "number") {
-    stats.durations.push(entry["durationMs"]);
-    if (stats.durations.length > 10000) stats.durations.shift();
+    recordRingDuration(stats.durations, entry["durationMs"]);
   }
   jsonlState.toolStats.set(toolName, stats);
   stats.calls++;

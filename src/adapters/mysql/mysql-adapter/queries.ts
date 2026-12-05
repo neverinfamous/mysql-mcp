@@ -49,7 +49,7 @@ export class QueryExecutor {
       if (!conn) {
         throw new TransactionError(`Invalid transaction ID: ${transactionId}`);
       }
-      return this.executeOnConnection(conn, sql, params);
+      return this.executeOnConnection(conn, sql, params, true);
     }
 
     const startTime = Date.now();
@@ -82,8 +82,9 @@ export class QueryExecutor {
     connection: PoolConnection,
     sql: string,
     params?: unknown[],
+    skipReadonlyCheck = false,
   ): Promise<QueryResult> {
-    if (isReadonlyContextActive() && !isReadOnlyMysqlStatement(sql)) {
+    if (!skipReadonlyCheck && isReadonlyContextActive() && !isReadOnlyMysqlStatement(sql)) {
       assertWriteAllowedInContext("write query");
     }
     const startTime = Date.now();

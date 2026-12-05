@@ -1,5 +1,6 @@
 import type { MysqlApi } from "./mysql-api.js";
 import { isRecord, isAsyncFn } from "../../../utils/type-guards.js";
+import { progressFactory } from "../../../progress/index.js";
 import {
   WRITE_ONLY_GROUPS,
   createBlockedWriteOnlyGroup,
@@ -199,6 +200,34 @@ function bindTopLevelAliases(bindings: Record<string, unknown>): void {
   bindings["sys"] = bindings["sysschema"];
 }
 
+export function createReportProgressBinding(
+  progressToken: string | number | undefined,
+): (
+  progress: number,
+  total?: number,
+  message?: string,
+) => Promise<{ success: boolean; error?: string }> {
+  return (
+    progress: number,
+    total?: number,
+    message?: string,
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (progressToken !== undefined) {
+      try {
+        const reporter = progressFactory.create(progressToken);
+        if (!reporter) {
+          return Promise.resolve({ success: false, error: "Progress reporter is not available" });
+        }
+        reporter.report(progress, total, message);
+        return Promise.resolve({ success: true });
+      } catch (err) {
+        return Promise.resolve({ success: false, error: String(err) });
+      }
+    }
+    return Promise.resolve({ success: false, error: "No progress token available in context" });
+  };
+}
+
 /**
  * Create a serializable API binding for the sandbox.
  */
@@ -227,27 +256,7 @@ export function buildSandboxBindings(
   }
 
   bindings["help"] = () => api.help();
-
-  bindings["reportProgress"] = async (
-    progress: number,
-    total?: number,
-    message?: string,
-  ): Promise<{ success: boolean; error?: string }> => {
-    if (api.baseContext?.progressToken !== undefined) {
-      try {
-        const { progressFactory } = await import("../../../progress/index.js");
-        const reporter = progressFactory.create(api.baseContext.progressToken);
-        if (!reporter) {
-          return { success: false, error: "Progress reporter is not available" };
-        }
-        reporter.report(progress, total, message);
-        return { success: true };
-      } catch (err) {
-        return { success: false, error: String(err) };
-      }
-    }
-    return { success: false, error: "No progress token available in context" };
-  };
+  bindings["reportProgress"] = createReportProgressBinding(api.baseContext?.progressToken);
 
   bindTopLevelAliases(bindings);
   enforceFailClosedWriteSweep(api, bindings, isReadonly);

@@ -273,8 +273,11 @@ function validateAstNode(
   }
 
   const ownComputed = node["computed"] === true;
-  for (const [key, value] of Object.entries(node)) {
-    if (key === "loc" || key === "start" || key === "end") continue;
+  for (const key in node) {
+    if (key === "loc" || key === "start" || key === "end" || !Object.hasOwn(node, key)) {
+      continue;
+    }
+    const value = node[key];
     if (Array.isArray(value)) {
       for (const item of value) {
         validateAstNode(item, env, nodeType, key, ownComputed);
@@ -293,7 +296,11 @@ export function validateAstOrError(code: string): SandboxResult | null {
   try {
     const wrappedCode = `"use strict";\nasync function __wrapper() {\n${code}\n}`;
     const codeHash = createHash("sha256").update(wrappedCode, "utf8").digest("hex");
-    if (!astHashCache.has(codeHash)) {
+    if (astHashCache.has(codeHash)) {
+      // Refresh LRU recency
+      astHashCache.delete(codeHash);
+      astHashCache.add(codeHash);
+    } else {
       const ast = acorn.parse(wrappedCode, { ecmaVersion: "latest", sourceType: "script" });
       validateAstNode(ast, new Map<string, string>());
       if (astHashCache.size >= MAX_AST_CACHE_SIZE) {

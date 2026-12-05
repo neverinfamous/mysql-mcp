@@ -30,18 +30,20 @@ const MAX_CACHE_ENTRIES = 500;
 
 const INDEX_TYPES = ["BTREE", "HASH", "FULLTEXT", "SPATIAL"] as const;
 
-// [BOUNDARY] Cache holds unknown values; these guards only check the container shape.
-function isIndexInfoArray(val: unknown): val is IndexInfo[] {
-  return Array.isArray(val);
+function isTableInfo(val: unknown): val is TableInfo {
+  return isRecord(val);
 }
-function isColumnInfoArray(val: unknown): val is ColumnInfo[] {
+function isIndexInfoArray(val: unknown): val is IndexInfo[] {
   return Array.isArray(val);
 }
 function isTableInfoArray(val: unknown): val is TableInfo[] {
   return Array.isArray(val);
 }
-function isTableInfo(val: unknown): val is TableInfo {
-  return isRecord(val);
+function isStringArray(val: unknown): val is string[] {
+  return Array.isArray(val) && val.every((v) => typeof v === "string");
+}
+function isColumnMap(val: unknown): val is Map<string, ColumnInfo[]> {
+  return val instanceof Map;
 }
 
 /**
@@ -123,10 +125,9 @@ export class SchemaManager {
   }
 
   async getSchema(): Promise<SchemaInfo> {
-    const cachedTables = await this.listTables();
-
-    // Performance optimization: fetch all indexes and columns in a single query instead of N+1
-    const [indexes, allColumns] = await Promise.all([
+    // Performance optimization: fetch tables, indexes, and columns concurrently in 1 RTT
+    const [cachedTables, indexes, allColumns] = await Promise.all([
+      this.listTables(),
       this.getAllIndexes(),
       this.getAllColumns(),
     ]);
@@ -209,12 +210,8 @@ export class SchemaManager {
   private async getAllColumns(): Promise<Map<string, ColumnInfo[]>> {
     const cacheKey = `all_columns:${this.getDbNamespace()}`;
     const cached = this.getCached(cacheKey);
-    if (cached instanceof Map) {
-      const restored = new Map<string, ColumnInfo[]>();
-      for (const [k, v] of cached) {
-        if (typeof k === "string" && isColumnInfoArray(v)) restored.set(k, v);
-      }
-      return restored;
+    if (isColumnMap(cached)) {
+      return cached;
     }
 
     const result = await this.executor.executeQuery(`
@@ -401,11 +398,17 @@ export class SchemaManager {
   }
 
   async listSchemas(): Promise<string[]> {
+    const cacheKey = `schemas:${this.getDbNamespace()}`;
+    const cached = this.getCached(cacheKey);
+    if (isStringArray(cached)) return cached;
+
     const result = await this.executor.executeQuery(`SHOW DATABASES`);
-    return (result.rows ?? []).map((row) => {
+    const schemas = (result.rows ?? []).map((row) => {
       const values = Object.values(row);
       return String(values[0]);
     });
+    this.setCache(cacheKey, schemas);
+    return schemas;
   }
 
   /**
@@ -413,6 +416,10 @@ export class SchemaManager {
    */
   async getTableIndexes(tableName: string): Promise<IndexInfo[]> {
     validateQualifiedIdentifier(tableName, "table");
+    const cacheKey = `indexes:${tableName.includes(".") ? tableName : `${this.getDbNamespace()}.${tableName}`}`;
+    const cached = this.getCached(cacheKey);
+    if (isIndexInfoArray(cached)) return cached;
+
     const targetTable = escapeQualifiedTable(tableName);
 
     const result = await this.executor.executeQuery(`SHOW KEYS FROM ${targetTable}`);
@@ -441,6 +448,8 @@ export class SchemaManager {
       }
     }
 
-    return Array.from(indexMap.values());
+    const indexes = Array.from(indexMap.values());
+    this.setCache(cacheKey, indexes);
+    return indexes;
   }
 }

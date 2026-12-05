@@ -16,20 +16,25 @@ import { ValidationError } from "../../../../types/index.js";
 
 export const ANSI_ESCAPE_REGEX = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gi");
 
+let cachedWorkspaceRoot: string | null = null;
+
 export function getWorkspaceRoot(): string {
+  if (cachedWorkspaceRoot !== null) return cachedWorkspaceRoot;
   let dir = fileURLToPath(import.meta.url);
   while (true) {
     if (
       fs.existsSync(path.join(dir, "package.json")) &&
       fs.existsSync(path.join(dir, "tsconfig.json"))
     ) {
+      cachedWorkspaceRoot = dir;
       return dir;
     }
     const parent = path.dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  return process.cwd();
+  cachedWorkspaceRoot = process.cwd();
+  return cachedWorkspaceRoot;
 }
 
 export interface ShellConfig {

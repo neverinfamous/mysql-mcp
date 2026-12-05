@@ -115,8 +115,10 @@ async function executeTopologicalSort(
     await checkSchemaExists(adapter, parsed.schema);
 
     const direction = parsed.direction ?? "create";
-    const fks = await fetchForeignKeys(adapter, parsed.schema);
-    const tables = await fetchTableNodes(adapter, parsed.schema);
+    const [fks, tables] = await Promise.all([
+      fetchForeignKeys(adapter, parsed.schema),
+      fetchTableNodes(adapter, parsed.schema),
+    ]);
 
     const { adjacency, allNodes, dependsOn, createAdj } =
       buildTopologicalStructures(tables, fks, direction);
@@ -161,10 +163,7 @@ async function executeTopologicalSort(
       direction,
       hasCycles: false,
     };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(data), "utf8") / 4,
-    );
-    return withTokenEstimate({ success: true, data, metrics: { tokenEstimate } });
+    return withTokenEstimate({ success: true, data });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }

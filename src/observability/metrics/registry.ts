@@ -49,6 +49,7 @@ export class MetricsRegistry {
   private historicalSyncTimer: ReturnType<typeof setInterval> | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private readonly startedAt = Date.now();
+  private lastHistoricalLoadMs = 0;
   private poolStatsProvider: (() => PoolStats) | null = null;
 
   // OTel instruments (no-op when no MeterProvider is registered)
@@ -144,6 +145,7 @@ export class MetricsRegistry {
   }
 
   private runHistoricalLoad(): void {
+    this.lastHistoricalLoadMs = Date.now();
     loadHistorical(
       this.tools,
       this.resources,
@@ -328,7 +330,7 @@ export class MetricsRegistry {
 
   recordCacheHit(): void {
     this.cache.recordHit();
-    if (this.auditLogger) {
+    if (!this.systemDb && this.auditLogger) {
       this.auditLogger.log({
         timestamp: new Date().toISOString(),
         requestId: "cache",
@@ -346,7 +348,7 @@ export class MetricsRegistry {
 
   recordCacheMiss(): void {
     this.cache.recordMiss();
-    if (this.auditLogger) {
+    if (!this.systemDb && this.auditLogger) {
       this.auditLogger.log({
         timestamp: new Date().toISOString(),
         requestId: "cache",
@@ -421,9 +423,10 @@ export class MetricsRegistry {
   }
 
   toPrometheus(): string {
-    // Reload from SQLite immediately before scraping to capture metrics
-    // from other stdio processes
-    this.runHistoricalLoad();
+    // Throttle synchronous SQLite/JSONL reloads on rapid /metrics scrapes
+    if (Date.now() - this.lastHistoricalLoadMs >= 2000) {
+      this.runHistoricalLoad();
+    }
 
     return formatPrometheus(
       this.tools,

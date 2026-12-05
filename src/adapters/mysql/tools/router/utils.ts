@@ -6,6 +6,35 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { invalidateWslHostIpCache, resolveWslHostIp } from "../../../../utils/wsl-host.js";
 
 const MAX_ROUTER_RESPONSE_BYTES = 5 * 1024 * 1024;
+let httpKeepAliveAgent: http.Agent | undefined;
+let httpsSecureAgent: https.Agent | undefined;
+let httpsInsecureAgent: https.Agent | undefined;
+
+function getRouterHttpAgent(
+  isHttps: boolean,
+  insecure: boolean,
+): http.Agent | https.Agent | undefined {
+  if (isHttps) {
+    if (typeof https.Agent !== "function") return undefined;
+    if (insecure) {
+      httpsInsecureAgent ??= new https.Agent({
+        keepAlive: true,
+        maxSockets: 8,
+        rejectUnauthorized: false,
+      });
+      return httpsInsecureAgent;
+    }
+    httpsSecureAgent ??= new https.Agent({
+      keepAlive: true,
+      maxSockets: 8,
+      rejectUnauthorized: true,
+    });
+    return httpsSecureAgent;
+  }
+  if (typeof http.Agent !== "function") return undefined;
+  httpKeepAliveAgent ??= new http.Agent({ keepAlive: true, maxSockets: 8 });
+  return httpKeepAliveAgent;
+}
 const NETWORK_ERROR_CODES = new Set([
   "ECONNREFUSED",
   "ETIMEDOUT",
@@ -137,11 +166,11 @@ function parseRouterHttpResponse(
   throw err;
 }
 
-function executeRouterRequest(
+function buildRouterRequestOptions(
   baseUrl: string,
   apiPath: string,
   cfg: RouterConfig,
-): Promise<unknown> {
+): { parsedUrl: URL; requestOptions: https.RequestOptions } {
   const normalizedBase = baseUrl.replace(/\/+$/, "");
   const rawApiVersion = cfg.apiVersion ?? "/api/20190715";
   const apiVersion = rawApiVersion.startsWith("/") ? rawApiVersion : `/${rawApiVersion}`;
@@ -155,6 +184,8 @@ function executeRouterRequest(
     headers["Authorization"] = `Basic ${auth}`;
   }
 
+  const insecure = cfg.insecure ?? false;
+  const agent = getRouterHttpAgent(parsedUrl.protocol === "https:", insecure);
   const requestOptions: https.RequestOptions = {
     hostname: parsedUrl.hostname,
     ...(parsedUrl.port ? { port: Number(parsedUrl.port) } : {}),
@@ -162,8 +193,18 @@ function executeRouterRequest(
     method: "GET",
     headers,
     timeout: 10000,
-    ...(parsedUrl.protocol === "https:" ? { rejectUnauthorized: !(cfg.insecure ?? false) } : {}),
+    ...(agent !== undefined ? { agent } : {}),
+    ...(parsedUrl.protocol === "https:" ? { rejectUnauthorized: !insecure } : {}),
   };
+  return { parsedUrl, requestOptions };
+}
+
+function executeRouterRequest(
+  baseUrl: string,
+  apiPath: string,
+  cfg: RouterConfig,
+): Promise<unknown> {
+  const { parsedUrl, requestOptions } = buildRouterRequestOptions(baseUrl, apiPath, cfg);
 
   return new Promise((resolve, reject) => {
     let settled = false;

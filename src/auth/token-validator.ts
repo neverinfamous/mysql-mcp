@@ -20,7 +20,6 @@ import { logger } from "../utils/logger.js";
 export class TokenValidator {
   private readonly config: TokenValidatorConfig;
   private jwksCache: jose.JWTVerifyGetKey | null = null;
-  private jwksCacheTime = 0;
 
   constructor(config: TokenValidatorConfig) {
     this.config = {
@@ -84,18 +83,17 @@ export class TokenValidator {
    * Get or refresh JWKS cache
    */
   private getJWKS(): jose.JWTVerifyGetKey {
-    const now = Date.now();
-    const cacheTtlMs = (this.config.jwksCacheTtl ?? 3600) * 1000;
-
-    // Check if cache is still valid
-    if (this.jwksCache && now - this.jwksCacheTime < cacheTtlMs) {
+    if (this.jwksCache) {
       return this.jwksCache;
     }
 
+    const cacheTtlMs = (this.config.jwksCacheTtl ?? 3600) * 1000;
     try {
-      // Create new JWKS remote key set
-      this.jwksCache = jose.createRemoteJWKSet(new URL(this.config.jwksUri));
-      this.jwksCacheTime = now;
+      // Reuse jose's built-in RemoteJWKSet cache & cooldown until invalidateCache() is called
+      this.jwksCache = jose.createRemoteJWKSet(new URL(this.config.jwksUri), {
+        cacheMaxAge: cacheTtlMs,
+        timeoutDuration: 5000,
+      });
 
       logger.debug("JWKS cache refreshed", { uri: this.config.jwksUri });
 
@@ -152,7 +150,6 @@ export class TokenValidator {
    */
   invalidateCache(): void {
     this.jwksCache = null;
-    this.jwksCacheTime = 0;
   }
 }
 

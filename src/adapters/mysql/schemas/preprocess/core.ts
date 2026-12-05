@@ -166,6 +166,17 @@ export function preprocessEventParams(input: unknown): unknown {
   return result;
 }
 
+const BINLOG_EVENT_ALIASES = [
+  "file",
+  "filename",
+  "fileName",
+  "binlog",
+  "log_file",
+  "name",
+  "pos",
+  "start",
+] as const;
+
 export function preprocessBinlogEventsParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input ?? {};
   const result = { ...toRecord(input) };
@@ -183,8 +194,8 @@ export function preprocessBinlogEventsParams(input: unknown): unknown {
     const posAlias = result["pos"] ?? result["start"];
     if (posAlias !== undefined) result["position"] = posAlias;
   }
-  for (const alias of ["file", "filename", "fileName", "binlog", "log_file", "name", "pos", "start"]) {
-    Reflect.deleteProperty(result, alias);
+  for (const alias of BINLOG_EVENT_ALIASES) {
+    if (alias in result) Reflect.deleteProperty(result, alias);
   }
   return result;
 }

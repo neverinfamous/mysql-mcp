@@ -97,7 +97,6 @@ class MockMySQLAdapterImpl extends DatabaseAdapter {
 
   public pool: null = null;
   public activeTransactions = new Map<string, PoolConnection>();
-  public origIsolationLevels = new Map<string, string>();
 
   override getDefaultDatabase: Mock<() => string | undefined> = vi.fn().mockReturnValue(undefined);
   override connect: Mock<(config: DatabaseConfig) => Promise<void>> = vi.fn().mockResolvedValue(undefined);

@@ -37,10 +37,13 @@ const PROXYSQL_SUMMARY_METRICS = [
 async function executeProxySQLStatus(params: unknown): Promise<unknown> {
   try {
     const { summary } = ProxySQLStatusInputSchema.parse(params);
-    const rows = await proxySQLQuery("SELECT * FROM stats_mysql_global");
-    const [versionRow] = await proxySQLQuery(
-      "SELECT variable_value FROM global_variables WHERE variable_name = 'admin-version'",
-    );
+    const [rows, versionRows] = await Promise.all([
+      proxySQLQuery("SELECT * FROM stats_mysql_global"),
+      proxySQLQuery(
+        "SELECT variable_value FROM global_variables WHERE variable_name = 'admin-version'",
+      ),
+    ]);
+    const versionRow = versionRows[0];
     const version =
       typeof versionRow?.["variable_value"] === "string"
         ? versionRow["variable_value"]
@@ -121,11 +124,11 @@ export function createProxySQLRuntimeStatusTool(): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { summary } = ProxySQLStatusInputSchema.parse(params);
-        const [versionRow] = await proxySQLQuery(
-          "SELECT variable_value FROM global_variables WHERE variable_name = 'admin-version'",
-        );
         const adminVars = await proxySQLQuery(
           "SELECT * FROM global_variables WHERE variable_name LIKE 'admin-%'",
+        );
+        const versionRow = adminVars.find(
+          (row) => row["variable_name"] === "admin-version",
         );
 
         const redactedVars = redactSensitiveVariables(adminVars);

@@ -33,10 +33,13 @@ describe("createIndexesResource", () => {
       createMockQueryResult([{ db: "test_db" }]),
     );
 
-    // Mock Index Stats
+    // Mock Index Stats (includes two non-PRIMARY indexes sharing column_name at seq 1)
     mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
-        { table_name: "users", index_name: "PRIMARY", non_unique: 0 },
+        { table_name: "users", index_name: "PRIMARY", non_unique: 0, seq_in_index: 1, column_name: "id" },
+        { table_name: "users", index_name: "idx_email", non_unique: 1, seq_in_index: 1, column_name: "email" },
+        { table_name: "users", index_name: "idx_email_status", non_unique: 1, seq_in_index: 1, column_name: "email" },
+        { table_name: "users", index_name: "idx_email_status", non_unique: 1, seq_in_index: 2, column_name: "status" },
       ]),
     );
 
@@ -47,32 +50,28 @@ describe("createIndexesResource", () => {
       ]),
     );
 
-    // Mock Duplicate Indexes
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(
-      createMockQueryResult([
-        {
-          table_name: "users",
-          redundant_index: "idx_dup",
-          dominant_index: "PRIMARY",
-        },
-      ]),
-    );
-
     const result = await resource.handler(resource.uri, mockContext);
 
     expect(result).toEqual({
       database: "test_db",
-      total_indexes: 1,
+      total_indexes: 4,
       indexes: expect.any(Array),
       unused_indexes: expect.any(Array),
-      potential_duplicates: expect.any(Array),
+      potential_duplicates: [
+        {
+          table_name: "users",
+          redundant_index: "idx_email",
+          column_name: "email",
+          dominant_index: "idx_email_status",
+        },
+      ],
     });
-    expect(Reflect.get(result || {}, "indexes")).toHaveLength(1);
+    expect(Reflect.get(result || {}, "indexes")).toHaveLength(4);
     expect(Reflect.get(result || {}, "unused_indexes")).toHaveLength(1);
     expect(Reflect.get(result || {}, "potential_duplicates")).toHaveLength(1);
   });
 
-  it("should handle failures in optional queries (unused/duplicates) gracefully", async () => {
+  it("should handle failures in optional queries (unused) gracefully", async () => {
     // Mock Database select
     mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ db: "test_db" }]),
@@ -86,11 +85,6 @@ describe("createIndexesResource", () => {
       new Error("Performance Schema error"),
     );
 
-    // Mock Duplicate Indexes FAILURE
-    mockAdapter.executeReadQuery.mockRejectedValueOnce(
-      new Error("Info Schema error"),
-    );
-
     const result = await resource.handler(resource.uri, mockContext);
 
     expect(result).toEqual({
@@ -98,7 +92,7 @@ describe("createIndexesResource", () => {
       total_indexes: 0,
       indexes: [],
       unused_indexes: [], // Should default to empty array on error
-      potential_duplicates: [], // Should default to empty array on error
+      potential_duplicates: [],
     });
   });
   it("should handle undefined rows gracefully", async () => {
@@ -115,7 +109,6 @@ describe("createIndexesResource", () => {
     );
     mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // Indexes
     mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // Unused
-    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // Duplicates
 
     const result2 = await resource.handler(resource.uri, mockContext);
     expect(result2).toEqual({

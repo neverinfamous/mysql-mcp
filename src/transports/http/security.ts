@@ -15,6 +15,18 @@ import {
 } from "./types.js";
 import { logger } from "../../utils/logger.js";
 
+const MAX_RATE_LIMIT_ENTRIES = 10_000;
+
+const REDIS_HTTP_RL_LUA = `
+local current = redis.call('INCR', KEYS[1])
+local pttl = redis.call('PTTL', KEYS[1])
+if current == 1 or pttl < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+  pttl = tonumber(ARGV[1])
+end
+return {current, pttl}
+`;
+
 /**
  * Minimal structural Redis client interface for distributed HTTP rate limiting.
  */
@@ -105,21 +117,24 @@ export async function checkRateLimit(
   if (redisClient?.isOpen) {
     try {
       const key = `http:rl:${clientIp}`;
-      const luaScript = `
-local current = redis.call('INCR', KEYS[1])
-if current == 1 then
-  redis.call('PEXPIRE', KEYS[1], ARGV[1])
-end
-return current
-`;
-      const evalResult: unknown = await redisClient.eval(luaScript, {
+      const evalResult: unknown = await redisClient.eval(REDIS_HTTP_RL_LUA, {
         keys: [key],
         arguments: [windowMs.toString()],
       });
-      const current = typeof evalResult === "number" ? evalResult : Number(evalResult);
-      
+      let current: number;
+      let ttlMs: number | undefined;
+      if (Array.isArray(evalResult)) {
+        current = Number(evalResult[0]);
+        ttlMs = Number(evalResult[1]);
+      } else {
+        current = typeof evalResult === "number" ? evalResult : Number(evalResult);
+      }
+
       if (current > maxRequests) {
-        const ttl = await redisClient.pTTL(key);
+        const ttl =
+          ttlMs !== undefined && Number.isFinite(ttlMs)
+            ? ttlMs
+            : await redisClient.pTTL(key);
         const retryAfterSeconds = Math.ceil(Math.max(0, ttl) / 1000);
         return { allowed: false, retryAfterSeconds };
       }
@@ -134,6 +149,10 @@ return current
   const entry = rateLimitMap.get(clientIp);
 
   if (!entry || now > entry.resetTime) {
+    if (!entry && rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+      const oldestKey = rateLimitMap.keys().next().value;
+      if (oldestKey !== undefined) rateLimitMap.delete(oldestKey);
+    }
     rateLimitMap.set(clientIp, { count: 1, resetTime: now + windowMs });
     return { allowed: true };
   }
