@@ -98,6 +98,8 @@ export function stripErrorPrefix(msg: string): string {
  * ```
  */
 import { findSuggestion } from "../../../../utils/error-suggestions.js";
+import { redactInlineSecrets, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 
 const isZodError = (err: unknown): err is ZodError => {
   return err instanceof ZodError || (err !== null && typeof err === "object" && "name" in err && err.name === "ZodError");
@@ -151,6 +153,14 @@ export function formatHandlerErrorResponse(
 
   if (context) {
     response.error = `[ERROR] [${context.module}] [${response.code}] ${response.error} (context: ${context.tool})`;
+  }
+
+  response.error = redactInlineSecrets(response.error);
+  if (response.details !== undefined) {
+    const sanitizedDetails = sanitizeLogValue(response.details);
+    if (isRecord(sanitizedDetails)) {
+      response.details = sanitizedDetails;
+    }
   }
 
   // Escape % to prevent Go client fmt.Sprintf bugs (like %!'(MISSING)')

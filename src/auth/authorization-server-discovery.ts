@@ -10,6 +10,11 @@ import type {
 } from "./types.js";
 import { AuthServerDiscoveryError } from "./errors.js";
 import { logger } from "../utils/logger.js";
+import {
+  isLoopbackHost,
+  readBoundedJson,
+  validateOutboundUrl,
+} from "./outbound-fetch.js";
 import { z } from "zod";
 
 const MetadataSchema = z.object({
@@ -70,10 +75,14 @@ export class AuthorizationServerDiscovery {
     try {
       // RFC 8414 §3: insert well-known suffix before any issuer path component
       const parsedIssuer = new URL(this.config.authServerUrl);
+      const allowLoopback = isLoopbackHost(parsedIssuer.hostname);
       const issuerPath = parsedIssuer.pathname.replace(/\/+$/, "");
-      const wellKnownUrl = new URL(
-        `/.well-known/oauth-authorization-server${issuerPath}`,
-        parsedIssuer.origin,
+      const wellKnownUrl = await validateOutboundUrl(
+        new URL(
+          `/.well-known/oauth-authorization-server${issuerPath}`,
+          parsedIssuer.origin,
+        ).toString(),
+        { allowLoopback },
       );
 
       const controller = new AbortController();
@@ -87,6 +96,7 @@ export class AuthorizationServerDiscovery {
         response = await fetch(wellKnownUrl.toString(), {
           method: "GET",
           headers: { Accept: "application/json" },
+          redirect: "error",
           signal: controller.signal,
         });
       } finally {
@@ -94,11 +104,17 @@ export class AuthorizationServerDiscovery {
       }
 
       if (!response.ok) {
+        await response.body?.cancel();
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      const rawData = await response.json();
+      const rawData = await readBoundedJson(response);
       const metadata: AuthorizationServerMetadata = MetadataSchema.parse(rawData);
+
+      // Validate remote-supplied jwks_uri against SSRF / scheme downgrade
+      if (metadata.jwks_uri) {
+        await validateOutboundUrl(metadata.jwks_uri, { allowLoopback });
+      }
 
       // RFC 8414 §3.3: metadata.issuer MUST match the queried issuer identifier
       const normalizedExpectedIssuer = this.config.authServerUrl.replace(/\/+$/, "");

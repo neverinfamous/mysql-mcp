@@ -330,6 +330,9 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         }
         argsJson = safeStr === undefined ? "[]" : safeStr;
       }
+      if (argsJson.length > 1048576) {
+        throw new Error("RPC arguments exceed maximum allowed size (1048576 bytes)");
+      }
       const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], {
         arguments: { copy: true },
         result: { promise: true, copy: true },

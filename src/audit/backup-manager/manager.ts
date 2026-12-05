@@ -8,6 +8,7 @@ import {
 import { join, dirname } from "node:path";
 import { gzip as gzipCb } from "node:zlib";
 import { promisify } from "node:util";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 
 const gzipAsync = promisify(gzipCb);
 
@@ -142,9 +143,9 @@ export class BackupManager {
         adapter,
       );
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
       process.stderr.write(
-        `[AUDIT-BACKUP] Snapshot failed for ${toolName}: ${message}\n`,
+        `[AUDIT-BACKUP] Snapshot failed for ${sanitizeLogText(toolName)}: ${message}\n`,
       );
       return undefined;
     }

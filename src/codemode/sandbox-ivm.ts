@@ -23,27 +23,18 @@ import {
   readIsolateMetricsSafely,
   releaseIsolateResources,
   reviveBuffers,
+  rpcResultReplacer,
   runIsolateScriptWithTimeout,
+  shouldDelayAfterDdl,
+  sleepWithAbort,
   type WarmIsolateEnv,
 } from "./sandbox-ivm-runner.js";
 
 const MAX_RPC_CALLS = 1000;
+const MAX_RPC_ARGS_BYTES = 1_048_576;
+const MAX_CONCURRENT_RPCS = 16;
 const MAX_LOG_ENTRIES = 1000;
 const MAX_LOG_LINE_LENGTH = 4096;
-
-const DDL_TOOL_NAMES = new Set([
-  "createTable",
-  "dropTable",
-  "createIndex",
-  "enableVersioning",
-  "disableVersioning",
-  "createTrigger",
-  "dropTrigger",
-  "createSchema",
-  "dropSchema",
-  "createView",
-  "dropView",
-]);
 
 const parsedDdlDelayMs = Number.parseInt(
   process.env["CODEMODE_DDL_DELAY_MS"] ?? "0",
@@ -52,43 +43,6 @@ const parsedDdlDelayMs = Number.parseInt(
 const DEFAULT_DDL_DELAY_MS = Number.isFinite(parsedDdlDelayMs)
   ? Math.min(Math.max(0, parsedDdlDelayMs), 10_000)
   : 0;
-
-const READ_WRITE_QUERY_LABELS = new Set([
-  "readQuery",
-  "writeQuery",
-  "execute",
-  "query",
-  "exec",
-  "run",
-  "executeQuery",
-  "executeReadQuery",
-  "executeWriteQuery",
-]);
-
-function shouldDelayAfterDdl(
-  methodLabel: string,
-  args: unknown[],
-  parsedResult: unknown,
-): boolean {
-  if (isRecord(parsedResult) && parsedResult["success"] === false) {
-    return false;
-  }
-  if (DDL_TOOL_NAMES.has(methodLabel)) {
-    return true;
-  }
-  if (!READ_WRITE_QUERY_LABELS.has(methodLabel)) {
-    return false;
-  }
-  const firstArg = args[0];
-  let sql = typeof firstArg === "string" ? firstArg : "";
-  if (sql === "" && isRecord(firstArg)) {
-    const record = firstArg;
-    if (typeof record["query"] === "string") sql = record["query"];
-    else if (typeof record["sql"] === "string") sql = record["sql"];
-    else if (typeof record["statement"] === "string") sql = record["statement"];
-  }
-  return sql !== "" && /^\s*(?:CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i.test(sql);
-}
 
 type ManifestItemSpec = string | [string, string];
 
@@ -134,21 +88,7 @@ function getOrBuildGroupEntry(groupObj: Record<string, unknown>): CachedGroupEnt
   return cached;
 }
 
-function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
-  if (signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    timer.unref();
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
+const manifestJsonCache = new WeakMap<object, CachedManifestRecord>();
 
 interface CachedManifestRecord {
   groupCount: number;
@@ -156,14 +96,6 @@ interface CachedManifestRecord {
   groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
   topLevelCount: number;
   manifestJson: string;
-}
-
-const manifestJsonCache = new WeakMap<object, CachedManifestRecord>();
-
-function rpcResultReplacer(_k: string, v: unknown): unknown {
-  if (typeof v === "bigint") return v.toString();
-  if (v instanceof Error) return { name: v.name, message: v.message };
-  return v;
 }
 
 function findCachedGroupManifest(apiBindings: Record<string, unknown>): {
@@ -306,43 +238,45 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   };
 }
 
-async function bindApiToIsolate(
+function createDispatchReference(
   ivmLib: typeof ivm,
-  context: ivm.Context,
-  logRef: ivm.Reference<unknown>,
-  hasSnapshot: boolean,
   apiBindings: Record<string, unknown>,
-  refCleanup: ivm.Reference<unknown>[],
+  groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>,
   abortSignal: AbortSignal,
-): Promise<void> {
-  const { groupDispatch, manifestJson } = collectDispatchManifest(apiBindings);
+): ivm.Reference<unknown> {
   const runInCallerContext = AsyncLocalStorage.snapshot();
-
   let rpcCount = 0;
-  const dispatchRef = new ivmLib.Reference(
+  let inFlightRpcs = 0;
+  return new ivmLib.Reference(
     async (groupName: string, methodName: string, argsJson: string): Promise<string> => {
+      if (abortSignal.aborted) {
+        return JSON.stringify({ __isHostError: true, message: "Execution aborted" });
+      }
+      if (inFlightRpcs >= MAX_CONCURRENT_RPCS) {
+        return JSON.stringify({ __isHostError: true, message: `RateLimitError: Maximum concurrent RPC calls (${String(MAX_CONCURRENT_RPCS)}) exceeded.` });
+      }
+      inFlightRpcs++;
       try {
-        if (++rpcCount > MAX_RPC_CALLS) {
-          return JSON.stringify({
-            __isHostError: true,
-            message: `RateLimitError: QuotaExceededError: Maximum number of host tool calls (${String(MAX_RPC_CALLS)}) exceeded (attempted call ${String(rpcCount)}).`,
-          });
+        if (Buffer.byteLength(argsJson, "utf8") > MAX_RPC_ARGS_BYTES) {
+          return JSON.stringify({ __isHostError: true, message: `RPC arguments exceed maximum allowed size (${String(MAX_RPC_ARGS_BYTES)} bytes).` });
         }
-        const rawFn =
-          groupName === ""
-            ? (Object.hasOwn(apiBindings, methodName) ? apiBindings[methodName] : undefined)
-            : groupDispatch.get(groupName)?.get(methodName);
+        if (++rpcCount > MAX_RPC_CALLS) {
+          return JSON.stringify({ __isHostError: true, message: `RateLimitError: QuotaExceededError: Maximum number of host tool calls (${String(MAX_RPC_CALLS)}) exceeded (attempted call ${String(rpcCount)}).` });
+        }
+        const rawFn = groupName === ""
+          ? (Object.hasOwn(apiBindings, methodName) ? apiBindings[methodName] : undefined)
+          : groupDispatch.get(groupName)?.get(methodName);
         const fn = isAsyncFn(rawFn) ? rawFn : undefined;
         if (!fn) {
-          return JSON.stringify({
-            __isHostError: true,
-            message: `Unknown API method: ${groupName ? `${groupName}.${methodName}` : methodName}`,
-          });
+          return JSON.stringify({ __isHostError: true, message: `Unknown API method: ${groupName ? `${groupName}.${methodName}` : methodName}` });
         }
         const rawArgs: unknown = argsJson === "[]" ? [] : JSON.parse(argsJson);
         const parsedArgs: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
         const revived = argsJson.includes('"Buffer"') ? reviveBuffers(parsedArgs) : parsedArgs;
         const revivedArgs: unknown[] = Array.isArray(revived) ? revived : [];
+        if (abortSignal.aborted) {
+          return JSON.stringify({ __isHostError: true, message: "Execution aborted" });
+        }
         const res = await runInCallerContext(() => fn(...revivedArgs));
         let jsonStr: string | undefined;
         if (res instanceof Error) {
@@ -354,7 +288,6 @@ async function bindApiToIsolate(
             jsonStr = JSON.stringify(res, rpcResultReplacer);
           }
         }
-
         if (DEFAULT_DDL_DELAY_MS > 0 && shouldDelayAfterDdl(methodName, parsedArgs, res)) {
           await sleepWithAbort(DEFAULT_DDL_DELAY_MS, abortSignal);
         }
@@ -364,9 +297,24 @@ async function bindApiToIsolate(
           __isHostError: true,
           message: redactInlineSecrets(e instanceof Error ? e.message : String(e)),
         });
+      } finally {
+        inFlightRpcs--;
       }
     },
   );
+}
+
+async function bindApiToIsolate(
+  ivmLib: typeof ivm,
+  context: ivm.Context,
+  logRef: ivm.Reference<unknown>,
+  hasSnapshot: boolean,
+  apiBindings: Record<string, unknown>,
+  refCleanup: ivm.Reference<unknown>[],
+  abortSignal: AbortSignal,
+): Promise<void> {
+  const { groupDispatch, manifestJson } = collectDispatchManifest(apiBindings);
+  const dispatchRef = createDispatchReference(ivmLib, apiBindings, groupDispatch, abortSignal);
   refCleanup.push(dispatchRef);
 
   await context.evalClosure(

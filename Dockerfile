@@ -88,11 +88,11 @@ RUN apk add --no-cache python3 make g++ && \
 # Upgrade musl and musl-utils from Alpine edge after build tools (musl-dev) are removed (fixes CVE-2026-107891)
 RUN apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'musl>=1.2.6-r6' 'musl-utils>=1.2.6-r6'
 
-# Copy built application from builder with non-root ownership (avoids overlayfs copy-up of node_modules)
-COPY --from=builder --chown=app:app /app/dist ./dist
+# Copy built application from builder as root:root (read-only for non-root UID 1001)
+COPY --from=builder /app/dist ./dist
 # Bundled SEP-2640 agent skills served over MCP (resolved as ../skills from dist/)
-COPY --chown=app:app skills ./skills
-RUN chown app:app /app
+COPY skills ./skills
+RUN mkdir -p /app/data && chown app:app /app/data
 
 # Switch to non-root user
 USER app

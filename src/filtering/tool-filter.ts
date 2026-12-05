@@ -200,7 +200,7 @@ export function parseToolFilter(
   const parts = filterString.split(",").map((p) => p.trim()).filter((p) => p);
   const firstPart = parts[0];
   if (!firstPart) {
-    return { raw: filterString, rules: [], enabledTools: new Set<string>(allTools) };
+    return { raw: filterString, rules: [], enabledTools: new Set<string>(getMetaGroupTools("starter")) };
   }
 
   const startsWithExclude = firstPart.startsWith("-");
@@ -221,6 +221,33 @@ export function parseToolFilter(
   }
 
   return { raw: filterString, rules, enabledTools };
+}
+
+/**
+ * Compute the set of tools explicitly excluded by `-group`/`-tool` filter rules.
+ * Used to enforce explicit exclusions across Code Mode `mysql.*` bindings.
+ */
+export function getExplicitlyExcludedTools(
+  config: ToolFilterConfig,
+): Set<string> {
+  const excluded = new Set<string>();
+  for (const rule of config.rules) {
+    const targets = isMetaGroup(rule.target)
+      ? getMetaGroupTools(rule.target)
+      : isToolGroup(rule.target)
+        ? TOOL_GROUPS[rule.target]
+        : [rule.target];
+    if (rule.type === "exclude") {
+      for (const tool of targets) {
+        excluded.add(tool);
+      }
+    } else {
+      for (const tool of targets) {
+        excluded.delete(tool);
+      }
+    }
+  }
+  return excluded;
 }
 
 /**

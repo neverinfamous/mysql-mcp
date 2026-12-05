@@ -4,6 +4,22 @@
 
 import { toRecord } from "../../../../utils/type-guards.js";
 
+export const MAX_PREPROCESS_STRING_BYTES = 1_048_576;
+
+export function safePreprocessJsonParse(raw: string): unknown {
+  if (raw.length > MAX_PREPROCESS_STRING_BYTES) {
+    throw new Error("Input JSON string exceeds maximum allowed length");
+  }
+  return JSON.parse(raw) as unknown;
+}
+
+export function safePreprocessCsvSplit(raw: string): string[] {
+  if (raw.length > MAX_PREPROCESS_STRING_BYTES) {
+    return [raw];
+  }
+  return raw.includes(",") ? raw.split(",").map((s) => s.trim()) : [raw];
+}
+
 export function defaultToEmpty(input: unknown): unknown {
   return input ?? {};
 }
@@ -113,10 +129,11 @@ export function preprocessTableParams(input: unknown): unknown {
 
   if (
     typeof result["table"] === "string" &&
+    result["table"].length <= MAX_PREPROCESS_STRING_BYTES &&
     (result["table"].startsWith("{") || result["table"].startsWith("["))
   ) {
     try {
-      const parsed = JSON.parse(result["table"]) as unknown;
+      const parsed = safePreprocessJsonParse(result["table"]);
       if (typeof parsed === "object" && parsed !== null) {
         result["table"] = parsed;
       }
@@ -210,7 +227,7 @@ export function preprocessCreateTableParams(input: unknown): unknown {
   if (result["columns"] !== undefined && !Array.isArray(result["columns"])) {
     if (typeof result["columns"] === "string") {
       try {
-        const parsed = JSON.parse(result["columns"]) as unknown;
+        const parsed = safePreprocessJsonParse(result["columns"]);
         result["columns"] = Array.isArray(parsed)
           ? parsed
           : [{ name: result["columns"], type: "VARCHAR(255)" }];
@@ -259,12 +276,10 @@ export function preprocessIndexParams(input: unknown): unknown {
     result["columns"] = [obj["name"] ?? obj["column"] ?? obj["columnName"] ?? obj["field"] ?? obj];
   }
   if (typeof result["columns"] === "string") {
-    result["columns"] = result["columns"].includes(",")
-      ? result["columns"].split(",").map((c) => c.trim())
-      : [result["columns"]];
+    result["columns"] = safePreprocessCsvSplit(result["columns"]);
   } else if (Array.isArray(result["columns"])) {
     if (result["columns"].length === 1 && typeof result["columns"][0] === "string" && result["columns"][0].includes(",")) {
-      result["columns"] = result["columns"][0].split(",").map((c) => c.trim());
+      result["columns"] = safePreprocessCsvSplit(result["columns"][0]);
     } else {
       result["columns"] = result["columns"].map((c: unknown) => {
         if (typeof c === "object" && c !== null) {

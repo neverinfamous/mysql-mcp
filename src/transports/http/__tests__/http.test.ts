@@ -125,11 +125,18 @@ describe("getClientIp()", () => {
     expect(getClientIp(req, false)).toBe("127.0.0.1");
   });
 
-  it("should return X-Forwarded-For when trustProxy is enabled", async () => {
+  it("should return rightmost valid X-Forwarded-For hop when trustProxy is enabled", async () => {
     const req = createMockRequest({
       headers: { host: "localhost", "x-forwarded-for": "1.2.3.4, 5.6.7.8" },
     });
-    expect(getClientIp(req, true)).toBe("1.2.3.4");
+    expect(getClientIp(req, true)).toBe("5.6.7.8");
+  });
+
+  it("should ignore invalid rightmost X-Forwarded-For hop and fall back to socket address", async () => {
+    const req = createMockRequest({
+      headers: { host: "localhost", "x-forwarded-for": "1.2.3.4, not-an-ip" },
+    });
+    expect(getClientIp(req, true)).toBe("127.0.0.1");
   });
 
   it("should fall back to socket address when no X-Forwarded-For", async () => {

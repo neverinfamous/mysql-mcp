@@ -11,6 +11,7 @@ import {
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { escapeLikePattern } from "../../../../../utils/validators.js";
+import { redactSensitiveVariableMap } from "../../../../../utils/log-sanitizer.js";
 
 export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -49,7 +50,8 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
           }
         }
 
-        const totalAvailable = Object.keys(variables).length;
+        const safeVariables = redactSensitiveVariableMap(variables);
+        const totalAvailable = Object.keys(safeVariables).length;
         
         let data: Record<string, unknown> = {};
 
@@ -61,7 +63,7 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
           ];
           const summaryObj: Record<string, string> = {};
           for (const k of summaryKeys) {
-            if (variables[k] !== undefined) summaryObj[k] = variables[k];
+            if (safeVariables[k] !== undefined) summaryObj[k] = safeVariables[k];
           }
           data = {
             variables: {},
@@ -70,11 +72,11 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
             summary: summaryObj
           };
         } else {
-          const entries = Object.entries(variables);
+          const entries = Object.entries(safeVariables);
           const limited = entries.length > effectiveLimit;
           const truncated = limited
             ? Object.fromEntries(entries.slice(0, effectiveLimit))
-            : variables;
+            : safeVariables;
 
           data = {
             variables: truncated,

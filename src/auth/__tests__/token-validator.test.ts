@@ -104,19 +104,52 @@ describe("TokenValidator Validation", () => {
     expect(result.claims?.client_id).toBe("my-client");
   });
 
-  it("should handle token without optional claims", async () => {
+  it("should reject token missing both sub and client_id claims", async () => {
     mockJwtVerify.mockResolvedValue({
       payload: {
         exp: Math.floor(Date.now() / 1000) + 3600,
         iat: Math.floor(Date.now() / 1000),
       },
+      protectedHeader: { alg: "RS256" },
     });
 
     const result = await validator.validate("header.payload.signature");
 
+    expect(result.valid).toBe(false);
+    expect(result.errorCode).toBe("INVALID_CLAIMS");
+  });
+
+  it("should accept client_id-only token without sub", async () => {
+    mockJwtVerify.mockResolvedValue({
+      payload: {
+        client_id: "svc-client-1",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        iat: Math.floor(Date.now() / 1000),
+      },
+      protectedHeader: { alg: "RS256", typ: "at+jwt" },
+    });
+
+    const result = await validator.validate("client.only.token");
+
     expect(result.valid).toBe(true);
-    expect(result.claims?.sub).toBe("");
+    expect(result.claims?.client_id).toBe("svc-client-1");
     expect(result.claims?.scopes).toEqual([]);
+  });
+
+  it("should reject unsupported JWT typ header (e.g., logout+jwt)", async () => {
+    mockJwtVerify.mockResolvedValue({
+      payload: {
+        sub: "user123",
+        exp: Math.floor(Date.now() / 1000) + 3600,
+        iat: Math.floor(Date.now() / 1000),
+      },
+      protectedHeader: { alg: "RS256", typ: "logout+jwt" },
+    });
+
+    const result = await validator.validate("logout.jwt.token");
+
+    expect(result.valid).toBe(false);
+    expect(result.errorCode).toBe("INVALID_CLAIMS");
   });
 
   it("should return TOKEN_EXPIRED error for expired token", async () => {

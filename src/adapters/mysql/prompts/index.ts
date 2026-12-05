@@ -14,6 +14,7 @@ import {
   generateCompactIndex,
   generateDiscoveryPrompt,
 } from "../../../utils/prompt-generator.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 
 // Modular prompt imports
 import { createDatabaseHealthCheckPrompt } from "./health-check.js";
@@ -228,11 +229,13 @@ function createQuickSchemaPrompt(): PromptDefinition {
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
       if (args["table"]) {
+        const safeTable = sanitizeLogText(args["table"]).trim();
+        const serializedArgs = JSON.stringify({ table: safeTable });
         return Promise.resolve(`
-Describe the structure of table **${args["table"]}** using the \`mysql_describe_table\` tool:
+Describe the structure of table **${safeTable}** using the \`mysql_describe_table\` tool:
 
 **Tool to use**: \`mysql_describe_table\`
-**Arguments**: \`{ "table": "${args["table"]}" }\`
+**Arguments**: \`${serializedArgs}\`
 
 This will show columns, types, indexes, and constraints.
 `);

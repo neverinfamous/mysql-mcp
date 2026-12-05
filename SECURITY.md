@@ -18,6 +18,9 @@ MySQL MCP implements security controls for database connections. It supports std
 - ✅ **All user-provided values** use parameterized queries via `mysql2` library
 - ✅ **Identifier sanitization** complements parameterized values — defense in depth
 
+- ✅ **SQL Mode Assumption**: Single-pass SQL readonly/safety lexers (`validation.ts`, `readonly-context.ts`) assume default MySQL backslash-escape semantics; `NO_BACKSLASH_ESCAPES` is not supported.
+- ✅ **Window Clause Allowlist**: Window tools (`mysql_stats_*`) validate `partitionBy` and `orderBy` as strict comma-separated qualified identifiers (plus `ASC`/`DESC` for `orderBy`), blocking expression/parenthesis breakouts.
+
 ### Prevent Data Leaks with Structured Errors
 
 Every tool returns structured error responses — never raw exceptions or internal details:
@@ -33,7 +36,7 @@ Every tool returns structured error responses — never raw exceptions or intern
 }
 ```
 
-Error logic leverages the `MySQLMcpError` hierarchy (multiple distinct categories). It returns enriched payloads via `formatHandlerErrorResponse()`. Error codes are module-prefixed. The server logs internal stack traces but never exposes them to clients.
+Error logic leverages the `MySQLMcpError` hierarchy (multiple distinct categories). It returns enriched payloads via `formatHandlerErrorResponse()`, which applies `redactInlineSecrets()` (redacting URL DSNs, Bearer tokens, JSON/KV secrets, and SQL `IDENTIFIED BY` / `SOURCE_PASSWORD` credentials) and sanitizes `details` before returning to clients. Error codes are module-prefixed. The server logs internal stack traces but never exposes them to clients.
 
 ## 🔐 Ensure Integrity with Input Validation
 
@@ -71,7 +74,7 @@ Code Mode executes user-provided JavaScript in a hardened `isolated-vm` sandbox.
 
 ### Protect the Runtime
 
-- ✅ **RPC Quotas** — caps RPC API calls per execution (1,000 calls) to prevent unbounded host flooding.
+- ✅ **RPC Quotas & Ingress Bounds** — caps RPC API calls per execution (1,000 calls), concurrent in-flight RPCs (16), and serialized RPC argument payloads (1 MiB) to prevent host heap amplification, and rejects queued RPC calls once execution aborts.
 - ✅ **Execution timeout** — clamps `timeout` (`1..30000` ms) and unconditionally calls `isolate.dispose()` on timeout to prevent unbounded isolate leaks.
 - ✅ **Egress boundary enforcement** — caps serialized result payloads and `console.log` host-heap buffers (`maxResultSize`) while redacting sensitive tokens in outputs and error messages.
 - ✅ **Rate limiting** — enforces per-client rate limits (`CODEMODE_RATE_LIMIT_MAX`), backed by Redis with automatic in-memory fallback.
@@ -79,7 +82,7 @@ Code Mode executes user-provided JavaScript in a hardened `isolated-vm` sandbox.
 - ✅ **Host process protection** — sandbox execution errors and exit shims return structured execution errors and can never invoke `process.exit()` on the host MCP server.
 - ✅ **Audit logging** — logs every execution with UUID, client ID, metrics, and redacted code preview, while inner tool calls flow through `AuditInterceptor`.
 - ✅ **Admin scope** — Code Mode requires `admin` scope when OAuth is enabled.
-- ✅ **Full API access** — exposes all 27 tool groups via the `mysql.*` namespace.
+- ✅ **Tool-filter parity** — explicit `--tool-filter` exclusions (`-group`, `-tool`) are propagated into `mysql.*` sandbox bindings, while `--tool-filter codemode` and whitelist mode expose enabled/allowed groups (`mysql_execute_code` requires `admin` scope under OAuth).
 
 ## 🌐 Fortify Remote HTTP Transports
 
@@ -104,16 +107,11 @@ When running in HTTP mode (`--transport http`), the following security measures 
 
 - ✅ **Origin whitelist (fail-closed default `[]`)** — default `corsOrigins` is `[]` (no wildcard `*`), with `Vary: Origin` header for caching
 - ✅ **Optional credentials support** (`corsAllowCredentials`)
-- ✅ **MCP-specific headers** allowed (`X-Session-ID`, `mcp-session-id`)
-
-### Apply Rate Limiting
-
-- ✅ **Built-in Rate Limiting** — Configurable rate limiting per IP. Configure limits via `MCP_RATE_LIMIT_MAX`. Distribute limits across deployments via Redis using graceful in-memory fallbacks.
-- ✅ **Health Endpoint Bypass** — `/health` bypasses limits to ensure reliable load balancer checks
+- ✅ **MCP-specific headers** allowed (`Mcp-Session-Id`, `Mcp-Protocol-Version`, `Last-Event-ID`)
 - ✅ **Returns 429 Too Many Requests** with proper `Retry-After` headers when limits are exceeded
-- ✅ **Slowloris DoS Protection** — strictly enforced timeouts at the transport layer prevent connection exhaustion (120s request, 65s headers, 66s keep-alive)
+- ✅ **Slowloris DoS Protection** — strictly enforced timeouts at the transport layer prevent connection exhaustion (120s request, 66s headers, 65s keep-alive)
 
-> **Reverse Proxy Note:** The server uses `req.socket.remoteAddress` for rate limiting. All requests may share the same IP behind reverse proxies. You must ensure your proxy forwards distinct client IPs. Pass `--trust-proxy` or set `TRUST_PROXY=true`. This trusts the `X-Forwarded-For` header. Alternatively, you can apply rate limiting at the proxy layer instead.
+> **Reverse Proxy Note:** The server uses `req.socket.remoteAddress` for rate limiting. All requests may share the same IP behind reverse proxies. Pass `--trust-proxy` or set `TRUST_PROXY=true` to read the rightmost valid proxy-appended IP in `X-Forwarded-For` (falling back to `req.socket.remoteAddress` if invalid). Alternatively, apply rate limiting at the proxy layer instead.
 
 ### Restrict Request Limits
 
@@ -124,11 +122,11 @@ When running in HTTP mode (`--transport http`), the following security measures 
 The server supports full OAuth 2.1 for production multi-tenant deployments. **These enterprise security features are detailed prominently in the [README.md](README.md#protect-your-data-with-authentication).**
 
 - ✅ **RFC 9728** Protected Resource Metadata (`/.well-known/oauth-protected-resource`)
-- ✅ **RFC 8414** Authorization Server Discovery with caching
-- ✅ **RFC 7591** OAuth 2.1 Dynamic Client Registration
-- ✅ **JWT validation** with JWKS support (TTL: 1 hour)
+- ✅ **RFC 8414** Authorization Server Discovery with caching, HTTPS enforcement (loopback HTTP allowed only for local dev), DNS-resolved private/reserved IP SSRF blocking, `redirect: "error"`, and 64 KiB response caps
+- ✅ **RFC 7591** Metadata schema parsing (`registration_endpoint` discovery; resource server does not host a DCR server)
+- ✅ **JWT validation** with guarded JWKS retrieval (`jose.customFetch` SSRF/redirect/64 KiB caps, TTL: 1 hour), `protectedHeader.typ` allowlisting (`jwt`, `at+jwt`, `application/at+jwt`), and non-empty `sub` or `client_id` enforcement
 - ✅ **MySQL-specific scopes**: `read`, `write`, `admin`, `full`, with runtime `db:{name}` (`hasDatabaseScope`) and `table:{db}:{table}` (`hasTableScope`) enforcement
-- ✅ **Per-tool & batch scope enforcement** — `scope-map.ts` derives tool scopes from `ToolDefinition.requiredScopes` (fail-closed default for unknown tools), enforces JSON-RPC 2.0 batch-array `tools/call` items (`Array.isArray(body)`), and propagates live auth claims via `runWithAuthContext`
+- ✅ **Per-tool & batch scope enforcement** — `scope-map.ts` derives tool scopes from `TOOL_GROUPS`, `TOOL_GROUP_SCOPES`, and `TOOL_SCOPE_OVERRIDES` (failing closed to `admin` for unknown tools), enforces JSON-RPC 2.0 batch-array `tools/call` items (`Array.isArray(body)`), and propagates live auth claims via `runWithAuthContext`
 - ✅ **Bearer Token Auth**: Use `MCP_AUTH_TOKEN` with constant-time `timingSafeEqual` comparison executed after rate limiting.
 
 > **⚠️ HTTP without Authentication:** Exposing HTTP transport without authentication grants unrestricted access to all clients.
@@ -149,9 +147,9 @@ The server supports full OAuth 2.1 for production multi-tenant deployments. **Th
 - ✅ **Production pruning**: Uses pnpm install --prod and pnpm store prune in the runtime stage
 - ✅ **Process isolation** from host system
 
-### Patch Dependencies
+### Hardened Runtime Image
 
-The Dockerfile explicitly patches npm-bundled transitive dependencies for Docker Scout compliance.
+- Runtime stage runs as UID `1001` (`app:app`), keeps `/app`, `/app/dist`, and `/app/skills` owned by `root:root` (read-only for `app`), grants `app:app` ownership only on `/app/data`, removes `npm`/`npx`/`pnpm` from the runtime layer, and upgrades Alpine edge `musl` / `musl-utils`.
 
 ### Mount Volumes Securely
 
@@ -173,7 +171,7 @@ docker run -i --memory=1g --cpus=1 -v ./data:/app/data:rw -e ALLOWED_IO_ROOTS=/a
 
 - ✅ **Dual Audit Log Architecture** — Primary MCP server writes to mcp-audit.jsonl. Grafana Alloy ingests mcp-audit.jsonl and routes to Loki. Exporter reads from mcp-audit.jsonl via AUDIT_LOG_PATH to compute metrics. Exporter isolates its own writes by setting `--audit-log` to exporter-audit.jsonl. The metrics server and exporter share a single process. Both operate on port 3000. This prevents port contention.
 - ✅ **Exporter Healthcheck**: `wget --spider -q http://127.0.0.1:3000/metrics`
-- ✅ **Full JSONL Audit Trails** — comprehensive logging array capturing mutations, Code Mode executions, and system events
+- ✅ **JSONL File Modes & Backup Decompression Caps** — audit JSONL logs are written with `0o600` (`0o700` dir), `BackupManager` gunzip decompression is bounded to 100 MiB, and `insightsManager` caps entries (`100`) with `<untrusted_insights>` fencing.
 - ✅ **Session Token Estimates** — robust burn-rate tracking appended to log entries
 - ✅ **Pre-Mutation Snapshots (Backup)** — interceptor captures table states before destructive administration operations
 

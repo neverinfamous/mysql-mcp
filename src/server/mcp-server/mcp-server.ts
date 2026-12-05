@@ -21,7 +21,11 @@ import type {
   TransportType,
   ToolFilterConfig,
 } from "../../types/index.js";
-import { parseToolFilter, getFilterSummary } from "../../filtering/tool-filter.js";
+import {
+  parseToolFilter,
+  getExplicitlyExcludedTools,
+  getFilterSummary,
+} from "../../filtering/tool-filter.js";
 import { logger } from "../../utils/logger.js";
 import { mcpLogger } from "../../logging/mcp-logging.js";
 import { progressFactory } from "../../progress/progress-reporter.js";
@@ -187,6 +191,9 @@ export class McpServer {
     }
 
     adapter.setAllowedIoRoots(this.config.allowedIoRoots);
+    if (typeof adapter.setExcludedTools === "function") {
+      adapter.setExcludedTools(getExplicitlyExcludedTools(this.toolFilter));
+    }
 
     adapter.registerTools(this.server, this.toolFilter.enabledTools);
     adapter.registerResources(this.server);

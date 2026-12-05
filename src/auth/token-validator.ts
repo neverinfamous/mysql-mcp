@@ -14,6 +14,12 @@ import type {
 import { JwksFetchError } from "./errors.js";
 import { parseScopes } from "./scopes.js";
 import { logger } from "../utils/logger.js";
+import {
+  ALLOWED_JWT_TYPS,
+  createGuardedFetch,
+  isLoopbackHost,
+  validateOutboundUrlSyntax,
+} from "./outbound-fetch.js";
 
 const MAX_VERIFIED_TOKEN_CACHE = 1000;
 const DEFAULT_TOKEN_CACHE_TTL_MS = 60_000;
@@ -76,17 +82,65 @@ export class TokenValidator {
     return validationPromise;
   }
 
+  private extractValidatedClaims(
+    payload: jose.JWTPayload,
+    protectedHeader: jose.JWSHeaderParameters | undefined,
+  ): { ok: true; claims: TokenClaims } | { ok: false; result: TokenValidationResult } {
+    const headerTyp = protectedHeader?.typ;
+    if (
+      typeof headerTyp === "string" &&
+      !ALLOWED_JWT_TYPS.has(headerTyp.toLowerCase())
+    ) {
+      return {
+        ok: false,
+        result: {
+          valid: false,
+          error: `Unsupported JWT typ header: ${headerTyp}`,
+          errorCode: "INVALID_CLAIMS",
+        },
+      };
+    }
+
+    const rawSub = typeof payload.sub === "string" ? payload.sub.trim() : "";
+    const rawClientId =
+      typeof payload["client_id"] === "string"
+        ? payload["client_id"].trim()
+        : "";
+    if (rawSub === "" && rawClientId === "") {
+      return {
+        ok: false,
+        result: {
+          valid: false,
+          error: "Token missing required sub or client_id claim",
+          errorCode: "INVALID_CLAIMS",
+        },
+      };
+    }
+
+    return {
+      ok: true,
+      claims: {
+        sub: rawSub,
+        scopes: parseScopes(typeof payload["scope"] === "string" ? payload["scope"] : undefined),
+        exp: payload.exp ?? 0,
+        iat: payload.iat ?? 0,
+        iss: payload.iss,
+        aud: payload.aud,
+        nbf: payload.nbf,
+        jti: payload.jti,
+        client_id: rawClientId !== "" ? rawClientId : undefined,
+      },
+    };
+  }
+
   private async verifyAndCacheToken(
     token: string,
     tokenKey: string,
     now: number,
   ): Promise<TokenValidationResult> {
     try {
-      // Get or refresh JWKS
       const jwks = this.getJWKS();
-
-      // Verify the token
-      const { payload } = await jose.jwtVerify(token, jwks, {
+      const { payload, protectedHeader } = await jose.jwtVerify(token, jwks, {
         ...(this.config.issuer !== undefined ? { issuer: this.config.issuer } : {}),
         ...(this.config.audience !== undefined ? { audience: this.config.audience } : {}),
         ...(this.config.clockTolerance !== undefined
@@ -98,18 +152,11 @@ export class TokenValidator {
         requiredClaims: ["exp"],
       });
 
-      // Extract claims
-      const claims: TokenClaims = {
-        sub: payload.sub ?? "",
-        scopes: parseScopes(typeof payload["scope"] === "string" ? payload["scope"] : undefined),
-        exp: payload.exp ?? 0,
-        iat: payload.iat ?? 0,
-        iss: payload.iss,
-        aud: payload.aud,
-        nbf: payload.nbf,
-        jti: payload.jti,
-        client_id: typeof payload["client_id"] === "string" ? payload["client_id"] : undefined,
-      };
+      const extracted = this.extractValidatedClaims(payload, protectedHeader);
+      if (!extracted.ok) {
+        return extracted.result;
+      }
+      const { claims } = extracted;
 
       const toleranceMs = (this.config.clockTolerance ?? 60) * 1000;
       const maxValidUntilMs = claims.exp * 1000 - toleranceMs;
@@ -143,10 +190,15 @@ export class TokenValidator {
 
     const cacheTtlMs = (this.config.jwksCacheTtl ?? 3600) * 1000;
     try {
+      const parsedJwksUrl = new URL(this.config.jwksUri);
+      const allowLoopback = isLoopbackHost(parsedJwksUrl.hostname);
+      validateOutboundUrlSyntax(this.config.jwksUri, allowLoopback);
+
       // Reuse jose's built-in RemoteJWKSet cache & cooldown until invalidateCache() is called
-      this.jwksCache = jose.createRemoteJWKSet(new URL(this.config.jwksUri), {
+      this.jwksCache = jose.createRemoteJWKSet(parsedJwksUrl, {
         cacheMaxAge: cacheTtlMs,
         timeoutDuration: 5000,
+        [jose.customFetch]: createGuardedFetch({ allowLoopback }),
       });
 
       logger.debug("JWKS cache refreshed", { uri: this.config.jwksUri });

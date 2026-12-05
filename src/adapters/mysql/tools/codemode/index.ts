@@ -35,11 +35,7 @@ import {
   ExecuteCodeOutputSchema,
 } from "./schemas.js";
 
-export {
-  ExecuteCodeSchemaBase,
-  ExecuteCodeSchema,
-  ExecuteCodeOutputSchema,
-};
+export { ExecuteCodeSchemaBase, ExecuteCodeSchema, ExecuteCodeOutputSchema };
 
 // Singleton instances (initialized on first use)
 let sandboxPool: ISandboxPool | null = null;
@@ -49,6 +45,7 @@ let poolInitPromise: Promise<ISandboxPool> | null = null;
 interface CachedCodemodeEntry {
   toolsRef: ToolDefinition[];
   auditRef: AuditInterceptor | null;
+  excludedRef: ReadonlySet<string>;
   bindings: Record<string, unknown>;
   totalMethods: number;
 }
@@ -237,6 +234,8 @@ async function cleanupExecutionTransactions(
   );
 }
 
+const EMPTY_EXCLUDED_TOOLS: ReadonlySet<string> = new Set();
+
 function buildValidatedCodemodeBindings(
   adapter: MySQLAdapter,
   readonly: boolean | undefined,
@@ -244,11 +243,19 @@ function buildValidatedCodemodeBindings(
   const isRo = readonly === true;
   const toolsRef = adapter.getToolDefinitions();
   const auditRef = adapter.getAuditInterceptor();
+  const excludedRef: ReadonlySet<string> =
+    typeof adapter.getExcludedTools === "function"
+      ? adapter.getExcludedTools()
+      : EMPTY_EXCLUDED_TOOLS;
   let adapterCache = codemodeBindingsCache.get(adapter);
   const slotKey = isRo ? "ro" : "rw";
   let cached = adapterCache?.[slotKey];
 
-  if (cached?.toolsRef !== toolsRef || cached.auditRef !== auditRef) {
+  if (
+    cached?.toolsRef !== toolsRef ||
+    cached.auditRef !== auditRef ||
+    cached.excludedRef !== excludedRef
+  ) {
     const mysqlApi = createMysqlApi(adapter, isRo);
     const bindings = mysqlApi.createSandboxBindings();
     if (!isRo) {
@@ -264,11 +271,9 @@ function buildValidatedCodemodeBindings(
       }
     }
     Object.freeze(bindings);
-    cached = { toolsRef, auditRef, bindings, totalMethods };
-    if (!adapterCache) {
-      adapterCache = {};
-      codemodeBindingsCache.set(adapter, adapterCache);
-    }
+    cached = { toolsRef, auditRef, excludedRef, bindings, totalMethods };
+    adapterCache ??= {};
+    codemodeBindingsCache.set(adapter, adapterCache);
     adapterCache[slotKey] = cached;
   }
 

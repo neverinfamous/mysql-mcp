@@ -51,6 +51,10 @@ export const CreateCollectionSchemaStrict = z.object({
     .object({
       schema: z
         .record(z.string().max(256), z.unknown())
+        .refine(
+          (val) => Buffer.byteLength(JSON.stringify(val), "utf8") <= 262_144,
+          "Validation schema exceeds maximum serialized size of 262144 bytes",
+        )
         .optional()
         .describe("JSON schema"),
       level: z

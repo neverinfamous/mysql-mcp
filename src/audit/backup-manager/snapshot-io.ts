@@ -44,10 +44,14 @@ export function toSnapshotContent(val: unknown): SnapshotContent {
   };
 }
 
+const MAX_SNAPSHOT_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
+
 /** Decode a raw snapshot buffer asynchronously (gzipped or plain UTF-8 JSON). */
 export async function decodeSnapshotBuffer(raw: Buffer): Promise<SnapshotContent> {
   if (raw[0] === 0x1f && raw[1] === 0x8b) {
-    const decompressed = await gunzipAsync(raw);
+    const decompressed = await gunzipAsync(raw, {
+      maxOutputLength: MAX_SNAPSHOT_UNCOMPRESSED_BYTES,
+    });
     return toSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
   }
   return toSnapshotContent(JSON.parse(raw.toString("utf-8")));

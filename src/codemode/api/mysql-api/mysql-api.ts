@@ -69,7 +69,14 @@ export class MysqlApi {
     this.isReadonly = ro;
     this.baseContext = context;
 
-    const allTools = adapter.getToolDefinitions();
+    const excludedTools: ReadonlySet<string> =
+      typeof adapter.getExcludedTools === "function"
+        ? adapter.getExcludedTools()
+        : new Set<string>();
+    const allTools =
+      excludedTools.size > 0
+        ? adapter.getToolDefinitions().filter((t) => !excludedTools.has(t.name))
+        : adapter.getToolDefinitions();
     this.toolsByGroup = this.groupTools(allTools);
     this.writeMethodsByGroup = new Map();
     this.writeFnSet = new Set();

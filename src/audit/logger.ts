@@ -228,7 +228,7 @@ export class AuditLogger {
         this.scheduleFlush();
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
       process.stderr.write(`[AUDIT] Entry sanitization failed: ${message}\n`);
       return;
     }
@@ -252,7 +252,7 @@ export class AuditLogger {
       transaction(batch);
       this.sqliteRetryQueue = [];
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
       process.stderr.write(`[AUDIT] SystemDb write failed: ${message}\n`);
       this.sqliteRetryQueue = batch.slice(-MAX_SQLITE_RETRY_LINES);
       if (this.sqliteRetryQueue.length > 0) this.scheduleFlush();
@@ -292,13 +292,13 @@ export class AuditLogger {
             process.stderr.write(payload);
           } else {
             await this.ensureDirectory();
-            await appendFile(this.config.logPath, payload, "utf-8");
+            await appendFile(this.config.logPath, payload, { encoding: "utf-8", mode: 0o600 });
             this.estimatedLogBytes =
               (this.estimatedLogBytes ?? 0) + Buffer.byteLength(payload, "utf-8");
           }
           this.flushToSystemDb(items);
         } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
+          const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
           process.stderr.write(`[AUDIT] Write failed: ${message}\n`);
           const combined = [...items, ...this.buffer];
           this.buffer =
@@ -341,7 +341,7 @@ export class AuditLogger {
         const rows: unknown[] = getRecentStmt(db).all(count);
         return rows.map((row) => mapRowToAuditEntry(row));
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
         process.stderr.write(`[AUDIT] SystemDb recent read failed: ${message}\n`);
       }
     }
@@ -370,7 +370,7 @@ export class AuditLogger {
           try {
             acc.push(toAuditEntry(JSON.parse(line)));
           } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
+            const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
             process.stderr.write(`[AUDIT] Skipping malformed log line: ${msg}\n`);
           }
           return acc;
@@ -379,7 +379,7 @@ export class AuditLogger {
         await fh.close();
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
       process.stderr.write(`[AUDIT] Tail read failed: ${msg}\n`);
       return [];
     }
@@ -387,7 +387,7 @@ export class AuditLogger {
 
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
-    await mkdir(dirname(this.config.logPath), { recursive: true });
+    await mkdir(dirname(this.config.logPath), { recursive: true, mode: 0o700 });
     this.dirEnsured = true;
   }
 
@@ -419,7 +419,7 @@ export class AuditLogger {
       await rename(this.config.logPath, rotatedPath);
       this.estimatedLogBytes = 0;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
       process.stderr.write(`[AUDIT] Log rotation failed: ${msg}\n`);
     }
   }
@@ -475,7 +475,7 @@ export class AuditLogger {
 
       return { entries: rows.map((row) => mapRowToAuditEntry(row)), totalCount };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
       process.stderr.write(`[AUDIT] SystemDb search failed: ${msg}\n`);
       throw new Error(`Audit log search failed: ${msg}`, { cause: err });
     }

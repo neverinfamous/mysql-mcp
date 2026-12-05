@@ -5,6 +5,7 @@
  */
 
 import { createHash, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { HttpTransportConfig, RateLimitEntry } from "./types.js";
 import {
@@ -84,17 +85,27 @@ export function verifyBearerToken(
 
 /**
  * Extract client IP, respecting trustProxy configuration.
- * When trustProxy is enabled, reads X-Forwarded-For first hop.
+ * When trustProxy is enabled, reads the rightmost valid IP from X-Forwarded-For
+ * (appended by the trusted reverse proxy rather than attacker-controlled leftmost hops).
  */
 export function getClientIp(
   req: IncomingMessage,
   trustProxy?: boolean,
 ): string {
   if (trustProxy) {
-    const forwarded = req.headers["x-forwarded-for"];
+    const rawHeader = req.headers["x-forwarded-for"];
+    const forwarded = Array.isArray(rawHeader)
+      ? rawHeader[rawHeader.length - 1]
+      : rawHeader;
     if (typeof forwarded === "string") {
-      const firstIp = forwarded.split(",")[0]?.trim();
-      if (firstIp) return firstIp;
+      const hops = forwarded
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      const rightmost = hops[hops.length - 1];
+      if (rightmost !== undefined && isIP(rightmost) !== 0) {
+        return rightmost;
+      }
     }
   }
   return req.socket.remoteAddress ?? "unknown";

@@ -3,7 +3,13 @@
  */
 
 import { escapeIdentifier, escapeSqlStringLiteral } from "../../../../utils/validators.js";
-import { coerceBooleanFlag, ensureJsonPath } from "./core.js";
+import {
+  coerceBooleanFlag,
+  ensureJsonPath,
+  MAX_PREPROCESS_STRING_BYTES,
+  safePreprocessCsvSplit,
+  safePreprocessJsonParse,
+} from "./core.js";
 import { isRecord, toRecord, toOptionalString } from "../../../../utils/type-guards.js";
 
 const COLUMN_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
@@ -167,7 +173,7 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
 function normalizeCollectionDocs(docs: unknown): unknown {
   if (typeof docs === "string") {
     try {
-      const parsed = JSON.parse(docs) as unknown;
+      const parsed = safePreprocessJsonParse(docs);
       return Array.isArray(parsed) ? parsed : [parsed];
     } catch {
       return docs;
@@ -177,7 +183,7 @@ function normalizeCollectionDocs(docs: unknown): unknown {
   return docs.map((d: unknown) => {
     if (typeof d === "string") {
       try {
-        return JSON.parse(d) as unknown;
+        return safePreprocessJsonParse(d);
       } catch {
         return d;
       }
@@ -257,11 +263,14 @@ function extractFilterAlias(result: Record<string, unknown>): unknown {
 }
 
 function parseJsonOrCsvList(raw: string): unknown[] {
+  if (raw.length > MAX_PREPROCESS_STRING_BYTES) {
+    return [raw];
+  }
   try {
-    const parsed = JSON.parse(raw) as unknown;
+    const parsed = safePreprocessJsonParse(raw);
     return Array.isArray(parsed) ? parsed : [parsed];
   } catch {
-    return raw.includes(",") ? raw.split(",").map((s) => s.trim()) : [raw];
+    return safePreprocessCsvSplit(raw);
   }
 }
 
@@ -284,7 +293,7 @@ export function preprocessDocFilterParams(val: unknown): unknown {
 
   if (typeof result["set"] === "string") {
     try {
-      const parsed = JSON.parse(result["set"]) as unknown;
+      const parsed = safePreprocessJsonParse(result["set"]);
       if (typeof parsed === "object" && parsed !== null) result["set"] = parsed;
     } catch {
       // Ignore
@@ -306,7 +315,7 @@ export function preprocessDocFilterParams(val: unknown): unknown {
   }
   if (typeof result["arrayAppend"] === "string") {
     try {
-      result["arrayAppend"] = JSON.parse(result["arrayAppend"]) as unknown;
+      result["arrayAppend"] = safePreprocessJsonParse(result["arrayAppend"]);
     } catch {
       // Ignore
     }
@@ -346,7 +355,7 @@ export function preprocessDocIndexParams(val: unknown): unknown {
 
   if (typeof result["fields"] === "string") {
     try {
-      const parsed = JSON.parse(result["fields"]) as unknown;
+      const parsed = safePreprocessJsonParse(result["fields"]);
       result["fields"] = Array.isArray(parsed) ? parsed : [parsed];
     } catch {
       result["fields"] = [{ path: result["fields"] }];

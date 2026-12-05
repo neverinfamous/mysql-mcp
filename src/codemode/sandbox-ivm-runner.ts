@@ -231,14 +231,89 @@ function cloneRecordWithKey(
   return revived;
 }
 
+const MAX_REVIVE_DEPTH = 32;
+
+const DDL_TOOL_NAMES = new Set([
+  "createTable",
+  "dropTable",
+  "createIndex",
+  "enableVersioning",
+  "disableVersioning",
+  "createTrigger",
+  "dropTrigger",
+  "createSchema",
+  "dropSchema",
+  "createView",
+  "dropView",
+]);
+
+const READ_WRITE_QUERY_LABELS = new Set([
+  "readQuery",
+  "writeQuery",
+  "execute",
+  "query",
+  "exec",
+  "run",
+  "executeQuery",
+  "executeReadQuery",
+  "executeWriteQuery",
+]);
+
+export function shouldDelayAfterDdl(
+  methodLabel: string,
+  args: unknown[],
+  parsedResult: unknown,
+): boolean {
+  if (isRecord(parsedResult) && parsedResult["success"] === false) {
+    return false;
+  }
+  if (DDL_TOOL_NAMES.has(methodLabel)) {
+    return true;
+  }
+  if (!READ_WRITE_QUERY_LABELS.has(methodLabel)) {
+    return false;
+  }
+  const firstArg = args[0];
+  let sql = typeof firstArg === "string" ? firstArg : "";
+  if (sql === "" && isRecord(firstArg)) {
+    const record = firstArg;
+    if (typeof record["query"] === "string") sql = record["query"];
+    else if (typeof record["sql"] === "string") sql = record["sql"];
+    else if (typeof record["statement"] === "string") sql = record["statement"];
+  }
+  return sql !== "" && /^\s*(?:CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i.test(sql);
+}
+
+export function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer.unref();
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export function rpcResultReplacer(_k: string, v: unknown): unknown {
+  if (typeof v === "bigint") return v.toString();
+  if (v instanceof Error) return { name: v.name, message: v.message };
+  return v;
+}
+
 /** Copy-on-write Buffer reviver: returns original reference untouched when no serialized Buffers exist. */
-export function reviveBuffers(obj: unknown): unknown {
-  if (obj === null || typeof obj !== "object") return obj;
+export function reviveBuffers(obj: unknown, depth = 0): unknown {
+  if (depth > MAX_REVIVE_DEPTH || obj === null || typeof obj !== "object") return obj;
   if (Array.isArray(obj)) {
     let cloned: unknown[] | null = null;
     for (let i = 0; i < obj.length; i++) {
       const item: unknown = obj[i];
-      const next = reviveBuffers(item);
+      const next = reviveBuffers(item, depth + 1);
       if (next !== item) {
         cloned ??= obj.slice();
         cloned[i] = next;
@@ -263,7 +338,7 @@ export function reviveBuffers(obj: unknown): unknown {
   for (const k in record) {
     if (k === "__proto__" || !Object.hasOwn(record, k)) continue;
     const orig = record[k];
-    const next = reviveBuffers(orig);
+    const next = reviveBuffers(orig, depth + 1);
     if (next !== orig) {
       revived ??= cloneRecordWithKey(record, k);
       revived[k] = next;

@@ -174,6 +174,22 @@ export abstract class DatabaseAdapter extends EventEmitter {
   protected auditInterceptor: AuditInterceptor | null = null;
   protected backupManager: BackupManager | null = null;
   protected allowedIoRoots: string[] = [];
+  protected excludedTools: ReadonlySet<string> = new Set();
+
+  /**
+   * Inject explicitly excluded tool names from `--tool-filter` rules so Code Mode
+   * bindings honor explicit `-group`/`-tool` exclusions.
+   */
+  setExcludedTools(tools: ReadonlySet<string>): void {
+    this.excludedTools = new Set(tools);
+  }
+
+  /**
+   * Get explicitly excluded tool names.
+   */
+  getExcludedTools(): ReadonlySet<string> {
+    return this.excludedTools;
+  }
 
   /**
    * Inject the allowed IO roots for filesystem boundary sandboxing.

@@ -44,7 +44,7 @@ export function escapePromLabel(value: string): string {
 
   const escaped = value
     .replace(/\\/g, "\\\\")
-    .replace(/\r?\n/g, "\\n")
+    .replace(/\r?\n|\r/g, "\\n")
     .replace(/"/g, '\\"');
 
   if (PROM_LABEL_CACHE.size >= MAX_PROM_LABEL_CACHE) {

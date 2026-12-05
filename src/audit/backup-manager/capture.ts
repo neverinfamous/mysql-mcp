@@ -1,5 +1,6 @@
 import { escapeIdentifier } from "../../utils/validators.js";
 import { toFiniteNumber } from "../../utils/type-guards.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import type { BackupConfig } from "../types.js";
 import { MAX_SAMPLE_ROWS, DEFAULT_MAX_DATA_SIZE_BYTES } from "./constants.js";
 
@@ -75,9 +76,9 @@ export async function buildTableDdl(
       }
     }
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = sanitizeLogText(e instanceof Error ? e.message : String(e));
     process.stderr.write(
-      `[AUDIT-BACKUP] SHOW CREATE failed for ${tableName}: ${msg}\n`,
+      `[AUDIT-BACKUP] SHOW CREATE failed for ${sanitizeLogText(tableName)}: ${msg}\n`,
     );
   }
   return `-- Object "${schemaName}"."${tableName}" does not exist or cannot be described`;
@@ -163,7 +164,7 @@ export async function captureTableData(
       }
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
     process.stderr.write(`[AUDIT] Snapshot data capture failed: ${msg}\n`);
     return {
       dataSkipped: true,

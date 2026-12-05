@@ -26,6 +26,12 @@ const URL_CREDENTIALS_RE =
 
 const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 
+const SQL_IDENTIFIED_BY_RE =
+  /\b(IDENTIFIED\s+(?:WITH\s+[A-Za-z0-9_]+\s+)?BY\s+)(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/gi;
+
+const SQL_SOURCE_PASSWORD_RE =
+  /\b((?:SOURCE|MASTER)_PASSWORD\s*=\s*)(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/gi;
+
 const ESC_CHAR = String.fromCharCode(0x1b);
 const ANSI_ESCAPE_RE = new RegExp(`${ESC_CHAR}\\[[0-9;?]*[ -/]*[@-~]`, "g");
 const STRIP_CONTROL_RE = new RegExp(
@@ -112,6 +118,13 @@ export function redactInlineSecrets(input: string): string {
         return `${lead}${key}${sep}[REDACTED]`;
       },
     );
+  }
+
+  if (/identified/i.test(result)) {
+    result = result.replace(SQL_IDENTIFIED_BY_RE, "$1'[REDACTED]'");
+  }
+  if (/_password/i.test(result)) {
+    result = result.replace(SQL_SOURCE_PASSWORD_RE, "$1'[REDACTED]'");
   }
 
   return result;
@@ -283,6 +296,22 @@ export function sanitizeLogValue(
  * Safely stringify arbitrary objects after sanitization without throwing on
  * cycles or BigInt values.
  */
+const SENSITIVE_VAR_NAME_RE =
+  /password|credentials|secret|token|passphrase|_key$/i;
+
+/**
+ * Redact sensitive MySQL global/session configuration variable values.
+ */
+export function redactSensitiveVariableMap(
+  vars: Record<string, string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(vars)) {
+    out[k] = SENSITIVE_VAR_NAME_RE.test(k) ? "********" : v;
+  }
+  return out;
+}
+
 export function safeSanitizedJsonStringify(
   value: unknown,
   space?: number,

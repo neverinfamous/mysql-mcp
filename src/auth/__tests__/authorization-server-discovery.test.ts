@@ -23,6 +23,13 @@ vi.mock("../../utils/logger.js", () => ({
   },
 }));
 
+// Mock DNS lookup to return a public IP for auth.example.com
+vi.mock("node:dns", () => ({
+  promises: {
+    lookup: vi.fn().mockResolvedValue([{ address: "93.184.216.34", family: 4 }]),
+  },
+}));
+
 // Mock global fetch
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
