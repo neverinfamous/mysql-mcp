@@ -141,12 +141,23 @@ Compiles markdown files from `src/constants/instructions/markdown/*.md` into mul
 pnpm run generate:instructions
 ```
 
-### `test-server/infrastructure/scripts/update-badges.ts`
+### `run-checks.ts`
 
-Updates test coverage badges in `README.md` and `DOCKER_README.md`. Uses Vitest's JSON coverage summary output. Runs automatically during `npm run test:coverage`.
+Runs cached ESLint (`src/`), enforces the 500-line ceiling (`checkFileLengths()` across `src/`, `scripts/`, `tests/`, and first-party `skills/`, failing above 500 lines with advisories at 451–500 lines), runs `tsc --noEmit`, and records `.test-output/health-status.json`.
 
 ```bash
-npx tsx test-server/infrastructure/scripts/update-badges.ts
+pnpm run lint
+pnpm run typecheck
+pnpm exec tsx scripts/run-checks.ts
+```
+
+### `update-badges.ts`
+
+Updates Coverage and E2E badges in `README.md` and `DOCKER_README.md` from `.test-output/coverage/coverage-summary.json` and `.test-output/playwright-results.json`, guards against partial Playwright runs (`--allow-partial` to override), skips `release/*` branches, and auto-commits updated doc files unless `--no-commit` or `GITHUB_ACTIONS` is set. Runs automatically at the end of `pnpm run test:coverage` (`--coverage-only`) and `pnpm run test:e2e` (`--e2e-only`).
+
+```bash
+pnpm run test:badges
+pnpm exec tsx scripts/update-badges.ts --no-commit
 ```
 
 ### `generate-social.mjs`

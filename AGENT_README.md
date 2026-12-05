@@ -89,6 +89,10 @@ mysql-mcp/
 │   ├── generate-server-instructions.ts     # Compiles markdown help into server-instructions.ts
 │   ├── generate-social.mjs                 # Playwright social preview image generator
 │   ├── README.md                           # Cluster management and script usage guide
+│   ├── run-checks.ts                       # Cached ESLint, 500-line file length gate, and typecheck runner
+│   ├── update-badges.ts                    # Automatic README/DOCKER_README Coverage & E2E badge updater
+│   ├── update-badges-commit.ts             # Auto-commit helper for updated badge files
+│   ├── update-badges-metrics.ts            # Coverage/Playwright JSON parser and partial-run guard
 │   └── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
