@@ -6,8 +6,9 @@
 
 import * as crypto from "node:crypto";
 import { logger } from "../utils/logger.js";
-import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { metrics } from "../observability/metrics/index.js";
+import { sanitizeResultWithBytes } from "./sanitize.js";
 import {
   DEFAULT_SECURITY_CONFIG,
   type SecurityConfig,
@@ -29,15 +30,20 @@ return current
 `;
 
 const SENSITIVE_KEY_PATTERN = /password|secret|token|key|auth|cred/i;
-const RESULT_SENSITIVE_KEY_PATTERN =
-  /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i;
-const SAFE_RESULT_TOKEN_KEYS = new Set([
-  "tokenEstimate",
-  "token_estimate",
-  "tokens",
-  "tokenizer",
-]);
 const MAX_RATE_LIMIT_ENTRIES = 10000;
+const DEFAULT_BLOCKED_CS_RE = new RegExp(
+  DEFAULT_SECURITY_CONFIG.blockedPatterns
+    .filter((p) => !p.ignoreCase)
+    .map((p) => `(?:${p.source})`)
+    .join("|"),
+);
+const DEFAULT_BLOCKED_CI_RE = new RegExp(
+  DEFAULT_SECURITY_CONFIG.blockedPatterns
+    .filter((p) => p.ignoreCase)
+    .map((p) => `(?:${p.source})`)
+    .join("|"),
+  "i",
+);
 
 /**
  * Security manager for Code Mode executions
@@ -109,10 +115,21 @@ export class CodeModeSecurityManager {
       return { valid: false, errors };
     }
 
-    for (const pattern of this.config.blockedPatterns) {
-      if (pattern.test(strippedCode)) {
-        errors.push(`Blocked pattern detected: ${pattern.source}`);
-        break;
+    if (this.config.blockedPatterns === DEFAULT_SECURITY_CONFIG.blockedPatterns) {
+      if (DEFAULT_BLOCKED_CS_RE.test(strippedCode) || DEFAULT_BLOCKED_CI_RE.test(strippedCode)) {
+        for (const pattern of this.config.blockedPatterns) {
+          if (pattern.test(strippedCode)) {
+            errors.push(`Blocked pattern detected: ${pattern.source}`);
+            break;
+          }
+        }
+      }
+    } else {
+      for (const pattern of this.config.blockedPatterns) {
+        if (pattern.test(strippedCode)) {
+          errors.push(`Blocked pattern detected: ${pattern.source}`);
+          break;
+        }
       }
     }
 
@@ -126,6 +143,7 @@ export class CodeModeSecurityManager {
     return {
       valid: errors.length === 0,
       errors,
+      ...(errors.length === 0 ? { normalizedCode } : {}),
     };
   }
 
@@ -208,56 +226,7 @@ export class CodeModeSecurityManager {
    * (supports BigInt & Error values).
    */
   sanitizeResultWithBytes(result: unknown): { value: unknown; byteLength: number } {
-    try {
-      const serialized = JSON.stringify(result, (key, v: unknown) => {
-        if (
-          key !== "" &&
-          !SAFE_RESULT_TOKEN_KEYS.has(key) &&
-          RESULT_SENSITIVE_KEY_PATTERN.test(key) &&
-          v !== undefined &&
-          v !== null
-        ) {
-          return "[REDACTED]";
-        }
-        if (typeof v === "bigint") return v.toString();
-        if (v instanceof Error) {
-          return {
-            name: sanitizeLogText(v.name),
-            message: redactInlineSecrets(sanitizeLogText(v.message)),
-          };
-        }
-        if (typeof v === "string") {
-          return redactInlineSecrets(v);
-        }
-        return v;
-      });
-      if (serialized === undefined) {
-        return { value: result, byteLength: 4 };
-      }
-      const byteSize = Buffer.byteLength(serialized, "utf8");
-      if (byteSize > this.config.maxResultSize) {
-        const truncated = {
-          _truncated: true,
-          _originalSize: byteSize,
-          _maxSize: this.config.maxResultSize,
-          preview: redactInlineSecrets(serialized.substring(0, 1000)) + "...",
-        };
-        return {
-          value: truncated,
-          byteLength: Buffer.byteLength(JSON.stringify(truncated), "utf8"),
-        };
-      }
-      return { value: JSON.parse(serialized) as unknown, byteLength: byteSize };
-    } catch {
-      const errObj = {
-        _error: "Result could not be serialized",
-        _type: typeof result,
-      };
-      return {
-        value: errObj,
-        byteLength: Buffer.byteLength(JSON.stringify(errObj), "utf8"),
-      };
-    }
+    return sanitizeResultWithBytes(result, this.config.maxResultSize);
   }
 
   sanitizeResult(result: unknown): unknown {
@@ -268,7 +237,7 @@ export class CodeModeSecurityManager {
     if (SENSITIVE_KEY_PATTERN.test(code)) {
       return "<REDACTED DUE TO SENSITIVE PATTERN MATCH>";
     }
-    return sanitizeLogText(redactInlineSecrets(code));
+    return sanitizeLogText(code);
   }
 
   /**
@@ -298,13 +267,9 @@ export class CodeModeSecurityManager {
       );
     } else {
       const safeError =
-        result.error !== undefined
-          ? sanitizeLogText(redactInlineSecrets(result.error))
-          : undefined;
+        result.error !== undefined ? sanitizeLogText(result.error) : undefined;
       const safeStack =
-        result.stack !== undefined
-          ? sanitizeLogText(redactInlineSecrets(result.stack))
-          : undefined;
+        result.stack !== undefined ? sanitizeLogText(result.stack) : undefined;
       const errorContext = {
         ...logContext,
         ...(safeError !== undefined ? { error: safeError } : {}),

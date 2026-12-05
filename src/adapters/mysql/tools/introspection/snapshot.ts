@@ -68,6 +68,25 @@ function stripNulls(
   });
 }
 
+type SnapshotTuple = [
+  QueryResult | null,
+  QueryResult | null,
+  QueryResult | null,
+  QueryResult | null,
+  QueryResult | null,
+  QueryResult | null,
+  QueryResult | null,
+];
+
+function querySnapshotSection(
+  adapter: MySQLAdapter,
+  enabled: boolean,
+  sql: string,
+  qp: unknown[] | undefined,
+): Promise<QueryResult | null> {
+  return enabled ? adapter.executeReadQuery(sql, qp) : Promise.resolve(null);
+}
+
 async function fetchSnapshotSections(
   adapter: MySQLAdapter,
   includeAll: boolean,
@@ -77,95 +96,38 @@ async function fetchSnapshotSections(
   schemaWhere: string,
   limitClause: string,
   qp: unknown[] | undefined,
-): Promise<
-  [
-    QueryResult | null,
-    QueryResult | null,
-    QueryResult | null,
-    QueryResult | null,
-    QueryResult | null,
-    QueryResult | null,
-  ]
-> {
+): Promise<SnapshotTuple> {
+  const fetchTables = includeAll || sections.has("tables");
+  const rExcl = schemaExclude.replace(/TABLE_SCHEMA/g, "ROUTINE_SCHEMA");
+  const rWhere = schemaWhere.replace(/TABLE_SCHEMA/g, "ROUTINE_SCHEMA");
+  const tExcl = schemaExclude.replace(/TABLE_SCHEMA/g, "TRIGGER_SCHEMA");
+  const tWhere = schemaWhere.replace(/TABLE_SCHEMA/g, "TRIGGER_SCHEMA");
   return Promise.all([
-    includeAll || sections.has("tables")
-      ? adapter.executeReadQuery(
-          `SELECT TABLE_SCHEMA AS schema_name, TABLE_NAME AS name, TABLE_TYPE AS type, TABLE_COMMENT AS comment, TABLE_ROWS AS row_count, (DATA_LENGTH + INDEX_LENGTH) AS size_bytes
-          FROM information_schema.TABLES
-          WHERE TABLE_TYPE = 'BASE TABLE' ${schemaExclude} ${schemaWhere}
-          ORDER BY TABLE_SCHEMA, TABLE_NAME ${limitClause}`,
-          qp,
-        )
-      : null,
-    includeAll || sections.has("views")
-      ? adapter.executeReadQuery(
-          `SELECT TABLE_SCHEMA AS schema_name, TABLE_NAME AS name, 'view' AS type, ${compact ? "NULL" : "VIEW_DEFINITION"} AS definition
-          FROM information_schema.VIEWS
-          WHERE 1=1 ${schemaExclude} ${schemaWhere}
-          ORDER BY TABLE_SCHEMA, TABLE_NAME ${limitClause}`,
-          qp,
-        )
-      : null,
-    includeAll || sections.has("indexes")
-      ? adapter.executeReadQuery(
-          `SELECT INDEX_NAME AS name, TABLE_NAME AS table_name, TABLE_SCHEMA AS schema_name, INDEX_TYPE AS type, IF(NON_UNIQUE=0, 1, 0) AS is_unique
-          FROM information_schema.STATISTICS
-          WHERE 1=1 ${schemaExclude} ${schemaWhere}
-          GROUP BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, INDEX_TYPE, NON_UNIQUE
-          ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME ${limitClause}`,
-          qp,
-        )
-      : null,
-    includeAll || sections.has("constraints")
-      ? adapter.executeReadQuery(
-          `SELECT CONSTRAINT_NAME AS name, TABLE_NAME AS table_name, TABLE_SCHEMA AS schema_name, CONSTRAINT_TYPE AS type
-          FROM information_schema.TABLE_CONSTRAINTS
-          WHERE 1=1 ${schemaExclude} ${schemaWhere}
-          ORDER BY TABLE_SCHEMA, TABLE_NAME, CONSTRAINT_NAME ${limitClause}`,
-          qp,
-        )
-      : null,
-    includeAll || sections.has("functions")
-      ? adapter.executeReadQuery(
-          `SELECT ROUTINE_SCHEMA AS schema_name, ROUTINE_NAME AS name, ROUTINE_TYPE AS type, DATA_TYPE AS return_type, SQL_DATA_ACCESS AS volatility, ${compact ? "NULL" : "ROUTINE_DEFINITION"} AS definition
-          FROM information_schema.ROUTINES
-          WHERE 1=1 ${schemaExclude.replace(/TABLE_SCHEMA/g, "ROUTINE_SCHEMA")} ${schemaWhere.replace(/TABLE_SCHEMA/g, "ROUTINE_SCHEMA")}
-          ORDER BY ROUTINE_SCHEMA, ROUTINE_NAME ${limitClause}`,
-          qp,
-        )
-      : null,
-    includeAll || sections.has("triggers")
-      ? adapter.executeReadQuery(
-          `SELECT TRIGGER_NAME AS name, EVENT_OBJECT_TABLE AS table_name, TRIGGER_SCHEMA AS schema_name, ACTION_TIMING AS timing, EVENT_MANIPULATION AS events, ${compact ? "NULL" : "ACTION_STATEMENT"} AS definition
-          FROM information_schema.TRIGGERS
-          WHERE 1=1 ${schemaExclude.replace(/TABLE_SCHEMA/g, "TRIGGER_SCHEMA")} ${schemaWhere.replace(/TABLE_SCHEMA/g, "TRIGGER_SCHEMA")}
-          ORDER BY TRIGGER_SCHEMA, EVENT_OBJECT_TABLE, TRIGGER_NAME ${limitClause}`,
-          qp,
-        )
-      : null,
+    querySnapshotSection(adapter, fetchTables, `SELECT TABLE_SCHEMA AS schema_name, TABLE_NAME AS name, TABLE_TYPE AS type, TABLE_COMMENT AS comment, TABLE_ROWS AS row_count, (DATA_LENGTH + INDEX_LENGTH) AS size_bytes FROM information_schema.TABLES WHERE TABLE_TYPE = 'BASE TABLE' ${schemaExclude} ${schemaWhere} ORDER BY TABLE_SCHEMA, TABLE_NAME ${limitClause}`, qp),
+    querySnapshotSection(adapter, includeAll || sections.has("views"), `SELECT TABLE_SCHEMA AS schema_name, TABLE_NAME AS name, 'view' AS type, ${compact ? "NULL" : "VIEW_DEFINITION"} AS definition FROM information_schema.VIEWS WHERE 1=1 ${schemaExclude} ${schemaWhere} ORDER BY TABLE_SCHEMA, TABLE_NAME ${limitClause}`, qp),
+    querySnapshotSection(adapter, includeAll || sections.has("indexes"), `SELECT INDEX_NAME AS name, TABLE_NAME AS table_name, TABLE_SCHEMA AS schema_name, INDEX_TYPE AS type, IF(NON_UNIQUE=0, 1, 0) AS is_unique FROM information_schema.STATISTICS WHERE 1=1 ${schemaExclude} ${schemaWhere} GROUP BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, INDEX_TYPE, NON_UNIQUE ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME ${limitClause}`, qp),
+    querySnapshotSection(adapter, includeAll || sections.has("constraints"), `SELECT CONSTRAINT_NAME AS name, TABLE_NAME AS table_name, TABLE_SCHEMA AS schema_name, CONSTRAINT_TYPE AS type FROM information_schema.TABLE_CONSTRAINTS WHERE 1=1 ${schemaExclude} ${schemaWhere} ORDER BY TABLE_SCHEMA, TABLE_NAME, CONSTRAINT_NAME ${limitClause}`, qp),
+    querySnapshotSection(adapter, includeAll || sections.has("functions"), `SELECT ROUTINE_SCHEMA AS schema_name, ROUTINE_NAME AS name, ROUTINE_TYPE AS type, DATA_TYPE AS return_type, SQL_DATA_ACCESS AS volatility, ${compact ? "NULL" : "ROUTINE_DEFINITION"} AS definition FROM information_schema.ROUTINES WHERE 1=1 ${rExcl} ${rWhere} ORDER BY ROUTINE_SCHEMA, ROUTINE_NAME ${limitClause}`, qp),
+    querySnapshotSection(adapter, includeAll || sections.has("triggers"), `SELECT TRIGGER_NAME AS name, EVENT_OBJECT_TABLE AS table_name, TRIGGER_SCHEMA AS schema_name, ACTION_TIMING AS timing, EVENT_MANIPULATION AS events, ${compact ? "NULL" : "ACTION_STATEMENT"} AS definition FROM information_schema.TRIGGERS WHERE 1=1 ${tExcl} ${tWhere} ORDER BY TRIGGER_SCHEMA, EVENT_OBJECT_TABLE, TRIGGER_NAME ${limitClause}`, qp),
+    querySnapshotSection(adapter, fetchTables && !compact, `SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY FROM information_schema.COLUMNS WHERE 1=1 ${schemaExclude} ${schemaWhere} ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION`, qp),
   ]);
 }
 
-async function attachTableColumns(
-  adapter: MySQLAdapter,
+function attachTableColumns(
   tableRows: Record<string, unknown>[],
-  schemaExclude: string,
-  schemaWhere: string,
-  qp: unknown[] | undefined,
-): Promise<void> {
+  colsResult: QueryResult | null,
+): void {
+  if (!colsResult) return;
   const columnsMap = new Map<string, Record<string, unknown>[]>();
-  const colsResult = await adapter.executeReadQuery(
-    `SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY
-    FROM information_schema.COLUMNS
-    WHERE 1=1 ${schemaExclude} ${schemaWhere}
-    ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION`,
-    qp,
-  );
 
   for (const row of colsResult.rows ?? []) {
     const key = `${typeof row["TABLE_SCHEMA"] === "string" ? row["TABLE_SCHEMA"] : ""}.${typeof row["TABLE_NAME"] === "string" ? row["TABLE_NAME"] : ""}`;
-    if (!columnsMap.has(key)) columnsMap.set(key, []);
-    columnsMap.get(key)?.push({
+    let list = columnsMap.get(key);
+    if (!list) {
+      list = [];
+      columnsMap.set(key, list);
+    }
+    list.push({
       name: row["COLUMN_NAME"],
       type: row["COLUMN_TYPE"],
       nullable: row["IS_NULLABLE"] === "YES" ? true : undefined,
@@ -176,21 +138,15 @@ async function attachTableColumns(
 
   for (const row of tableRows) {
     const key = `${typeof row["schema_name"] === "string" ? row["schema_name"] : ""}.${typeof row["name"] === "string" ? row["name"] : ""}`;
-    if (columnsMap.has(key)) {
-      row["columns"] = columnsMap.get(key);
+    const cols = columnsMap.get(key);
+    if (cols) {
+      row["columns"] = cols;
     }
   }
 }
 
 function assembleSnapshotData(
-  sectionResults: [
-    QueryResult | null,
-    QueryResult | null,
-    QueryResult | null,
-    QueryResult | null,
-    QueryResult | null,
-    QueryResult | null,
-  ],
+  sectionResults: SnapshotTuple,
   limit: number,
 ): Record<string, unknown> {
   const snapshot: Record<string, unknown> = {};
@@ -260,14 +216,11 @@ async function executeSchemaSnapshot(
 
     const tablesResult = sectionResults[0];
     if (!parsed.compact && tablesResult?.rows) {
-      await attachTableColumns(adapter, tablesResult.rows, schemaExclude, schemaWhere, qp);
+      attachTableColumns(tablesResult.rows, sectionResults[6]);
     }
 
     const data = assembleSnapshotData(sectionResults, limit);
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(data), "utf8") / 4,
-    );
-    return withTokenEstimate({ success: true, data, metrics: { tokenEstimate } });
+    return withTokenEstimate({ success: true, data });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }

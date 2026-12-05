@@ -88,6 +88,7 @@ export function estimateObjectBytes(
 
       let bytes = 2; // [ and ]
       for (const item of obj) {
+        if (tracker.nodes >= MAX_ESTIMATE_NODES) break;
         bytes += estimateObjectBytes(item, depth + 1, tracker);
       }
       return bytes + obj.length - 1; // commas
@@ -96,6 +97,7 @@ export function estimateObjectBytes(
     let bytes = 2; // { and }
     let keyCount = 0;
     for (const key in obj) {
+      if (tracker.nodes >= MAX_ESTIMATE_NODES) break;
       if (Object.hasOwn(obj, key)) {
         bytes += Buffer.byteLength(key, "utf8") + 3; // "key":
         const child: unknown = Reflect.get(obj, key);

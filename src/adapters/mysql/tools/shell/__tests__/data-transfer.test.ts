@@ -20,6 +20,10 @@ vi.mock("fs", () => ({
   existsSync: vi.fn().mockReturnValue(true),
 }));
 
+vi.mock("node:fs/promises", () => ({
+  access: vi.fn().mockResolvedValue(undefined),
+}));
+
 describe("Shell Data Transfer Tools", () => {
   let mockContext: ReturnType<typeof createMockRequestContext>;
   let mockSpawn: ReturnType<typeof vi.fn>;

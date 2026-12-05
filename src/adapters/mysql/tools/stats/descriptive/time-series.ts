@@ -80,8 +80,10 @@ async function handleTimeSeriesStats(
     validateIdentifier(timeColumn, "column");
     validateWhereClause(where);
 
-    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
-    await assertTimeSeriesColumns(adapter, table, valueColumn, timeColumn);
+    await Promise.all([
+      adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`),
+      assertTimeSeriesColumns(adapter, table, valueColumn, timeColumn),
+    ]);
 
     const normalizedInterval = interval.toLowerCase();
     const dateFormat = INTERVAL_FORMATS.get(normalizedInterval);

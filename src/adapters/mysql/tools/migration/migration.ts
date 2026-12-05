@@ -12,10 +12,7 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 
-import {
-  formatHandlerErrorResponse,
-  withTokenEstimate,
-} from "../core/error-helpers.js";
+import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   MigrationInitSchemaBase,
   MigrationInitSchema,
@@ -99,7 +96,7 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
         const parsed = MigrationInitSchema.parse(params);
         const resolved = await resolveMigrationTarget(adapter, parsed.database);
         if ("errorResponse" in resolved) {
-          return withTokenEstimate(resolved.errorResponse);
+          return resolved.errorResponse;
         }
         const { targetSchema, qualifiedTable } = resolved;
 
@@ -127,16 +124,14 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
         const countRow = (countResult.rows ?? [])[0];
         const existingRecords = toFiniteNumber(countRow?.["count"]) ?? 0;
 
-        return withTokenEstimate(
-          makeMigrationResponse({
-            success: true as const,
-            data: {
-              tableCreated: !existed,
-              tableName: qualifiedTable,
-              existingRecords,
-            },
-          }),
-        );
+        return makeMigrationResponse({
+          success: true as const,
+          data: {
+            tableCreated: !existed,
+            tableName: qualifiedTable,
+            existingRecords,
+          },
+        });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);
       }
@@ -154,21 +149,22 @@ async function executeMigrationRecord(
 ): Promise<unknown> {
   try {
     const parsed = MigrationRecordSchema.parse(params);
-    await ensureTrackingTable(adapter, parsed.database);
+    const resolved = await resolveMigrationTarget(adapter, parsed.database);
+    if ("errorResponse" in resolved) {
+      return resolved.errorResponse;
+    }
+    const { qualifiedTable } = resolved;
+
+    await ensureTrackingTable(adapter, parsed.database, resolved);
 
     const { migrationHash, duplicateError } = await checkDuplicateHash(
       adapter,
       parsed.version,
       parsed.migrationSql,
       parsed.database,
+      resolved,
     );
-    if (duplicateError) return withTokenEstimate({ ...duplicateError });
-
-    const resolved = await resolveMigrationTarget(adapter, parsed.database);
-    if ("errorResponse" in resolved) {
-      return withTokenEstimate(resolved.errorResponse);
-    }
-    const { qualifiedTable } = resolved;
+    if (duplicateError) return duplicateError;
 
     await adapter.executeWriteQuery(
       `INSERT INTO ${qualifiedTable}
@@ -193,23 +189,19 @@ async function executeMigrationRecord(
 
     const resultRows = result.rows ?? [];
     if (resultRows.length === 0) {
-      return withTokenEstimate(
-        makeMigrationResponse({
-          success: false as const,
-          error: "Failed to insert migration record.",
-          code: "INTERNAL_ERROR",
-          category: "system",
-          recoverable: false,
-        }),
-      );
+      return makeMigrationResponse({
+        success: false as const,
+        error: "Failed to insert migration record.",
+        code: "INTERNAL_ERROR",
+        category: "system",
+        recoverable: false,
+      });
     }
     const row = resultRows[0] ?? {};
-    return withTokenEstimate(
-      makeMigrationResponse({
-        success: true as const,
-        data: { record: formatRecord(row) },
-      }),
-    );
+    return makeMigrationResponse({
+      success: true as const,
+      data: { record: formatRecord(row) },
+    });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }
@@ -246,21 +238,22 @@ async function executeMigrationApply(
 ): Promise<unknown> {
   try {
     const parsed = MigrationApplySchema.parse(params);
-    await ensureTrackingTable(adapter, parsed.database);
+    const resolved = await resolveMigrationTarget(adapter, parsed.database);
+    if ("errorResponse" in resolved) {
+      return resolved.errorResponse;
+    }
+    const { qualifiedTable } = resolved;
+
+    await ensureTrackingTable(adapter, parsed.database, resolved);
 
     const { migrationHash, duplicateError } = await checkDuplicateHash(
       adapter,
       parsed.version,
       parsed.migrationSql,
       parsed.database,
+      resolved,
     );
-    if (duplicateError) return withTokenEstimate({ ...duplicateError });
-
-    const resolved = await resolveMigrationTarget(adapter, parsed.database);
-    if ("errorResponse" in resolved) {
-      return withTokenEstimate(resolved.errorResponse);
-    }
-    const { qualifiedTable } = resolved;
+    if (duplicateError) return duplicateError;
 
     // Do not wrap DDL in a transaction since MySQL DDL commits implicitly.
     try {
@@ -286,34 +279,28 @@ async function executeMigrationApply(
       );
       const resultRows = result.rows ?? [];
       if (resultRows.length === 0) {
-        return withTokenEstimate(
-          makeMigrationResponse({
-            success: false as const,
-            error: "Migration was applied but failed to insert tracking record.",
-            code: "INTERNAL_ERROR",
-            category: "system",
-            recoverable: false,
-          }),
-        );
+        return makeMigrationResponse({
+          success: false as const,
+          error: "Migration was applied but failed to insert tracking record.",
+          code: "INTERNAL_ERROR",
+          category: "system",
+          recoverable: false,
+        });
       }
-      return withTokenEstimate(
-        makeMigrationResponse({
-          success: true as const,
-          data: { record: formatRecord(resultRows[0] ?? {}) },
-        }),
-      );
+      return makeMigrationResponse({
+        success: true as const,
+        data: { record: formatRecord(resultRows[0] ?? {}) },
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       await recordFailedApply(adapter, qualifiedTable, parsed, migrationHash, message);
-      return withTokenEstimate(
-        makeMigrationResponse({
-          success: false as const,
-          error: `Migration "${parsed.version}" failed: ${message}. Warning: If this was a DDL statement, partial changes may exist.`,
-          code: "QUERY_ERROR",
-          category: "query",
-          recoverable: false,
-        }),
-      );
+      return makeMigrationResponse({
+        success: false as const,
+        error: `Migration "${parsed.version}" failed: ${message}. Warning: If this was a DDL statement, partial changes may exist.`,
+        code: "QUERY_ERROR",
+        category: "query",
+        recoverable: false,
+      });
     }
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);

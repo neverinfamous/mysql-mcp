@@ -141,26 +141,32 @@ export async function verifyPartitionTarget(
   | { ok: false; errorResponse: unknown }
 > {
   validateIdentifier(table, "table");
-  if (database !== undefined && database !== "") {
+  const hasDatabase = database !== undefined && database !== "";
+  if (hasDatabase) {
     validateIdentifier(database, "database");
-    const dbCheck = await adapter.executeReadQuery(
-      "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
-      [database],
-    );
-    if (!dbCheck.rows || dbCheck.rows.length === 0) {
-      return {
-        ok: false,
-        errorResponse: buildValidationFailure(`Database '${database}' does not exist`),
-      };
-    }
   }
 
   const dbFilter = database ? "?" : "DATABASE()";
   const checkParams = database ? [database, table] : [table];
-  const tableCheck = await adapter.executeReadQuery(
-    `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ${dbFilter} AND TABLE_NAME = ?`,
-    checkParams,
-  );
+  const [dbCheck, tableCheck] = await Promise.all([
+    hasDatabase
+      ? adapter.executeReadQuery(
+          "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+          [database],
+        )
+      : Promise.resolve(null),
+    adapter.executeReadQuery(
+      `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ${dbFilter} AND TABLE_NAME = ?`,
+      checkParams,
+    ),
+  ]);
+
+  if (hasDatabase && (!dbCheck?.rows || dbCheck.rows.length === 0)) {
+    return {
+      ok: false,
+      errorResponse: buildValidationFailure(`Database '${database}' does not exist`),
+    };
+  }
   if (!tableCheck.rows || tableCheck.rows.length === 0) {
     return {
       ok: false,

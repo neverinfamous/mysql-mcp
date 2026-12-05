@@ -2,8 +2,8 @@
  * MySQL Shell - Export Table Tool
  */
 
-import * as path from "path";
-import * as fs from "fs";
+import * as path from "node:path";
+import * as fsPromises from "node:fs/promises";
 import { withTokenEstimate } from "../core/error-helpers.js";
 import {
   ValidationError,
@@ -57,7 +57,9 @@ export function createShellExportTableTool(
         assertSafeIoPath(finalOutputPath, adapter.getAllowedIoRoots());
 
         const targetDir = path.dirname(path.resolve(finalOutputPath));
-        if (!fs.existsSync(targetDir)) {
+        try {
+          await fsPromises.access(targetDir);
+        } catch {
           throw new MySQLMcpError(
             "Output directory does not exist.",
             "VALIDATION_ERROR",

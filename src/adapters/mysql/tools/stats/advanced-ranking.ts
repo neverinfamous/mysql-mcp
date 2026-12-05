@@ -197,10 +197,6 @@ export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeReadQuery(sql);
-        const values = (result.rows ?? []).map((row) => row["value"]);
-
-        // Get total distinct count including NULLs
         const countSql = `
           SELECT COUNT(*) AS cnt FROM (
             SELECT DISTINCT \`${column}\`
@@ -208,7 +204,11 @@ export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
             ${whereClause}
           ) t
         `;
-        const countResult = await adapter.executeReadQuery(countSql);
+        const [result, countResult] = await Promise.all([
+          adapter.executeReadQuery(sql),
+          adapter.executeReadQuery(countSql),
+        ]);
+        const values = (result.rows ?? []).map((row) => row["value"]);
         const distinctCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? 0;
 
         return withTokenEstimate({
@@ -269,20 +269,21 @@ export function createStatsFrequencyTool(
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeReadQuery(sql);
-        const distribution = (result.rows ?? []).map((row) => ({
-          value: row["value"],
-          frequency: toFiniteNumber(row["frequency"]) ?? 0,
-          percentage: toFiniteNumber(row["percentage"]) ?? 0,
-        }));
-
         // Get total distinct count
         const countSql = `
           SELECT COUNT(DISTINCT \`${column}\`) AS cnt
           FROM ${fullTableName}
           ${whereClause}
         `;
-        const countResult = await adapter.executeReadQuery(countSql);
+        const [result, countResult] = await Promise.all([
+          adapter.executeReadQuery(sql),
+          adapter.executeReadQuery(countSql),
+        ]);
+        const distribution = (result.rows ?? []).map((row) => ({
+          value: row["value"],
+          frequency: toFiniteNumber(row["frequency"]) ?? 0,
+          percentage: toFiniteNumber(row["percentage"]) ?? 0,
+        }));
         const distinctValues = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? 0;
 
         return withTokenEstimate({

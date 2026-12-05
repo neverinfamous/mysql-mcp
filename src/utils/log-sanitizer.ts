@@ -124,21 +124,33 @@ function sanitizeErrorValue(value: ErrorLike): Record<string, unknown> {
   };
 }
 
+const MAX_SANITIZE_NODES = 1000;
+const MAX_SANITIZE_ARRAY_ITEMS = 100;
+
+interface SanitizeState {
+  seen: WeakSet<object>;
+  nodes: number;
+}
+
 function sanitizeRecordEntries(
   value: object,
-  seen: WeakSet<object>,
+  state: SanitizeState,
   depth: number,
 ): Record<string, unknown> {
   const sanitized: Record<string, unknown> = {};
   Object.setPrototypeOf(sanitized, null);
   for (const [key, val] of Object.entries(value)) {
+    if (state.nodes >= MAX_SANITIZE_NODES) {
+      sanitized["_truncated"] = true;
+      break;
+    }
     const cleanValue =
       !SAFE_TOKEN_KEYS_RE.test(key) &&
       SENSITIVE_KEY_SUBSTRING_RE.test(key) &&
       val !== undefined &&
       val !== null
         ? "[REDACTED]"
-        : sanitizeLogValue(val, seen, depth + 1);
+        : sanitizeLogValueInternal(val, state, depth + 1);
     Object.defineProperty(sanitized, key, {
       value: cleanValue,
       enumerable: true,
@@ -149,10 +161,10 @@ function sanitizeRecordEntries(
   return sanitized;
 }
 
-export function sanitizeLogValue(
+function sanitizeLogValueInternal(
   value: unknown,
-  seen = new WeakSet(),
-  depth = 0,
+  state: SanitizeState,
+  depth: number,
 ): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "string") return sanitizeLogText(value);
@@ -171,23 +183,45 @@ export function sanitizeLogValue(
   }
   if (depth > 8) return "[MaxDepth]";
   if (typeof value !== "object") return `[${typeof value}]`;
-  if (seen.has(value)) return "[Circular]";
+  if (state.seen.has(value)) return "[Circular]";
+  if (state.nodes >= MAX_SANITIZE_NODES) return "[Truncated]";
 
-  seen.add(value);
+  state.nodes++;
+  state.seen.add(value);
   try {
     if (Array.isArray(value)) {
-      return value.map((item) => sanitizeLogValue(item, seen, depth + 1));
+      const cap = Math.min(value.length, MAX_SANITIZE_ARRAY_ITEMS);
+      const out: unknown[] = [];
+      for (let i = 0; i < cap; i++) {
+        if (state.nodes >= MAX_SANITIZE_NODES) {
+          out.push(`[... ${String(value.length - i)} more items]`);
+          return out;
+        }
+        out.push(sanitizeLogValueInternal(value[i], state, depth + 1));
+      }
+      if (value.length > MAX_SANITIZE_ARRAY_ITEMS) {
+        out.push(`[... ${String(value.length - MAX_SANITIZE_ARRAY_ITEMS)} more items]`);
+      }
+      return out;
     }
     if ("toJSON" in value && typeof value.toJSON === "function") {
       const serialized: unknown = Reflect.apply(value.toJSON, value, []);
       if (serialized !== value) {
-        return sanitizeLogValue(serialized, seen, depth + 1);
+        return sanitizeLogValueInternal(serialized, state, depth + 1);
       }
     }
-    return sanitizeRecordEntries(value, seen, depth);
+    return sanitizeRecordEntries(value, state, depth);
   } finally {
-    seen.delete(value);
+    state.seen.delete(value);
   }
+}
+
+export function sanitizeLogValue(
+  value: unknown,
+  seen = new WeakSet(),
+  depth = 0,
+): unknown {
+  return sanitizeLogValueInternal(value, { seen, nodes: 0 }, depth);
 }
 
 /**

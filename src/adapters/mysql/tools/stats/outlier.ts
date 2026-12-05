@@ -134,23 +134,41 @@ async function handleStatsOutliers(
     if (colErr) return colErr;
 
     const whereClause = where ? `WHERE (${where})` : "";
-    const countRes = await adapter.executeReadQuery(`SELECT COUNT(\`${column}\`) AS cnt FROM ${fullTableName} ${whereClause}`);
+    if (method === "zscore") {
+      return withTokenEstimate(
+        await detectZScoreOutliers(
+          adapter,
+          { table: fullTableName, column, whereClause },
+          parsed.threshold ?? 3,
+          limit,
+          maxOutliers,
+        ),
+      );
+    }
+
+    const countRes = await adapter.executeReadQuery(
+      `SELECT COUNT(\`${column}\`) AS cnt FROM ${fullTableName} ${whereClause}`,
+    );
     const totalRows = toFiniteNumber(countRes.rows?.[0]?.["cnt"]) ?? 0;
     if (totalRows < 3) {
       return withTokenEstimate({
         success: false,
-        code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
         error: "Insufficient data to calculate outliers (minimum 3 rows required)",
       });
     }
 
-    if (method === "zscore") {
-      return withTokenEstimate(
-        await detectZScoreOutliers(adapter, { table: fullTableName, column, whereClause }, parsed.threshold ?? 3, limit, maxOutliers),
-      );
-    }
     return withTokenEstimate(
-      await detectIqrOutliers(adapter, { table: fullTableName, column, whereClause }, parsed.threshold ?? 1.5, limit, maxOutliers),
+      await detectIqrOutliers(
+        adapter,
+        { table: fullTableName, column, whereClause },
+        parsed.threshold ?? 1.5,
+        limit,
+        maxOutliers,
+        totalRows,
+      ),
     );
   } catch (error) {
     return formatHandlerErrorResponse(error);
@@ -211,6 +229,20 @@ function buildOutlierPayload(
   return { success: true, data };
 }
 
+function buildEmptyZScoreResult(column: string): Record<string, unknown> {
+  return {
+    success: true,
+    data: {
+      method: "zscore",
+      column,
+      outlierCount: 0,
+      totalCount: 0,
+      stats: { mean: 0, stdDev: 0, lowerBound: 0, upperBound: 0 },
+      outliers: [],
+    },
+  };
+}
+
 async function detectZScoreOutliers(
   adapter: MySQLAdapter,
   parts: QueryParts,
@@ -231,23 +263,23 @@ async function detectZScoreOutliers(
   const statsRowRaw: unknown = statsResult.rows?.[0];
   const statsRow = isRecord(statsRowRaw) ? statsRowRaw : undefined;
 
-  if (statsRow?.["mean"] == null || statsRow["stddev"] == null) {
+  const totalRows = toFiniteNumber(statsRow?.["total_count"]) ?? 0;
+  if (totalRows < 3) {
     return {
-      success: true,
-      data: {
-        method: "zscore",
-        column,
-        outlierCount: 0,
-        totalCount: 0,
-        stats: { mean: 0, stdDev: 0, lowerBound: 0, upperBound: 0 },
-        outliers: [],
-      },
+      success: false,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      recoverable: false,
+      error: "Insufficient data to calculate outliers (minimum 3 rows required)",
     };
+  }
+
+  if (statsRow?.["mean"] == null || statsRow["stddev"] == null) {
+    return buildEmptyZScoreResult(column);
   }
 
   const mean = toFiniteNumber(statsRow["mean"]) ?? 0;
   const stdDev = toFiniteNumber(statsRow["stddev"]) ?? 0;
-  const totalRows = toFiniteNumber(statsRow["total_count"]) ?? 0;
   if (stdDev === 0) {
     return {
       success: false,
@@ -313,17 +345,12 @@ async function detectIqrOutliers(
   multiplier: number,
   limit: number,
   maxOutliers: number,
+  totalRows: number,
 ): Promise<Record<string, unknown>> {
   const { table, column, whereClause } = parts;
   const iqrWhereClause = whereClause
     ? `${whereClause} AND \`${column}\` IS NOT NULL`
     : `WHERE \`${column}\` IS NOT NULL`;
-
-  const countResult = await adapter.executeReadQuery(
-    `SELECT COUNT(\`${column}\`) AS total_count FROM ${table} ${iqrWhereClause}`,
-  );
-  const countRow: unknown = countResult.rows?.[0];
-  const totalRows = toFiniteNumber(isRecord(countRow) ? countRow["total_count"] : undefined) ?? 0;
 
   if (totalRows === 0) {
     return {

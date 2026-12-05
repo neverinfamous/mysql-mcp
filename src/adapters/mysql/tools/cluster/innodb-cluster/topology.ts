@@ -21,10 +21,9 @@ interface ClusterTopology {
   offline: Record<string, unknown>[];
 }
 
-async function fetchMetadataOffline(
+async function queryClusterMetadata(
   adapter: MySQLAdapter,
-  grMemberIds: Set<string>,
-): Promise<{ hasMetadata: boolean; metadataOffline: Record<string, unknown>[] }> {
+): Promise<Record<string, unknown>[] | null> {
   try {
     const metaResult = await adapter.executeReadQuery(`
             SELECT 
@@ -33,24 +32,11 @@ async function fetchMetadataOffline(
                 CAST(SUBSTRING_INDEX(address, ':', -1) AS UNSIGNED) as port
             FROM mysql_innodb_cluster_metadata.instances
         `);
-    if (metaResult.rows && metaResult.rows.length > 0) {
-      const metadataOffline = metaResult.rows
-        .filter((i) => !grMemberIds.has(typeof i["id"] === "string" ? i["id"] : ""))
-        .map((i) => ({
-          id: i["id"],
-          host: i["host"],
-          port: i["port"],
-          state: "OFFLINE",
-          role: "NONE",
-          version: null,
-          source: "metadata",
-        }));
-      return { hasMetadata: true, metadataOffline };
-    }
+    return metaResult.rows && metaResult.rows.length > 0 ? metaResult.rows : null;
   } catch {
     // Cluster metadata not available; skip
+    return null;
   }
-  return { hasMetadata: false, metadataOffline: [] };
 }
 
 function renderTopologyAscii(topology: ClusterTopology): string {
@@ -89,7 +75,8 @@ function renderTopologyAscii(topology: ClusterTopology): string {
 
 async function executeClusterTopology(adapter: MySQLAdapter): Promise<unknown> {
   try {
-    const membersResult = await adapter.executeReadQuery(`
+    const [membersResult, metaRows] = await Promise.all([
+      adapter.executeReadQuery(`
             SELECT 
                 MEMBER_ID as id,
                 MEMBER_HOST as host,
@@ -99,7 +86,9 @@ async function executeClusterTopology(adapter: MySQLAdapter): Promise<unknown> {
                 MEMBER_VERSION as version
             FROM performance_schema.replication_group_members
             ORDER BY MEMBER_ROLE DESC, MEMBER_HOST
-        `);
+        `),
+      queryClusterMetadata(adapter),
+    ]);
 
     const members = membersResult.rows ?? [];
     const grMemberIds = new Set(
@@ -108,10 +97,20 @@ async function executeClusterTopology(adapter: MySQLAdapter): Promise<unknown> {
         .filter(Boolean),
     );
 
-    const { hasMetadata, metadataOffline } = await fetchMetadataOffline(
-      adapter,
-      grMemberIds,
-    );
+    const hasMetadata = metaRows !== null;
+    const metadataOffline: Record<string, unknown>[] = metaRows
+      ? metaRows
+          .filter((i) => !grMemberIds.has(typeof i["id"] === "string" ? i["id"] : ""))
+          .map((i) => ({
+            id: i["id"],
+            host: i["host"],
+            port: i["port"],
+            state: "OFFLINE",
+            role: "NONE",
+            version: null,
+            source: "metadata",
+          }))
+      : [];
 
     if (members.length === 0 && !hasMetadata) {
       return formatHandlerErrorResponse(

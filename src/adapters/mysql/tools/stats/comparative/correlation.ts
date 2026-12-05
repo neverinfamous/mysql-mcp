@@ -39,8 +39,10 @@ async function handleCorrelation(
       ? `WHERE (${where}) AND \`${column1}\` IS NOT NULL AND \`${column2}\` IS NOT NULL`
       : `WHERE \`${column1}\` IS NOT NULL AND \`${column2}\` IS NOT NULL`;
 
-    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
-    await assertNumericColumns(adapter, table, [column1, column2], "correlation");
+    await Promise.all([
+      adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`),
+      assertNumericColumns(adapter, table, [column1, column2], "correlation"),
+    ]);
 
     const query = `
       SELECT

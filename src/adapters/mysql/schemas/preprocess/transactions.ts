@@ -137,11 +137,7 @@ export function preprocessTransactionExecuteParams(input: unknown): unknown {
   const result = { ...toRecord(input) };
 
   const rawIso = result["isolationLevel"] ?? result["isolation_level"] ?? result["level"];
-  const coercedIso = coerceTxField(rawIso, [
-    "isolationLevel",
-    "isolation_level",
-    "level",
-  ]);
+  const coercedIso = coerceTxField(rawIso, ISO_ALIAS_KEYS);
   const normalizedIso = typeof coercedIso === "string" ? coercedIso.toUpperCase() : coercedIso;
   if (normalizedIso !== undefined) result["isolationLevel"] = normalizedIso;
   else Reflect.deleteProperty(result, "isolationLevel");

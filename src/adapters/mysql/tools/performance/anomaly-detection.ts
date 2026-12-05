@@ -179,36 +179,41 @@ async function resolveBloatFilters(
 }> {
   const queryParams: unknown[] = [];
   let schemaFilter = `TABLE_SCHEMA NOT IN ('information_schema', 'performance_schema', 'sys', 'mysql')`;
+  if (schema && !/^[a-zA-Z0-9_$-]+$/.test(schema)) {
+    throw new ValidationError("Invalid schema name");
+  }
+  let tableFilter = "1=1";
+  if (table && !/^[a-zA-Z0-9_$-]+$/.test(table)) {
+    throw new ValidationError("Invalid table name");
+  }
+
+  const [schemaExists, tableExists] = await Promise.all([
+    schema
+      ? adapter.executeReadQuery(
+          `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?`,
+          [schema],
+        )
+      : Promise.resolve(null),
+    table
+      ? adapter.executeReadQuery(
+          schema
+            ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?`
+            : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND ${schemaFilter}`,
+          schema ? [table, schema] : [table],
+        )
+      : Promise.resolve(null),
+  ]);
+
   if (schema) {
-    if (!/^[a-zA-Z0-9_$-]+$/.test(schema)) {
-      throw new ValidationError("Invalid schema name");
-    }
-    const schemaExists = await adapter.executeReadQuery(
-      `SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?`,
-      [schema],
-    );
-    if (!schemaExists.rows || schemaExists.rows.length === 0) {
+    if (!schemaExists?.rows || schemaExists.rows.length === 0) {
       throw new ValidationError(`Database '${schema}' does not exist`);
     }
     schemaFilter = `TABLE_SCHEMA = ?`;
     queryParams.push(schema);
   }
 
-  let tableFilter = "1=1";
   if (table) {
-    if (!/^[a-zA-Z0-9_$-]+$/.test(table)) {
-      throw new ValidationError("Invalid table name");
-    }
-    const tableExists = schema
-      ? await adapter.executeReadQuery(
-          `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?`,
-          [table, schema],
-        )
-      : await adapter.executeReadQuery(
-          `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND ${schemaFilter}`,
-          [table],
-        );
-    if (!tableExists.rows || tableExists.rows.length === 0) {
+    if (!tableExists?.rows || tableExists.rows.length === 0) {
       throw new ValidationError(`Table '${table}' does not exist`);
     }
     tableFilter = `TABLE_NAME = ?`;

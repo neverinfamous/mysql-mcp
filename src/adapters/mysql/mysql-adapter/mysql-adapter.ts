@@ -209,6 +209,7 @@ export class MySQLAdapter extends DatabaseAdapter {
         }
       }),
     );
+    this.transactions.stopReaper();
     this.activeTransactions.clear();
 
     await this.pool.shutdown();
@@ -292,6 +293,15 @@ export class MySQLAdapter extends DatabaseAdapter {
 
   getTransactionConnection(transactionId: string): PoolConnection | undefined {
     return this.activeTransactions.get(transactionId);
+  }
+
+  touchTransaction(transactionId: string): void {
+    this.transactions.touchTransaction(transactionId);
+  }
+
+  getMaxConcurrentTransactions(): number {
+    const limit = this.config?.pool?.connectionLimit ?? 10;
+    return Math.max(2, limit - 2);
   }
 
   // =========================================================================

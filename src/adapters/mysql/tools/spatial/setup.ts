@@ -225,10 +225,16 @@ async function handleSpatialCreateIndex(
       });
     }
 
-    const colInfo = await adapter.executeQuery(
-      `/* write */ SHOW COLUMNS FROM ${escapeQualifiedTable(table)} WHERE Field = ?`,
-      [column],
-    );
+    const [colInfo, existingIdx] = await Promise.all([
+      adapter.executeQuery(
+        `/* write */ SHOW COLUMNS FROM ${escapeQualifiedTable(table)} WHERE Field = ?`,
+        [column],
+      ),
+      adapter.executeQuery(
+        `/* write */ SHOW INDEX FROM ${escapeQualifiedTable(table)} WHERE Column_name = ? AND Index_type = 'SPATIAL'`,
+        [column],
+      ),
+    ]);
     const colRow = colInfo.rows?.[0];
     if (colRow?.["Null"] === "YES") {
       const dataType = String(colRow["Type"]).toUpperCase();
@@ -240,10 +246,6 @@ async function handleSpatialCreateIndex(
       });
     }
 
-    const existingIdx = await adapter.executeQuery(
-      `/* write */ SHOW INDEX FROM ${escapeQualifiedTable(table)} WHERE Column_name = ? AND Index_type = 'SPATIAL'`,
-      [column],
-    );
     const existingRow = existingIdx.rows?.[0];
     if (existingRow) {
       const existingName = String(existingRow["Key_name"]);

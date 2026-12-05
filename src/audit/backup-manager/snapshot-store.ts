@@ -66,6 +66,26 @@ async function readSnapshotMetadata(
   }
 }
 
+async function runBoundedPool<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const workerCount = Math.min(limit, items.length);
+  const worker = async (): Promise<void> => {
+    const idx = cursor++;
+    const item = items[idx];
+    if (item === undefined) return;
+    results[idx] = await fn(item);
+    await worker();
+  };
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
+}
+
 /** List snapshot metadata sorted newest-first using sidecars + bounded concurrency. */
 export async function listSnapshotsInDir(
   snapshotDir: string,
@@ -77,20 +97,14 @@ export async function listSnapshotsInDir(
     const matchingFiles = files.filter(
       (file) => file.endsWith(SNAPSHOT_EXT) || file.endsWith(SNAPSHOT_EXT_LEGACY),
     );
-    const snapshots: SnapshotMetadata[] = [];
-    let cursor = 0;
-    const workerCount = Math.min(MAX_LIST_CONCURRENCY, matchingFiles.length);
-    const runWorker = async (): Promise<void> => {
-      const idx = cursor++;
-      const file = matchingFiles[idx];
-      if (file === undefined) return;
-      const meta = await readSnapshotMetadata(snapshotDir, file);
-      if (meta !== null) {
-        snapshots.push(meta);
-      }
-      await runWorker();
-    };
-    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    const metaList = await runBoundedPool(
+      matchingFiles,
+      MAX_LIST_CONCURRENCY,
+      (file) => readSnapshotMetadata(snapshotDir, file),
+    );
+    const snapshots: SnapshotMetadata[] = metaList.filter(
+      (meta): meta is SnapshotMetadata => meta !== null,
+    );
     snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     return snapshots;
   } catch (err) {
@@ -136,8 +150,10 @@ export async function cleanupSnapshotsInDir(
     );
     if (snapshotFiles.length === 0) return 0;
 
-    const statResults = await Promise.all(
-      snapshotFiles.map(async (file) => {
+    const statResults = await runBoundedPool(
+      snapshotFiles,
+      MAX_LIST_CONCURRENCY,
+      async (file) => {
         const filePath = join(snapshotDir, file);
         try {
           const stats = await lstat(filePath);
@@ -148,7 +164,7 @@ export async function cleanupSnapshotsInDir(
           // skip inaccessible
         }
         return null;
-      }),
+      },
     );
     const fileInfos = statResults.filter(
       (info): info is { name: string; mtime: Date; path: string } => info !== null,
@@ -168,8 +184,10 @@ export async function cleanupSnapshotsInDir(
       }
     }
 
-    const deleteResults = await Promise.all(
-      toDelete.map(async (filePath) => {
+    const deleteResults = await runBoundedPool(
+      toDelete,
+      MAX_LIST_CONCURRENCY,
+      async (filePath) => {
         try {
           await unlink(filePath);
           await unlink(getSnapshotMetaPath(filePath)).catch(() => null);
@@ -178,7 +196,7 @@ export async function cleanupSnapshotsInDir(
           // skip undeletable
           return 0;
         }
-      }),
+      },
     );
     const deleted = deleteResults.reduce<number>((sum, n) => sum + n, 0);
 
@@ -209,14 +227,16 @@ export async function getSnapshotStatsInDir(snapshotDir: string): Promise<{
     let totalSize = 0;
     let oldestMtime: Date | undefined;
 
-    const statEntries = await Promise.all(
-      snapshotFiles.map(async (file) => {
+    const statEntries = await runBoundedPool(
+      snapshotFiles,
+      MAX_LIST_CONCURRENCY,
+      async (file) => {
         try {
           return await lstat(join(snapshotDir, file));
         } catch {
           return null;
         }
-      }),
+      },
     );
     let validCount = 0;
     for (const stats of statEntries) {

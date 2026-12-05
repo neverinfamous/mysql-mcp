@@ -153,29 +153,56 @@ function normalizeMysqlForReadonlyCheck(sql: string): {
   return { normalized, valid: true };
 }
 
+/** Trim ASCII whitespace bounds and peel balanced outer parentheses in one O(N) scan. */
 function unwrapOuterParentheses(sql: string): string {
-  let current = sql.trim();
-  while (current.startsWith("(") && current.endsWith(")")) {
-    let depth = 0;
-    let wrappedWhole = true;
-    for (let i = 0; i < current.length; i++) {
-      const ch = current[i];
-      if (ch === "(") depth++;
-      else if (ch === ")") {
-        depth--;
-        if (depth === 0 && i < current.length - 1) {
-          wrappedWhole = false;
-          break;
-        }
-        if (depth < 0) {
-          return current;
+  const isWs = (code: number): boolean => code <= 32;
+  let left = 0;
+  let right = sql.length - 1;
+  while (left <= right && isWs(sql.charCodeAt(left))) left++;
+  while (right >= left && isWs(sql.charCodeAt(right))) right--;
+  if (left > right || sql.charCodeAt(left) !== 40 || sql.charCodeAt(right) !== 41) {
+    return sql.slice(left, right + 1);
+  }
+
+  // Track depth only from outermost leading '(' layers; minDepth across interior determines max peelable shells
+  let depth = 0;
+  let leadingParens = 0;
+  let i = left;
+  while (i <= right && sql.charCodeAt(i) === 40) {
+    leadingParens++;
+    depth++;
+    i++;
+    while (i <= right && isWs(sql.charCodeAt(i))) i++;
+  }
+  let minDepth = depth;
+  for (; i <= right; i++) {
+    const code = sql.charCodeAt(i);
+    if (code === 40) {
+      depth++;
+    } else if (code === 41) {
+      depth--;
+      if (depth < 0) return sql.slice(left, right + 1);
+      if (i < right && depth < minDepth) {
+        // Check if remaining tail after i is only whitespace/closing parens
+        let j = i + 1;
+        while (j <= right && isWs(sql.charCodeAt(j))) j++;
+        if (j <= right && sql.charCodeAt(j) !== 41) {
+          minDepth = depth;
         }
       }
     }
-    if (!wrappedWhole || depth !== 0) break;
-    current = current.slice(1, -1).trim();
   }
-  return current;
+  if (depth !== 0) return sql.slice(left, right + 1);
+  const peelCount = Math.min(leadingParens, minDepth);
+  for (let p = 0; p < peelCount; p++) {
+    while (left <= right && isWs(sql.charCodeAt(left))) left++;
+    if (left <= right && sql.charCodeAt(left) === 40) left++;
+    while (left <= right && isWs(sql.charCodeAt(left))) left++;
+    while (right >= left && isWs(sql.charCodeAt(right))) right--;
+    if (right >= left && sql.charCodeAt(right) === 41) right--;
+    while (right >= left && isWs(sql.charCodeAt(right))) right--;
+  }
+  return sql.slice(left, right + 1);
 }
 
 const MUTATING_SELECT_TAIL =

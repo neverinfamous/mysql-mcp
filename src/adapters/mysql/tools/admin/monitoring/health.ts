@@ -43,15 +43,11 @@ async function handleServerHealth(
       });
     }
 
-    const uptimeResult = await adapter.executeReadQuery(
-      "SHOW GLOBAL STATUS LIKE 'Uptime'",
-    );
-    const connectionsResult = await adapter.executeReadQuery(
-      "SHOW GLOBAL STATUS LIKE 'Threads_connected'",
-    );
-    const queriesResult = await adapter.executeReadQuery(
-      "SHOW GLOBAL STATUS LIKE 'Questions'",
-    );
+    const [uptimeResult, connectionsResult, queriesResult] = await Promise.all([
+      adapter.executeReadQuery("SHOW GLOBAL STATUS LIKE 'Uptime'"),
+      adapter.executeReadQuery("SHOW GLOBAL STATUS LIKE 'Threads_connected'"),
+      adapter.executeReadQuery("SHOW GLOBAL STATUS LIKE 'Questions'"),
+    ]);
 
     return withTokenEstimate({
       success: true,

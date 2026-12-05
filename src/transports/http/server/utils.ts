@@ -140,7 +140,23 @@ export function checkToolScope(
   res: ServerResponse,
   defaultDatabase?: string,
 ): boolean {
+const MAX_RPC_BATCH_SIZE = 100;
+
   if (Array.isArray(body)) {
+    if (body.length > MAX_RPC_BATCH_SIZE) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          error: {
+            code: -32600,
+            message: `JSON-RPC batch size exceeds maximum of ${String(MAX_RPC_BATCH_SIZE)}`,
+          },
+          id: null,
+        }),
+      );
+      return false;
+    }
     if (
       body.length === 0 ||
       body.some(

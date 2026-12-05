@@ -104,20 +104,22 @@ export async function collectFulltextFacets(
 
   const escapedTable = escapeQualifiedTable(table);
   const countSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE ${matchClause}) SELECT * FROM cte`;
-  try {
-    const countResult = await adapter.executeReadQuery(countSql, [sanitizedQuery]);
-    totalCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? fallbackCount;
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logger.warn("FULLTEXT facet count query failed; falling back to page count", {
-      table,
-      error: msg,
-    });
-    warnings.push(`Facet total count fell back to page length: ${msg}`);
-  }
 
-  await Promise.all(
-    columns.map(async (col) => {
+  await Promise.all([
+    adapter.executeReadQuery(countSql, [sanitizedQuery]).then(
+      (countResult) => {
+        totalCount = toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? fallbackCount;
+      },
+      (err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.warn("FULLTEXT facet count query failed; falling back to page count", {
+          table,
+          error: msg,
+        });
+        warnings.push(`Facet total count fell back to page length: ${msg}`);
+      },
+    ),
+    ...columns.map(async (col) => {
       const safeCol = escapeIdentifier(col);
       const facetSql = `WITH cte AS (SELECT COUNT(*) AS cnt FROM ${escapedTable} WHERE MATCH(\`${safeCol}\`) AGAINST(? ${matchModeModifier})) SELECT * FROM cte`;
       try {
@@ -132,7 +134,7 @@ export async function collectFulltextFacets(
         }
       }
     }),
-  );
+  ]);
 
   const facets: Record<string, number> | undefined =
     omitEmptyFacets && Object.keys(facetCounts).length === 0

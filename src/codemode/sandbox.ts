@@ -123,11 +123,9 @@ export class CodeModeSandbox {
       this.options.cpuLimitMs,
     );
 
-    const remaining = Math.max(0, MAX_ACCUMULATED_LOGS - this.accumulatedLogs.length);
-    if (remaining > 0) {
-      this.accumulatedLogs.push(...rawResult.logs.slice(0, remaining));
-    }
-    return { ...rawResult, logs: [...this.accumulatedLogs] };
+    const nextLogs = rawResult.logs.slice(0, MAX_ACCUMULATED_LOGS);
+    this.accumulatedLogs = nextLogs;
+    return { ...rawResult, logs: nextLogs.slice() };
   }
 
   getConsoleOutput(): string[] {
@@ -263,6 +261,7 @@ export class SandboxPool {
       return await sandbox.execute(code, apiBindings, timeoutMs, options);
     } finally {
       this.inUseCount--;
+      sandbox.clearConsoleOutput();
       const maxIdle = Math.max(this.options.minInstances, Math.min(this.options.maxInstances, 4));
       if (!this.disposed && this.idlePool.length < maxIdle && sandbox.isHealthy()) {
         this.idlePool.push(sandbox);

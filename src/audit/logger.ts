@@ -9,6 +9,11 @@ import { appendFile, mkdir, open, rename, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AuditConfig, AuditEntry, AuditCategory } from "./types.js";
 import type { SystemDb } from "../observability/system-db.js";
+import {
+  type BufferedAuditEntry,
+  getInsertTx,
+  getRecentStmt,
+} from "./logger-db.js";
 import { sanitizeLogText, sanitizeLogValue } from "../utils/log-sanitizer.js";
 import {
   getNumber,
@@ -117,52 +122,6 @@ function sanitizeAuditEntry(entry: AuditLogInput): AuditLogInput {
   };
 }
 
-type SystemDbHandle = ReturnType<SystemDb["getDb"]>;
-
-interface BufferedAuditEntry {
-  json: string;
-  entry: AuditLogInput;
-  scopesJson: string | null;
-  argsJson: string | null;
-}
-
-const insertTxCache = new WeakMap<
-  SystemDbHandle,
-  (entries: BufferedAuditEntry[]) => void
->();
-
-function getInsertTx(db: SystemDbHandle): (entries: BufferedAuditEntry[]) => void {
-  let cached = insertTxCache.get(db);
-  if (cached) return cached;
-  const stmt = db.prepare(`
-    INSERT INTO audit_logs (timestamp, requestId, tool, category, scope, user, scopesJson, durationMs, success, tokenEstimate, completionTokens, error, argsJson, backupPath)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  cached = db.transaction((entries: BufferedAuditEntry[]) => {
-    for (const item of entries) {
-      const log = item.entry;
-      stmt.run(
-        log.timestamp,
-        log.requestId,
-        log.tool,
-        log.category,
-        log.scope,
-        log.user ?? null,
-        item.scopesJson,
-        log.durationMs,
-        log.success ? 1 : 0,
-        log.tokenEstimate ?? null,
-        log.completionTokens ?? null,
-        log.error ?? null,
-        item.argsJson,
-        log.backup ?? null,
-      );
-    }
-  });
-  insertTxCache.set(db, cached);
-  return cached;
-}
-
 export class AuditLogger {
   readonly config: AuditConfig;
 
@@ -172,6 +131,7 @@ export class AuditLogger {
   private activeFlush: Promise<void> | null = null;
   private closed = false;
   private dirEnsured = false;
+  private estimatedLogBytes: number | null = null;
   private readonly stderrMode: boolean;
   private systemDb: SystemDb | null = null;
 
@@ -198,18 +158,22 @@ export class AuditLogger {
       const scopesJson =
         cleanEntry.scopes !== undefined ? JSON.stringify(cleanEntry.scopes) : null;
       let argsJson: string | null = null;
-      let json: string;
+      const { args: cleanArgs, ...baseEntry } = cleanEntry;
+      Reflect.deleteProperty(baseEntry, "scopes");
+      const baseJson = JSON.stringify(baseEntry);
+      const extras: string[] = [];
+      if (scopesJson !== null) extras.push(`"scopes":${scopesJson}`);
       try {
-        argsJson = cleanEntry.args ? JSON.stringify(cleanEntry.args) : null;
-        json = JSON.stringify(cleanEntry);
+        argsJson = cleanArgs ? JSON.stringify(cleanArgs) : null;
+        if (argsJson !== null) extras.push(`"args":${argsJson}`);
       } catch {
-        const fallbackArgs = { error: "Unserializable args" };
-        argsJson = JSON.stringify(fallbackArgs);
-        json = JSON.stringify({
-          ...cleanEntry,
-          args: fallbackArgs,
-        });
+        argsJson = '{"error":"Unserializable args"}';
+        extras.push(`"args":${argsJson}`);
       }
+      const json =
+        extras.length === 0
+          ? baseJson
+          : `${baseJson.slice(0, -1)},${extras.join(",")}}`;
       this.buffer.push({ json, entry: cleanEntry, scopesJson, argsJson });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -276,6 +240,8 @@ export class AuditLogger {
           } else {
             await this.ensureDirectory();
             await appendFile(this.config.logPath, payload, "utf-8");
+            this.estimatedLogBytes =
+              (this.estimatedLogBytes ?? 0) + Buffer.byteLength(payload, "utf-8");
           }
           this.flushToSystemDb(items);
         } catch (err) {
@@ -319,11 +285,7 @@ export class AuditLogger {
     if (this.systemDb) {
       try {
         const db = this.systemDb.getDb();
-        const rows: unknown[] = db
-          .prepare(
-            `SELECT * FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT ?`,
-          )
-          .all(count);
+        const rows: unknown[] = getRecentStmt(db).all(count);
         return rows.map((row) => mapRowToAuditEntry(row));
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -383,8 +345,16 @@ export class AuditLogger {
   private async rotateIfNeeded(): Promise<void> {
     if (this.stderrMode || !this.config.maxSizeBytes) return;
     try {
+      if (this.estimatedLogBytes === null) {
+        const info = await stat(this.config.logPath).catch(() => null);
+        this.estimatedLogBytes = info ? info.size : 0;
+      }
+      if (this.estimatedLogBytes < this.config.maxSizeBytes) return;
       const info = await stat(this.config.logPath).catch(() => null);
-      if (!info || info.size < this.config.maxSizeBytes) return;
+      if (!info || info.size < this.config.maxSizeBytes) {
+        this.estimatedLogBytes = info ? info.size : 0;
+        return;
+      }
 
       await [4, 3, 2, 1].reduce(
         (chain, i) =>
@@ -398,6 +368,7 @@ export class AuditLogger {
 
       const rotatedPath = `${this.config.logPath}.1`;
       await rename(this.config.logPath, rotatedPath);
+      this.estimatedLogBytes = 0;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       process.stderr.write(`[AUDIT] Log rotation failed: ${msg}\n`);

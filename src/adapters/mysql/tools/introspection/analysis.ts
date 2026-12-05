@@ -190,8 +190,10 @@ export function createConstraintAnalysisTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = ConstraintAnalysisSchema.parse(params);
-        await checkSchemaExists(adapter, parsed.schema);
-        await checkTableExists(adapter, parsed.table, parsed.schema);
+        await Promise.all([
+          checkSchemaExists(adapter, parsed.schema),
+          checkTableExists(adapter, parsed.table, parsed.schema),
+        ]);
 
         const runAll = !parsed.checks || parsed.checks.length === 0;
         const checks = new Set(parsed.checks ?? []);
@@ -199,16 +201,22 @@ export function createConstraintAnalysisTool(
         const schemaWhere = parsed.schema ? (schemaParams.push(parsed.schema), "AND c.TABLE_SCHEMA = ?") : "";
         const tableWhere = parsed.table ? (schemaParams.push(parsed.table), "AND c.TABLE_NAME = ?") : "";
 
-        const findings: ConstraintFinding[] = [];
-        if (runAll || checks.has("missing_pk")) {
-          findings.push(...(await collectMissingPkFindings(adapter, schemaWhere, tableWhere, schemaParams)));
-        }
-        if (runAll || checks.has("circular_dependency")) {
-          findings.push(...(await collectCircularDependencyFindings(adapter, parsed.schema, parsed.table)));
-        }
-        if (runAll || checks.has("missing_not_null")) {
-          findings.push(...(await collectMissingNotNullFindings(adapter, schemaWhere, tableWhere, schemaParams)));
-        }
+        const [missingPk, circularDep, missingNotNull] = await Promise.all([
+          runAll || checks.has("missing_pk")
+            ? collectMissingPkFindings(adapter, schemaWhere, tableWhere, schemaParams)
+            : Promise.resolve([]),
+          runAll || checks.has("circular_dependency")
+            ? collectCircularDependencyFindings(adapter, parsed.schema, parsed.table)
+            : Promise.resolve([]),
+          runAll || checks.has("missing_not_null")
+            ? collectMissingNotNullFindings(adapter, schemaWhere, tableWhere, schemaParams)
+            : Promise.resolve([]),
+        ]);
+        const findings: ConstraintFinding[] = [
+          ...missingPk,
+          ...circularDep,
+          ...missingNotNull,
+        ];
 
         const byType: Record<string, number> = {};
         const bySeverity: Record<string, number> = {};

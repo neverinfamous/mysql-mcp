@@ -45,8 +45,10 @@ async function handleDescriptiveStats(
     const baseWhere = where ? `(${where}) AND ` : "";
     const whereClause = `WHERE ${baseWhere}\`${column}\` IS NOT NULL`;
 
-    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
-    await assertNumericColumn(adapter, table, column);
+    await Promise.all([
+      adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`),
+      assertNumericColumn(adapter, table, column),
+    ]);
 
     const countResult = await adapter.executeReadQuery(
       `SELECT COUNT(*) as count FROM ${escapeQualifiedTable(table)} ${whereClause}`,

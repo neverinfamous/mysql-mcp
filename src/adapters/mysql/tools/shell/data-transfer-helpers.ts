@@ -2,8 +2,8 @@
  * MySQL Shell - Shared Data Transfer Helpers
  */
 
-import * as path from "path";
-import * as fs from "fs";
+import * as path from "node:path";
+import * as fsPromises from "node:fs/promises";
 import { ZodError } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -16,13 +16,13 @@ import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { cleanShellStderr, escapeForJS, mapHostPathToContainer } from "./common.js";
 
 /** Resolve input file for import_table / import_json, verify existence, and map for Docker. */
-export function resolveTransferInputFile(
+export async function resolveTransferInputFile(
   adapter: MySQLAdapter,
   inputPath: string | undefined,
   inputUrl: string | undefined,
   validateExtension: boolean,
   extraDetails?: Record<string, unknown>,
-): { finalInputPath: string; escapedPath: string } {
+): Promise<{ finalInputPath: string; escapedPath: string }> {
   const finalInputPath = inputPath ?? inputUrl;
   if (!finalInputPath) {
     throw new ValidationError("inputPath or inputUrl is required");
@@ -30,7 +30,9 @@ export function resolveTransferInputFile(
   assertSafeIoPath(finalInputPath, adapter.getAllowedIoRoots(), validateExtension);
 
   const hostResolvedPath = path.resolve(finalInputPath);
-  if (!fs.existsSync(hostResolvedPath)) {
+  try {
+    await fsPromises.access(hostResolvedPath);
+  } catch {
     throw new MySQLMcpError("Input file does not exist.", "VALIDATION_ERROR", ErrorCategory.VALIDATION, {
       suggestion: "Ensure the input file exists and the path is correct.",
       details: { ...extraDetails, inputPath: finalInputPath },

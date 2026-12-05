@@ -14,8 +14,60 @@ const VALID_ISOLATION_LEVELS: ReadonlySet<string> = new Set(
   VALID_ISOLATION_LEVEL_LIST,
 );
 
+const DEFAULT_TX_IDLE_TTL_MS = 5 * 60 * 1000;
+const TX_REAPER_INTERVAL_MS = 60 * 1000;
+
 export class TransactionManager {
+  private txLastActive = new Map<string, number>();
+  private reaperTimer: ReturnType<typeof setInterval> | null = null;
+
   constructor(private adapter: MySQLAdapter) {}
+
+  touchTransaction(transactionId: string): void {
+    if (this.adapter.activeTransactions.has(transactionId)) {
+      this.txLastActive.set(transactionId, Date.now());
+    }
+  }
+
+  stopReaper(): void {
+    if (this.reaperTimer !== null) {
+      clearInterval(this.reaperTimer);
+      this.reaperTimer = null;
+    }
+    this.txLastActive.clear();
+  }
+
+  private ensureReaper(): void {
+    if (this.reaperTimer !== null) return;
+    this.reaperTimer = setInterval(() => {
+      void this.reapExpiredTransactions();
+    }, TX_REAPER_INTERVAL_MS);
+    this.reaperTimer.unref?.();
+  }
+
+  private async reapExpiredTransactions(): Promise<void> {
+    const cutoff = Date.now() - DEFAULT_TX_IDLE_TTL_MS;
+    const expiredIds: string[] = [];
+    for (const [id, lastSeen] of this.txLastActive) {
+      if (lastSeen < cutoff) expiredIds.push(id);
+    }
+    if (expiredIds.length === 0) return;
+
+    await Promise.allSettled(
+      expiredIds.map(async (id) => {
+        const conn = this.adapter.activeTransactions.get(id);
+        this.txLastActive.delete(id);
+        if (!conn) return;
+        try {
+          await conn.rollback();
+        } catch {
+          // Ignore rollback failures on abandoned connection
+        } finally {
+          this.resetAndReleaseConnection(id, conn);
+        }
+      }),
+    );
+  }
 
   /** Clean active transaction map and release connection back to the pool. */
   private resetAndReleaseConnection(
@@ -32,6 +84,11 @@ export class TransactionManager {
       // Ignore release errors
     }
     this.adapter.activeTransactions.delete(transactionId);
+    this.txLastActive.delete(transactionId);
+    if (this.adapter.activeTransactions.size === 0 && this.reaperTimer !== null) {
+      clearInterval(this.reaperTimer);
+      this.reaperTimer = null;
+    }
   }
 
   async beginTransaction(isolationLevel?: string): Promise<string> {
@@ -39,6 +96,16 @@ export class TransactionManager {
     await this.adapter.ensureConnection();
     if (!this.adapter.pool) {
       throw new ConnectionError("Not connected");
+    }
+
+    const maxActive = this.adapter.getMaxConcurrentTransactions();
+    if (this.adapter.activeTransactions.size >= maxActive) {
+      await this.reapExpiredTransactions();
+      if (this.adapter.activeTransactions.size >= maxActive) {
+        throw new TransactionError(
+          `Maximum concurrent transactions (${String(maxActive)}) reached. Commit or rollback an active transaction first.`,
+        );
+      }
     }
 
     const normalizedIsolation = isolationLevel?.toUpperCase();
@@ -60,6 +127,8 @@ export class TransactionManager {
       }
       await connection.beginTransaction();
       this.adapter.activeTransactions.set(transactionId, connection);
+      this.txLastActive.set(transactionId, Date.now());
+      this.ensureReaper();
       return transactionId;
     } catch (error) {
       this.resetAndReleaseConnection(transactionId, connection);

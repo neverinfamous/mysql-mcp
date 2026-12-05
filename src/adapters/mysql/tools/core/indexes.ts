@@ -33,13 +33,15 @@ export function createGetIndexesTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { table } = GetIndexesSchema.parse(params);
-        const tableInfo = await adapter.describeTable(table);
+        const [tableInfo, indexes] = await Promise.all([
+          adapter.describeTable(table),
+          adapter.getTableIndexes(table),
+        ]);
         if (!tableInfo.columns || tableInfo.columns.length === 0) {
           return formatHandlerErrorResponse(
             new MySQLMcpError(`Table '${table}' does not exist`, "TABLE_NOT_FOUND", ErrorCategory.RESOURCE)
           );
         }
-        const indexes = await adapter.getTableIndexes(table);
         return withTokenEstimate({
           success: true,
           data: { exists: true, indexes },

@@ -171,7 +171,8 @@ function formatExportSql(
   if (!firstRow) {
     return { sql: "", rowCount: 0 };
   }
-  const columns = Object.keys(firstRow)
+  const colNames = Object.keys(firstRow);
+  const columns = colNames
     .map((c) => `\`${escapeIdentifier(c)}\``)
     .join(", ");
   const insertStatements: string[] = [];
@@ -179,7 +180,7 @@ function formatExportSql(
   for (let i = 0; i < rows.length; i += batch) {
     const chunk = rows.slice(i, i + batch);
     const valueGroups = chunk.map(
-      (row) => `(${Object.values(row).map(formatForMySQL).join(", ")})`,
+      (row) => `(${colNames.map((c) => formatForMySQL(row[c])).join(", ")})`,
     );
     insertStatements.push(
       `INSERT INTO \`${escapeIdentifier(table)}\` (${columns}) VALUES ${valueGroups.join(", ")};`,
@@ -293,6 +294,7 @@ async function handleImportData(
       }
       const columnNames = [...columnSet];
       const columns = columnNames.map((c) => `\`${escapeIdentifier(c)}\``).join(", ");
+      const rowPlaceholder = `(${columnNames.map(() => "?").join(", ")})`;
       const batchSize = 100;
       const chunks: { start: number; rows: Record<string, unknown>[] }[] = [];
       for (let i = 0; i < data.length; i += batchSize) {
@@ -309,7 +311,7 @@ async function handleImportData(
         const flatValues: unknown[] = [];
 
         for (const row of chunk) {
-          valueGroups.push(`(${columnNames.map(() => "?").join(", ")})`);
+          valueGroups.push(rowPlaceholder);
           for (const col of columnNames) {
             flatValues.push(normalizeImportValue(row[col]));
           }

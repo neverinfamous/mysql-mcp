@@ -71,14 +71,28 @@ interface HelpToolSummary {
   annotations?: { readOnlyHint?: boolean };
 }
 
-export function buildHelpDirectory(
-  enabledTools: Set<string>,
-  allTools: readonly HelpToolSummary[],
-): {
+interface CachedHelpDirectory {
+  [x: string]: unknown;
   contents: { uri: string; mimeType: string; text: string }[];
   ttlMs: number;
   cacheScope: "public";
-} {
+}
+
+const helpDirectoryCache = new WeakMap<
+  Set<string>,
+  WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>
+>();
+
+export function buildHelpDirectory(
+  enabledTools: Set<string>,
+  allTools: readonly HelpToolSummary[],
+): CachedHelpDirectory {
+  let byTools = helpDirectoryCache.get(enabledTools);
+  const existing = byTools?.get(allTools);
+  if (existing !== undefined) {
+    return existing;
+  }
+
   let enabledGroups = getEnabledGroups(enabledTools);
 
   if (enabledGroups.has("codemode")) {
@@ -125,7 +139,7 @@ export function buildHelpDirectory(
     };
   });
 
-  return {
+  const built: CachedHelpDirectory = {
     contents: [
       {
         uri: "mysql://help",
@@ -141,6 +155,12 @@ export function buildHelpDirectory(
     ttlMs: 3600000,
     cacheScope: "public",
   };
+  if (!byTools) {
+    byTools = new WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>();
+    helpDirectoryCache.set(enabledTools, byTools);
+  }
+  byTools.set(allTools, built);
+  return built;
 }
 
 function formatGroupToolsForHelp(

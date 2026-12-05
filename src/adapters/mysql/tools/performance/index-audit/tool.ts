@@ -98,33 +98,22 @@ async function executeIndexRecommendation(
     if (includeRedundant !== false) {
       findings.push(...detectRedundantIndexes(indexesByTable));
     }
-    findings.push(
-      ...(await detectMissingFkIndexes(adapter, indexesByTable, table, warnings)),
-    );
-    if (includeUnindexed !== false) {
-      findings.push(
-        ...(await detectUnindexedTables(adapter, indexesByTable, table, warnings)),
-      );
-    }
-
-    if (queries && queries.length > 0) {
-      findings.push(
-        ...(await analyzeQueriesWithExplain(
-          adapter,
-          queries,
-          context.progressToken,
-        )),
-      );
-    } else {
-      findings.push(
-        ...(await heuristicColumnRecommendations(
-          adapter,
-          indexesByTable,
-          table,
-          warnings,
-        )),
-      );
-    }
+    const [fkFindings, unindexedFindings, queryOrHeuristicFindings] =
+      await Promise.all([
+        detectMissingFkIndexes(adapter, indexesByTable, table, warnings),
+        includeUnindexed !== false
+          ? detectUnindexedTables(adapter, indexesByTable, table, warnings)
+          : Promise.resolve([]),
+        queries && queries.length > 0
+          ? analyzeQueriesWithExplain(adapter, queries, context.progressToken)
+          : heuristicColumnRecommendations(
+              adapter,
+              indexesByTable,
+              table,
+              warnings,
+            ),
+      ]);
+    findings.push(...fkFindings, ...unindexedFindings, ...queryOrHeuristicFindings);
 
     return buildIndexRecommendationResponse(table, indexesByTable, findings, warnings);
   } catch (err) {

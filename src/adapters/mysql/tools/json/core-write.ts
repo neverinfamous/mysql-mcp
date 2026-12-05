@@ -40,13 +40,15 @@ async function checkJsonPaths(
   column: string,
   where: string,
   escapedPathArgs: string,
-): Promise<{ existingPaths: number; totalRows: number }> {
+): Promise<{ existingPaths: number; totalRows: number; hasCheckRow: boolean }> {
   const safeCol = escapeIdentifier(column);
   const checkSql = `SELECT SUM(CASE WHEN JSON_VALID(CAST(\`${safeCol}\` AS CHAR)) THEN JSON_CONTAINS_PATH(CAST(\`${safeCol}\` AS CHAR), 'one', ${escapedPathArgs}) ELSE 0 END) as existing_paths, COUNT(*) as total_rows FROM ${escapeQualifiedTable(table)} WHERE ${where}`;
   const checkResult = await adapter.executeReadQuery(checkSql);
+  const firstRow = checkResult.rows?.[0];
   return {
-    existingPaths: toFiniteNumber(checkResult.rows?.[0]?.["existing_paths"]) ?? 0,
-    totalRows: toFiniteNumber(checkResult.rows?.[0]?.["total_rows"]) ?? 0,
+    existingPaths: toFiniteNumber(firstRow?.["existing_paths"]) ?? 0,
+    totalRows: toFiniteNumber(firstRow?.["total_rows"]) ?? 0,
+    hasCheckRow: firstRow?.["total_rows"] !== undefined,
   };
 }
 
@@ -141,23 +143,34 @@ export function createJsonInsertTool(adapter: MySQLAdapter): ToolDefinition {
         validateIdentifier(column, "column");
         validateWhereClause(where);
 
-        const { existingPaths, totalRows } = await checkJsonPaths(
+        const safeCol = escapeIdentifier(column);
+        const jsonValue = validateJsonString(value);
+        const escapedPath = escape(path);
+        const { existingPaths, totalRows, hasCheckRow } = await checkJsonPaths(
           adapter,
           table,
           column,
           where,
-          escape(path),
+          escapedPath,
         );
 
-        const safeCol = escapeIdentifier(column);
-        const jsonValue = validateJsonString(value);
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_INSERT(COALESCE(\`${safeCol}\`, '{}'), ${escape(path)}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
+        const unchanged = existingPaths === totalRows;
+        if (hasCheckRow && (totalRows === 0 || unchanged)) {
+          return buildPathMutationResponse(
+            totalRows,
+            totalRows,
+            unchanged,
+            "Path already exists in all matched rows; value was not modified (JSON_INSERT only inserts new paths)",
+          );
+        }
+
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_INSERT(COALESCE(\`${safeCol}\`, '{}'), ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
 
         const result = await adapter.executeWriteQuery(sql);
         return buildPathMutationResponse(
           totalRows,
           result.rowsAffected ?? 0,
-          existingPaths === totalRows,
+          unchanged,
           "Path already exists in all matched rows; value was not modified (JSON_INSERT only inserts new paths)",
         );
       } catch (error: unknown) {
@@ -188,23 +201,34 @@ export function createJsonReplaceTool(adapter: MySQLAdapter): ToolDefinition {
         validateIdentifier(column, "column");
         validateWhereClause(where);
 
-        const { existingPaths, totalRows } = await checkJsonPaths(
+        const safeCol = escapeIdentifier(column);
+        const jsonValue = validateJsonString(value);
+        const escapedPath = escape(path);
+        const { existingPaths, totalRows, hasCheckRow } = await checkJsonPaths(
           adapter,
           table,
           column,
           where,
-          escape(path),
+          escapedPath,
         );
 
-        const safeCol = escapeIdentifier(column);
-        const jsonValue = validateJsonString(value);
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REPLACE(\`${safeCol}\`, ${escape(path)}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
+        const unchanged = existingPaths === 0;
+        if (hasCheckRow && (totalRows === 0 || unchanged)) {
+          return buildPathMutationResponse(
+            totalRows,
+            totalRows,
+            unchanged,
+            "Path does not exist in any matched rows; value was not modified (JSON_REPLACE only updates existing paths)",
+          );
+        }
+
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REPLACE(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
 
         const result = await adapter.executeWriteQuery(sql);
         return buildPathMutationResponse(
           totalRows,
           result.rowsAffected ?? 0,
-          existingPaths === 0,
+          unchanged,
           "Path does not exist in any matched rows; value was not modified (JSON_REPLACE only updates existing paths)",
         );
       } catch (error: unknown) {
@@ -236,13 +260,23 @@ export function createJsonRemoveTool(adapter: MySQLAdapter): ToolDefinition {
         validateWhereClause(where);
 
         const pathArgs = paths.map((p) => escape(p)).join(", ");
-        const { existingPaths, totalRows } = await checkJsonPaths(
+        const { existingPaths, totalRows, hasCheckRow } = await checkJsonPaths(
           adapter,
           table,
           column,
           where,
           pathArgs,
         );
+
+        const unchanged = existingPaths === 0;
+        if (hasCheckRow && (totalRows === 0 || unchanged)) {
+          return buildPathMutationResponse(
+            totalRows,
+            totalRows,
+            unchanged,
+            "None of the specified paths exist in any matched rows; values were not removed",
+          );
+        }
 
         const safeCol = escapeIdentifier(column);
         const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_REMOVE(\`${safeCol}\`, ${pathArgs}) WHERE ${where}`;
@@ -251,7 +285,7 @@ export function createJsonRemoveTool(adapter: MySQLAdapter): ToolDefinition {
         return buildPathMutationResponse(
           totalRows,
           result.rowsAffected ?? 0,
-          existingPaths === 0,
+          unchanged,
           "None of the specified paths exist in any matched rows; values were not removed",
         );
       } catch (error: unknown) {
@@ -285,23 +319,34 @@ export function createJsonArrayAppendTool(
         validateIdentifier(column, "column");
         validateWhereClause(where);
 
-        const { existingPaths, totalRows } = await checkJsonPaths(
+        const safeCol = escapeIdentifier(column);
+        const jsonValue = validateJsonString(value);
+        const escapedPath = escape(path);
+        const { existingPaths, totalRows, hasCheckRow } = await checkJsonPaths(
           adapter,
           table,
           column,
           where,
-          escape(path),
+          escapedPath,
         );
 
-        const safeCol = escapeIdentifier(column);
-        const jsonValue = validateJsonString(value);
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_ARRAY_APPEND(\`${safeCol}\`, ${escape(path)}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
+        const unchanged = existingPaths === 0;
+        if (hasCheckRow && (totalRows === 0 || unchanged)) {
+          return buildPathMutationResponse(
+            totalRows,
+            totalRows,
+            unchanged,
+            "Path does not exist in any matched rows; value was not appended (JSON_ARRAY_APPEND requires the target path to exist)",
+          );
+        }
+
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${safeCol}\` = JSON_ARRAY_APPEND(\`${safeCol}\`, ${escapedPath}, CAST(CONVERT(${escape(jsonValue)} USING utf8mb4) AS JSON)) WHERE ${where}`;
 
         const result = await adapter.executeWriteQuery(sql);
         return buildPathMutationResponse(
           totalRows,
           result.rowsAffected ?? 0,
-          existingPaths === 0,
+          unchanged,
           "Path does not exist in any matched rows; value was not appended (JSON_ARRAY_APPEND requires the target path to exist)",
         );
       } catch (error: unknown) {

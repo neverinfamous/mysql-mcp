@@ -250,9 +250,13 @@ async function executeDependencyGraph(
   try {
     const parsed = DependencyGraphSchema.parse(params);
 
-    await checkSchemaExists(adapter, parsed.schema);
     if (parsed.table) {
-      await checkTableExists(adapter, parsed.table, parsed.schema);
+      await Promise.all([
+        checkSchemaExists(adapter, parsed.schema),
+        checkTableExists(adapter, parsed.table, parsed.schema),
+      ]);
+    } else {
+      await checkSchemaExists(adapter, parsed.schema);
     }
 
     const includeRowCounts = parsed.includeRowCounts !== false && !parsed.compact;
@@ -293,10 +297,7 @@ async function executeDependencyGraph(
       includeRowCounts,
       parsed.compact,
     );
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(data), "utf8") / 4,
-    );
-    return withTokenEstimate({ success: true, data, metrics: { tokenEstimate } });
+    return withTokenEstimate({ success: true, data });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }

@@ -11,6 +11,29 @@ import {
 import type { ExistingIndex, IndexFinding } from "./types.js";
 export { analyzeQueriesWithExplain } from "./explain-helpers.js";
 
+export const MAX_AUDIT_CONCURRENCY = 8;
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  async function runNext(): Promise<void> {
+    if (nextIndex >= items.length) return;
+    const idx = nextIndex++;
+    const item = items[idx];
+    if (item !== undefined) {
+      results[idx] = await fn(item, idx);
+    }
+    await runNext();
+  }
+  await Promise.all(Array.from({ length: workerCount }, () => runNext()));
+  return results;
+}
+
 /** Ensure the table exists if one was specifically requested */
 export async function validateTable(adapter: MySQLAdapter, table: string): Promise<void> {
   const tableInfo = await adapter.describeTable(table);
@@ -56,26 +79,24 @@ export async function getAllUserIndexes(
     throw new ValidationError(`Failed to list tables: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  await Promise.all(
-    tables.map(async (t) => {
-      try {
-        const indexes = await adapter.getTableIndexes(t);
-        byTable.set(
-          t,
-          indexes.map((i) => ({
-            name: i.name,
-            table: t,
-            columns: i.columns,
-            unique: i.unique,
-            type: i.type,
-          })),
-        );
-      } catch (err) {
-        // Ignore errors for individual tables (e.g. views)
-        logger.debug(`Skipping index lookup for table '${t}': ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }),
-  );
+  await mapWithConcurrency(tables, MAX_AUDIT_CONCURRENCY, async (t) => {
+    try {
+      const indexes = await adapter.getTableIndexes(t);
+      byTable.set(
+        t,
+        indexes.map((i) => ({
+          name: i.name,
+          table: t,
+          columns: i.columns,
+          unique: i.unique,
+          type: i.type,
+        })),
+      );
+    } catch (err) {
+      // Ignore errors for individual tables (e.g. views)
+      logger.debug(`Skipping index lookup for table '${t}': ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
 
   return byTable;
 }
@@ -268,59 +289,57 @@ export async function heuristicColumnRecommendations(
     ? [targetTable]
     : Array.from(indexesByTable.keys());
 
-  await Promise.all(
-    tablesToAnalyze.map(async (table) => {
-      try {
-        const tableInfo = await adapter.describeTable(table);
-        if (!tableInfo.columns) return;
+  await mapWithConcurrency(tablesToAnalyze, MAX_AUDIT_CONCURRENCY, async (table) => {
+    try {
+      const tableInfo = await adapter.describeTable(table);
+      if (!tableInfo.columns) return;
 
-        const tableIndexes = indexesByTable.get(table) ?? [];
-        const indexedColumns = new Set(tableIndexes.flatMap((i) => i.columns));
+      const tableIndexes = indexesByTable.get(table) ?? [];
+      const indexedColumns = new Set(tableIndexes.flatMap((i) => i.columns));
 
-        for (const col of tableInfo.columns) {
-          if (indexedColumns.has(col.name)) continue;
+      for (const col of tableInfo.columns) {
+        if (indexedColumns.has(col.name)) continue;
 
-          let rationale = "";
+        let rationale = "";
 
-          if (col.name.endsWith("_id") || col.name === "id") {
-            rationale = "Foreign key or ID column often benefits from indexing";
-          } else if (
-            ["created_at", "updated_at", "date", "timestamp"].some((s) =>
-              col.name.includes(s),
-            )
-          ) {
-            rationale = "Timestamp columns often used in range queries";
-          } else if (
-            col.name === "status" ||
-            col.name === "type" ||
-            col.name === "category"
-          ) {
-            rationale = "Status/type columns often used in filtering";
-          }
-
-          if (rationale) {
-            findings.push({
-              type: "heuristic",
-              severity: "info",
-              table,
-              column: col.name,
-              columns: [col.name],
-              rationale,
-              suggestion: `Consider adding an index on \`${col.name}\`.`,
-              createStatement: buildIndexCreateStatement(table, col.name),
-            });
-          }
+        if (col.name.endsWith("_id") || col.name === "id") {
+          rationale = "Foreign key or ID column often benefits from indexing";
+        } else if (
+          ["created_at", "updated_at", "date", "timestamp"].some((s) =>
+            col.name.includes(s),
+          )
+        ) {
+          rationale = "Timestamp columns often used in range queries";
+        } else if (
+          col.name === "status" ||
+          col.name === "type" ||
+          col.name === "category"
+        ) {
+          rationale = "Status/type columns often used in filtering";
         }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        logger.warn("Failed to inspect table columns for heuristic index recommendations", {
-          table,
-          error: msg,
-        });
-        warnings?.push(`Heuristic index audit skipped for ${table}: ${msg}`);
+
+        if (rationale) {
+          findings.push({
+            type: "heuristic",
+            severity: "info",
+            table,
+            column: col.name,
+            columns: [col.name],
+            rationale,
+            suggestion: `Consider adding an index on \`${col.name}\`.`,
+            createStatement: buildIndexCreateStatement(table, col.name),
+          });
+        }
       }
-    }),
-  );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn("Failed to inspect table columns for heuristic index recommendations", {
+        table,
+        error: msg,
+      });
+      warnings?.push(`Heuristic index audit skipped for ${table}: ${msg}`);
+    }
+  });
 
   return findings;
 }

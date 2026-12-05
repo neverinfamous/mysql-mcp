@@ -272,13 +272,13 @@ async function handleCreateDump(
     const { database, tables, noData, singleTransaction } =
       CreateDumpSchema.parse(params);
 
-    const dbError = await verifyDatabaseExists(adapter, database);
+    const hasTables = tables !== undefined && tables.length > 0;
+    const [dbError, tableError] = await Promise.all([
+      verifyDatabaseExists(adapter, database),
+      hasTables ? verifyTablesExist(adapter, database, tables) : Promise.resolve(null),
+    ]);
     if (dbError !== null) return dbError;
-
-    if (tables && tables.length > 0) {
-      const tableError = await verifyTablesExist(adapter, database, tables);
-      if (tableError !== null) return tableError;
-    }
+    if (tableError !== null) return tableError;
 
     let command = `mysqldump -u [username] -p "${database.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 

@@ -1010,8 +1010,8 @@ describe("Handler Execution", () => {
         mockContext,
       );
 
-      // existence check + 2 generated columns + 1 index creation
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      // 1 combined ALTER TABLE (2 generated columns) + 1 index creation
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
 
       const calls = mockAdapter.executeQuery.mock.calls;
       const indexCall = calls[calls.length - 1][0];

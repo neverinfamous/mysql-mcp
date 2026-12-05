@@ -94,10 +94,13 @@ async function executeTableDistanceQuery(
     srid: number;
     spherical: boolean;
   },
+  skipColumnGuard = false,
 ): Promise<ReturnType<typeof withTokenEstimate>> {
   const { table, spatialColumn, point, maxDistance, limit, srid, spherical } = options;
-  const guard = await ensureSpatialTableColumn(adapter, table, spatialColumn, srid);
-  if (guard.errorResult) return guard.errorResult;
+  if (!skipColumnGuard) {
+    const guard = await ensureSpatialTableColumn(adapter, table, spatialColumn, srid);
+    if (guard.errorResult) return guard.errorResult;
+  }
 
   const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
   const escapedTable = escapeQualifiedTable(table);
@@ -155,18 +158,17 @@ export function createSpatialDistanceTool(
         const { table, spatialColumn, point, geometry1, geometry2, maxDistance, limit, srid } =
           DistanceSchema.parse(params);
 
-        const sridValidation = await validateSrid(adapter, srid);
-        if (!sridValidation.success) {
-          return withTokenEstimate({
-            success: false,
-            error: sridValidation.error ?? "Validation error",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            recoverable: false,
-          });
-        }
-
         if (!table) {
+          const sridValidation = await validateSrid(adapter, srid);
+          if (!sridValidation.success) {
+            return withTokenEstimate({
+              success: false,
+              error: sridValidation.error ?? "Validation error",
+              code: "VALIDATION_ERROR",
+              category: "validation",
+              recoverable: false,
+            });
+          }
           const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
           const query = `(SELECT ROUND(ST_Distance(ST_GeomFromText(?, ${String(srid)}${axisOrder}), ST_GeomFromText(?, ${String(srid)}${axisOrder})), 5) as distance)`;
           const result = await adapter.executeReadQuery(query, [geometry1, geometry2]);
@@ -177,9 +179,26 @@ export function createSpatialDistanceTool(
           });
         }
 
-        return await executeTableDistanceQuery(adapter, {
-          table, spatialColumn, point, maxDistance, limit, srid, spherical: false,
-        });
+        const [sridValidation, guard] = await Promise.all([
+          validateSrid(adapter, srid),
+          ensureSpatialTableColumn(adapter, table, spatialColumn, srid),
+        ]);
+        if (!sridValidation.success) {
+          return withTokenEstimate({
+            success: false,
+            error: sridValidation.error ?? "Validation error",
+            code: "VALIDATION_ERROR",
+            category: "validation",
+            recoverable: false,
+          });
+        }
+        if (guard.errorResult) return guard.errorResult;
+
+        return await executeTableDistanceQuery(
+          adapter,
+          { table, spatialColumn, point, maxDistance, limit, srid, spherical: false },
+          true,
+        );
       } catch (error) {
         return handleSpatialQueryError(error, params);
       }

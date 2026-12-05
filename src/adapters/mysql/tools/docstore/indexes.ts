@@ -26,11 +26,9 @@ import { validateIdentifier } from "../../../../utils/validators.js";
 const SINGLE_TYPE_RE =
   /^(?:TINYINT|SMALLINT|MEDIUMINT|INT|INTEGER|BIGINT|FLOAT|DOUBLE|DECIMAL|CHAR|VARCHAR|DATE|DATETIME|TIMESTAMP|TIME|YEAR|TEXT|STRING|BOOLEAN|JSON|BINARY|VARBINARY)(?:\(\d+(?:,\s*\d+)?\))?$/i;
 
-async function ensureGeneratedIndexColumn(
-  adapter: MySQLAdapter,
-  tableRef: string,
+function buildGeneratedColumnSpec(
   field: { path: string; type: string; required?: boolean | undefined },
-): Promise<void> {
+): { colName: string; addClause: string } {
   const cleanPath = field.path.replace(/^\$\.?/, "");
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*$/.test(cleanPath)) {
     throw new ValidationError(
@@ -51,11 +49,19 @@ async function ensureGeneratedIndexColumn(
       ? "VARCHAR(255)"
       : typeUpper.replace(/^(TEXT|STRING)\(/, "VARCHAR(");
   const nullability = field.required ? " NOT NULL" : "";
+  return {
+    colName,
+    addClause: `ADD COLUMN \`${colName}\` ${cast} GENERATED ALWAYS AS (JSON_UNQUOTE(JSON_EXTRACT(doc, '$.${cleanPath}'))) STORED${nullability}`,
+  };
+}
+
+async function addGeneratedIndexColumn(
+  adapter: MySQLAdapter,
+  tableRef: string,
+  addClause: string,
+): Promise<void> {
   try {
-    await adapter.executeQuery(
-      `ALTER TABLE ${tableRef} ADD COLUMN \`${colName}\` ${cast}
-               GENERATED ALWAYS AS (JSON_UNQUOTE(JSON_EXTRACT(doc, '$.${cleanPath}'))) STORED${nullability}`,
-    );
+    await adapter.executeQuery(`ALTER TABLE ${tableRef} ${addClause}`);
   } catch (colError: unknown) {
     const colMessage =
       colError instanceof Error ? colError.message : String(colError);
@@ -63,6 +69,31 @@ async function ensureGeneratedIndexColumn(
       throw colError;
     }
     // Ignore duplicate column and reuse the existing one
+  }
+}
+
+async function ensureGeneratedIndexColumns(
+  adapter: MySQLAdapter,
+  tableRef: string,
+  specs: readonly { colName: string; addClause: string }[],
+): Promise<void> {
+  if (specs.length === 0) return;
+  try {
+    const clauses = specs.map((s) => s.addClause).join(", ");
+    await adapter.executeQuery(`ALTER TABLE ${tableRef} ${clauses}`);
+  } catch (colError: unknown) {
+    const colMessage =
+      colError instanceof Error ? colError.message : String(colError);
+    if (!colMessage.toLowerCase().includes("duplicate column")) {
+      throw colError;
+    }
+    if (specs.length > 1) {
+      await specs.reduce(
+        (chain, spec) =>
+          chain.then(() => addGeneratedIndexColumn(adapter, tableRef, spec.addClause)),
+        Promise.resolve(),
+      );
+    }
   }
 }
 
@@ -85,15 +116,10 @@ async function handleCreateDocIndex(
       throw new ValidationError("Invalid index name");
 
     const tableRef = escapeTableRef(collection, schema);
-    await fields.reduce(
-      (chain, field) =>
-        chain.then(() => ensureGeneratedIndexColumn(adapter, tableRef, field)),
-      Promise.resolve(),
-    );
+    const columnSpecs = fields.map((field) => buildGeneratedColumnSpec(field));
+    await ensureGeneratedIndexColumns(adapter, tableRef, columnSpecs);
 
-    const cols = fields
-      .map((f) => `\`_idx_${f.path.replace(/^\$\.?/, "").replace(/\./g, "_")}\``)
-      .join(", ");
+    const cols = columnSpecs.map((s) => `\`${s.colName}\``).join(", ");
     const uniqueClause = unique ? "UNIQUE " : "";
     await adapter.executeQuery(
       `CREATE ${uniqueClause}INDEX \`${name}\` ON ${tableRef} (${cols})`,

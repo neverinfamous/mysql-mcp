@@ -1,4 +1,4 @@
-import type { Database } from "better-sqlite3";
+import type { Database, Statement } from "better-sqlite3";
 import { logger } from "../utils/logger.js";
 import { dirname } from "path";
 import { mkdir } from "fs/promises";
@@ -13,6 +13,38 @@ const PRUNE_TARGETS: readonly { table: string; limit: number }[] = [
   { table: "cache_metrics_snapshots", limit: 10_000 },
   { table: "resource_metrics_snapshots", limit: 10_000 },
 ];
+
+const PRUNE_BATCH_SIZE = 5000;
+const MAX_PRUNE_BATCHES_PER_TABLE = 20;
+
+interface PruneStmts {
+  span: Statement<[]>;
+  cutoff: Statement<[number]>;
+  deleteBatch: Statement<[string, string, number]>;
+}
+
+const pruneStmtCache = new WeakMap<Database, Map<string, PruneStmts>>();
+
+function getPruneStmts(db: Database, table: string): PruneStmts {
+  let byTable = pruneStmtCache.get(db);
+  if (!byTable) {
+    byTable = new Map<string, PruneStmts>();
+    pruneStmtCache.set(db, byTable);
+  }
+  let cached = byTable.get(table);
+  if (cached) return cached;
+  cached = {
+    span: db.prepare<[]>(`SELECT (MAX(id) - MIN(id) + 1) AS span FROM ${table}`),
+    cutoff: db.prepare<[number]>(
+      `SELECT timestamp, id FROM ${table} ORDER BY timestamp DESC, id DESC LIMIT 1 OFFSET ?`,
+    ),
+    deleteBatch: db.prepare<[string, string, number]>(
+      `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE timestamp < ? OR (timestamp = ? AND id <= ?) LIMIT ${String(PRUNE_BATCH_SIZE)})`,
+    ),
+  };
+  byTable.set(table, cached);
+  return cached;
+}
 
 export interface SystemDbConfig {
   dbPath: string;
@@ -239,20 +271,25 @@ export class SystemDb {
     if (!this.db) return;
     try {
       const db = this.db;
-      const pendingDeletes: { table: string; ts: string; id: number }[] = [];
+      const pendingDeletes: { stmts: PruneStmts; ts: string; id: number }[] = [];
       for (const target of PRUNE_TARGETS) {
-        const cutoff: unknown = db
-          .prepare(
-            `SELECT timestamp, id FROM ${target.table} ORDER BY timestamp DESC, id DESC LIMIT 1 OFFSET ?`,
-          )
-          .get(target.limit);
+        const stmts = getPruneStmts(db, target.table);
+        const spanRow: unknown = stmts.span.get();
+        if (
+          !isRecord(spanRow) ||
+          typeof spanRow["span"] !== "number" ||
+          spanRow["span"] <= target.limit
+        ) {
+          continue;
+        }
+        const cutoff: unknown = stmts.cutoff.get(target.limit);
         if (
           isRecord(cutoff) &&
           typeof cutoff["timestamp"] === "string" &&
           typeof cutoff["id"] === "number"
         ) {
           pendingDeletes.push({
-            table: target.table,
+            stmts,
             ts: cutoff["timestamp"],
             id: cutoff["id"],
           });
@@ -260,13 +297,13 @@ export class SystemDb {
       }
       if (pendingDeletes.length === 0) return;
 
-      db.transaction(() => {
-        for (const item of pendingDeletes) {
-          db.prepare(
-            `DELETE FROM ${item.table} WHERE timestamp < ? OR (timestamp = ? AND id <= ?)`,
-          ).run(item.ts, item.ts, item.id);
+      for (const item of pendingDeletes) {
+        const deleteTx = db.transaction(() => item.stmts.deleteBatch.run(item.ts, item.ts, item.id).changes);
+        for (let b = 0; b < MAX_PRUNE_BATCHES_PER_TABLE; b++) {
+          const deleted = deleteTx.immediate();
+          if (deleted < PRUNE_BATCH_SIZE) break;
         }
-      }).immediate();
+      }
     } catch (err) {
       logger.error("Failed to prune SystemDb", {
         error: err instanceof Error ? err.message : String(err),

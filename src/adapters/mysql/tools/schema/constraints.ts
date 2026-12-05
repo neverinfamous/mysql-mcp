@@ -111,26 +111,30 @@ async function executeListConstraints(
       tableName = parsed.table;
     }
 
-    if (schemaName !== null && schemaName !== "") {
-      const schemaCheck = await adapter.executeReadQuery(
-        "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
-        [schemaName],
+    const hasSchema = schemaName !== null && schemaName !== "";
+    const [schemaCheck, existsResult] = await Promise.all([
+      hasSchema
+        ? adapter.executeReadQuery(
+            "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?",
+            [schemaName],
+          )
+        : Promise.resolve(null),
+      adapter.executeReadQuery(
+        `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?`,
+        [schemaName, tableName],
+      ),
+    ]);
+
+    if (hasSchema && (schemaCheck?.rows === undefined || schemaCheck.rows.length === 0)) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Schema '${schemaName}' does not exist`,
+          "DATABASE_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
       );
-      if (schemaCheck.rows === undefined || schemaCheck.rows.length === 0) {
-        return formatHandlerErrorResponse(
-          new MySQLMcpError(
-            `Schema '${schemaName}' does not exist`,
-            "DATABASE_NOT_FOUND",
-            ErrorCategory.RESOURCE,
-          ),
-        );
-      }
     }
 
-    const existsResult = await adapter.executeReadQuery(
-      `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?`,
-      [schemaName, tableName],
-    );
     if (existsResult.rows === undefined || existsResult.rows.length === 0) {
       return formatHandlerErrorResponse(
         new MySQLMcpError(

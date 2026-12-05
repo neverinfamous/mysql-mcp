@@ -74,10 +74,10 @@ export function createSecuritySSLStatusTool(
       try {
         z.object({}).strict().parse(params);
 
-        // Get SSL status
-        const statusResult = await adapter.executeReadQuery(
-          "SHOW STATUS LIKE 'Ssl%'",
-        );
+        const [statusResult, varsResult] = await Promise.all([
+          adapter.executeReadQuery("SHOW STATUS LIKE 'Ssl%'"),
+          adapter.executeReadQuery("SHOW VARIABLES LIKE '%ssl%'"),
+        ]);
 
         const status: Record<string, unknown> = Object.fromEntries(
           (statusResult.rows ?? []).map((r) => {
@@ -88,11 +88,6 @@ export function createSecuritySSLStatusTool(
                 : "";
             return [varName, record["Value"]];
           }),
-        );
-
-        // Get SSL variables
-        const varsResult = await adapter.executeReadQuery(
-          "SHOW VARIABLES LIKE '%ssl%'",
         );
 
         const variables: Record<string, unknown> = Object.fromEntries(
@@ -139,6 +134,48 @@ export function createSecuritySSLStatusTool(
   };
 }
 
+async function queryTablespaceEncryption(adapter: MySQLAdapter): Promise<{
+  encryptedTablespaces: Record<string, unknown>[];
+  encryptedTablespaceCount: number;
+}> {
+  let tablespaceErrorMsg: string | null = null;
+  const [tablespaceResult, countResult] = await Promise.all([
+    adapter
+      .executeReadQuery(`
+              /* admin */ SELECT
+                  NAME,
+                  ENCRYPTION
+              FROM information_schema.INNODB_TABLESPACES
+              WHERE ENCRYPTION = 'Y'
+              LIMIT 100
+          `)
+      .catch((err: unknown) => {
+        tablespaceErrorMsg ??= err instanceof Error ? err.message : String(err);
+        return null;
+      }),
+    adapter
+      .executeReadQuery(`
+              /* admin */ SELECT COUNT(*) as cnt
+              FROM information_schema.INNODB_TABLESPACES
+              WHERE ENCRYPTION = 'Y'
+          `)
+      .catch((err: unknown) => {
+        tablespaceErrorMsg ??= err instanceof Error ? err.message : String(err);
+        return null;
+      }),
+  ]);
+  if (tablespaceErrorMsg !== null) {
+    logger.warn("Encrypted tablespace lookup failed; omitting tablespace encryption details", {
+      error: tablespaceErrorMsg,
+    });
+    return { encryptedTablespaces: [], encryptedTablespaceCount: 0 };
+  }
+  const encryptedTablespaces = tablespaceResult?.rows ?? [];
+  const encryptedTablespaceCount =
+    toFiniteNumber(countResult?.rows?.[0]?.["cnt"]) ?? encryptedTablespaces.length;
+  return { encryptedTablespaces, encryptedTablespaceCount };
+}
+
 async function handleEncryptionStatus(
   adapter: MySQLAdapter,
   params: unknown,
@@ -146,41 +183,15 @@ async function handleEncryptionStatus(
   try {
     z.object({}).strict().parse(params);
 
-    const keyringResult = await adapter.executeReadQuery(`
+    const [keyringResult, tablespaceSummary, varsResult] = await Promise.all([
+      adapter.executeReadQuery(`
             /* admin */ SELECT PLUGIN_NAME, PLUGIN_STATUS
             FROM information_schema.PLUGINS
             WHERE PLUGIN_NAME LIKE 'keyring%' AND PLUGIN_STATUS = 'ACTIVE'
-        `);
-
-    let encryptedTablespaces: Record<string, unknown>[] = [];
-    let encryptedTablespaceCount = 0;
-    try {
-      const tablespaceResult = await adapter.executeReadQuery(`
-              /* admin */ SELECT
-                  NAME,
-                  ENCRYPTION
-              FROM information_schema.INNODB_TABLESPACES
-              WHERE ENCRYPTION = 'Y'
-              LIMIT 100
-          `);
-      encryptedTablespaces = tablespaceResult.rows ?? [];
-
-      const countResult = await adapter.executeReadQuery(`
-              /* admin */ SELECT COUNT(*) as cnt
-              FROM information_schema.INNODB_TABLESPACES
-              WHERE ENCRYPTION = 'Y'
-          `);
-      encryptedTablespaceCount =
-        toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? encryptedTablespaces.length;
-    } catch (tablespaceErr: unknown) {
-      logger.warn("Encrypted tablespace lookup failed; omitting tablespace encryption details", {
-        error: tablespaceErr instanceof Error ? tablespaceErr.message : String(tablespaceErr),
-      });
-    }
-
-    const varsResult = await adapter.executeReadQuery(
-      "SHOW VARIABLES LIKE '%encrypt%'",
-    );
+        `),
+      queryTablespaceEncryption(adapter),
+      adapter.executeReadQuery("SHOW VARIABLES LIKE '%encrypt%'"),
+    ]);
 
     const variables: Record<string, unknown> = Object.fromEntries(
       (varsResult.rows ?? []).map((r) => {
@@ -198,8 +209,8 @@ async function handleEncryptionStatus(
       data: {
         keyringPlugins: keyringResult.rows ?? [],
         keyringInstalled: (keyringResult.rows?.length ?? 0) > 0,
-        encryptedTablespaces,
-        encryptedTablespaceCount,
+        encryptedTablespaces: tablespaceSummary.encryptedTablespaces,
+        encryptedTablespaceCount: tablespaceSummary.encryptedTablespaceCount,
         encryptionSettings: variables,
         tdeAvailable: (keyringResult.rows?.length ?? 0) > 0,
       },

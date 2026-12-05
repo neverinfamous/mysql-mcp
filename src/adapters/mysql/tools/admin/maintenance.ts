@@ -101,24 +101,37 @@ export function createAnalyzeTableTool(adapter: MySQLAdapter): ToolDefinition {
         const rows: Record<string, unknown>[] = [];
         const reporter = progressFactory.create(_context.progressToken);
         const modifier = local ? "LOCAL " : "";
+        const validTables = tables.filter((t): t is string => Boolean(t));
 
-        await tables.reduce(
-          (chain, t, i) =>
-            chain.then(async () => {
-              if (!t) return;
-              reporter?.progress(i, tables.length, `Analyzing table: ${t}`);
-              let query = `ANALYZE ${modifier}TABLE ${escapeQualifiedTable(t)}`;
-              if (update_histograms) {
-                const columnList = await getTableColumnList(adapter, t);
-                query += ` UPDATE HISTOGRAM ON ${columnList}`;
-              }
-              const result = await adapter.rawQuery(query);
-              if (result.rows) {
-                rows.push(...result.rows);
-              }
+        if (!update_histograms) {
+          if (validTables.length > 0) {
+            reporter?.progress(0, validTables.length, `Analyzing ${String(validTables.length)} table(s)`);
+            const tableList = validTables.map(escapeQualifiedTable).join(", ");
+            const result = await adapter.rawQuery(`ANALYZE ${modifier}TABLE ${tableList}`);
+            if (result.rows) {
+              rows.push(...result.rows);
+            }
+          }
+        } else {
+          const tableColumns = await Promise.all(
+            validTables.map(async (t) => ({
+              table: t,
+              columnList: await getTableColumnList(adapter, t),
+            })),
+          );
+          const perTableResults = await Promise.all(
+            tableColumns.map(async ({ table: t, columnList }, i) => {
+              reporter?.progress(i, tableColumns.length, `Analyzing table: ${t}`);
+              const query = `ANALYZE ${modifier}TABLE ${escapeQualifiedTable(t)} UPDATE HISTOGRAM ON ${columnList}`;
+              return adapter.rawQuery(query);
             }),
-          Promise.resolve(),
-        );
+          );
+          for (const result of perTableResults) {
+            if (result.rows) {
+              rows.push(...result.rows);
+            }
+          }
+        }
         reporter?.complete();
         return formatMaintenanceResult(rows);
       } catch (err) {

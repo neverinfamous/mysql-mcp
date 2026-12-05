@@ -7,6 +7,7 @@ import {
   escapeQualifiedTable,
   parseQualifiedTable,
 } from "../../../../../utils/validators.js";
+import { mapWithConcurrency, MAX_AUDIT_CONCURRENCY } from "./helpers.js";
 
 interface TableAccess {
   table: string;
@@ -173,35 +174,36 @@ export async function analyzeQueriesWithExplain(
   queries: string[],
   progressToken?: ProgressToken,
 ): Promise<IndexFinding[]> {
-  const findings: IndexFinding[] = [];
   const reporter = progressFactory.create(progressToken);
+  const perQueryFindings = await mapWithConcurrency(
+    queries,
+    MAX_AUDIT_CONCURRENCY,
+    async (query, i): Promise<IndexFinding[]> => {
+      if (query) {
+        reporter?.progress(
+          i,
+          queries.length,
+          `Analyzing query ${i + 1}/${queries.length}`,
+        );
+      }
+      if (!query) return [];
 
-  await queries.reduce(async (chain, query, i) => {
-    await chain;
-    if (query) {
-      reporter?.progress(
-        i,
-        queries.length,
-        `Analyzing query ${i + 1}/${queries.length}`,
+      const cleanQuery = query.replace(/^\s*EXPLAIN\s+(?:FORMAT=JSON\s+)?/i, "");
+      if (!/^\s*SELECT\b/i.test(cleanQuery)) return [];
+
+      const explainResult = await adapter.executeReadQuery(
+        `EXPLAIN FORMAT=JSON ${cleanQuery}`,
       );
-    }
-    if (!query) return;
+      const explainRaw = explainResult.rows?.[0]?.["EXPLAIN"];
+      if (typeof explainRaw !== "string") return [];
 
-    const cleanQuery = query.replace(/^\s*EXPLAIN\s+(?:FORMAT=JSON\s+)?/i, "");
-    if (!/^\s*SELECT\b/i.test(cleanQuery)) return;
+      const parsedExplain: unknown = JSON.parse(explainRaw);
+      const tableAccesses: TableAccess[] = [];
+      const filterColumns: FilterColumn[] = [];
+      walkExplainNode(parsedExplain, tableAccesses, filterColumns);
+      return buildExplainFindings(tableAccesses, filterColumns);
+    },
+  );
 
-    const explainResult = await adapter.executeReadQuery(
-      `EXPLAIN FORMAT=JSON ${cleanQuery}`,
-    );
-    const explainRaw = explainResult.rows?.[0]?.["EXPLAIN"];
-    if (typeof explainRaw !== "string") return;
-
-    const parsedExplain: unknown = JSON.parse(explainRaw);
-    const tableAccesses: TableAccess[] = [];
-    const filterColumns: FilterColumn[] = [];
-    walkExplainNode(parsedExplain, tableAccesses, filterColumns);
-    findings.push(...buildExplainFindings(tableAccesses, filterColumns));
-  }, Promise.resolve());
-
-  return findings;
+  return perQueryFindings.flat();
 }

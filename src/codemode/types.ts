@@ -127,6 +127,7 @@ export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
 export interface ValidationResult {
   valid: boolean;
   errors: string[];
+  normalizedCode?: string;
 }
 
 export interface ExecutionRecord {

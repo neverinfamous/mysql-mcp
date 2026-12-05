@@ -49,6 +49,7 @@ export class QueryExecutor {
       if (!conn) {
         throw new TransactionError(`Invalid transaction ID: ${transactionId}`);
       }
+      this.adapter.touchTransaction(transactionId);
       return this.executeOnConnection(conn, sql, params, true);
     }
 

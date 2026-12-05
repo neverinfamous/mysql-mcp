@@ -142,3 +142,107 @@ export const SANDBOX_POLYFILLS_JS = `
     }
   };
 `;
+
+export const SANDBOX_MANIFEST_BINDER_JS = `
+  globalThis.__bindMysqlManifest = function(dispatchRef, manifestJson) {
+    const manifest = nativeJsonParse(manifestJson);
+    const makeMethod = (groupName, methodName) => (...args) => {
+      const safeStr = globalThis.__safe_stringify(args, false);
+      const argsJson = safeStr === undefined ? "[]" : safeStr;
+      const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], {
+        arguments: { copy: true },
+        result: { promise: true, copy: true },
+      }).then((resJson) => {
+        if (resJson === "") return undefined;
+        const parsed = nativeJsonParse(resJson);
+        if (parsed && typeof parsed === "object" && parsed.__isHostError) {
+          throw new Error(parsed.message);
+        }
+        const revived = resJson.indexOf('"Buffer"') !== -1 ? globalThis.__revive_sandbox_buffers(parsed) : parsed;
+        return globalThis.wrapResult(revived);
+      });
+      return globalThis.wrapPromise(promise, methodName);
+    };
+    const toSnake = (name) => strReplace(name, /([a-z0-9])([A-Z])/g, (_, prev, ch) => prev + "_" + ch.toLowerCase());
+    const defineLazyAlias = (target, prop, getFn) => {
+      const snake = toSnake(prop);
+      if (snake !== prop && !nativeApply(nativeHasOwn, target, [snake])) {
+        nativeDefineProperty(target, snake, {
+          enumerable: false,
+          configurable: false,
+          get: getFn,
+        });
+      }
+    };
+    const makeLazyGroup = (groupName, methodNames) => {
+      const group = {};
+      for (let i = 0; i < methodNames.length; i++) {
+        const methodName = methodNames[i];
+        let cached;
+        const getFn = () => {
+          if (cached === undefined) {
+            cached = makeMethod(groupName, methodName);
+          }
+          return cached;
+        };
+        if (!nativeApply(nativeHasOwn, group, [methodName])) {
+          nativeDefineProperty(group, methodName, {
+            enumerable: true,
+            configurable: false,
+            get: getFn,
+          });
+        }
+        defineLazyAlias(group, methodName, getFn);
+      }
+      return Object.freeze(group);
+    };
+
+    const rawMysql = {};
+    const groupNames = nativeObjectKeys(manifest.groups);
+    for (let i = 0; i < groupNames.length; i++) {
+      const groupName = groupNames[i];
+      let cachedGroup;
+      const getGroup = () => {
+        if (cachedGroup === undefined) {
+          cachedGroup = makeLazyGroup(groupName, manifest.groups[groupName]);
+        }
+        return cachedGroup;
+      };
+      if (!nativeApply(nativeHasOwn, rawMysql, [groupName])) {
+        nativeDefineProperty(rawMysql, groupName, {
+          enumerable: true,
+          configurable: false,
+          get: getGroup,
+        });
+      }
+      defineLazyAlias(rawMysql, groupName, getGroup);
+    }
+    for (let i = 0; i < manifest.topLevel.length; i++) {
+      const topName = manifest.topLevel[i];
+      let cachedFn;
+      const getTopFn = () => {
+        if (cachedFn === undefined) {
+          cachedFn = makeMethod("", topName);
+        }
+        return cachedFn;
+      };
+      if (!nativeApply(nativeHasOwn, rawMysql, [topName])) {
+        nativeDefineProperty(rawMysql, topName, {
+          enumerable: true,
+          configurable: false,
+          get: getTopFn,
+        });
+      }
+      defineLazyAlias(rawMysql, topName, getTopFn);
+    }
+    const frozenMysql = Object.freeze(rawMysql);
+    nativeDefineProperty(globalThis, "mysql", {
+      value: frozenMysql,
+      writable: false,
+      configurable: false,
+      enumerable: true,
+    });
+    delete globalThis.__bindMysqlManifest;
+    globalThis.Proxy = undefined;
+  };
+`;

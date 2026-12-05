@@ -21,7 +21,7 @@ import {
 } from "../types.js";
 import { SessionManager } from "../session-manager.js";
 import { setSecurityHeaders, setCorsHeaders } from "../security.js";
-import { createClient } from "redis";
+import type { RedisClientType } from "redis";
 import {
   handleHealthCheck,
   handleRootInfo,
@@ -59,7 +59,7 @@ export class HttpTransport {
   /** Rate limiting state */
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
   private rateLimitCleanupInterval: NodeJS.Timeout | null = null;
-  private redisClient: ReturnType<typeof createClient> | undefined;
+  private redisClient: RedisClientType | undefined;
   private stopPromise: Promise<void> | null = null;
 
   constructor(
@@ -153,8 +153,9 @@ export class HttpTransport {
     if (!process.env["REDIS_URL"]) {
       return;
     }
-    let client: ReturnType<typeof createClient> | undefined;
+    let client: RedisClientType | undefined;
     try {
+      const { createClient } = await import("redis");
       client = createClient({
         url: process.env["REDIS_URL"],
         disableOfflineQueue: true,

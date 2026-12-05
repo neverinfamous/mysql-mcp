@@ -101,6 +101,7 @@ const TX_END_METHODS = new Set([
   "stop",
   "abort",
 ]);
+const ALL_TX_METHOD_KEYS = [...TX_BEGIN_METHODS, ...TX_END_METHODS];
 
 function extractTxIdArg(args: unknown[]): string | undefined {
   const first = args[0];
@@ -178,9 +179,8 @@ function trackExecutionTransactions(
     (...args: unknown[]) => Promise<unknown>,
     (...args: unknown[]) => Promise<unknown>
   >();
-  const wrapTarget = (obj: Record<string, unknown>): void => {
-    for (const key of Object.keys(obj)) {
-      if (!TX_BEGIN_METHODS.has(key) && !TX_END_METHODS.has(key)) continue;
+  const wrapTarget = (obj: Record<string, unknown>, keys: readonly string[]): void => {
+    for (const key of keys) {
       const fn = obj[key];
       if (isAsyncFn(fn)) {
         obj[key] = wrapTxMethod(
@@ -196,9 +196,9 @@ function trackExecutionTransactions(
   };
   const txGroup = bindings["transactions"];
   if (isRecord(txGroup)) {
-    wrapTarget(txGroup);
+    wrapTarget(txGroup, ALL_TX_METHOD_KEYS);
   }
-  wrapTarget(bindings);
+  wrapTarget(bindings, ALL_TX_METHOD_KEYS);
 }
 
 async function cleanupExecutionTransactions(
@@ -290,10 +290,12 @@ function finalizeCodemodeResult(
   const record = security.createExecutionRecord(code, result, readonly ?? false, clientId);
   security.auditLog(record);
 
-  const logsBytes =
-    result.logs && result.logs.length > 0
-      ? Buffer.byteLength(JSON.stringify(result.logs), "utf8")
-      : 2;
+  let logsBytes = 2;
+  if (result.logs && result.logs.length > 0) {
+    for (const line of result.logs) {
+      logsBytes += Buffer.byteLength(line, "utf8") + 3;
+    }
+  }
   const tokenEstimate = Math.ceil((resultBytes + logsBytes + 20) / 4);
 
   return {
@@ -375,18 +377,19 @@ async function runExecuteCode(
       () => executionEnded,
     );
 
-    const execOptions = { skipAstValidation: code === code.normalize("NFKC") };
+    const normalizedCode = validation.normalizedCode ?? code;
+    const execOptions = { skipAstValidation: true };
     let result;
     try {
       result = readonly === true
-        ? await runInReadonlyContext(true, () => pool.execute(code, bindings, timeout, execOptions))
-        : await pool.execute(code, bindings, timeout, execOptions);
+        ? await runInReadonlyContext(true, () => pool.execute(normalizedCode, bindings, timeout, execOptions))
+        : await pool.execute(normalizedCode, bindings, timeout, execOptions);
     } finally {
       executionEnded = true;
       await cleanupExecutionTransactions(adapter, executionTxIds);
     }
 
-    return finalizeCodemodeResult(code, result, readonly, clientId, security);
+    return finalizeCodemodeResult(normalizedCode, result, readonly, clientId, security);
   } catch (err) {
     return formatHandlerErrorResponse(err);
   }

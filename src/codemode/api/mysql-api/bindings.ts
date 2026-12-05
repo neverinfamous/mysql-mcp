@@ -8,8 +8,6 @@ import {
   enforceFailClosedWriteSweep,
 } from "./readonly-filter.js";
 
-type GroupApiRecord = Record<string, (...args: unknown[]) => Promise<unknown>>;
-
 const GROUP_NAMES = [
   "core",
   "transactions",
@@ -160,22 +158,13 @@ const TOP_LEVEL_ALIAS_SPECS: readonly TopLevelAliasSpec[] = [
   },
 ];
 
-function toGroupApi(val: unknown): GroupApiRecord | undefined {
-  if (!isRecord(val)) return undefined;
-  const out: GroupApiRecord = {};
-  for (const [k, v] of Object.entries(val)) {
-    if (isAsyncFn(v)) out[k] = v;
-  }
-  return out;
-}
-
 function bindTopLevelAliases(bindings: Record<string, unknown>): void {
   for (const spec of TOP_LEVEL_ALIAS_SPECS) {
-    const groupApi = toGroupApi(bindings[spec.group]);
-    if (groupApi === undefined) continue;
+    const groupObj = bindings[spec.group];
+    if (!isRecord(groupObj)) continue;
     for (const method of spec.methods) {
-      const fn = groupApi[method];
-      if (fn !== undefined) {
+      const fn = groupObj[method];
+      if (isAsyncFn(fn)) {
         const aliasName =
           spec.prefix !== undefined
             ? `${spec.prefix}${method.charAt(0).toUpperCase()}${method.slice(1)}`
@@ -185,13 +174,13 @@ function bindTopLevelAliases(bindings: Record<string, unknown>): void {
     }
   }
 
-  const coreApi = toGroupApi(bindings["core"]);
-  if (coreApi !== undefined) {
+  const coreObj = bindings["core"];
+  if (isRecord(coreObj)) {
     const versioningAlias: Record<string, unknown> = {};
-    if (coreApi["enableVersioning"]) versioningAlias["enable"] = coreApi["enableVersioning"];
-    if (coreApi["disableVersioning"]) versioningAlias["disable"] = coreApi["disableVersioning"];
-    if (coreApi["checkVersion"]) versioningAlias["check"] = coreApi["checkVersion"];
-    if (coreApi["conditionalUpdate"]) versioningAlias["conditionalUpdate"] = coreApi["conditionalUpdate"];
+    if (isAsyncFn(coreObj["enableVersioning"])) versioningAlias["enable"] = coreObj["enableVersioning"];
+    if (isAsyncFn(coreObj["disableVersioning"])) versioningAlias["disable"] = coreObj["disableVersioning"];
+    if (isAsyncFn(coreObj["checkVersion"])) versioningAlias["check"] = coreObj["checkVersion"];
+    if (isAsyncFn(coreObj["conditionalUpdate"])) versioningAlias["conditionalUpdate"] = coreObj["conditionalUpdate"];
     if (Object.keys(versioningAlias).length > 0) {
       bindings["versioning"] = versioningAlias;
     }
@@ -200,6 +189,13 @@ function bindTopLevelAliases(bindings: Record<string, unknown>): void {
   bindings["sys"] = bindings["sysschema"];
 }
 
+const NO_PROGRESS_RESULT = Promise.resolve({
+  success: false,
+  error: "No progress token available in context",
+});
+const NO_PROGRESS_BINDING = (): Promise<{ success: boolean; error?: string }> =>
+  NO_PROGRESS_RESULT;
+
 export function createReportProgressBinding(
   progressToken: string | number | undefined,
 ): (
@@ -207,24 +203,24 @@ export function createReportProgressBinding(
   total?: number,
   message?: string,
 ) => Promise<{ success: boolean; error?: string }> {
+  if (progressToken === undefined) {
+    return NO_PROGRESS_BINDING;
+  }
   return (
     progress: number,
     total?: number,
     message?: string,
   ): Promise<{ success: boolean; error?: string }> => {
-    if (progressToken !== undefined) {
-      try {
-        const reporter = progressFactory.create(progressToken);
-        if (!reporter) {
-          return Promise.resolve({ success: false, error: "Progress reporter is not available" });
-        }
-        reporter.report(progress, total, message);
-        return Promise.resolve({ success: true });
-      } catch (err) {
-        return Promise.resolve({ success: false, error: String(err) });
+    try {
+      const reporter = progressFactory.create(progressToken);
+      if (!reporter) {
+        return Promise.resolve({ success: false, error: "Progress reporter is not available" });
       }
+      reporter.report(progress, total, message);
+      return Promise.resolve({ success: true });
+    } catch (err) {
+      return Promise.resolve({ success: false, error: String(err) });
     }
-    return Promise.resolve({ success: false, error: "No progress token available in context" });
   };
 }
 

@@ -90,7 +90,7 @@ export function createShellImportJSONTool(
       try {
         const parsed = ShellImportJSONInputSchema.parse(params);
         const config = getShellConfig();
-        const { finalInputPath, escapedPath } = resolveTransferInputFile(
+        const { finalInputPath, escapedPath } = await resolveTransferInputFile(
           adapter,
           parsed.inputPath,
           parsed.inputUrl,

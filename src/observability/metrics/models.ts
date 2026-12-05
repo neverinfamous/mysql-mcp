@@ -202,6 +202,8 @@ export class RedisMetric {
   private samples: number[] = new Array<number>(MAX_SAMPLES).fill(0);
   private sampleIndex = 0;
   private sampleCount = 0;
+  private cachedP95 = 0;
+  private dirtyP95 = false;
 
   recordRateLimitExceeded(): void {
     this.rateLimitExceeded++;
@@ -217,6 +219,7 @@ export class RedisMetric {
     if (this.sampleCount < MAX_SAMPLES) {
       this.sampleCount++;
     }
+    this.dirtyP95 = true;
   }
 
   setConnected(state: boolean): void {
@@ -225,11 +228,15 @@ export class RedisMetric {
 
   getLuaEvalP95(): number {
     if (this.sampleCount === 0) return 0;
-    const active = this.samples
-      .slice(0, this.sampleCount)
-      .sort((a, b) => a - b);
-    const idx = Math.floor((active.length - 1) * 0.95);
-    return active[idx] ?? 0;
+    if (this.dirtyP95) {
+      const active = this.samples
+        .slice(0, this.sampleCount)
+        .sort((a, b) => a - b);
+      const idx = Math.floor((active.length - 1) * 0.95);
+      this.cachedP95 = active[idx] ?? 0;
+      this.dirtyP95 = false;
+    }
+    return this.cachedP95;
   }
 
   getSummary(): {

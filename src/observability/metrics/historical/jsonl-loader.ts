@@ -233,6 +233,55 @@ function ingestJsonlContent(
   }
 }
 
+const MAX_JSONL_CHUNK_BYTES = 256 * 1024;
+let cachedCliAuditPath: string | null = null;
+
+interface JsonlFallbackSnapshotCache {
+  since: string;
+  liveRows: LiveMetricRow[];
+  categoryRows: LiveCategoryRow[];
+}
+
+const jsonlSnapshotCache = new WeakMap<JsonlState, JsonlFallbackSnapshotCache>();
+
+function parseJsonlChunked(
+  jsonlPath: string,
+  jsonlState: JsonlState,
+  since: string,
+): boolean {
+  let fd: number | undefined;
+  let consumedAny = false;
+  try {
+    fd = fs.openSync(jsonlPath, "r");
+    const stat = fs.fstatSync(fd);
+    if (stat.size < jsonlState.offset) {
+      jsonlState.offset = 0;
+    }
+    if (stat.size <= jsonlState.offset) return false;
+
+    const buffer = Buffer.allocUnsafe(Math.min(MAX_JSONL_CHUNK_BYTES, stat.size - jsonlState.offset));
+    while (jsonlState.offset < stat.size) {
+      const toRead = Math.min(buffer.length, stat.size - jsonlState.offset);
+      const bytesRead = fs.readSync(fd, buffer, 0, toRead, jsonlState.offset);
+      if (bytesRead <= 0) break;
+      const slice = buffer.subarray(0, bytesRead);
+      const lastNewline = slice.lastIndexOf(0x0a);
+      if (lastNewline === -1) break;
+      jsonlState.offset += lastNewline + 1;
+      ingestJsonlContent(slice.subarray(0, lastNewline).toString("utf8"), jsonlState, since);
+      consumedAny = true;
+    }
+    return consumedAny;
+  } catch (e: unknown) {
+    if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT") {
+      throw e;
+    }
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 /**
  * Incrementally parse complete newline-terminated lines from the JSONL audit log.
  * Leaves partial trailing lines unconsumed until the next newline arrives.
@@ -242,33 +291,7 @@ export function parseJsonlFile(
   jsonlState: JsonlState,
   since: string,
 ): void {
-  let fd: number | undefined;
-  try {
-    fd = fs.openSync(jsonlPath, "r");
-    const stat = fs.fstatSync(fd);
-    if (stat.size < jsonlState.offset) {
-      jsonlState.offset = 0;
-    }
-    if (stat.size <= jsonlState.offset) return;
-
-    const length = stat.size - jsonlState.offset;
-    const buffer = Buffer.alloc(length);
-    const bytesRead = fs.readSync(fd, buffer, 0, length, jsonlState.offset);
-    fs.closeSync(fd);
-    fd = undefined;
-
-    const slice = buffer.subarray(0, bytesRead);
-    const lastNewline = slice.lastIndexOf(0x0a);
-    if (lastNewline === -1) return;
-    jsonlState.offset += lastNewline + 1;
-    ingestJsonlContent(slice.subarray(0, lastNewline).toString("utf8"), jsonlState, since);
-  } catch (e: unknown) {
-    if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT") {
-      throw e;
-    }
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
+  void parseJsonlChunked(jsonlPath, jsonlState, since);
 }
 
 function applyJsonlResourceStats(
@@ -301,7 +324,12 @@ function applyJsonlResourceStats(
  * Populate live tool/category/resource stats from the JSONL fallback file when SQLite is empty.
  */
 function resolveAuditLogCliPath(): string | undefined {
-  return scanCliFlag(process.argv.slice(2), "--audit-log").value;
+  if (cachedCliAuditPath !== null) {
+    return cachedCliAuditPath === "" ? undefined : cachedCliAuditPath;
+  }
+  const found = scanCliFlag(process.argv.slice(2), "--audit-log").value;
+  cachedCliAuditPath = found ?? "";
+  return found;
 }
 
 export function loadJsonlFallback(
@@ -318,7 +346,13 @@ export function loadJsonlFallback(
       return { liveRows, categoryRows };
     }
 
-    parseJsonlFile(jsonlPath, jsonlState, since);
+    const consumed = parseJsonlChunked(jsonlPath, jsonlState, since);
+    const cached = jsonlSnapshotCache.get(jsonlState);
+    if (!consumed && cached?.since === since) {
+      applyJsonlResourceStats(jsonlState, resources, cache);
+      return { liveRows: cached.liveRows, categoryRows: cached.categoryRows };
+    }
+
     for (const [tool, stats] of jsonlState.toolStats.entries()) {
       liveRows.push({
         tool,
@@ -335,6 +369,7 @@ export function loadJsonlFallback(
         categoryRows.push({ tool, category: cat, cat_errors: count });
       }
     }
+    jsonlSnapshotCache.set(jsonlState, { since, liveRows, categoryRows });
     applyJsonlResourceStats(jsonlState, resources, cache);
   } catch (err: unknown) {
     const code = isRecord(err) ? err["code"] : undefined;

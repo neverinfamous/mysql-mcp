@@ -187,9 +187,12 @@ export function createSecuritySensitiveTablesTool(
           );
         }
 
-        const schemaCheck = await adapter.rawQuery(
-          format("/* mcp-force-write */ SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [schema]),
-        );
+        const [schemaCheck, data] = await Promise.all([
+          adapter.rawQuery(
+            format("/* mcp-force-write */ SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?", [schema]),
+          ),
+          scanSensitiveColumns(adapter, schema, patterns, limit),
+        ]);
         if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
           return formatHandlerErrorResponse(
             new ValidationError(`Schema '${schema}' does not exist.`),
@@ -197,7 +200,6 @@ export function createSecuritySensitiveTablesTool(
           );
         }
 
-        const data = await scanSensitiveColumns(adapter, schema, patterns, limit);
         return withTokenEstimate({ success: true, data });
       } catch (err) {
         return formatHandlerErrorResponse(err, {

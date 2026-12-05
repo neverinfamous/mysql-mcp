@@ -50,8 +50,27 @@ export type SqliteDbHandle = NonNullable<ReturnType<SystemDb["getDb"]>>;
 const SnapshotRowArraySchema = z.array(SnapshotRowSchema);
 const LiveRowArraySchema = z.array(LiveRowSchema);
 const LiveErrorRowArraySchema = z.array(
-  z.object({ tool: z.string(), error: z.string().nullable() }),
+  z.object({ tool: z.string(), error: z.string().nullable(), cnt: z.number() }),
 );
+const ERROR_CLASSIFY_CACHE = new Map<string, { category: string; type: string }>();
+const MAX_ERROR_CLASSIFY_CACHE = 2000;
+
+function classifyErrorMessage(rawError: string): { category: string; type: string } {
+  const key = rawError.length > 512 ? rawError.slice(0, 512) : rawError;
+  const cached = ERROR_CLASSIFY_CACHE.get(key);
+  if (cached !== undefined) return cached;
+  const match = findSuggestion(key);
+  const fallback = !match?.category || !match?.code ? heuristicCategorize(key) : undefined;
+  const resolved = {
+    category: match?.category ?? fallback?.category ?? "unknown",
+    type: match?.code ?? fallback?.type ?? "unknown",
+  };
+  if (ERROR_CLASSIFY_CACHE.size >= MAX_ERROR_CLASSIFY_CACHE) {
+    ERROR_CLASSIFY_CACHE.clear();
+  }
+  ERROR_CLASSIFY_CACHE.set(key, resolved);
+  return resolved;
+}
 const PercentileRowArraySchema = z.array(PercentileRowSchema);
 const CacheSnapshotRowArraySchema = z.array(CacheSnapshotRowSchema);
 const ResourceSnapshotRowArraySchema = z.array(ResourceSnapshotRowSchema);
@@ -89,7 +108,7 @@ function getLoaderStatements(db: SqliteDbHandle): CachedLoaderStatements {
        GROUP BY tool`,
     ),
     liveErrors: db.prepare(
-      "SELECT tool, error FROM audit_logs WHERE timestamp > ? AND success = 0",
+      "SELECT tool, error, COUNT(*) as cnt FROM audit_logs WHERE timestamp > ? AND success = 0 GROUP BY tool, error",
     ),
     percentiles: db.prepare(
       `WITH ranked AS (
@@ -213,13 +232,12 @@ function queryLiveAuditDeltas(db: SqliteDbHandle): {
   const parsedLiveCategoryRows: LiveCategoryRow[] = [];
   for (const row of liveErrorRows) {
     if (!row.error) continue;
-    const match = findSuggestion(row.error);
-    const fallback = !match?.category || !match?.code ? heuristicCategorize(row.error) : undefined;
+    const { category, type } = classifyErrorMessage(row.error);
     parsedLiveCategoryRows.push({
       tool: row.tool,
-      category: match?.category ?? fallback?.category ?? "unknown",
-      cat_errors: 1,
-      type: match?.code ?? fallback?.type ?? "unknown",
+      category,
+      cat_errors: row.cnt,
+      type,
     });
   }
 

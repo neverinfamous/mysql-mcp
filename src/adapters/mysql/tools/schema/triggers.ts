@@ -91,12 +91,12 @@ export function createListTriggersTool(adapter: MySQLAdapter): ToolDefinition {
         const parsedParams = ListTriggersSchema.parse(params);
         const targetSchema = parsedParams.schema;
         const table = parsedParams.table;
-        await assertTriggerSchemaExists(adapter, targetSchema);
-
-        let unqualifiedTable = table;
-        if (table !== undefined && table !== "") {
-          unqualifiedTable = await assertTriggerTableExists(adapter, table, targetSchema);
-        }
+        const hasTable = table !== undefined && table !== "";
+        const parsedTable = hasTable ? parseQualifiedTable(table) : undefined;
+        const unqualifiedTable =
+          parsedTable?.schema !== undefined
+            ? parsedTable.table || table
+            : table;
 
         let query = `
           SELECT
@@ -111,13 +111,19 @@ export function createListTriggersTool(adapter: MySQLAdapter): ToolDefinition {
           WHERE TRIGGER_SCHEMA = COALESCE(?, DATABASE())
         `;
         const queryParams: unknown[] = [targetSchema || null];
-        if (table !== undefined && table !== "") {
+        if (hasTable) {
           query += " AND EVENT_OBJECT_TABLE = ?";
           queryParams.push(unqualifiedTable);
         }
         query += ` ORDER BY EVENT_OBJECT_TABLE, ACTION_TIMING, EVENT_MANIPULATION LIMIT ${parsedParams.limit} OFFSET ${parsedParams.offset}`;
 
-        const result = await adapter.executeReadQuery(query, queryParams);
+        const [, , result] = await Promise.all([
+          assertTriggerSchemaExists(adapter, targetSchema),
+          hasTable
+            ? assertTriggerTableExists(adapter, table, targetSchema)
+            : Promise.resolve(""),
+          adapter.executeReadQuery(query, queryParams),
+        ]);
         return withTokenEstimate({
           success: true,
           data: { triggers: result.rows ?? [], count: result.rows?.length ?? 0 },
@@ -147,14 +153,16 @@ export function createCreateTriggerTool(adapter: MySQLAdapter): ToolDefinition {
         const parsedParams = CreateTriggerSchema.parse(params);
         let name = parsedParams.name;
         const targetSchema = parsedParams.schema;
-        await assertTriggerSchemaExists(adapter, targetSchema);
         if (targetSchema !== undefined && targetSchema !== "" && !name.includes(".")) {
           name = `${targetSchema}.${name}`;
         }
         validateQualifiedIdentifier(parsedParams.table, "table");
-        await assertTriggerTableExists(adapter, parsedParams.table, targetSchema);
         validateQualifiedIdentifier(name, "trigger");
         validateSqlSafety(parsedParams.body, false);
+        await Promise.all([
+          assertTriggerSchemaExists(adapter, targetSchema),
+          assertTriggerTableExists(adapter, parsedParams.table, targetSchema),
+        ]);
 
         const fullTriggerName = escapeQualifiedTable(name);
         const fullTableName = escapeQualifiedTable(parsedParams.table);

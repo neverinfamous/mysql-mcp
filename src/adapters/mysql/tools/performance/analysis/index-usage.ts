@@ -8,7 +8,10 @@ import {
   IndexUsageSchemaBase,
   IndexUsageOutputSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 export function createIndexUsageTool(adapter: MySQLAdapter): ToolDefinition {
@@ -32,7 +35,7 @@ export function createIndexUsageTool(adapter: MySQLAdapter): ToolDefinition {
             [table],
           );
           if (!check.rows || check.rows.length === 0) {
-            const response = {
+            return withTokenEstimate({
               success: false,
               error: `Table '${table}' does not exist`,
               code: "TABLE_NOT_FOUND",
@@ -40,11 +43,7 @@ export function createIndexUsageTool(adapter: MySQLAdapter): ToolDefinition {
               suggestion:
                 "Verify the table name exists in the target database.",
               recoverable: true,
-            };
-            const tokenEstimate = Math.ceil(
-              Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-            );
-            return { ...response, metrics: { tokenEstimate } };
+            });
           }
         }
 
@@ -76,11 +75,11 @@ export function createIndexUsageTool(adapter: MySQLAdapter): ToolDefinition {
           sql,
           table ? [table] : [],
         );
-        const response = { success: true, data: { indexUsage: result.rows ?? [] } };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
+
+        return withTokenEstimate({
+          success: true,
+          data: { indexUsage: result.rows ?? [] },
+        });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

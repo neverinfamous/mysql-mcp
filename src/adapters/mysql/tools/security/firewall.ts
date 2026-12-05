@@ -234,10 +234,6 @@ export function createSecurityFirewallRulesTool(
         }
         const whereClause =
           conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
-        const usersResult = await adapter.executeReadQuery(
-          `SELECT USERHOST, MODE FROM mysql.firewall_users${whereClause} LIMIT ${limit}`,
-          queryParams,
-        );
 
         const rulesParams: unknown[] = [];
         const rulesConditions: string[] = [];
@@ -254,10 +250,17 @@ export function createSecurityFirewallRulesTool(
         if (rulesConditions.length > 0) {
           rulesQuery += ` WHERE ${rulesConditions.join(" AND ")}`;
         }
-        const rulesResult = await adapter.executeReadQuery(
-          `${rulesQuery} LIMIT ${limit}`,
-          rulesParams,
-        );
+
+        const [usersResult, rulesResult] = await Promise.all([
+          adapter.executeReadQuery(
+            `SELECT USERHOST, MODE FROM mysql.firewall_users${whereClause} LIMIT ${limit}`,
+            queryParams,
+          ),
+          adapter.executeReadQuery(
+            `${rulesQuery} LIMIT ${limit}`,
+            rulesParams,
+          ),
+        ]);
 
         return withTokenEstimate({
           success: true,

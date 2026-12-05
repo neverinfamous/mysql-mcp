@@ -145,10 +145,7 @@ describe("Admin Maintenance Tools", () => {
       await tool.handler({ tables: ["table1", "table2"] }, mockContext);
 
       expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
-        "ANALYZE TABLE `table1`",
-      );
-      expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
-        "ANALYZE TABLE `table2`",
+        "ANALYZE TABLE `table1`, `table2`",
       );
     });
   });

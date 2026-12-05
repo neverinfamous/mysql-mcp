@@ -95,20 +95,21 @@ export function createProxySQLGlobalVariablesTool(): ToolDefinition {
         const whereClause =
           conditions.length > 0 ? " WHERE " + conditions.join(" AND ") : "";
 
-        const countRows = await proxySQLQuery(
-          `SELECT COUNT(*) AS cnt FROM global_variables${whereClause}`,
-          undefined,
-          queryParams,
-        );
+        const maxRows = Math.max(0, Math.floor(limit ?? 10));
+        const [countRows, rows] = await Promise.all([
+          proxySQLQuery(
+            `SELECT COUNT(*) AS cnt FROM global_variables${whereClause}`,
+            undefined,
+            queryParams,
+          ),
+          proxySQLQuery(
+            `SELECT * FROM global_variables${whereClause} LIMIT ?`,
+            undefined,
+            [...queryParams, maxRows],
+          ),
+        ]);
         const countRow = countRows[0] ?? { cnt: 0 };
         const totalVarsAvailable = Number(countRow["cnt"]);
-
-        const maxRows = Math.max(0, Math.floor(limit ?? 10));
-        const rows = await proxySQLQuery(
-          `SELECT * FROM global_variables${whereClause} LIMIT ?`,
-          undefined,
-          [...queryParams, maxRows],
-        );
 
         const redactedRows = redactSensitiveVariables(rows);
 

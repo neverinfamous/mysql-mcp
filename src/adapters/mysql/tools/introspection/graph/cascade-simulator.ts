@@ -151,11 +151,12 @@ async function executeCascadeSimulator(
       schema = typeof dbRow?.["db"] === "string" ? dbRow["db"] : "mysql";
     }
 
-    await checkTableExists(adapter, parsed.table, schema);
-
     const operation = parsed.operation ?? "DELETE";
     const sourceQName = qualifiedName(schema, parsed.table);
-    const { fks, tableMap } = await loadScopedTopology(adapter);
+    const [, { fks, tableMap }] = await Promise.all([
+      checkTableExists(adapter, parsed.table, schema),
+      loadScopedTopology(adapter),
+    ]);
 
     if (!tableMap.has(sourceQName)) {
       throw new MySQLMcpError(
@@ -200,10 +201,7 @@ async function executeCascadeSimulator(
         maxDepth,
       },
     };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(data), "utf8") / 4,
-    );
-    return withTokenEstimate({ success: true, data, metrics: { tokenEstimate } });
+    return withTokenEstimate({ success: true, data });
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error);
   }

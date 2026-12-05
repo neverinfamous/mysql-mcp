@@ -75,8 +75,10 @@ async function handleRegression(
     const whereClause = where
       ? `WHERE (${where}) AND \`${xColumn}\` IS NOT NULL AND \`${yColumn}\` IS NOT NULL`
       : `WHERE \`${xColumn}\` IS NOT NULL AND \`${yColumn}\` IS NOT NULL`;
-    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
-    await assertNumericColumns(adapter, table, [xColumn, yColumn], "regression");
+    await Promise.all([
+      adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`),
+      assertNumericColumns(adapter, table, [xColumn, yColumn], "regression"),
+    ]);
 
     const statsQuery = `
       SELECT

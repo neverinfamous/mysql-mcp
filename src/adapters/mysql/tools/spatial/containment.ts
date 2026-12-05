@@ -50,7 +50,10 @@ export function createSpatialContainsTool(
         const { table, spatialColumn, polygon, limit, srid } =
           ContainsSchema.parse(params);
 
-        const sridValidation = await validateSrid(adapter, srid);
+        const [sridValidation, guard] = await Promise.all([
+          validateSrid(adapter, srid),
+          ensureSpatialTableColumn(adapter, table, spatialColumn, srid),
+        ]);
         if (!sridValidation.success) {
           return withTokenEstimate({
             success: false,
@@ -60,13 +63,6 @@ export function createSpatialContainsTool(
             recoverable: false,
           });
         }
-
-        const guard = await ensureSpatialTableColumn(
-          adapter,
-          table,
-          spatialColumn,
-          srid,
-        );
         if (guard.errorResult) return guard.errorResult;
 
         const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
@@ -109,7 +105,10 @@ export function createSpatialWithinTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, spatialColumn, geometry, limit, srid } =
           WithinSchema.parse(params);
 
-        const sridValidation = await validateSrid(adapter, srid);
+        const [sridValidation, guard] = await Promise.all([
+          validateSrid(adapter, srid),
+          ensureSpatialTableColumn(adapter, table, spatialColumn, srid),
+        ]);
         if (!sridValidation.success) {
           return withTokenEstimate({
             success: false,
@@ -119,13 +118,6 @@ export function createSpatialWithinTool(adapter: MySQLAdapter): ToolDefinition {
             recoverable: false,
           });
         }
-
-        const guard = await ensureSpatialTableColumn(
-          adapter,
-          table,
-          spatialColumn,
-          srid,
-        );
         if (guard.errorResult) return guard.errorResult;
 
         const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";

@@ -136,15 +136,20 @@ CREATE TABLE IF NOT EXISTS ${qualifiedTable} (
 export async function ensureTrackingTable(
   adapter: MySQLAdapter,
   database?: string,
+  resolved?: { targetSchema: string; qualifiedTable: string },
 ): Promise<boolean> {
-  if (typeof database === "string") {
-    validateIdentifier(database, "schema");
-  }
-  let targetSchema = database;
-  if (!targetSchema) {
-    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
-      .rows?.[0];
-    targetSchema = (dbRow ? getString(dbRow, "db") : "") || "mysql";
+  let targetSchema: string;
+  let qualifiedTable: string;
+  if (resolved) {
+    targetSchema = resolved.targetSchema;
+    qualifiedTable = resolved.qualifiedTable;
+  } else {
+    const resolvedTarget = await resolveMigrationTarget(adapter, database);
+    if ("errorResponse" in resolvedTarget) {
+      return false;
+    }
+    targetSchema = resolvedTarget.targetSchema;
+    qualifiedTable = resolvedTarget.qualifiedTable;
   }
 
   const check = await adapter.executeReadQuery(
@@ -160,7 +165,6 @@ export async function ensureTrackingTable(
     firstRow?.["table_exists"] === 1 || firstRow?.["table_exists"] === true;
 
   if (!existed) {
-    const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
     await adapter.executeWriteQuery(
       buildCreateTrackingTableSql(qualifiedTable),
     );
@@ -195,103 +199,83 @@ function buildDuplicateHashError(
   });
 }
 
-async function checkVersionConflict(
-  adapter: MySQLAdapter,
-  qualifiedTable: string,
+function resolveDuplicateHashConflict(
+  rows: Record<string, unknown>[],
   version: string,
   migrationHash: string,
-): Promise<DuplicateHashError | null> {
-  const versionCheck = await adapter.executeReadQuery(
-    `SELECT id, migration_hash, status FROM ${qualifiedTable} WHERE version = ? AND status IN ('applied', 'recorded')`,
-    [version],
-  );
-  const firstRow = versionCheck.rows?.[0];
-  if (!firstRow) return null;
-
-  if (firstRow["migration_hash"] !== migrationHash) {
+): DuplicateHashError | null {
+  if (rows.length === 0) return null;
+  const versionMatch = rows.find((r) => r["version"] === version);
+  if (versionMatch) {
+    if (
+      versionMatch["migration_hash"] !== undefined &&
+      versionMatch["migration_hash"] !== migrationHash
+    ) {
+      return buildDuplicateHashError(
+        `Checksum mismatch for migration "${version}". The version already exists but with a different SQL hash.`,
+        "CHECKSUM_MISMATCH",
+        false,
+      );
+    }
+    const status = getString(versionMatch, "status");
     return buildDuplicateHashError(
-      `Checksum mismatch for migration "${version}". The version already exists but with a different SQL hash.`,
-      "CHECKSUM_MISMATCH",
-      false,
+      `Migration "${version}" has already been ${status}.`,
+      status === "applied" ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
+      true,
     );
   }
-  const status = getString(firstRow, "status");
+  const dup = rows[0] ?? {};
+  const dupId = getNumber(dup, "id");
+  const dupVersion = getString(dup, "version");
   return buildDuplicateHashError(
-    `Migration "${version}" has already been ${status}.`,
-    status === "applied" ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
+    `Duplicate migration detected: version "${dupVersion}" (id: ${String(dupId)}) has the same SQL hash. ` +
+      `Use a different migration SQL or roll back the existing one first.`,
+    "DUPLICATE_MIGRATION",
     true,
   );
 }
 
 /**
- * Check for an already-applied migration with the same SQL hash.
- * Returns an error result object if duplicate found, or null if clear.
+ * Check for an already-applied migration with the same version or SQL hash in one query.
+ * Returns an error result object if duplicate/conflict found, or null if clear.
  */
 export async function checkDuplicateHash(
   adapter: MySQLAdapter,
   version: string,
   migrationSql: string,
   database?: string,
+  resolved?: { targetSchema: string; qualifiedTable: string },
 ): Promise<{
   migrationHash: string;
   duplicateError: null | DuplicateHashError;
 }> {
-  if (typeof database === "string") {
-    validateIdentifier(database, "schema");
-  }
-  let targetSchema = database;
-  if (!targetSchema) {
-    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
-      .rows?.[0];
-    targetSchema = (dbRow ? getString(dbRow, "db") : "") || "mysql";
-  }
-  const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
-  const migrationHash = hashMigrationSql(migrationSql);
-
-  const versionError = await checkVersionConflict(
-    adapter,
-    qualifiedTable,
-    version,
-    migrationHash,
-  );
-  if (versionError) {
-    return { migrationHash, duplicateError: versionError };
-  }
-
-  const dupCheck = await adapter.executeReadQuery(
-    `SELECT id, version, status FROM ${qualifiedTable}
-     WHERE migration_hash = ? AND status IN ('applied', 'recorded')`,
-    [migrationHash],
-  );
-  const dupRows = dupCheck.rows ?? [];
-  if (dupRows.length > 0) {
-    const dup = dupRows[0] ?? {};
-    const dupId = getNumber(dup, "id");
-    const dupVersion = getString(dup, "version");
-    const dupStatus = getString(dup, "status");
-
-    if (dupVersion === version) {
+  let qualifiedTable: string;
+  if (resolved) {
+    qualifiedTable = resolved.qualifiedTable;
+  } else {
+    const resolvedTarget = await resolveMigrationTarget(adapter, database);
+    if ("errorResponse" in resolvedTarget) {
       return {
-        migrationHash,
-        duplicateError: buildDuplicateHashError(
-          `Migration "${version}" has already been ${dupStatus}.`,
-          dupStatus === "applied" ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
-          true,
-        ),
+        migrationHash: hashMigrationSql(migrationSql),
+        duplicateError: resolvedTarget.errorResponse,
       };
     }
-
-    return {
-      migrationHash,
-      duplicateError: buildDuplicateHashError(
-        `Duplicate migration detected: version "${dupVersion}" (id: ${String(dupId)}) has the same SQL hash. ` +
-          `Use a different migration SQL or roll back the existing one first.`,
-        "DUPLICATE_MIGRATION",
-        true,
-      ),
-    };
+    qualifiedTable = resolvedTarget.qualifiedTable;
   }
-  return { migrationHash, duplicateError: null };
+  const migrationHash = hashMigrationSql(migrationSql);
+  const conflictCheck = await adapter.executeReadQuery(
+    `SELECT id, version, status, migration_hash FROM ${qualifiedTable}
+     WHERE (version = ? OR migration_hash = ?) AND status IN ('applied', 'recorded')`,
+    [version, migrationHash],
+  );
+  return {
+    migrationHash,
+    duplicateError: resolveDuplicateHashConflict(
+      conflictCheck.rows ?? [],
+      version,
+      migrationHash,
+    ),
+  };
 }
 
 export interface FormattedRecord {

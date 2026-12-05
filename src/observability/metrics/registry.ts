@@ -12,6 +12,7 @@
  * automatic no-ops.
  */
 
+import type { Statement, Transaction } from "better-sqlite3";
 import type { SystemDb } from "../system-db.js";
 import type { AuditLogger } from "../../audit/logger.js";
 import { logger } from "../../utils/logger.js";
@@ -28,10 +29,37 @@ import { createOtelInstruments } from "./otel-instruments.js";
 // MetricsRegistry
 // ---------------------------------------------------------------------------
 
+type SnapshotDbHandle = ReturnType<SystemDb["getDb"]>;
+
+interface SnapshotWriteStatements {
+  toolStmt: Statement<[string, string, number, number, number, number, number, number, number, string, string]>;
+  cacheStmt: Statement<[string, number, number]>;
+  resourceStmt: Statement<[string, string, number, number]>;
+}
+
+const snapshotStmtCache = new WeakMap<SnapshotDbHandle, SnapshotWriteStatements>();
+
+function getSnapshotStatements(db: SnapshotDbHandle): SnapshotWriteStatements {
+  let cached = snapshotStmtCache.get(db);
+  if (cached) return cached;
+  cached = {
+    toolStmt: db.prepare(
+      `INSERT INTO metrics_snapshots (timestamp, tool, calls, errors, p50, p95, p99, tokens, completion_tokens, categories_json, errors_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ),
+    cacheStmt: db.prepare(`INSERT INTO cache_metrics_snapshots (timestamp, hits, misses) VALUES (?, ?, ?)`),
+    resourceStmt: db.prepare(`INSERT INTO resource_metrics_snapshots (timestamp, uri, reads, read_bytes) VALUES (?, ?, ?, ?)`),
+  };
+  snapshotStmtCache.set(db, cached);
+  return cached;
+}
+
 export class MetricsRegistry {
   private tools = new Map<string, ToolMetric>();
   private resources = new Map<string, ResourceMetric>();
   private cache = new CacheMetric();
+  private lastFlushedToolState = new Map<string, string>();
+  private lastFlushedResourceState = new Map<string, string>();
+  private lastFlushedCacheState = "";
   private lastPercentileUpdate = { value: 0 };
   private redis = new RedisMetric();
   private httpErrors: Record<string, number> = { "401": 0, "413": 0, "429": 0 };
@@ -170,26 +198,18 @@ export class MetricsRegistry {
   private writeSnapshots(timestamp: string): void {
     if (!this.systemDb) return;
     const db = this.systemDb.getDb();
-    const stmt = db.prepare(`
-      INSERT INTO metrics_snapshots (timestamp, tool, calls, errors, p50, p95, p99, tokens, completion_tokens, categories_json, errors_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const cacheStmt = db.prepare(`
-      INSERT INTO cache_metrics_snapshots (timestamp, hits, misses)
-      VALUES (?, ?, ?)
-    `);
-    const resourceStmt = db.prepare(`
-      INSERT INTO resource_metrics_snapshots (timestamp, uri, reads, read_bytes)
-      VALUES (?, ?, ?, ?)
-    `);
-    const transaction = db.transaction(() => {
+    const { toolStmt, cacheStmt, resourceStmt } = getSnapshotStatements(db);
+    const tx: Transaction<() => void> = db.transaction(() => {
       for (const [name, metric] of this.tools.entries()) {
         const summary = metric.getSummary();
-        const totalErrors = Object.values(summary.errors).reduce(
-          (sum, val) => sum + val,
-          0,
-        );
-        stmt.run(
+        const totalErrors = Object.values(summary.errors).reduce((sum, val) => sum + val, 0);
+        if (summary.calls === 0 && totalErrors === 0) continue;
+        const catJson = JSON.stringify(metric.errorCategories);
+        const errJson = JSON.stringify(metric.errors);
+        const sig = `${String(summary.calls)}:${String(totalErrors)}:${String(summary.tokens)}:${catJson}:${errJson}`;
+        if (this.lastFlushedToolState.get(name) === sig) continue;
+        this.lastFlushedToolState.set(name, sig);
+        toolStmt.run(
           timestamp,
           name,
           summary.calls,
@@ -199,18 +219,26 @@ export class MetricsRegistry {
           summary.p99,
           summary.tokens,
           summary.completionTokens,
-          JSON.stringify(metric.errorCategories),
-          JSON.stringify(metric.errors),
+          catJson,
+          errJson,
         );
       }
       const cacheSummary = this.cache.getSummary();
-      cacheStmt.run(timestamp, cacheSummary.hits, cacheSummary.misses);
+      const cacheSig = `${String(cacheSummary.hits)}:${String(cacheSummary.misses)}`;
+      if ((cacheSummary.hits > 0 || cacheSummary.misses > 0) && this.lastFlushedCacheState !== cacheSig) {
+        this.lastFlushedCacheState = cacheSig;
+        cacheStmt.run(timestamp, cacheSummary.hits, cacheSummary.misses);
+      }
       for (const [uri, metric] of this.resources.entries()) {
         const summary = metric.getSummary();
+        if (summary.reads === 0 && summary.readBytes === 0) continue;
+        const resSig = `${String(summary.reads)}:${String(summary.readBytes)}`;
+        if (this.lastFlushedResourceState.get(uri) === resSig) continue;
+        this.lastFlushedResourceState.set(uri, resSig);
         resourceStmt.run(timestamp, uri, summary.reads, summary.readBytes);
       }
     });
-    transaction();
+    tx();
   }
 
   private flushToDb(): void {

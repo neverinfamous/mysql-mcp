@@ -60,24 +60,23 @@ export function createJsonGetTool(adapter: MySQLAdapter): ToolDefinition {
         validateIdentifier(column, "column");
         validateWhereClause(where);
 
-        const checkSql = `SELECT JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
-        const checkResult = await adapter.executeReadQuery(checkSql);
+        const sql = `SELECT JSON_VALID(\`${column}\`) as is_valid, CASE WHEN JSON_VALID(\`${column}\`) = 0 THEN NULL ELSE JSON_EXTRACT(\`${column}\`, ?) END as value FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
+        const result = await adapter.executeReadQuery(sql, [path]);
 
         let response;
-        if (!checkResult.rows || checkResult.rows.length === 0) {
+        if (!result.rows || result.rows.length === 0) {
           response = {
             success: true as const,
             data: { value: null, rowFound: false },
           };
         } else {
-          const isValid = checkResult.rows[0]?.["is_valid"];
+          const firstRow = result.rows[0];
+          const isValid = firstRow?.["is_valid"];
           // Handle cases where driver returns 0, false, "0", etc.
           if (isValid === 0 || isValid === "0" || isValid === false) {
             throw new ValidationError(`Invalid JSON text in column \`${column}\`.`);
           }
-          const sql = `SELECT JSON_EXTRACT(\`${column}\`, ?) as value FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
-          const result = await adapter.executeReadQuery(sql, [path]);
-          const rawValue = result.rows?.[0]?.["value"];
+          const rawValue = firstRow?.["value"];
           if (rawValue === null || rawValue === undefined) {
             response = { success: true as const, data: { value: null } };
           } else if (typeof rawValue === "object") {

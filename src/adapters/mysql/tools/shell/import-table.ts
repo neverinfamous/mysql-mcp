@@ -42,7 +42,7 @@ async function executeShellImportTable(
         );
       }
     }
-    const { finalInputPath, escapedPath } = resolveTransferInputFile(
+    const { finalInputPath, escapedPath } = await resolveTransferInputFile(
       adapter,
       parsed.inputPath,
       parsed.inputUrl,

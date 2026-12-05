@@ -82,7 +82,7 @@ export class ConnectionPool {
       database: this.config.database,
       connectionLimit: poolConfig.connectionLimit ?? 10,
       waitForConnections: poolConfig.waitForConnections ?? true,
-      queueLimit: poolConfig.queueLimit ?? 0,
+      queueLimit: poolConfig.queueLimit ?? 100,
       connectTimeout: this.config.connectTimeout ?? 30000,
       charset: this.config.charset ?? "utf8mb4",
       timezone: this.config.timezone ?? "local",
@@ -150,8 +150,9 @@ export class ConnectionPool {
     if (!this.pool) {
       throw new PoolError("Connection pool not initialized");
     }
-    const timeoutMs = this.config.pool?.acquireTimeout;
-    if (timeoutMs === undefined || timeoutMs <= 0) {
+    const configuredTimeout = this.config.pool?.acquireTimeout;
+    const timeoutMs = configuredTimeout ?? 30_000;
+    if (timeoutMs <= 0) {
       return this.pool.getConnection();
     }
 

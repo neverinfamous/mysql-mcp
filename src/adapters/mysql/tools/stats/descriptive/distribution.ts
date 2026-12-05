@@ -72,8 +72,10 @@ async function handleDistribution(
       ? `WHERE (${where}) AND \`${column}\` IS NOT NULL`
       : `WHERE \`${column}\` IS NOT NULL`;
 
-    await adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
-    await assertNumericColumn(adapter, table, column);
+    await Promise.all([
+      adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`),
+      assertNumericColumn(adapter, table, column),
+    ]);
 
     const rangeResult = await adapter.executeReadQuery(
       `SELECT MIN(\`${column}\`) as min_val, MAX(\`${column}\`) as max_val, COUNT(*) as total_count FROM ${escapeQualifiedTable(table)} ${whereClause}`,

@@ -8,7 +8,6 @@
 import * as http from "node:http";
 import { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
 import type { Transport } from "@modelcontextprotocol/server";
-import { hostHeaderValidation } from "@modelcontextprotocol/node";
 import type { McpServerConfig } from "../../types/index.js";
 import type { McpServer } from "./mcp-server.js";
 import { logger } from "../../utils/logger.js";
@@ -18,9 +17,9 @@ import {
   HTTP_HEADERS_TIMEOUT_MS,
   HTTP_KEEP_ALIVE_TIMEOUT_MS,
   HTTP_REQUEST_TIMEOUT_MS,
+  type HttpTransportConfig,
 } from "../../transports/http/types.js";
-import { createOAuthResourceServer, resolveTokenValidator } from "./auth.js";
-import { buildAllowedHosts } from "../../transports/http/server/request-pipeline.js";
+import { buildAllowedHosts } from "../../transports/http/server/allowed-hosts.js";
 import {
   registerAuditResource,
   registerDynamicTableResource,
@@ -101,6 +100,36 @@ function notifySessionListChanges(
   mcpLogger.info("MySQL MCP server ready", { transport: transportName });
 }
 
+function buildHttpTransportOptions(
+  mcpServer: McpServer,
+  oauthConfig: Partial<HttpTransportConfig>,
+): HttpTransportConfig {
+  const config = mcpServer.getConfig();
+  let firstDefaultDb: string | undefined;
+  for (const adapter of mcpServer.getAdapters().values()) {
+    firstDefaultDb = adapter.getDefaultDatabase();
+    if (firstDefaultDb !== undefined) break;
+  }
+  return {
+    port: config.port ?? 3000,
+    host: config.host ?? "localhost",
+    corsOrigins: config.corsOrigins ?? [],
+    ...(config.corsAllowCredentials !== undefined ? { corsAllowCredentials: config.corsAllowCredentials } : {}),
+    ...(config.publicPaths !== undefined ? { publicPaths: config.publicPaths } : {}),
+    ...(config.allowedHosts !== undefined ? { allowedHosts: config.allowedHosts } : {}),
+    ...(config.authToken ? { authToken: config.authToken } : {}),
+    stateless: config.stateless ?? false,
+    ...(config.enableHSTS !== undefined ? { enableHSTS: config.enableHSTS } : {}),
+    ...(config.trustProxy !== undefined ? { trustProxy: config.trustProxy } : {}),
+    ...(firstDefaultDb !== undefined ? { defaultDatabase: firstDefaultDb } : {}),
+    ...(config.metricsExport !== undefined ? { metricsExport: config.metricsExport } : {}),
+    onSessionClose: (sid: string) => {
+      mcpServer.subscriptionManager.unsubscribeSession(sid);
+    },
+    ...oauthConfig,
+  };
+}
+
 /**
  * Resolve OAuth validator (including async JWKS discovery) and start an
  * isolated-per-session HTTP transport.
@@ -108,62 +137,26 @@ function notifySessionListChanges(
 export async function createConfiguredHttpTransport(
   mcpServer: McpServer,
 ): Promise<HttpTransportHandle> {
-  const { createHttpTransport } = await import(
-    "../../transports/http/index.js"
-  );
   const config = mcpServer.getConfig();
-  const port = config.port ?? 3000;
+  const [{ createHttpTransport }, oauthModule] = await Promise.all([
+    import("../../transports/http/index.js"),
+    config.oauth?.enabled ? import("./auth.js") : Promise.resolve(null),
+  ]);
 
-  let firstDefaultDb: string | undefined;
-  for (const adapter of mcpServer.getAdapters().values()) {
-    firstDefaultDb = adapter.getDefaultDatabase();
-    if (firstDefaultDb !== undefined) {
-      break;
-    }
-  }
-
-  const oauthConfig = config.oauth?.enabled
-    ? {
-        resourceServer: createOAuthResourceServer(config),
-        tokenValidator: await resolveTokenValidator(config),
-      }
-    : {};
+  const oauthConfig =
+    config.oauth?.enabled && oauthModule !== null
+      ? {
+          resourceServer: oauthModule.createOAuthResourceServer(config),
+          tokenValidator: await oauthModule.resolveTokenValidator(config),
+        }
+      : {};
 
   return createHttpTransport(
-    {
-      port,
-      host: config.host ?? "localhost",
-      corsOrigins: config.corsOrigins ?? [],
-      ...(config.corsAllowCredentials !== undefined
-        ? { corsAllowCredentials: config.corsAllowCredentials }
-        : {}),
-      ...(config.publicPaths !== undefined
-        ? { publicPaths: config.publicPaths }
-        : {}),
-      ...(config.allowedHosts !== undefined
-        ? { allowedHosts: config.allowedHosts }
-        : {}),
-      ...(config.authToken ? { authToken: config.authToken } : {}),
-      stateless: config.stateless ?? false,
-      ...(config.enableHSTS !== undefined
-        ? { enableHSTS: config.enableHSTS }
-        : {}),
-      ...(config.trustProxy !== undefined
-        ? { trustProxy: config.trustProxy }
-        : {}),
-      ...(firstDefaultDb !== undefined
-        ? { defaultDatabase: firstDefaultDb }
-        : {}),
-      ...(config.metricsExport !== undefined
-        ? { metricsExport: config.metricsExport }
-        : {}),
-      onSessionClose: (sid: string) => {
-        mcpServer.subscriptionManager.unsubscribeSession(sid);
-      },
-      ...oauthConfig,
-    },
+    buildHttpTransportOptions(mcpServer, oauthConfig),
     async (mcpTransport: Transport) => {
-      logger.info("New client connection");
+      if (config.stateless !== true) {
+        logger.info("New client connection");
+      }
       const sessionServer = createSessionSdkServer(mcpServer);
       const prevOnClose = mcpTransport.onclose;
       mcpTransport.onclose = () => {
@@ -180,7 +173,9 @@ export async function createConfiguredHttpTransport(
       };
 
       await sessionServer.connect(mcpTransport);
-      notifySessionListChanges(sessionServer, config.transport);
+      if (config.stateless !== true) {
+        notifySessionListChanges(sessionServer, config.transport);
+      }
     },
   );
 }
@@ -191,38 +186,48 @@ export async function createConfiguredHttpTransport(
 export function startStdioMetricsServer(config: McpServerConfig): http.Server {
   const port = config.port ?? 3000;
   const host = config.host ?? "127.0.0.1";
-  const validateHost = hostHeaderValidation(
-    buildAllowedHosts({
-      port,
-      host,
-    }),
+  const allowedHosts = buildAllowedHosts({ port, host });
+  const validateHostPromise = import("@modelcontextprotocol/node").then((mod) =>
+    mod.hostHeaderValidation(allowedHosts),
   );
   const server = http.createServer((req, res) => {
-    if (!validateHost(req, res)) {
-      metrics.recordHttpError(403);
-      return;
-    }
+    void validateHostPromise
+      .then((validateHost) => {
+        if (!validateHost(req, res)) {
+          metrics.recordHttpError(403);
+          return;
+        }
 
-    let pathname: string;
-    try {
-      pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-    } catch {
-      metrics.recordHttpError(400);
-      res.writeHead(400);
-      res.end("Bad request");
-      return;
-    }
+        let pathname: string;
+        try {
+          pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+        } catch {
+          metrics.recordHttpError(400);
+          res.writeHead(400);
+          res.end("Bad request");
+          return;
+        }
 
-    if (req.method === "GET" && pathname === "/metrics") {
-      res.writeHead(200, {
-        "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+        if (req.method === "GET" && pathname === "/metrics") {
+          res.writeHead(200, {
+            "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+          });
+          res.end(metrics.toPrometheus());
+        } else {
+          metrics.recordHttpError(404);
+          res.writeHead(404);
+          res.end("Not found");
+        }
+      })
+      .catch((err: unknown) => {
+        logger.error("Error handling standalone metrics request", {
+          error: String(err),
+        });
+        if (!res.headersSent) {
+          res.writeHead(500);
+          res.end("Internal error");
+        }
       });
-      res.end(metrics.toPrometheus());
-    } else {
-      metrics.recordHttpError(404);
-      res.writeHead(404);
-      res.end("Not found");
-    }
   });
 
   server.setTimeout(HTTP_REQUEST_TIMEOUT_MS);

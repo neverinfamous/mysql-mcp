@@ -21,6 +21,11 @@ const WINDOW_BASE_ALIASES = [
   "filter", "condition", "sql", "query",
 ] as const;
 
+const WINDOW_RANK_ALIASES = ["rankType", "rank_type", "type"] as const;
+const MOVING_AVG_ALIASES = ["window_size", "size", "period"] as const;
+const NTILE_ALIASES = ["quantiles", "n"] as const;
+const SELECT_PREFIX_RE = /^\s*SELECT\s/i;
+
 function normalizeWindowBase(val: unknown): Record<string, unknown> {
   const processed = preprocessTableParams(val);
   const v: Record<string, unknown> = isRecord(processed) ? { ...processed } : {};
@@ -62,7 +67,7 @@ const orderByField = z
   .string()
   .min(1, "orderBy is required")
   .max(500)
-  .refine((val) => !/^\s*SELECT\s/i.test(val), {
+  .refine((val) => !SELECT_PREFIX_RE.test(val), {
     message: "Do not pass a full SELECT query. Pass only the order condition.",
   })
   .refine((val) => !val.includes(";"), {
@@ -73,7 +78,7 @@ const partitionByField = z
   .string()
   .max(500)
   .optional()
-  .refine((val) => !val || !/^\s*SELECT\s/i.test(val), {
+  .refine((val) => !val || !SELECT_PREFIX_RE.test(val), {
     message:
       "Do not pass a full SELECT query. Pass only the partition condition.",
   })
@@ -94,7 +99,7 @@ const whereField = z
   .string()
   .max(10_000)
   .optional()
-  .refine((val) => !val || !/^\s*SELECT\s/i.test(val), {
+  .refine((val) => !val || !SELECT_PREFIX_RE.test(val), {
     message:
       "Do not pass a full SELECT query. Pass only the filter condition.",
   })
@@ -135,7 +140,7 @@ export const StatsRankSchema = z.preprocess(
   (val: unknown) => {
     const v = normalizeWindowBase(val);
     const methodVal = v["method"] ?? v["rankType"] ?? v["rank_type"] ?? v["type"];
-    for (const k of ["rankType", "rank_type", "type"]) Reflect.deleteProperty(v, k);
+    for (const k of WINDOW_RANK_ALIASES) Reflect.deleteProperty(v, k);
     if (methodVal !== undefined) v["method"] = methodVal;
     return v;
   },
@@ -207,7 +212,7 @@ export const StatsMovingAvgSchema = z.preprocess(
   (val: unknown) => {
     const v = normalizeWindowBase(val);
     const windowSizeVal = v["windowSize"] ?? v["window_size"] ?? v["size"] ?? v["period"];
-    for (const k of ["window_size", "size", "period"]) Reflect.deleteProperty(v, k);
+    for (const k of MOVING_AVG_ALIASES) Reflect.deleteProperty(v, k);
     if (windowSizeVal !== undefined) v["windowSize"] = windowSizeVal;
     return v;
   },
@@ -230,7 +235,7 @@ export const StatsNtileSchema = z.preprocess(
   (val: unknown) => {
     const v = normalizeWindowBase(val);
     const bucketsVal = v["buckets"] ?? v["quantiles"] ?? v["n"];
-    for (const k of ["quantiles", "n"]) Reflect.deleteProperty(v, k);
+    for (const k of NTILE_ALIASES) Reflect.deleteProperty(v, k);
     if (bucketsVal !== undefined) v["buckets"] = bucketsVal;
     return v;
   },

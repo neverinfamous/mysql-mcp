@@ -196,28 +196,35 @@ export function createEventDropTool(adapter: MySQLAdapter): ToolDefinition {
         const { name, ifExists, schema } = EventDropSchema.parse(params);
 
         validateIdentifier(name, "event");
-        if (schema !== undefined && schema !== "") {
+        const hasSchema = schema !== undefined && schema !== "";
+        if (hasSchema) {
           validateIdentifier(schema, "schema");
-          const schemaCheck = await adapter.executeQuery(
-            "(SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?)",
-            [schema],
-          );
-          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-            return formatHandlerErrorResponse(new QueryError(`Schema '${schema}' does not exist`));
-          }
         }
 
-        if (ifExists) {
-          const existsCheck = await adapter.executeQuery(
-            "(SELECT EVENT_NAME FROM information_schema.EVENTS WHERE EVENT_SCHEMA = COALESCE(?, DATABASE()) AND EVENT_NAME = ?)",
-            [schema ?? null, name],
-          );
-          if (!existsCheck.rows || existsCheck.rows.length === 0) {
-            return withTokenEstimate({
-              success: true,
-              data: { eventName: name, skipped: true, reason: "Event did not exist" },
-            });
-          }
+        const [schemaCheck, existsCheck] = await Promise.all([
+          hasSchema
+            ? adapter.executeQuery(
+                "(SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?)",
+                [schema],
+              )
+            : Promise.resolve(null),
+          ifExists
+            ? adapter.executeQuery(
+                "(SELECT EVENT_NAME FROM information_schema.EVENTS WHERE EVENT_SCHEMA = COALESCE(?, DATABASE()) AND EVENT_NAME = ?)",
+                [schema ?? null, name],
+              )
+            : Promise.resolve(null),
+        ]);
+
+        if (hasSchema && (!schemaCheck?.rows || schemaCheck.rows.length === 0)) {
+          return formatHandlerErrorResponse(new QueryError(`Schema '${schema}' does not exist`));
+        }
+
+        if (ifExists && (!existsCheck?.rows || existsCheck.rows.length === 0)) {
+          return withTokenEstimate({
+            success: true,
+            data: { eventName: name, skipped: true, reason: "Event did not exist" },
+          });
         }
 
         const ifExistsClause = ifExists ? "IF EXISTS " : "";

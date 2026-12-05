@@ -5,11 +5,9 @@
  * `evalClosureSync` scopes. Zero host `ivm.Reference` globals are exposed.
  */
 
-import { SANDBOX_POLYFILLS_JS } from "./sandbox-ivm-polyfills.js";
+import { SANDBOX_POLYFILLS_JS, SANDBOX_MANIFEST_BINDER_JS } from "./sandbox-ivm-polyfills.js";
 
-export const SANDBOX_SETUP_CLOSURE = `
-  "use strict";
-  const logRef = $0;
+const SANDBOX_BOOTSTRAP_BODY = `
 ${SANDBOX_POLYFILLS_JS}
 
   const nativeFnCall = Function.prototype.call;
@@ -118,8 +116,7 @@ ${SANDBOX_POLYFILLS_JS}
     if (rawStr.length > maxSize || rawStr.length * 3 > maxSize) {
       const byteSize = utf8ByteLength(rawStr);
       if (byteSize > maxSize) {
-        const redactedStr = safeStringify(value, true) ?? rawStr;
-        const previewSlice = redactPreviewStr(strSlice(redactedStr, 0, 1000)) + "...";
+        const previewSlice = redactPreviewStr(strSlice(rawStr, 0, 1000)) + "...";
         return {
           __isIsolateSuccess: true,
           dataJson: nativeJsonStringify({
@@ -227,11 +224,13 @@ ${SANDBOX_POLYFILLS_JS}
     }
   };
 
+  let activeLogRef = null;
   const emitLog = (level, args) => {
+    if (activeLogRef === null) return;
     if (isolateLogCount >= MAX_LOG_ENTRIES) {
       if (isolateLogCount === MAX_LOG_ENTRIES) {
         isolateLogCount++;
-        logRef.applyIgnored(
+        activeLogRef.applyIgnored(
           undefined,
           ["WARN", "Log output limit exceeded; remaining logs truncated"],
           { arguments: { copy: true } },
@@ -249,7 +248,7 @@ ${SANDBOX_POLYFILLS_JS}
         break;
       }
     }
-    logRef.applyIgnored(undefined, [level, msg], { arguments: { copy: true } });
+    activeLogRef.applyIgnored(undefined, [level, msg], { arguments: { copy: true } });
   };
 
   nativeDefineProperty(globalThis, "console", {
@@ -264,6 +263,10 @@ ${SANDBOX_POLYFILLS_JS}
     configurable: false,
     enumerable: true,
   });
+
+  globalThis.__installConsole = function(logRef) {
+    activeLogRef = logRef;
+  };
 
   const NativeProxy = globalThis.Proxy;
   const FAILED_RESULT_PASSTHROUGH = new Set([
@@ -370,26 +373,25 @@ ${SANDBOX_POLYFILLS_JS}
   };
   nativeDefineProperty(globalThis, "wrapPromise", { value: wrapPromiseFn, writable: false, configurable: false, enumerable: false });
 
-  globalThis.mysql = {};
-  globalThis.__finalizeMysqlSurface = function() {
-    const proxyHandler = {
-      get(target, prop, receiver) {
-        if (typeof prop === "string" && !(prop in target)) {
-          const camelProp = prop.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
-          if (camelProp in target) return Reflect.get(target, camelProp, receiver);
-        }
-        return Reflect.get(target, prop, receiver);
-      }
-    };
-    const rawMysql = globalThis.mysql;
-    for (const key of nativeObjectKeys(rawMysql)) {
-      if (typeof rawMysql[key] === "object" && rawMysql[key] !== null) {
-        rawMysql[key] = Object.freeze(new NativeProxy(rawMysql[key], proxyHandler));
-      }
-    }
-    const proxiedMysql = Object.freeze(new NativeProxy(rawMysql, proxyHandler));
-    nativeDefineProperty(globalThis, "mysql", { value: proxiedMysql, writable: false, configurable: false, enumerable: true });
-    delete globalThis.__finalizeMysqlSurface;
-    globalThis.Proxy = undefined;
-  };
+${SANDBOX_MANIFEST_BINDER_JS}
+`;
+
+export const SANDBOX_SNAPSHOT_CODE = `"use strict";\n${SANDBOX_BOOTSTRAP_BODY}\n`;
+
+export const SANDBOX_CONSOLE_ATTACH_CLOSURE = `
+  "use strict";
+  globalThis.__installConsole($0);
+  delete globalThis.__installConsole;
+`;
+
+export const SANDBOX_SETUP_CLOSURE = `
+  "use strict";
+${SANDBOX_BOOTSTRAP_BODY}
+  globalThis.__installConsole($0);
+  delete globalThis.__installConsole;
+`;
+
+export const BIND_MANIFEST_CLOSURE = `
+  "use strict";
+  globalThis.__bindMysqlManifest($0, $1);
 `;

@@ -46,10 +46,16 @@ export async function validateSpatialColumn(
   try {
     const { schema, table: tableName } = parseQualifiedTable(table);
     const schemaParam = schema ?? null;
-    const tableCheck = await adapter.executeReadQuery(
-      "SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? LIMIT 1",
-      [schemaParam, tableName],
-    );
+    const [tableCheck, colCheck] = await Promise.all([
+      adapter.executeReadQuery(
+        "SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? LIMIT 1",
+        [schemaParam, tableName],
+      ),
+      adapter.executeReadQuery(
+        "SELECT DATA_TYPE, SRS_ID FROM information_schema.columns WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1",
+        [schemaParam, tableName, spatialColumn],
+      ),
+    ]);
     if (!tableCheck.rows || tableCheck.rows.length === 0) {
       return {
         success: false,
@@ -58,10 +64,6 @@ export async function validateSpatialColumn(
       };
     }
 
-    const colCheck = await adapter.executeReadQuery(
-      "SELECT DATA_TYPE, SRS_ID FROM information_schema.columns WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1",
-      [schemaParam, tableName, spatialColumn],
-    );
     if (!colCheck.rows || colCheck.rows.length === 0) {
       return {
         success: false,

@@ -7,7 +7,7 @@
 import { parseArgs as nodeParseArgs } from "node:util";
 
 import { CLI_OPTIONS, PARSE_ARGS_CONFIG, scanCliFlag } from "./cli-options.js";
-import { validateCliArgs } from "./cli-schema.js";
+import type { validateCliArgs } from "./cli-schema.js";
 import {
   parseMySQLConnectionString,
   DEFAULT_CONFIG,
@@ -22,7 +22,6 @@ import type { AuditConfig, BackupConfig } from "../../audit/types.js";
 import { logger } from "../../utils/logger.js";
 import { getErrorCode, isStringArray } from "../../utils/type-guards.js";
 import { parseAllowedIoRoots } from "../../utils/security-utils.js";
-import { loadConfigFile } from "./load-config-file.js";
 import {
   loadEnvConfig,
   parseBoundedInt,
@@ -345,8 +344,9 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
   const raw = parseRawCliArgs(argv);
   if (raw.earlyExit) return raw.earlyExit;
 
-  let validated;
+  let validated: ReturnType<typeof validateCliArgs>;
   try {
+    const { validateCliArgs } = await import("./cli-schema.js");
     validated = validateCliArgs(raw.values ?? {});
   } catch (err: unknown) {
     if (err instanceof Error) {
@@ -366,7 +366,7 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
   const cliDatabases = buildCliDatabases(validated, poolConfig);
   const { cliConfig, cliOauth, cliAudit } = buildCliConfigAndOauth(validated);
   const fileConfigData: Partial<McpServerConfig> & { databases?: DatabaseConfig[]; oauth?: OAuthConfig } =
-    validated.config ? await loadConfigFile(validated.config) : {};
+    validated.config ? await (await import("./load-config-file.js")).loadConfigFile(validated.config) : {};
   const { databases: fileDatabases = [], oauth: fileOauth, ...fileConfig } = fileConfigData;
   const { config: envConfig, databases: envDatabases, oauth: envOauth } = loadEnvConfig(
     poolConfig,

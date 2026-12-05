@@ -215,8 +215,10 @@ async function handleSpatialTransform(
   try {
     const { geometry, fromSrid, toSrid } = TransformSchema.parse(params);
     // Pre-validate SRIDs to prevent MySQL connection drop (ER_SPATIAL_UNKNOWN_DICT_SRID)
-    await assertValidSrid(adapter, fromSrid, "fromSrid");
-    await assertValidSrid(adapter, toSrid, "toSrid");
+    await Promise.all([
+      assertValidSrid(adapter, fromSrid, "fromSrid"),
+      assertValidSrid(adapter, toSrid, "toSrid"),
+    ]);
 
     const result = await adapter.executeReadQuery(
       `WITH cte AS (SELECT
@@ -319,11 +321,12 @@ async function convertGeoJsonToWkt(
   srid: number,
 ): Promise<unknown> {
   const embeddedSrid = extractEmbeddedSrid(geoJson);
-  if (embeddedSrid !== undefined) {
-    await assertValidSrid(adapter, embeddedSrid, "embedded CRS SRID");
-  }
   const targetSrid = embeddedSrid ?? srid;
-  await assertValidSrid(adapter, targetSrid);
+  await assertValidSrid(
+    adapter,
+    targetSrid,
+    embeddedSrid !== undefined ? "embedded CRS SRID" : "srid",
+  );
   const axisClause = targetSrid !== 0 ? ", 'axis-order=long-lat'" : "";
   const result = await adapter.executeReadQuery(
     `WITH cte AS (SELECT ST_AsText(ST_GeomFromGeoJSON(?, 2, ${String(targetSrid)})${axisClause}) as wkt) SELECT * FROM cte`,

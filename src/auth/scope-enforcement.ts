@@ -100,12 +100,15 @@ const PURE_SQL_TOOLS = new Set([
   "mysql_transaction_rollback",
 ]);
 
+const MAX_JSON_UNWRAP_CHARS = 100_000;
+const MAX_SQL_SCOPE_CHARS = 200_000;
+
 function tryUnwrapJsonString(raw: string, depth: number): unknown {
   if (depth >= 4) return raw;
   const trimmed = raw.trim();
   if (
     trimmed.length === 0 ||
-    trimmed.length > 1_000_000 ||
+    trimmed.length > MAX_JSON_UNWRAP_CHARS ||
     (!trimmed.startsWith("{") && !trimmed.startsWith("["))
   ) {
     return raw;
@@ -249,6 +252,9 @@ function extractArgTargets(
   for (const sqlKey of sqlKeys) {
     if (args[sqlKey] === undefined) continue;
     for (const sqlVal of extractSqlStrings(args[sqlKey])) {
+      if (sqlVal.length > MAX_SQL_SCOPE_CHARS) {
+        return { targets, explicitDb: explicitDbs[0], hasDynamicOrGlobal: true };
+      }
       const extracted = extractSqlTargets(sqlVal);
       if (extracted.hasDynamicOrGlobal) {
         return { targets, explicitDb: explicitDbs[0], hasDynamicOrGlobal: true };

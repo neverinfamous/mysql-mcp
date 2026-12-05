@@ -87,16 +87,65 @@ export function createBlockedWriteOnlyGroup(
   for (const method of Object.keys(groupApi)) {
     stubbed[method] = blockedStub;
   }
-  stubbed["help"] = () => ({
-    success: true,
-    data: {
-      methods: Object.keys(groupApi),
-      readonly: true,
-      note: `All methods in '${groupName}' are blocked in readonly mode`,
-    },
-    metrics: { tokenEstimate: 30 },
-  });
+  let cachedHelp: {
+    success: true;
+    data: { methods: string[]; readonly: true; note: string };
+    metrics: { tokenEstimate: number };
+  } | null = null;
+  stubbed["help"] = () => {
+    cachedHelp ??= {
+      success: true,
+      data: {
+        methods: Object.keys(groupApi),
+        readonly: true,
+        note: `All methods in '${groupName}' are blocked in readonly mode`,
+      },
+      metrics: { tokenEstimate: 30 },
+    };
+    return cachedHelp;
+  };
   return stubbed;
+}
+
+function createGroupHelpFn(
+  groupName: string,
+  groupApi: Record<string, unknown>,
+): () => {
+  success: true;
+  data: { methods: string[]; methodAliases: string[]; examples: string[] | undefined };
+  metrics: { tokenEstimate: number };
+} {
+  let cachedHelp: {
+    success: true;
+    data: { methods: string[]; methodAliases: string[]; examples: string[] | undefined };
+    metrics: { tokenEstimate: number };
+  } | null = null;
+  return () => {
+    if (cachedHelp === null) {
+      const allMethodNames = Object.keys(groupApi);
+      const aliases = METHOD_ALIASES[groupName] ?? {};
+      const groupLower = groupName.toLowerCase();
+      const canonicalMethodNames: string[] = [];
+      const usefulAliases: string[] = [];
+      for (const name of allMethodNames) {
+        if (Object.hasOwn(aliases, name)) {
+          if (!name.toLowerCase().startsWith(groupLower)) usefulAliases.push(name);
+        } else {
+          canonicalMethodNames.push(name);
+        }
+      }
+      cachedHelp = {
+        success: true,
+        data: {
+          methods: canonicalMethodNames,
+          methodAliases: usefulAliases,
+          examples: GROUP_EXAMPLES[groupName],
+        },
+        metrics: { tokenEstimate: 50 },
+      };
+    }
+    return cachedHelp;
+  };
 }
 
 export function buildFilteredGroupBinding(
@@ -105,37 +154,23 @@ export function buildFilteredGroupBinding(
   isReadonly: boolean,
   dynamicWriteSet?: ReadonlySet<string>,
 ): Record<string, unknown> {
-  const groupWriteMethods = new Set<string>();
-  if (isReadonly) {
-    for (const m of STATIC_WRITE_METHODS[groupName] ?? []) {
+  const helpFn = createGroupHelpFn(groupName, groupApi);
+  if (!isReadonly) {
+    return { ...groupApi, help: helpFn };
+  }
+
+  const groupWriteMethods = new Set<string>(STATIC_WRITE_METHODS[groupName] ?? []);
+  if (dynamicWriteSet) {
+    for (const m of dynamicWriteSet) {
       groupWriteMethods.add(m);
-    }
-    if (dynamicWriteSet) {
-      for (const m of dynamicWriteSet) {
-        groupWriteMethods.add(m);
-      }
     }
   }
 
-  const allMethodNames = Object.keys(groupApi);
   const aliases = METHOD_ALIASES[groupName] ?? {};
-  const aliasNames = new Set(Object.keys(aliases));
-  const canonicalMethodNames = allMethodNames.filter(
-    (name) => !aliasNames.has(name),
-  );
-  const usefulAliases = allMethodNames.filter((name) => {
-    if (!aliasNames.has(name)) return false;
-    return !name.toLowerCase().startsWith(groupName.toLowerCase());
-  });
-
   const filteredApi: Record<string, unknown> = {};
-  for (const method of allMethodNames) {
+  for (const method of Object.keys(groupApi)) {
     const canonicalTarget = aliases[method] ?? method;
-    const isWrite =
-      groupWriteMethods.has(method) ||
-      groupWriteMethods.has(canonicalTarget);
-
-    if (isWrite) {
+    if (groupWriteMethods.has(method) || groupWriteMethods.has(canonicalTarget)) {
       filteredApi[method] = (): { success: false; error: string } => ({
         success: false,
         error: `Readonly mode: '${groupName}.${method}()' is a write operation and cannot be used when readonly is true`,
@@ -144,19 +179,8 @@ export function buildFilteredGroupBinding(
       filteredApi[method] = groupApi[method];
     }
   }
-
-  return {
-    ...filteredApi,
-    help: () => ({
-      success: true,
-      data: {
-        methods: canonicalMethodNames,
-        methodAliases: usefulAliases,
-        examples: GROUP_EXAMPLES[groupName],
-      },
-      metrics: { tokenEstimate: 50 },
-    }),
-  };
+  filteredApi["help"] = helpFn;
+  return filteredApi;
 }
 
 function blockGroupWriteMethods(

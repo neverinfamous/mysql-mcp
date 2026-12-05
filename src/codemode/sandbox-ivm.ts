@@ -9,10 +9,21 @@
 import * as crypto from "node:crypto";
 import type ivm from "isolated-vm";
 import { DEFAULT_SECURITY_CONFIG, type SandboxResult } from "./types.js";
-import { transformAutoReturn } from "./auto-return.js";
 import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
 import { isRecord, isAsyncFn } from "../utils/type-guards.js";
-import { SANDBOX_SETUP_CLOSURE } from "./sandbox-ivm-bootstrap.js";
+import {
+  BIND_MANIFEST_CLOSURE,
+  SANDBOX_CONSOLE_ATTACH_CLOSURE,
+  SANDBOX_SETUP_CLOSURE,
+  SANDBOX_SNAPSHOT_CODE,
+} from "./sandbox-ivm-bootstrap.js";
+import {
+  buildIsolateWrappedCode,
+  parseIsolateResult,
+  readIsolateMetricsSafely,
+  releaseIsolateResources,
+  runIsolateScriptWithTimeout,
+} from "./sandbox-ivm-runner.js";
 
 const MAX_RPC_CALLS = 1000;
 const MAX_LOG_ENTRIES = 1000;
@@ -40,6 +51,28 @@ const DEFAULT_DDL_DELAY_MS = Number.isFinite(parsedDdlDelayMs)
   ? Math.min(Math.max(0, parsedDdlDelayMs), 10_000)
   : 0;
 
+function defineOwnProp(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+}
+
+function cloneRecordWithKey(
+  record: Record<string, unknown>,
+  overrideKey: string,
+): Record<string, unknown> {
+  const revived: Record<string, unknown> = {};
+  for (const copyKey in record) {
+    if (copyKey !== "__proto__" && copyKey !== overrideKey && Object.hasOwn(record, copyKey)) {
+      defineOwnProp(revived, copyKey, record[copyKey]);
+    }
+  }
+  return revived;
+}
+
 /** Copy-on-write Buffer reviver: returns original reference untouched when no serialized Buffers exist. */
 function reviveBuffers(obj: unknown): unknown {
   if (obj === null || typeof obj !== "object") return obj;
@@ -65,28 +98,6 @@ function reviveBuffers(obj: unknown): unknown {
   ) {
     return Buffer.from(bufData);
   }
-function defineOwnProp(target: Record<string, unknown>, key: string, value: unknown): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
-}
-
-function cloneRecordWithKey(
-  record: Record<string, unknown>,
-  overrideKey: string,
-): Record<string, unknown> {
-  const revived: Record<string, unknown> = {};
-  for (const copyKey in record) {
-    if (copyKey !== "__proto__" && copyKey !== overrideKey && Object.hasOwn(record, copyKey)) {
-      defineOwnProp(revived, copyKey, record[copyKey]);
-    }
-  }
-  return revived;
-}
-
   let revived: Record<string, unknown> | null = null;
   for (const k in record) {
     if (k === "__proto__" || !Object.hasOwn(record, k)) continue;
@@ -137,36 +148,47 @@ function shouldDelayAfterDdl(
   return sql !== "" && /^\s*(?:CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i.test(sql);
 }
 
-const BIND_MANIFEST_CLOSURE = `
-  "use strict";
-  const dispatchRef = $0;
-  const manifest = JSON.parse($1);
-  const makeMethod = (groupName, methodName) => (...args) => {
-    const safeStr = globalThis.__safe_stringify(args);
-    const argsJson = safeStr === undefined ? "[]" : safeStr;
-    const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], { arguments: { copy: true }, result: { promise: true, copy: true } }).then(resJson => {
-      if (resJson === "") return undefined;
-      const res = JSON.parse(resJson);
-      if (res && typeof res === 'object' && res.__isHostError) throw new Error(res.message);
-      return globalThis.wrapResult(globalThis.__revive_sandbox_buffers(res));
-    });
-    return globalThis.wrapPromise(promise, methodName);
-  };
-  for (const groupName of Object.keys(manifest.groups)) {
-    const methods = manifest.groups[groupName];
-    const targetGroup = {};
-    for (let i = 0; i < methods.length; i++) {
-      const m = methods[i];
-      targetGroup[m] = makeMethod(groupName, m);
-    }
-    globalThis.mysql[groupName] = targetGroup;
+const snapshotCache = new WeakMap<typeof ivm, ivm.ExternalCopy<ArrayBuffer> | null>();
+
+function getBootstrapSnapshot(ivmLib: typeof ivm): ivm.ExternalCopy<ArrayBuffer> | null {
+  if (snapshotCache.has(ivmLib)) {
+    return snapshotCache.get(ivmLib) ?? null;
   }
-  for (let i = 0; i < manifest.topLevel.length; i++) {
-    const m = manifest.topLevel[i];
-    globalThis.mysql[m] = makeMethod("", m);
+  if (typeof ivmLib.Isolate?.createSnapshot !== "function") {
+    snapshotCache.set(ivmLib, null);
+    return null;
   }
-  globalThis.__finalizeMysqlSurface();
-`;
+  try {
+    const snap = ivmLib.Isolate.createSnapshot([{ code: SANDBOX_SNAPSHOT_CODE }]);
+    snapshotCache.set(ivmLib, snap);
+    return snap;
+  } catch {
+    snapshotCache.set(ivmLib, null);
+    return null;
+  }
+}
+
+interface CachedGroupEntry {
+  methodNames: string[];
+  methods: Map<string, (...args: unknown[]) => Promise<unknown>>;
+}
+
+const groupEntryCache = new WeakMap<object, CachedGroupEntry>();
+
+function getOrBuildGroupEntry(groupObj: Record<string, unknown>): CachedGroupEntry {
+  let cached = groupEntryCache.get(groupObj);
+  if (cached) return cached;
+  const methods = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+  const methodNames: string[] = [];
+  for (const [methodName, methodFn] of Object.entries(groupObj)) {
+    if (!isAsyncFn(methodFn)) continue;
+    methods.set(methodName, methodFn);
+    methodNames.push(methodName);
+  }
+  cached = { methodNames, methods };
+  groupEntryCache.set(groupObj, cached);
+  return cached;
+}
 
 function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.resolve();
@@ -196,15 +218,9 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
 
   for (const [groupName, groupValue] of Object.entries(apiBindings)) {
     if (isRecord(groupValue)) {
-      const methodMap = new Map<string, (...args: unknown[]) => Promise<unknown>>();
-      const methodNames: string[] = [];
-      for (const [methodName, methodFn] of Object.entries(groupValue)) {
-        if (!isAsyncFn(methodFn)) continue;
-        methodMap.set(methodName, methodFn);
-        methodNames.push(methodName);
-      }
-      groupDispatch.set(groupName, methodMap);
-      manifestGroups[groupName] = methodNames;
+      const entry = getOrBuildGroupEntry(groupValue);
+      groupDispatch.set(groupName, entry.methods);
+      manifestGroups[groupName] = entry.methodNames;
     } else if (isAsyncFn(groupValue)) {
       topLevelDispatch.set(groupName, groupValue);
       manifestTopLevel.push(groupName);
@@ -217,13 +233,13 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   };
 }
 
-function bindApiToIsolate(
+async function bindApiToIsolate(
   ivmLib: typeof ivm,
   context: ivm.Context,
   apiBindings: Record<string, unknown>,
   refCleanup: ivm.Reference<unknown>[],
   abortSignal: AbortSignal,
-): void {
+): Promise<void> {
   const { groupDispatch, topLevelDispatch, manifestJson } = collectDispatchManifest(apiBindings);
 
   let rpcCount = 0;
@@ -248,7 +264,7 @@ function bindApiToIsolate(
         }
         const rawArgs: unknown = argsJson === "[]" ? [] : JSON.parse(argsJson);
         const parsedArgs: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
-        const revived = reviveBuffers(parsedArgs);
+        const revived = argsJson.includes('"Buffer"') ? reviveBuffers(parsedArgs) : parsedArgs;
         const revivedArgs: unknown[] = Array.isArray(revived) ? revived : [];
         const res = await fn(...revivedArgs);
         const jsonStr = JSON.stringify(res, (_k, v: unknown) => {
@@ -257,12 +273,8 @@ function bindApiToIsolate(
           return v;
         });
 
-        if (DEFAULT_DDL_DELAY_MS > 0) {
-          const parsedForDelay: unknown =
-            jsonStr === undefined ? undefined : JSON.parse(jsonStr);
-          if (shouldDelayAfterDdl(methodName, parsedArgs, parsedForDelay)) {
-            await sleepWithAbort(DEFAULT_DDL_DELAY_MS, abortSignal);
-          }
+        if (DEFAULT_DDL_DELAY_MS > 0 && shouldDelayAfterDdl(methodName, parsedArgs, res)) {
+          await sleepWithAbort(DEFAULT_DDL_DELAY_MS, abortSignal);
         }
         return jsonStr ?? "";
       } catch (e: unknown) {
@@ -275,7 +287,7 @@ function bindApiToIsolate(
   );
   refCleanup.push(dispatchRef);
 
-  context.evalClosureSync(BIND_MANIFEST_CLOSURE, [dispatchRef, manifestJson]);
+  await context.evalClosure(BIND_MANIFEST_CLOSURE, [dispatchRef, manifestJson]);
 }
 
 function createSanitizedLogReference(
@@ -303,110 +315,6 @@ function createSanitizedLogReference(
   });
 }
 
-function releaseIsolateResources(
-  refCleanup: ivm.Reference<unknown>[],
-  logRef: ivm.Reference<unknown> | undefined,
-  script: ivm.Script | undefined,
-  jail: ivm.Reference<Record<string, unknown>> | undefined,
-  context: ivm.Context | undefined,
-  isolate: ivm.Isolate,
-): void {
-  for (const ref of refCleanup) {
-    try {
-      ref.release();
-    } catch {
-      /* ignore */
-    }
-  }
-  const releaseTarget = (handle: { release(): void } | undefined): void => {
-    try {
-      handle?.release();
-    } catch {
-      /* ignore */
-    }
-  };
-  releaseTarget(logRef);
-  releaseTarget(script);
-  releaseTarget(jail);
-  releaseTarget(context);
-  try {
-    isolate.dispose();
-  } catch {
-    /* ignore */
-  }
-}
-
-function buildIsolateWrappedCode(code: string, maxResultSize: number): string {
-  return `(async () => {
-      "use strict";
-      const __finalize = globalThis.__sandbox_finalize;
-      const __finalizeError = globalThis.__sandbox_finalize_error;
-      const Buffer = globalThis.Buffer;
-      const TextEncoder = globalThis.TextEncoder;
-      const TextDecoder = globalThis.TextDecoder;
-      const atob = globalThis.atob;
-      const btoa = globalThis.btoa;
-      try {
-        const __sandbox_result = await (async () => {
-          "use strict";
-          ${transformAutoReturn(code)}
-        })();
-        return __finalize(__sandbox_result, ${String(maxResultSize)});
-      } catch (e) {
-        return __finalizeError(e);
-      }
-    })()`;
-}
-
-async function runIsolateScriptWithTimeout(
-  script: ivm.Script,
-  context: ivm.Context,
-  wallTimeoutMs: number,
-  cpuTimeoutMs: number,
-): Promise<{ __isIsolateSuccess?: boolean; dataJson?: string; data?: unknown; message?: string } | undefined> {
-  let timeoutTimer: NodeJS.Timeout | undefined;
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timeoutTimer = setTimeout(() => {
-      reject(new Error("Script execution timed out."));
-    }, wallTimeoutMs);
-    timeoutTimer.unref?.();
-  });
-
-  const scriptPromise = script.run(context, {
-    timeout: cpuTimeoutMs,
-    promise: true,
-    copy: true,
-  });
-  scriptPromise.catch(() => undefined);
-
-  try {
-    const raw: unknown = await Promise.race([scriptPromise, timeoutPromise]);
-    if (!isRecord(raw)) return undefined;
-    const success = raw["__isIsolateSuccess"];
-    const message = raw["message"];
-    const dataJson = raw["dataJson"];
-    return {
-      ...(typeof success === "boolean" ? { __isIsolateSuccess: success } : {}),
-      ...(typeof dataJson === "string" ? { dataJson } : {}),
-      ...("data" in raw ? { data: raw["data"] } : {}),
-      ...(typeof message === "string" ? { message } : {}),
-    };
-  } finally {
-    if (timeoutTimer) clearTimeout(timeoutTimer);
-  }
-}
-
-function readIsolateMetricsSafely(isolate: ivm.Isolate): { cpuTimeMs: number; memoryUsedMb: number } {
-  try {
-    const cpuTimeMs = Math.round(Number(isolate.cpuTime) / 1e6);
-    const heapStats = isolate.getHeapStatisticsSync();
-    const memoryUsedMb = Math.round((heapStats.used_heap_size / (1024 * 1024)) * 100) / 100;
-    return { cpuTimeMs, memoryUsedMb };
-  } catch {
-    return { cpuTimeMs: 0, memoryUsedMb: 0 };
-  }
-}
-
 export async function executeMysqlIsolate(
   ivmLib: typeof ivm,
   code: string,
@@ -424,7 +332,6 @@ export async function executeMysqlIsolate(
   const refCleanup: ivm.Reference<unknown>[] = [];
   const logs: string[] = [];
   const abortController = new AbortController();
-
   const startTime = performance.now();
   let result: unknown;
   let success = true;
@@ -434,42 +341,35 @@ export async function executeMysqlIsolate(
   const hasCpuLimit = cpuLimitMs !== undefined && Number.isFinite(cpuLimitMs) && cpuLimitMs > 0;
   const cpuTimeoutMs = hasCpuLimit ? Math.min(effectiveTimeout, cpuLimitMs) : effectiveTimeout;
   const wrappedSource = buildIsolateWrappedCode(code, maxResultSize);
+  const snapshot = getBootstrapSnapshot(ivmLib);
 
   try {
-    isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb });
-    context = isolate.createContextSync();
+    isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb, ...(snapshot !== null ? { snapshot } : {}) });
+    context = await isolate.createContext();
     jail = context.global;
     logRef = createSanitizedLogReference(ivmLib, logs);
-    context.evalClosureSync(SANDBOX_SETUP_CLOSURE, [logRef]);
-    bindApiToIsolate(ivmLib, context, apiBindings, refCleanup, abortController.signal);
-    script = isolate.compileScriptSync(wrappedSource, {
-      filename: `code-mode-${crypto.randomUUID()}.js`,
-    });
+    await context.evalClosure(
+      snapshot !== null ? SANDBOX_CONSOLE_ATTACH_CLOSURE : SANDBOX_SETUP_CLOSURE,
+      [logRef],
+    );
+    await bindApiToIsolate(ivmLib, context, apiBindings, refCleanup, abortController.signal);
+    script = await isolate.compileScript(wrappedSource, { filename: `code-mode-${crypto.randomUUID()}.js` });
     const isolateRes = await runIsolateScriptWithTimeout(script, context, effectiveTimeout, cpuTimeoutMs);
-    metricsSnapshot = readIsolateMetricsSafely(isolate);
+    metricsSnapshot = await readIsolateMetricsSafely(isolate);
 
     if (hasCpuLimit && metricsSnapshot.cpuTimeMs > cpuLimitMs) {
       throw new Error(`CPU time limit exceeded (${String(metricsSnapshot.cpuTimeMs)}ms > ${String(cpuLimitMs)}ms)`);
     }
-    if (isolateRes?.__isIsolateSuccess === false) {
-      throw new Error(isolateRes.message ?? "Unknown isolate error");
-    }
-    result = isolateRes?.__isIsolateSuccess
-      ? isolateRes.dataJson !== undefined
-        ? (JSON.parse(isolateRes.dataJson) as unknown)
-        : isolateRes.data
-      : isolateRes;
+    result = parseIsolateResult(isolateRes);
   } catch (error: unknown) {
     success = false;
     errorMsg = redactInlineSecrets(error instanceof Error ? error.message : String(error));
     if (isolate !== undefined && !isolate.isDisposed) {
-      metricsSnapshot = readIsolateMetricsSafely(isolate);
+      metricsSnapshot = await readIsolateMetricsSafely(isolate);
     }
   } finally {
     abortController.abort();
-    if (isolate !== undefined) {
-      releaseIsolateResources(refCleanup, logRef, script, jail, context, isolate);
-    }
+    if (isolate !== undefined) releaseIsolateResources(refCleanup, logRef, script, jail, context, isolate);
   }
 
   return {

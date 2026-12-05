@@ -10,10 +10,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import {
-  formatHandlerErrorResponse,
-  withTokenEstimate,
-} from "../core/error-helpers.js";
+import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   MigrationHistorySchemaBase,
   MigrationHistorySchema,
@@ -64,22 +61,23 @@ async function fetchMigrationHistoryData(
     ? whereClause.replace(/status/g, "m.status").replace(/source_system/g, "m.source_system")
     : "";
 
-  const countResult = await adapter.executeReadQuery(
-    `SELECT COUNT(*) AS count FROM ${qualifiedTable} ${whereClause}`,
-    values.length > 0 ? values : undefined,
-  );
-  const total = toFiniteNumber((countResult.rows ?? [])[0]?.["count"]) ?? 0;
-
-  const dataResult = await adapter.executeReadQuery(
-    `SELECT m.id, m.version, m.description, m.applied_at, m.applied_by,
+  const [countResult, dataResult] = await Promise.all([
+    adapter.executeReadQuery(
+      `SELECT COUNT(*) AS count FROM ${qualifiedTable} ${whereClause}`,
+      values.length > 0 ? values : undefined,
+    ),
+    adapter.executeReadQuery(
+      `SELECT m.id, m.version, m.description, m.applied_at, m.applied_by,
           m.migration_hash, m.source_system, m.rollback_sql IS NOT NULL AS has_rollback, m.status, m.error_information,
           (SELECT EXISTS(SELECT 1 FROM ${qualifiedTable} prev WHERE prev.status IN ('applied', 'recorded') AND prev.id < m.id AND prev.version > m.version)) AS out_of_order
    FROM ${qualifiedTable} m
    ${aliasedWhere}
    ORDER BY m.applied_at DESC
    LIMIT ? OFFSET ?`,
-    [...values, limit, offset],
-  );
+      [...values, limit, offset],
+    ),
+  ]);
+  const total = toFiniteNumber((countResult.rows ?? [])[0]?.["count"]) ?? 0;
 
   return { records: (dataResult.rows ?? []).map(formatRecord), total, limit, offset };
 }
@@ -100,29 +98,29 @@ async function fetchMigrationStatusData(
   };
   sourceSystems: string[];
 }> {
-  const statsResult = await adapter.executeReadQuery(
-    `SELECT
+  const [statsResult, latestResult, systemsResult] = await Promise.all([
+    adapter.executeReadQuery(
+      `SELECT
     COUNT(*) AS total,
     SUM(IF(status = 'applied', 1, 0)) AS applied,
     SUM(IF(status = 'recorded', 1, 0)) AS recorded,
     SUM(IF(status = 'rolled_back', 1, 0)) AS rolled_back,
     SUM(IF(status = 'failed', 1, 0)) AS failed
   FROM ${qualifiedTable}`,
-  );
-  const statsRow = (statsResult.rows ?? [])[0] ?? {};
-
-  const latestResult = await adapter.executeReadQuery(
-    `SELECT version, applied_at FROM ${qualifiedTable}
+    ),
+    adapter.executeReadQuery(
+      `SELECT version, applied_at FROM ${qualifiedTable}
    WHERE status = 'applied'
    ORDER BY applied_at DESC, id DESC LIMIT 1`,
-  );
-  const latestRow = (latestResult.rows ?? [])[0];
-
-  const systemsResult = await adapter.executeReadQuery(
-    `SELECT DISTINCT source_system FROM ${qualifiedTable}
+    ),
+    adapter.executeReadQuery(
+      `SELECT DISTINCT source_system FROM ${qualifiedTable}
    WHERE source_system IS NOT NULL
    ORDER BY source_system`,
-  );
+    ),
+  ]);
+  const statsRow = (statsResult.rows ?? [])[0] ?? {};
+  const latestRow = (latestResult.rows ?? [])[0];
   const sourceSystems = (systemsResult.rows ?? []).map((r) => getString(r, "source_system"));
 
   return {
@@ -162,24 +160,22 @@ export function createMigrationHistoryTool(
         const parsed = MigrationHistorySchema.parse(params);
         const resolved = await resolveMigrationTarget(adapter, parsed.database, true);
         if ("errorResponse" in resolved) {
-          return withTokenEstimate(resolved.errorResponse);
+          return resolved.errorResponse;
         }
         const limit = parsed.limit ?? 50;
         const offset = parsed.offset ?? 0;
 
         if (!(await trackingTableExists(adapter, resolved.targetSchema))) {
-          return withTokenEstimate(
-            makeMigrationResponse({
-              success: true as const,
-              data: { records: [], total: 0, limit, offset },
-            }),
-          );
+          return makeMigrationResponse({
+            success: true as const,
+            data: { records: [], total: 0, limit, offset },
+          });
         }
 
         const data = await fetchMigrationHistoryData(
           adapter, resolved.qualifiedTable, parsed.status, parsed.sourceSystem, limit, offset,
         );
-        return withTokenEstimate(makeMigrationResponse({ success: true as const, data }));
+        return makeMigrationResponse({ success: true as const, data });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);
       }
@@ -209,26 +205,24 @@ export function createMigrationStatusTool(
         const parsed = MigrationStatusSchema.parse(params);
         const resolved = await resolveMigrationTarget(adapter, parsed.database, true);
         if ("errorResponse" in resolved) {
-          return withTokenEstimate(resolved.errorResponse);
+          return resolved.errorResponse;
         }
 
         if (!(await trackingTableExists(adapter, resolved.targetSchema))) {
-          return withTokenEstimate(
-            makeMigrationResponse({
-              success: true as const,
-              data: {
-                initialized: false,
-                latestVersion: null,
-                latestAppliedAt: null,
-                counts: { total: 0, applied: 0, recorded: 0, rolledBack: 0, failed: 0 },
-                sourceSystems: [],
-              },
-            }),
-          );
+          return makeMigrationResponse({
+            success: true as const,
+            data: {
+              initialized: false,
+              latestVersion: null,
+              latestAppliedAt: null,
+              counts: { total: 0, applied: 0, recorded: 0, rolledBack: 0, failed: 0 },
+              sourceSystems: [],
+            },
+          });
         }
 
         const data = await fetchMigrationStatusData(adapter, resolved.qualifiedTable);
-        return withTokenEstimate(makeMigrationResponse({ success: true as const, data }));
+        return makeMigrationResponse({ success: true as const, data });
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error);
       }
