@@ -20,6 +20,8 @@ MySQL MCP implements security controls for database connections. It supports std
 
 - ✅ **SQL Mode Assumption**: Single-pass SQL readonly/safety lexers (`validation.ts`, `readonly-context.ts`) assume default MySQL backslash-escape semantics; `NO_BACKSLASH_ESCAPES` is not supported.
 - ✅ **Window Clause Allowlist**: Window tools (`mysql_stats_*`) validate `partitionBy` and `orderBy` as strict comma-separated qualified identifiers (plus `ASC`/`DESC` for `orderBy`), blocking expression/parenthesis breakouts.
+- ✅ **Pooled Connection State Hygiene**: Shared pooled connections block session-mutating keywords (`USE`, `SET`, `LOCK`, `UNLOCK`, `PREPARE`, `EXECUTE`, `DEALLOCATE`, `START`, `BEGIN`, `XA`, `HANDLER`), `CREATE TEMPORARY TABLE`, `INTO @var`, `:=` assignments, advisory locks (`GET_LOCK`/`RELEASE_*`/`IS_*_LOCK`), `FLUSH TABLES ... WITH READ LOCK`/`FOR EXPORT`, `GET [CURRENT|STACKED] DIAGNOSTICS`, and multi-statements (`hasContentAfterTopLevelSemicolon`), while `DESCRIBE`/`DESC ANALYZE` match `EXPLAIN ANALYZE` read-only enforcement and dirty connections are destroyed via `ConnectionPool.destroyConnection`.
+- ✅ **WHERE Predicate & PS-Fallback Coercion**: `validateWhereClause()` enforces balanced quotes/backticks/parens and rejects subqueries, comments, `:=`, `INTO @var`, and lock functions with `WHERE (${where})` wrapping; `toExecuteParams()` coerces non-scalar objects/undefined across both `.execute()` and `.query()` fallback paths.
 
 ### Prevent Data Leaks with Structured Errors
 
@@ -36,7 +38,7 @@ Every tool returns structured error responses — never raw exceptions or intern
 }
 ```
 
-Error logic leverages the `MySQLMcpError` hierarchy (multiple distinct categories). It returns enriched payloads via `formatHandlerErrorResponse()`, which applies `redactInlineSecrets()` (redacting URL DSNs, Bearer tokens, JSON/KV secrets, and SQL `IDENTIFIED BY` / `SOURCE_PASSWORD` credentials) and sanitizes `details` before returning to clients. Error codes are module-prefixed. The server logs internal stack traces but never exposes them to clients.
+Error logic leverages the `MySQLMcpError` hierarchy (multiple distinct categories). It returns enriched payloads via `formatHandlerErrorResponse()`, which applies `redactInlineSecrets()` (including `redactSqlCredentials()`, `redactUrlCredentials()`, `KV_SECRET_RE`, `PASSWORD()`/`SHA2()` hash calls, charset introducers `_utf8mb4'...'`/`N'...'`, `:=` assignments, `authentication_string`, qualified/backticked secret columns, non-HTTP `12345/@host` URLs, and Bearer/Auth headers), `stripControlCharsDeep()` (sanitizing nested leaves with `__proto__` own-property protection), and idempotent `escapeSinglePercent()`, and sanitizes `details` and tool warnings before returning to clients. Error codes are module-prefixed. The server logs internal stack traces but never exposes them to clients.
 
 ## 🔐 Ensure Integrity with Input Validation
 
@@ -126,7 +128,7 @@ The server supports full OAuth 2.1 for production multi-tenant deployments. **Th
 - ✅ **RFC 7591** Metadata schema parsing (`registration_endpoint` discovery; resource server does not host a DCR server)
 - ✅ **JWT validation** with guarded JWKS retrieval (`jose.customFetch` SSRF/redirect/64 KiB caps, TTL: 1 hour), `protectedHeader.typ` allowlisting (`jwt`, `at+jwt`, `application/at+jwt`), and non-empty `sub` or `client_id` enforcement
 - ✅ **MySQL-specific scopes**: `read`, `write`, `admin`, `full`, with runtime `db:{name}` (`hasDatabaseScope`) and `table:{db}:{table}` (`hasTableScope`) enforcement
-- ✅ **Per-tool & batch scope enforcement** — `scope-map.ts` derives tool scopes from `TOOL_GROUPS`, `TOOL_GROUP_SCOPES`, and `TOOL_SCOPE_OVERRIDES` (failing closed to `admin` for unknown tools), enforces JSON-RPC 2.0 batch-array `tools/call` items (`Array.isArray(body)`), and propagates live auth claims via `runWithAuthContext`
+- ✅ **Per-tool, batch & resource scope enforcement** — `scope-map.ts` derives tool scopes from `TOOL_GROUPS`, `TOOL_GROUP_SCOPES`, and `TOOL_SCOPE_OVERRIDES` (failing closed to `admin` for unknown tools); `RESTRICTED_WITHOUT_SQL_PARSER` blocks server-wide monitoring/replication/ProxySQL/Router/Cluster/shell/config tools under `db:*`/`table:*:*` grants; SQL and `where`/`filter`/`condition` parsers extract `db.func()` stored function targets; JSON-RPC 2.0 batch-array `tools/call` items (`Array.isArray(body)`), HTTP `/metrics`, `mysql://help*`, and principal-bound HTTP `/mcp` sessions (`sub`, `client_id`) enforce scopes via `runWithAuthContext`; and DB/audit/metrics resources mark `cacheScope: "private"`.
 - ✅ **Bearer Token Auth**: Use `MCP_AUTH_TOKEN` with constant-time `timingSafeEqual` comparison executed after rate limiting.
 
 > **⚠️ HTTP without Authentication:** Exposing HTTP transport without authentication grants unrestricted access to all clients.
