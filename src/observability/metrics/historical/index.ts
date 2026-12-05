@@ -87,6 +87,8 @@ export async function loadHistoricalAsync(
       applyLiveDeltas(fallback.liveRows, tools, baselines);
       applyCategoryDeltas(fallback.categoryRows, tools, baselines);
       changed = true;
+    } else if (fallback.consumed) {
+      changed = true;
     }
   }
   return changed;

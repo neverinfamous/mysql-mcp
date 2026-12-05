@@ -250,7 +250,11 @@ function handleStdioMetricsHttpRequest(
 export function startStdioMetricsServer(config: McpServerConfig): http.Server {
   const port = config.port ?? 3000;
   const host = config.host ?? "127.0.0.1";
-  const allowedHosts = buildAllowedHosts({ port, host });
+  const allowedHosts = buildAllowedHosts({
+    port,
+    host,
+    ...(config.allowedHosts !== undefined ? { allowedHosts: config.allowedHosts } : {}),
+  });
   let cachedValidateHost: HostValidator | null = null;
   const validateHostPromise = import("@modelcontextprotocol/node").then((mod) => {
     cachedValidateHost = mod.hostHeaderValidation(allowedHosts);

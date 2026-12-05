@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { MetricsRegistry } from "./metrics/index.js";
-import { loadHistorical } from "./metrics/historical/index.js";
+import { loadHistorical, loadHistoricalAsync } from "./metrics/historical/index.js";
 import { ToolMetric, ResourceMetric, CacheMetric } from "./metrics/models.js";
 import { SystemDb } from "./system-db.js";
 import { startStdioMetricsServer } from "../server/mcp-server/transport-factory.js";
@@ -223,6 +223,48 @@ describe("MetricsRegistry", () => {
       }
     });
 
+    it("should honor programmatic config.allowedHosts on stdio metrics server", async () => {
+      vi.useRealTimers();
+      const server = startStdioMetricsServer({
+        name: "mysql-mcp-test",
+        version: "1.0.0",
+        transport: "stdio",
+        host: "127.0.0.1",
+        port: 0,
+        metricsExport: "prometheus",
+        allowedHosts: ["custom-metrics.local"],
+      } as McpServerConfig);
+
+      try {
+        await new Promise<void>((resolve) => {
+          if (server.listening) resolve();
+          else server.once("listening", () => resolve());
+        });
+        const addr = server.address();
+        expect(addr && typeof addr === "object").toBe(true);
+        const port = (addr as { port: number }).port;
+
+        const http = await import("node:http");
+        const requestWithHost = (hostHeader: string): Promise<number> =>
+          new Promise<number>((resolve, reject) => {
+            const req = http.request(
+              { host: "127.0.0.1", port, path: "/metrics", method: "GET", headers: { Host: hostHeader } },
+              (res) => {
+                res.resume();
+                res.on("end", () => resolve(res.statusCode ?? 0));
+              },
+            );
+            req.on("error", reject);
+            req.end();
+          });
+
+        expect(await requestWithHost(`custom-metrics.local:${port}`)).toBe(200);
+        expect(await requestWithHost(`127.0.0.1:${port}`)).toBe(403);
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
     it("should load historical JSONL metrics when enableHistoricalJsonlSync is called without SystemDb", async () => {
       vi.useFakeTimers();
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `mysql-mcp-exporter-sync-${crypto.randomUUID()}-`));
@@ -266,6 +308,29 @@ describe("MetricsRegistry", () => {
           expect(prom).toContain('gen_ai_usage_prompt_tokens_total{tool="mysql_read_query"} 42');
           expect(prom).toContain('mysql_mcp_resource_read_bytes_total{resource="mysql://tables"} 1024');
         }, { timeout: 2000 });
+
+        // Resource-only JSONL update with empty tool rows still reports changed=true
+        const resOnlyPath = path.join(tmpDir, "resource-only.jsonl");
+        fs.writeFileSync(
+          resOnlyPath,
+          JSON.stringify({
+            timestamp: "2026-11-24T01:00:02.000Z",
+            tool: "mysql://schema",
+            category: "resource",
+            args: { bytes: 256 },
+          }) + "\n",
+          "utf8",
+        );
+        process.env["AUDIT_LOG_PATH"] = resOnlyPath;
+        const resOnlyChanged = await loadHistoricalAsync(
+          new Map(),
+          new Map(),
+          new CacheMetric(),
+          { offset: 0, toolStats: new Map(), resourceStats: new Map(), poolStatsByPid: new Map() },
+          null,
+          { value: 0 },
+        );
+        expect(resOnlyChanged).toBe(true);
       } finally {
         isolatedRegistry.close();
         if (prevAuditLogPath === undefined) {

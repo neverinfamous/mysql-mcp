@@ -147,14 +147,14 @@ All containers are configured with `restart: unless-stopped`. This ensures that 
 | ProxySQL Data | `localhost:6033` |
 | Redis | `localhost:6379` |
 
-| Datadog AI Efficiency | `https://app.datadoghq.com/dashboard/q48-mq9-3i7` (Tracks AI token usage, cost estimates, cache hit rate, and tool-call efficiency) |
-| Datadog Tool Performance | `https://app.datadoghq.com/dashboard/qwe-2un-us8` (Tracks `mysql-mcp` tool calls, error rates, latency P50/P95/P99, and connection pool metrics) |
-| Datadog Infrastructure | `https://app.datadoghq.com/dashboard/hb6-7ex-vq7` (Tracks MySQL Router, ProxySQL, Node.js runtime, HTTP throughput, and InnoDB Cluster health) |
-| Datadog Logs | `https://app.datadoghq.com/dashboard/h3a-dp2-4re` (Includes the **MySQL-MCP Audit Log** & **Error Logs** widgets `source:mysql_mcp log_type:mcp_audit`) |
-| Datadog MySQL Custom | `https://app.datadoghq.com/dashboard/4w2-tdx-wf7` (InnoDB Cluster, Group Replication queue lag, connections, and host memory treemap) |
-| Datadog Redis | `https://app.datadoghq.com/dashboard/khx-zry-d49` (Redis cache hit rate, keyspace hits/misses, latency, and memory usage) |
-| Datadog ProxySQL | `https://app.datadoghq.com/dashboard/xij-4r3-br8` (ProxySQL hostgroup/backend health checks, connection pools, and query latency) |
-| Datadog Agent Exec | `https://app.datadoghq.com/dashboard/zi7-trq-jia` (Host command execution and interceptor telemetry) |
+| Datadog AI Efficiency | `../../examples/dashboards/datadog-ai-efficiency.json` (Tracks AI token usage, cost estimates, cache hit rate, and tool-call efficiency) |
+| Datadog Tool Performance | `../../examples/dashboards/datadog-tool-performance.json` (Tracks `mysql-mcp` tool calls, error rates, latency P50/P95/P99, and connection pool metrics) |
+| Datadog Infrastructure | `../../examples/dashboards/datadog-infrastructure.json` (Tracks MySQL Router, ProxySQL, Node.js runtime, HTTP throughput, and InnoDB Cluster health) |
+| Datadog Logs | `../../examples/dashboards/datadog-logs.json` (Includes the **MySQL-MCP Audit Log** & **Error Logs** widgets `source:mysql_mcp log_type:mcp_audit`) |
+| Datadog MySQL Custom | `../../examples/dashboards/datadog-mysql.json` (InnoDB Cluster, Group Replication queue lag, connections, and host memory treemap) |
+| Datadog Redis | `../../examples/dashboards/datadog-redis.json` (Redis cache hit rate, keyspace hits/misses, latency, and memory usage) |
+| Datadog ProxySQL | `../../examples/dashboards/datadog-dashboard.json` (ProxySQL hostgroup/backend health checks, connection pools, and query latency) |
+| Datadog Agent Exec | `../../examples/dashboards/lib-agent-exec.json` (Host command execution and interceptor telemetry) |
 | Datadog MySQL Overview | `https://app.datadoghq.com/dash/integration/12/mysql---overview` |
 | Datadog Local Backups | `../../examples/dashboards/datadog-*.json` and `../../examples/dashboards/lib-agent-exec.json` |
 | Datadog Host Map | `https://app.datadoghq.com/infrastructure/map` (filter by your configured `DD_HOSTNAME`) |
@@ -187,7 +187,7 @@ If containers are cycling (green → red → green repeatedly) or `mysql-router`
 | `/etc/systemd/system/wsl-keepalive.service` | Backup in-distro keepalive (defense-in-depth) |
 
 ### Windows Firewall & Prometheus Scraping
-When Prometheus runs inside WSL and needs to scrape `mysql-mcp` running on the Windows host, the default WSL virtual network adapter (`192.168.48.1`) often blocks incoming traffic due to the Windows Firewall "Public" profile. `docker-compose.yml` maps `host.docker.internal` via `${WINDOWS_HOST_IP:-host-gateway}` (set `WINDOWS_HOST_IP` in `.env` if your LAN adapter IP is required).
+When Prometheus runs inside WSL and needs to scrape `mysql-mcp` running on the Windows host, the default WSL virtual network adapter often blocks incoming traffic due to the Windows Firewall "Public" profile. `docker-compose.yml` maps `host.docker.internal` via `${WINDOWS_HOST_IP:-host-gateway}` (set `WINDOWS_HOST_IP` in `.env` if your LAN adapter IP is required).
 
 ### Datadog Agent Verification
 
@@ -209,13 +209,13 @@ docker exec datadog-unified agent status | grep -A 3 'System Probe'
 
 > **System metrics on WSL2:** Metrics represent the WSL2 Linux VM (not Windows directly). Since all workloads run inside this VM, these metrics accurately reflect the compute environment.
 
-### MySQL 9.x Observability & Config Flags
+### MySQL 26.10 Observability & Config Flags
 
-- **`--binlog_format=ROW`**: This flag has been fully removed as it is deprecated in MySQL 9.x.
+- **`--binlog_format=ROW`**: This flag has been fully removed as it is deprecated in MySQL 26.10.
 - **Stop Grace Period & Dozzle Persistence**: Database services, proxies (ProxySQL, MySQL Router), Grafana, and telemetry agents use `stop_grace_period: 30s` to ensure state flushes. Lightweight UI utility services (`dozzle`, `adminer`) use `15s`, and `dozzle` mounts persistent `dozzle-data:/data` (preserved across `recreate-ecosystem.mjs` by omitting `-v` on `docker compose down`).
 - **ProxySQL Config**: The `proxysql.cnf` volume is mounted as read-only (`:ro`) to prevent the container from overwriting the local file.
 - **WSL Scripting**: Startup scripts avoid using blocking `ping` commands to simulate sleep in WSL, using non-blocking `await setTimeout(...)` instead to prevent process hangs.
-- **`validate_password` Component**: The `validate_password` component has been REMOVED from `init.sql` because it corrupts the `mysql.user` data dictionary (52 columns vs expected 51), which breaks the MySQL Router 9.7.x bootstrap process. It is no longer installed at startup.
+- **`validate_password` Component**: The `validate_password` component has been REMOVED from `init.sql` because it corrupts the `mysql.user` data dictionary (52 columns vs expected 51), which breaks the MySQL Router 26.10.x bootstrap process. It is no longer installed at startup.
 - **`group_replication_ip_allowlist` & `group_seeds`**: The `recreate-ecosystem.mjs` script normalizes `group_replication_group_seeds` to include all cluster nodes and sets `group_replication_ip_allowlist` to `AUTOMATIC` after cluster bootstrap (Phase 6/9).
 - **`--relay-log`**: Each MySQL node sets an explicit relay log filename (`--relay-log=mysql-nodeX-relay-bin`) to prevent replication breakage if the container hostname changes during recovery.
 - **MySQL Router**: Connection sharing for the read-only bootstrap pool is explicitly enabled (`bootstrap_ro.connection_sharing=1`) to prevent connection exhaustion during concurrent MCP testing.

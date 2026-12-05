@@ -23,16 +23,16 @@ docker compose up -d
 
 | Component | Container Name | Exposes / Ports | Image |
 |---|---|---|---|
-| **MySQL Node 1 (Primary)** | `mysql-node1` | `3307` | `mysql:9.7.1` |
-| **MySQL Node 2 (Replica)** | `mysql-node2` | `3308` | `mysql:9.7.1` |
-| **MySQL Node 3 (Replica)** | `mysql-node3` | `3309` | `mysql:9.7.1` |
-| **MySQL Async Replica (R/O)** | `mysql-async-replica` | `3310` | `mysql:9.7.1` |
-| **Cluster Healer** | `cluster-healer` | Internal sidecar | `mysql:9.7.1` |
-| **MySQL Router** | `mysql-router` | `6446` (RW), `6447` (RO), `6448` (XRO), `8443` | `container-registry.oracle.com/mysql/community-router:9.7.1` |
-| **ProxySQL** | `proxysql` | `6032` (Admin), `6033` (Data) | `proxysql/proxysql:3.0.12` |
+| **MySQL Node 1 (Primary)** | `mysql-node1` | `3307` | `mysql:26.10.0` |
+| **MySQL Node 2 (Replica)** | `mysql-node2` | `3308` | `mysql:26.10.0` |
+| **MySQL Node 3 (Replica)** | `mysql-node3` | `3309` | `mysql:26.10.0` |
+| **MySQL Async Replica (R/O)** | `mysql-async-replica` | `3310` | `mysql:26.10.0` |
+| **Cluster Healer** | `cluster-healer` | Internal sidecar | `mysql:26.10.0` |
+| **MySQL Router** | `mysql-router` | `6446` (RW), `6447` (RO), `6448` (XRO), `8443` | `container-registry.oracle.com/mysql/community-router:26.10.0` |
+| **ProxySQL** | `proxysql` | `6032` (Admin), `6033` (Data) | `proxysql/proxysql:3.0.13` |
 | **Redis** | `redis-server` | `6379` | `redis:8.12.0` |
-| **Dozzle (Log Viewer)** | `dozzle` | `http://localhost:8080/` (`dozzle-data:/data`) | `amir20/dozzle:v11.5.0` |
-| **Adminer (DB UI)** | `adminer` | `http://localhost:8081/` (System: `MySQL`, Server: `mysql-node1`, User: `root`, Pass: `root`) | `adminer:5.5.1` |
+| **Dozzle (Log Viewer)** | `dozzle` | `http://localhost:8080/` (`dozzle-data:/data`) | `amir20/dozzle:v11.6.0` |
+| **Adminer (DB UI)** | `adminer` | `http://localhost:8081/` (System: `MySQL`, Server: `mysql-node1`, User: `root`, Pass: `root`) | `adminer:6.3.1` |
 | **Prometheus** | `prometheus` | `9090` | `prom/prometheus:v3.16.0` |
 | **MySQL MCP Exporter** | `mysql-mcp-exporter` | `3000` | `mysql-mcp-exporter:1.0.0` (`../..`) |
 | **MySQL Router Telemetry** | `mysql-router-telemetry` | OTLP -> `:4318` (network-internal) | `oven/bun:1.4.5-alpine` |
@@ -44,7 +44,7 @@ docker compose up -d
 > **Version Pinning:** All images use explicit version tags defined in [`docker-compose.yml`](docker-compose.yml). See that file for current versions.
 > **Resilience:** All containers are configured with `restart: unless-stopped` to gracefully survive host laptop reboots without manual intervention.
 
-- **Datadog Dashboards**: [AI Efficiency](https://app.datadoghq.com/dashboard/q48-mq9-3i7) | [Tool Performance](https://app.datadoghq.com/dashboard/qwe-2un-us8) | [Infrastructure](https://app.datadoghq.com/dashboard/hb6-7ex-vq7) | [Logs](https://app.datadoghq.com/dashboard/h3a-dp2-4re) | [MySQL](https://app.datadoghq.com/dashboard/4w2-tdx-wf7) | [Redis](https://app.datadoghq.com/dashboard/khx-zry-d49) | [Host Map](https://app.datadoghq.com/infrastructure/map)
+- **Datadog Dashboards**: Portable JSON templates for AI Efficiency, Tool Performance, Infrastructure, Logs, MySQL, Redis, ProxySQL, and Agent Execution are stored in [`../../examples/dashboards/`](../../examples/dashboards/) (plus [Host Map](https://app.datadoghq.com/infrastructure/map)).
   *(Note: Backups of custom Datadog dashboards like AI Efficiency (AI token usage & cost), Tool Performance (calls, errors, latency, and connection pool), Infrastructure (Router/ProxySQL/Node.js), and Logs (MySQL-MCP Audit & Error Logs) are stored as JSON files in `../../examples/dashboards/`. When syncing with `pup`, fields like `anomaly_detection` and `legend` are normalized).*
 - **Grafana Dashboards**: Access the **MySQL-MCP Logs (Loki)** dashboard via Grafana at `http://localhost:3001` (`mem_limit: 512m`) to view `mcp-audit.jsonl` logs aggregated by **Grafana Alloy** (`tail_from_end = true` + `file_watch` `1s`–`5s` over WSL2 `9p`, pushing to **Loki** `512m` / `GOMEMLIMIT=400MiB`; `agent-issues.jsonl` and `mcp-audit.jsonl` are ingested by Datadog via `mysql_mcp_logs.d`, and `mysql-mcp-exporter` sets `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1`).
 
