@@ -7,6 +7,11 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const tablesPayloadCache = new WeakMap<
+  object,
+  Readonly<{ tables: unknown[]; count: number }>
+>();
+
 export function createTablesResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -22,7 +27,12 @@ export function createTablesResource(
     },
     handler: async (_uri: string, _context: RequestContext) => {
       const tables = await adapter.listTables();
-      return { tables, count: tables.length };
+      let payload = tablesPayloadCache.get(tables);
+      if (!payload) {
+        payload = Object.freeze({ tables, count: tables.length });
+        tablesPayloadCache.set(tables, payload);
+      }
+      return payload;
     },
   };
 }

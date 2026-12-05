@@ -233,6 +233,8 @@ export interface ToolDefinition {
 
   /** Behavioral hints for AI clients */
   annotations?: ToolAnnotations;
+  /** True when the handler itself runs full Zod validation (skips duplicate outer validation in Code Mode) */
+  selfValidating?: boolean;
 }
 
 /**

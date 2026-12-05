@@ -220,6 +220,71 @@ export function parseScopes(scopeString: string | undefined): string[] {
   return scopeString.split(" ").filter((s) => s.length > 0);
 }
 
+export interface ScopeProfile {
+  readonly length: number;
+  readonly scopeSet: ReadonlySet<string>;
+  readonly hasFull: boolean;
+  readonly hasAdmin: boolean;
+  readonly hasWrite: boolean;
+  readonly hasRead: boolean;
+  readonly hasResourceRestrictions: boolean;
+  readonly dbScopes: ReadonlySet<string>;
+  readonly tableScopesByDb: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+const scopeProfileCache = new WeakMap<readonly string[], ScopeProfile>();
+
+/**
+ * Memoize an O(1) lookup profile for a granted scopes array.
+ */
+export function getScopeProfile(grantedScopes: readonly string[]): ScopeProfile {
+  const cached = scopeProfileCache.get(grantedScopes);
+  if (cached?.length === grantedScopes.length) {
+    return cached;
+  }
+  const scopeSet = new Set<string>(grantedScopes);
+  const hasFull = scopeSet.has(SCOPES.FULL);
+  const hasAdmin = scopeSet.has(SCOPES.ADMIN);
+  const hasWrite = scopeSet.has(SCOPES.WRITE);
+  const hasRead = scopeSet.has(SCOPES.READ);
+  const dbScopes = new Set<string>();
+  const tableScopesByDb = new Map<string, Set<string>>();
+
+  for (const scope of grantedScopes) {
+    if (SCOPE_PATTERNS.DATABASE.test(scope)) {
+      dbScopes.add(scope.slice(3));
+    } else if (SCOPE_PATTERNS.TABLE.test(scope)) {
+      const rest = scope.slice(6);
+      const colonIdx = rest.indexOf(":");
+      if (colonIdx > 0 && colonIdx < rest.length - 1) {
+        const db = rest.slice(0, colonIdx);
+        const table = rest.slice(colonIdx + 1);
+        let tables = tableScopesByDb.get(db);
+        if (!tables) {
+          tables = new Set<string>();
+          tableScopesByDb.set(db, tables);
+        }
+        tables.add(table);
+      }
+    }
+  }
+
+  const profile: ScopeProfile = {
+    length: grantedScopes.length,
+    scopeSet,
+    hasFull,
+    hasAdmin,
+    hasWrite,
+    hasRead,
+    hasResourceRestrictions:
+      !hasFull && !hasAdmin && (dbScopes.size > 0 || tableScopesByDb.size > 0),
+    dbScopes,
+    tableScopesByDb,
+  };
+  scopeProfileCache.set(grantedScopes, profile);
+  return profile;
+}
+
 /**
  * Check if granted scopes include the required scope
  */
@@ -227,28 +292,18 @@ export function hasScope(
   grantedScopes: string[],
   requiredScope: string,
 ): boolean {
-  // Full scope grants everything
-  if (grantedScopes.includes(SCOPES.FULL)) {
-    return true;
-  }
-
-  // Direct match
-  if (grantedScopes.includes(requiredScope)) {
-    return true;
-  }
+  const profile = getScopeProfile(grantedScopes);
+  if (profile.hasFull) return true;
+  if (profile.scopeSet.has(requiredScope)) return true;
 
   // Admin scope includes write and read
   if (requiredScope === SCOPES.READ || requiredScope === SCOPES.WRITE) {
-    if (grantedScopes.includes(SCOPES.ADMIN)) {
-      return true;
-    }
+    if (profile.hasAdmin) return true;
   }
 
   // Write scope includes read
-  if (requiredScope === SCOPES.READ) {
-    if (grantedScopes.includes(SCOPES.WRITE)) {
-      return true;
-    }
+  if (requiredScope === SCOPES.READ && profile.hasWrite) {
+    return true;
   }
 
   return false;
@@ -288,17 +343,11 @@ export function hasDatabaseScope(
   grantedScopes: string[],
   database: string,
 ): boolean {
-  // Full or admin grants all databases
-  if (
-    grantedScopes.includes(SCOPES.FULL) ||
-    grantedScopes.includes(SCOPES.ADMIN)
-  ) {
+  const profile = getScopeProfile(grantedScopes);
+  if (profile.hasFull || profile.hasAdmin) {
     return true;
   }
-
-  // Check for db:{name} pattern
-  const dbScope = `db:${database}`;
-  return grantedScopes.includes(dbScope);
+  return profile.dbScopes.has(database);
 }
 
 /**
@@ -309,22 +358,14 @@ export function hasTableScope(
   database: string,
   table: string,
 ): boolean {
-  // Full or admin grants all tables
-  if (
-    grantedScopes.includes(SCOPES.FULL) ||
-    grantedScopes.includes(SCOPES.ADMIN)
-  ) {
+  const profile = getScopeProfile(grantedScopes);
+  if (profile.hasFull || profile.hasAdmin) {
     return true;
   }
-
-  // Check for db:{name} scope (grants access to all tables in db)
-  if (grantedScopes.includes(`db:${database}`)) {
+  if (profile.dbScopes.has(database)) {
     return true;
   }
-
-  // Check for table:{db}:{table} pattern
-  const tableScope = `table:${database}:${table}`;
-  return grantedScopes.includes(tableScope);
+  return profile.tableScopesByDb.get(database)?.has(table) ?? false;
 }
 
 /**

@@ -4,6 +4,7 @@
  * JWT token validation with JWKS support.
  */
 
+import { createHash } from "node:crypto";
 import * as jose from "jose";
 import type {
   TokenValidatorConfig,
@@ -14,12 +15,21 @@ import { JwksFetchError } from "./errors.js";
 import { parseScopes } from "./scopes.js";
 import { logger } from "../utils/logger.js";
 
+const MAX_VERIFIED_TOKEN_CACHE = 1000;
+const DEFAULT_TOKEN_CACHE_TTL_MS = 60_000;
+
+interface CachedTokenEntry {
+  claims: TokenClaims;
+  expiresAtMs: number;
+}
+
 /**
  * JWT Token Validator with JWKS support
  */
 export class TokenValidator {
   private readonly config: TokenValidatorConfig;
   private jwksCache: jose.JWTVerifyGetKey | null = null;
+  private verifiedTokenCache = new Map<string, CachedTokenEntry>();
 
   constructor(config: TokenValidatorConfig) {
     this.config = {
@@ -41,6 +51,18 @@ export class TokenValidator {
    * Validate a JWT token
    */
   async validate(token: string): Promise<TokenValidationResult> {
+    const tokenKey = createHash("sha256").update(token, "utf8").digest("hex");
+    const now = Date.now();
+    const cached = this.verifiedTokenCache.get(tokenKey);
+    if (cached !== undefined) {
+      if (cached.expiresAtMs > now) {
+        this.verifiedTokenCache.delete(tokenKey);
+        this.verifiedTokenCache.set(tokenKey, cached);
+        return { valid: true, claims: cached.claims };
+      }
+      this.verifiedTokenCache.delete(tokenKey);
+    }
+
     try {
       // Get or refresh JWKS
       const jwks = this.getJWKS();
@@ -70,6 +92,20 @@ export class TokenValidator {
         jti: payload.jti,
         client_id: typeof payload["client_id"] === "string" ? payload["client_id"] : undefined,
       };
+
+      const toleranceMs = (this.config.clockTolerance ?? 60) * 1000;
+      const maxValidUntilMs = claims.exp * 1000 - toleranceMs;
+      const cacheExpiryMs = Math.min(now + DEFAULT_TOKEN_CACHE_TTL_MS, maxValidUntilMs);
+      if (cacheExpiryMs > now) {
+        if (this.verifiedTokenCache.size >= MAX_VERIFIED_TOKEN_CACHE) {
+          const oldest = this.verifiedTokenCache.keys().next().value;
+          if (oldest !== undefined) this.verifiedTokenCache.delete(oldest);
+        }
+        this.verifiedTokenCache.set(tokenKey, {
+          claims,
+          expiresAtMs: cacheExpiryMs,
+        });
+      }
 
       logger.debug("Token validated successfully", { sub: claims.sub });
 
@@ -150,6 +186,7 @@ export class TokenValidator {
    */
   invalidateCache(): void {
     this.jwksCache = null;
+    this.verifiedTokenCache.clear();
   }
 }
 

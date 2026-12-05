@@ -292,12 +292,11 @@ export function createJsonValidateTool(adapter: MySQLAdapter): ToolDefinition {
           }
         } else {
           stringValue = value;
-        }
-
-        try {
-          JSON.parse(stringValue);
-        } catch {
-          return withTokenEstimate({ success: true, data: { valid: false } });
+          try {
+            JSON.parse(stringValue);
+          } catch {
+            return withTokenEstimate({ success: true, data: { valid: false } });
+          }
         }
 
         const sql = `SELECT JSON_VALID(?) as is_valid`;

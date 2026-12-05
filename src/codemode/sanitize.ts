@@ -59,6 +59,7 @@ function estimateJsonStringBytes(str: string): number {
 
 function sanitizeLeafOrScalar(
   v: unknown,
+  computeBytes = true,
 ): { value: unknown; bytes: number; omit: boolean } | null {
   if (v === null) return { value: null, bytes: 4, omit: false };
   if (v === undefined || typeof v === "function" || typeof v === "symbol") {
@@ -66,17 +67,20 @@ function sanitizeLeafOrScalar(
   }
   if (typeof v === "boolean") return { value: v, bytes: v ? 4 : 5, omit: false };
   if (typeof v === "number") {
-    return Number.isFinite(v)
-      ? { value: v, bytes: String(v).length, omit: false }
-      : { value: null, bytes: 4, omit: false };
+    if (!Number.isFinite(v)) return { value: null, bytes: 4, omit: false };
+    return { value: v, bytes: computeBytes ? String(v).length : 0, omit: false };
   }
   if (typeof v === "bigint") {
     const str = v.toString();
-    return { value: str, bytes: str.length + 2, omit: false };
+    return { value: str, bytes: computeBytes ? str.length + 2 : 0, omit: false };
   }
   if (typeof v === "string") {
     const safe = redactInlineSecrets(v);
-    return { value: safe, bytes: estimateJsonStringBytes(safe), omit: false };
+    return {
+      value: safe,
+      bytes: computeBytes ? estimateJsonStringBytes(safe) : 0,
+      omit: false,
+    };
   }
   return null;
 }
@@ -122,7 +126,7 @@ export function sanitizeValueCow(
   budget?: ByteBudget,
   fromParsedJson = false,
 ): { value: unknown; bytes: number; omit: boolean } {
-  const leaf = sanitizeLeafOrScalar(val);
+  const leaf = sanitizeLeafOrScalar(val, budget !== undefined);
   if (leaf !== null) {
     if (budget && !leaf.omit) budget.bytes += leaf.bytes;
     return leaf;
@@ -137,7 +141,9 @@ export function sanitizeValueCow(
         message: sanitizeLogText(val.message),
       };
       const errBytes =
-        19 + estimateJsonStringBytes(errObj.name) + estimateJsonStringBytes(errObj.message);
+        budget !== undefined
+          ? 19 + estimateJsonStringBytes(errObj.name) + estimateJsonStringBytes(errObj.message)
+          : 0;
       if (budget) budget.bytes += errBytes;
       return { value: errObj, bytes: errBytes, omit: false };
     }
@@ -269,7 +275,7 @@ function appendPreviewValue(val: unknown, state: PreviewBuilder, ancestors: Set<
   if (typeof val === "bigint") { pushPreviewChunk(state, JSON.stringify(val.toString())); return; }
   if (typeof val === "string") {
     const truncated = val.length > state.limit ? val.slice(0, state.limit) : val;
-    pushPreviewChunk(state, JSON.stringify(redactInlineSecrets(truncated)));
+    pushPreviewChunk(state, JSON.stringify(truncated));
     return;
   }
   if (typeof val !== "object" || ancestors.has(val)) return;
@@ -317,28 +323,55 @@ function buildBoundedJsonPreview(val: unknown, maxChars: number): string {
   return redactInlineSecrets(state.parts.join("").slice(0, maxChars));
 }
 
+function makeTruncatedResult(
+  result: unknown,
+  originalSize: number,
+  maxResultSize: number,
+): { value: unknown; byteLength: number } {
+  const truncated = {
+    _truncated: true,
+    _originalSize: originalSize,
+    _maxSize: maxResultSize,
+    preview: buildBoundedJsonPreview(result, 1000) + "...",
+  };
+  return {
+    value: truncated,
+    byteLength: Buffer.byteLength(JSON.stringify(truncated), "utf8"),
+  };
+}
+
 export function sanitizeResultWithBytes(
   result: unknown,
   maxResultSize: number,
   fromParsedJson = false,
+  knownByteLength?: number,
 ): { value: unknown; byteLength: number } {
   try {
+    if (knownByteLength !== undefined) {
+      if (knownByteLength > maxResultSize) {
+        return makeTruncatedResult(result, knownByteLength, maxResultSize);
+      }
+      const sanitized = sanitizeValueCow(result, new Set(), undefined, fromParsedJson);
+      if (sanitized.omit) {
+        return { value: result, byteLength: 4 };
+      }
+      if (sanitized.value === result) {
+        return { value: result, byteLength: knownByteLength };
+      }
+      const serialized = JSON.stringify(sanitized.value);
+      const actualBytes = serialized === undefined ? 4 : Buffer.byteLength(serialized, "utf8");
+      if (actualBytes > maxResultSize) {
+        return makeTruncatedResult(sanitized.value, actualBytes, maxResultSize);
+      }
+      return { value: sanitized.value, byteLength: actualBytes };
+    }
     const budget: ByteBudget = { bytes: 0, maxBytes: maxResultSize };
     const sanitized = sanitizeValueCow(result, new Set(), budget, fromParsedJson);
     if (sanitized.omit) {
       return { value: result, byteLength: 4 };
     }
     if (budget.bytes > maxResultSize) {
-      const truncated = {
-        _truncated: true,
-        _originalSize: budget.bytes,
-        _maxSize: maxResultSize,
-        preview: buildBoundedJsonPreview(result, 1000) + "...",
-      };
-      return {
-        value: truncated,
-        byteLength: Buffer.byteLength(JSON.stringify(truncated), "utf8"),
-      };
+      return makeTruncatedResult(result, budget.bytes, maxResultSize);
     }
     return { value: sanitized.value, byteLength: sanitized.bytes };
   } catch {

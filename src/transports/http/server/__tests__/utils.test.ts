@@ -13,21 +13,15 @@ vi.mock("../../../../auth/scope-map.js", () => ({
   getRequiredScope: vi.fn(),
 }));
 
-vi.mock("../../../../auth/scopes.js", () => ({
-  hasScope: vi.fn(),
-  hasDatabaseScope: vi.fn(() => true),
-  hasTableScope: vi.fn(() => true),
-  SCOPES: {
-    READ: "read",
-    WRITE: "write",
-    ADMIN: "admin",
-    FULL: "full",
-  },
-  SCOPE_PATTERNS: {
-    DATABASE: /^db:.+$/,
-    TABLE: /^table:.+:.+$/,
-  },
-}));
+vi.mock("../../../../auth/scopes.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../auth/scopes.js")>();
+  return {
+    ...actual,
+    hasScope: vi.fn(),
+    hasDatabaseScope: vi.fn(() => true),
+    hasTableScope: vi.fn(() => true),
+  };
+});
 
 vi.mock("../../../../utils/logger.js", () => ({
   logger: {

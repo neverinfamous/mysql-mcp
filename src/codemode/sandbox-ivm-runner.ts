@@ -183,19 +183,91 @@ export async function readIsolateMetricsSafely(
   }
 }
 
+export interface ParsedIsolateResult {
+  value: unknown;
+  resultBytes?: number;
+}
+
+export function parseIsolateResultWithBytes(isolateRes: {
+  __isIsolateSuccess?: boolean;
+  message?: string;
+  dataJson?: string;
+  data?: unknown;
+} | null | undefined): ParsedIsolateResult {
+  if (isolateRes?.__isIsolateSuccess === false) {
+    throw new Error(isolateRes.message ?? "Unknown isolate error");
+  }
+  if (isolateRes?.__isIsolateSuccess) {
+    if (isolateRes.dataJson !== undefined) {
+      return {
+        value: JSON.parse(isolateRes.dataJson) as unknown,
+        resultBytes: Buffer.byteLength(isolateRes.dataJson, "utf8"),
+      };
+    }
+    return { value: isolateRes.data };
+  }
+  return { value: isolateRes };
+}
+
 export function parseIsolateResult(isolateRes: {
   __isIsolateSuccess?: boolean;
   message?: string;
   dataJson?: string;
   data?: unknown;
 } | null | undefined): unknown {
-  if (isolateRes?.__isIsolateSuccess === false) {
-    throw new Error(isolateRes.message ?? "Unknown isolate error");
+  return parseIsolateResultWithBytes(isolateRes).value;
+}
+
+function cloneRecordWithKey(
+  record: Record<string, unknown>,
+  overrideKey: string,
+): Record<string, unknown> {
+  const revived: Record<string, unknown> = {};
+  for (const copyKey in record) {
+    if (copyKey !== "__proto__" && copyKey !== overrideKey && Object.hasOwn(record, copyKey)) {
+      revived[copyKey] = record[copyKey];
+    }
   }
-  if (isolateRes?.__isIsolateSuccess) {
-    return isolateRes.dataJson !== undefined
-      ? (JSON.parse(isolateRes.dataJson) as unknown)
-      : isolateRes.data;
+  return revived;
+}
+
+/** Copy-on-write Buffer reviver: returns original reference untouched when no serialized Buffers exist. */
+export function reviveBuffers(obj: unknown): unknown {
+  if (obj === null || typeof obj !== "object") return obj;
+  if (Array.isArray(obj)) {
+    let cloned: unknown[] | null = null;
+    for (let i = 0; i < obj.length; i++) {
+      const item: unknown = obj[i];
+      const next = reviveBuffers(item);
+      if (next !== item) {
+        cloned ??= obj.slice();
+        cloned[i] = next;
+      }
+    }
+    return cloned ?? obj;
   }
-  return isolateRes;
+  if (!isRecord(obj)) return obj;
+  const record = obj;
+  const bufData = record["data"];
+  if (record["type"] === "Buffer" && Array.isArray(bufData)) {
+    const buf = Buffer.allocUnsafe(bufData.length);
+    let valid = true;
+    for (let i = 0; i < bufData.length; i++) {
+      const b: unknown = bufData[i];
+      if (typeof b !== "number") { valid = false; break; }
+      buf[i] = b;
+    }
+    if (valid) return buf;
+  }
+  let revived: Record<string, unknown> | null = null;
+  for (const k in record) {
+    if (k === "__proto__" || !Object.hasOwn(record, k)) continue;
+    const orig = record[k];
+    const next = reviveBuffers(orig);
+    if (next !== orig) {
+      revived ??= cloneRecordWithKey(record, k);
+      revived[k] = next;
+    }
+  }
+  return revived ?? record;
 }

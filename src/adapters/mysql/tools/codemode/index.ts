@@ -284,7 +284,7 @@ function finalizeCodemodeResult(
 ): Record<string, unknown> {
   let resultBytes = 4; // "null"
   if (result.success && result.result !== undefined) {
-    const sanitized = security.sanitizeResultWithBytes(result.result, true);
+    const sanitized = security.sanitizeResultWithBytes(result.result, true, result.resultBytes);
     result.result = sanitized.value;
     resultBytes = sanitized.byteLength;
   }

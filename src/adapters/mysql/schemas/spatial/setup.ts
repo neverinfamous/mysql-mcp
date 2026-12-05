@@ -111,51 +111,104 @@ function checkWktCoordValidity(content: string, validateWgs84: boolean): {
   return { pairCount, allWgs84Valid };
 }
 
+const MAX_WKT_VALIDATION_CACHE = 32;
+const MAX_CACHED_WKT_LEN = 4096;
+const wktValidationCache = new Map<
+  string,
+  { valid: boolean; validWgs84: boolean }
+>();
+
+function cacheWktValidation(
+  key: string,
+  result: { valid: boolean; validWgs84: boolean },
+): { valid: boolean; validWgs84: boolean } {
+  if (wktValidationCache.size >= MAX_WKT_VALIDATION_CACHE) {
+    const oldest = wktValidationCache.keys().next().value;
+    if (oldest !== undefined) wktValidationCache.delete(oldest);
+  }
+  wktValidationCache.set(key, result);
+  return result;
+}
+
+function validateWktPolygonRings(content: string): boolean {
+  const trimmed = content.trim();
+  if (!trimmed.startsWith("(") || !trimmed.endsWith(")")) {
+    return false;
+  }
+  const rings = content.split(/\)\s*,\s*\(/);
+  for (let ring of rings) {
+    ring = ring.replace(/[()]/g, "").trim();
+    const points = ring.split(",").map((p) => p.trim());
+    if (points.length < 4 || points[0] !== points[points.length - 1]) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function validateWKT(wkt: string, validateWgs84 = false): {
   valid: boolean;
   validWgs84: boolean;
 } {
   if (!wkt || typeof wkt !== "string") return { valid: false, validWgs84: false };
+  const canCache = wkt.length <= MAX_CACHED_WKT_LEN;
+  const cacheKey = canCache ? `${validateWgs84 ? "1" : "0"}:${wkt}` : "";
+  if (canCache) {
+    const cached = wktValidationCache.get(cacheKey);
+    if (cached !== undefined) {
+      wktValidationCache.delete(cacheKey);
+      wktValidationCache.set(cacheKey, cached);
+      return cached;
+    }
+  }
   const t = wkt.trim().toUpperCase();
-  if (t.includes("EMPTY")) return { valid: false, validWgs84: false };
+  if (t.includes("EMPTY")) {
+    const res = { valid: false, validWgs84: false };
+    return canCache ? cacheWktValidation(cacheKey, res) : res;
+  }
 
   const match = /^([A-Z]+)\s*\((.*)\)$/.exec(t);
-  if (!match?.[1] || match[2] === undefined) return { valid: false, validWgs84: false };
+  if (!match?.[1] || match[2] === undefined) {
+    const res = { valid: false, validWgs84: false };
+    return canCache ? cacheWktValidation(cacheKey, res) : res;
+  }
 
   const type = match[1];
   const content = match[2];
-  if (!VALID_GEOMETRY_TYPES.has(type)) return { valid: false, validWgs84: false };
-  if (!/^[-\d.,\s()A-Za-z]*$/.test(content)) return { valid: false, validWgs84: false };
+  if (!VALID_GEOMETRY_TYPES.has(type) || !/^[-\d.,\s()A-Za-z]*$/.test(content)) {
+    const res = { valid: false, validWgs84: false };
+    return canCache ? cacheWktValidation(cacheKey, res) : res;
+  }
 
   if (type === "POINT") {
     const trimmedContent = content.trim();
     const ok = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(
       trimmedContent,
     );
-    if (!ok) return { valid: false, validWgs84: false };
-    if (!validateWgs84) return { valid: true, validWgs84: true };
+    if (!ok) {
+      const res = { valid: false, validWgs84: false };
+      return canCache ? cacheWktValidation(cacheKey, res) : res;
+    }
+    if (!validateWgs84) {
+      const res = { valid: true, validWgs84: true };
+      return canCache ? cacheWktValidation(cacheKey, res) : res;
+    }
     const { allWgs84Valid } = checkWktCoordValidity(trimmedContent, true);
-    return { valid: true, validWgs84: allWgs84Valid };
+    const res = { valid: true, validWgs84: allWgs84Valid };
+    return canCache ? cacheWktValidation(cacheKey, res) : res;
   }
 
   const { pairCount, allWgs84Valid } = checkWktCoordValidity(content, validateWgs84);
-  if (pairCount === 0) return { valid: false, validWgs84: false };
-  if (type === "LINESTRING" && pairCount < 2) return { valid: false, validWgs84: false };
-
-  if (type === "POLYGON" || type === "MULTIPOLYGON") {
-    if (pairCount < 4) return { valid: false, validWgs84: false };
-    if (!content.trim().startsWith("(") || !content.trim().endsWith(")")) {
-      return { valid: false, validWgs84: false };
-    }
-    const rings = content.split(/\)\s*,\s*\(/);
-    for (let ring of rings) {
-      ring = ring.replace(/[()]/g, "").trim();
-      const points = ring.split(",").map((p) => p.trim());
-      if (points.length < 4) return { valid: false, validWgs84: false };
-      if (points[0] !== points[points.length - 1]) return { valid: false, validWgs84: false };
-    }
+  if (pairCount === 0 || (type === "LINESTRING" && pairCount < 2)) {
+    const res = { valid: false, validWgs84: false };
+    return canCache ? cacheWktValidation(cacheKey, res) : res;
   }
-  return { valid: true, validWgs84: allWgs84Valid };
+  if ((type === "POLYGON" || type === "MULTIPOLYGON") && (pairCount < 4 || !validateWktPolygonRings(content))) {
+    const res = { valid: false, validWgs84: false };
+    return canCache ? cacheWktValidation(cacheKey, res) : res;
+  }
+  const res = { valid: true, validWgs84: allWgs84Valid };
+  return canCache ? cacheWktValidation(cacheKey, res) : res;
 }
 
 export function looksLikeWkt(val: string): boolean {

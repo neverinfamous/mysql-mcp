@@ -5,6 +5,8 @@
  * circular structures/BigInts/Errors, and redacts credentials/tokens.
  */
 
+import { isRecord } from "./type-guards.js";
+
 const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
 
 const SENSITIVE_KEY_SUBSTRING_RE =
@@ -31,9 +33,30 @@ const STRIP_CONTROL_RE = new RegExp(
   "g",
 );
 
-const CONTROL_OR_NEWLINE_RANGE = `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}\u2028\u2029]`;
-const CONTROL_OR_NEWLINE_RE = new RegExp(CONTROL_OR_NEWLINE_RANGE, "g");
-const CONTROL_OR_NEWLINE_TEST_RE = new RegExp(CONTROL_OR_NEWLINE_RANGE);
+function createNullProtoRecord(): Record<string, unknown> {
+  const map: unknown = Object.create(null);
+  return isRecord(map) ? map : {};
+}
+
+function hasControlOrNewlineExceptTab(str: string): boolean {
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (
+      (code < 0x20 && code !== 0x09) ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const CONTROL_OR_NEWLINE_RE = new RegExp(
+  `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}\u2028\u2029]`,
+  "g",
+);
 const KV_SECRET_TEST_RE =
   /password|passwd|pwd|secret|token|api_?key|access_?key|private_?key|credential|dsn|connection_?string|passphrase/i;
 const HAS_BEARER_OR_AUTH_RE = /bearer|basic|authorization/i;
@@ -101,7 +124,7 @@ export function sanitizeLogText(input: string): string {
   const withoutAnsi = input.includes(ESC_CHAR)
     ? input.replace(ANSI_ESCAPE_RE, "")
     : input;
-  const normalized = CONTROL_OR_NEWLINE_TEST_RE.test(withoutAnsi)
+  const normalized = hasControlOrNewlineExceptTab(withoutAnsi)
     ? withoutAnsi.replace(CONTROL_OR_NEWLINE_RE, (ch) =>
         ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029"
           ? " "
@@ -166,8 +189,7 @@ function sanitizeRecordEntries(
   state: SanitizeState,
   depth: number,
 ): Record<string, unknown> {
-  const sanitized: Record<string, unknown> = {};
-  Object.setPrototypeOf(sanitized, null);
+  const sanitized = createNullProtoRecord();
   for (const [key, val] of Object.entries(value)) {
     if (state.nodes >= MAX_SANITIZE_NODES) {
       sanitized["_truncated"] = true;

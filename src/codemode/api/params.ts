@@ -47,15 +47,18 @@ const OBJECT_VALUE_SLOT_KEYS = new Set([
 export interface ResolvedParamConfig {
   paramMapping: string | string[] | undefined;
   arrayWrapKey: string | undefined;
+  hasRestParam: boolean;
 }
 
 export function resolveParamConfig(
   methodName: string,
   groupName?: string,
 ): ResolvedParamConfig {
+  const paramMapping = lookupPositionalMapping(methodName, groupName);
   return {
-    paramMapping: lookupPositionalMapping(methodName, groupName),
+    paramMapping,
     arrayWrapKey: lookupArrayWrapKey(methodName, groupName),
+    hasRestParam: Array.isArray(paramMapping) && paramMapping.some((k) => k.startsWith("...")),
   };
 }
 
@@ -94,6 +97,19 @@ function normalizeSingleArg(
   return arg;
 }
 
+function hasNonSlotParamKey(
+  obj: Record<string, unknown>,
+  paramMapping: string[],
+  slotKey: string | undefined,
+): boolean {
+  for (const key of paramMapping) {
+    if (key !== slotKey && Object.hasOwn(obj, key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function normalizeMultiArg(
   methodName: string,
   args: unknown[],
@@ -130,11 +146,14 @@ function normalizeMultiArg(
   const slotKey = paramMapping[args.length - 1];
   let lastArgIsOptionsObject = false;
   if (isPlainObject(lastArg)) {
+    const hasRest = resolved
+      ? resolved.hasRestParam
+      : paramMapping.some((k) => k.startsWith("..."));
     lastArgIsOptionsObject =
       args.length > paramMapping.length ||
       (slotKey !== undefined && !OBJECT_VALUE_SLOT_KEYS.has(slotKey)) ||
-      paramMapping.some((k) => k.startsWith("...")) ||
-      Object.keys(lastArg).some((k) => k !== slotKey && paramMapping.includes(k));
+      hasRest ||
+      hasNonSlotParamKey(lastArg, paramMapping, slotKey);
   }
 
   const argsToMap = lastArgIsOptionsObject ? args.length - 1 : args.length;

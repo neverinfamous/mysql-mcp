@@ -324,8 +324,10 @@ export class ConnectionPool {
     };
   }
 
+  private inflightHealthCheck: Promise<HealthStatus> | null = null;
+
   /**
-   * Check pool health
+   * Check pool health (coalesced across concurrent callers)
    */
   async checkHealth(): Promise<HealthStatus> {
     if (!this.pool) {
@@ -335,6 +337,20 @@ export class ConnectionPool {
       };
     }
 
+    if (this.inflightHealthCheck !== null) {
+      return this.inflightHealthCheck;
+    }
+
+    const pending = this.executeHealthCheck().finally(() => {
+      if (this.inflightHealthCheck === pending) {
+        this.inflightHealthCheck = null;
+      }
+    });
+    this.inflightHealthCheck = pending;
+    return pending;
+  }
+
+  private async executeHealthCheck(): Promise<HealthStatus> {
     const startTime = Date.now();
 
     try {

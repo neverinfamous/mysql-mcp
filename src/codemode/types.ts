@@ -63,6 +63,7 @@ export interface ExecutionMetrics {
 export interface SandboxResult {
   success: boolean;
   result?: unknown;
+  resultBytes?: number;
   error?: string | undefined;
   code?: string | undefined;
   category?: string | undefined;

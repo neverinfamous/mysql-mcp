@@ -5,7 +5,11 @@
  * `evalClosureSync` scopes. Zero host `ivm.Reference` globals are exposed.
  */
 
-import { SANDBOX_POLYFILLS_JS, SANDBOX_MANIFEST_BINDER_JS } from "./sandbox-ivm-polyfills.js";
+import {
+  SANDBOX_POLYFILLS_JS,
+  SANDBOX_FORMAT_LOG_JS,
+  SANDBOX_MANIFEST_BINDER_JS,
+} from "./sandbox-ivm-polyfills.js";
 
 const SANDBOX_BOOTSTRAP_BODY = `
 ${SANDBOX_POLYFILLS_JS}
@@ -61,7 +65,7 @@ ${SANDBOX_POLYFILLS_JS}
       }
       if (typeof v === "bigint") return nativeString(v);
       if (v instanceof Error) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
-      if (typeof v === "object" && v !== null && this && this[k] instanceof Uint8Array) {
+      if (typeof v === "object" && v !== null && this && this[k] instanceof Uint8Array && !(globalThis.Buffer && this[k] instanceof globalThis.Buffer)) {
         return { type: "Buffer", data: nativeArrayFrom(this[k]) };
       }
       if (typeof v === "string" && redactSensitive) {
@@ -240,21 +244,11 @@ ${SANDBOX_POLYFILLS_JS}
             for (const copyKey in obj) {
               if (copyKey === "__proto__" || copyKey === k) continue;
               if (nativeApply(nativeHasOwn, obj, [copyKey])) {
-                nativeDefineProperty(revived, copyKey, {
-                  value: obj[copyKey],
-                  enumerable: true,
-                  writable: true,
-                  configurable: true,
-                });
+                revived[copyKey] = obj[copyKey];
               }
             }
           }
-          nativeDefineProperty(revived, k, {
-            value: next,
-            enumerable: true,
-            writable: true,
-            configurable: true,
-          });
+          revived[k] = next;
         }
       }
     }
@@ -274,10 +268,13 @@ ${SANDBOX_POLYFILLS_JS}
   const truncateLogStr = (str, maxLen) =>
     str.length > maxLen ? strSlice(str, 0, maxLen) + "...[TRUNCATED]" : str;
 
+${SANDBOX_FORMAT_LOG_JS}
+
   const stringifyArg = (a) => {
     try {
       if (typeof a === "object" && a !== null) {
-        return truncateLogStr(safeStringify(a, false) ?? nativeString(a), MAX_LOG_LINE_LENGTH);
+        const formatted = formatBoundedLog(a, MAX_LOG_LINE_LENGTH + 1);
+        return truncateLogStr(formatted || nativeString(a), MAX_LOG_LINE_LENGTH);
       }
       return truncateLogStr(nativeString(a), MAX_LOG_LINE_LENGTH);
     } catch {
@@ -351,6 +348,26 @@ ${SANDBOX_POLYFILLS_JS}
     },
   };
 
+  const resolvedArrayKeyCache = new WeakMap();
+  const resolvePreferredArrayKey = (searchObj) => {
+    if (resolvedArrayKeyCache.has(searchObj)) {
+      return resolvedArrayKeyCache.get(searchObj);
+    }
+    let fallbackKey = undefined;
+    let targetKey = undefined;
+    const keys = nativeObjectKeys(searchObj);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (nativeArrayIsArray(searchObj[k])) {
+        if (fallbackKey === undefined) fallbackKey = k;
+        if (PREFERRED_ARRAY_KEYS.has(k)) { targetKey = k; break; }
+      }
+    }
+    const resolved = targetKey ?? fallbackKey ?? null;
+    resolvedArrayKeyCache.set(searchObj, resolved);
+    return resolved;
+  };
+
   const successResultHandler = {
     get(target, prop) {
       if (prop in target) {
@@ -366,40 +383,20 @@ ${SANDBOX_POLYFILLS_JS}
         return typeof val === "function" ? val.bind(searchObj) : val;
       }
       if (prop === Symbol.iterator) {
-        let fallbackKey = undefined;
-        let targetKey = undefined;
-        const keys = nativeObjectKeys(searchObj);
-        for (let i = 0; i < keys.length; i++) {
-          const k = keys[i];
-          if (nativeArrayIsArray(searchObj[k])) {
-            if (fallbackKey === undefined) fallbackKey = k;
-            if (PREFERRED_ARRAY_KEYS.has(k)) { targetKey = k; break; }
-          }
-        }
-        const resolved = targetKey ?? fallbackKey;
-        if (resolved !== undefined) {
+        const resolved = resolvePreferredArrayKey(searchObj);
+        if (resolved !== null) {
           return function* () { yield* searchObj[resolved]; };
         }
       }
       if (typeof prop === "string" && ARRAY_PROXY_METHODS.has(prop)) {
-        let fallbackKey = undefined;
-        let targetKey = undefined;
-        const keys = nativeObjectKeys(searchObj);
-        for (let i = 0; i < keys.length; i++) {
-          const k = keys[i];
-          if (nativeArrayIsArray(searchObj[k])) {
-            if (fallbackKey === undefined) fallbackKey = k;
-            if (PREFERRED_ARRAY_KEYS.has(k)) { targetKey = k; break; }
-          }
-        }
-        const resolved = targetKey ?? fallbackKey;
-        if (resolved !== undefined) {
+        const resolved = resolvePreferredArrayKey(searchObj);
+        if (resolved !== null) {
           const arr = searchObj[resolved];
           if (prop === "length") return arr.length;
           const method = arr[prop];
           if (typeof method === "function") return (...args) => method.apply(arr, args);
         }
-        const keyNames = keys.join(", ") || "none";
+        const keyNames = nativeObjectKeys(searchObj).join(", ") || "none";
         throw new TypeError("CodeMode Non-Array Proxy Error: Attempted to call Array method '" + prop + "' on an Object. Keys available: " + keyNames);
       }
       return undefined;

@@ -247,10 +247,19 @@ export function unquoteIdent(raw: string): string {
   return trimmed;
 }
 
+const SIMPLE_QUALIFIED_NAME_RE = /^[a-zA-Z0-9_$]+(?:\.[a-zA-Z0-9_$]+)?$/;
+
 /** Parse an optionally schema-qualified identifier (`db.table` or `table`). */
 export function parseQualifiedName(
   raw: string,
 ): { database?: string; table: string } | null {
+  const trimmed = raw.trim();
+  if (SIMPLE_QUALIFIED_NAME_RE.test(trimmed)) {
+    const dotIdx = trimmed.indexOf(".");
+    return dotIdx === -1
+      ? { table: trimmed }
+      : { database: trimmed.slice(0, dotIdx), table: trimmed.slice(dotIdx + 1) };
+  }
   const tokens = tokenizeSql(raw);
   const isIdent = (tok: SqlToken | undefined): tok is SqlToken =>
     tok !== undefined &&

@@ -72,7 +72,7 @@ function validateSphereInputs(
     if (point.latitude < -90 || point.latitude > 90) {
       return "latitude must be between -90 and 90";
     }
-  } else {
+  } else if (srid !== 4326) {
     const err1 = validateWktLonLat(geometry1);
     if (err1) return err1;
     const err2 = validateWktLonLat(geometry2);

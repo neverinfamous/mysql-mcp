@@ -106,6 +106,7 @@ export function registerAuditResource(
   server: SdkMcpServer,
   auditLogger: AuditLogger | null,
   backupManager: BackupManager | null,
+  quiet = false,
 ): void {
   if (!auditLogger) return;
 
@@ -173,13 +174,18 @@ export function registerAuditResource(
       };
     },
   );
-  logger.info("Registered audit resource: mysql://audit");
+  if (!quiet) {
+    logger.info("Registered audit resource: mysql://audit");
+  }
 }
 
 /**
  * Register mysql://metrics resource for in-memory telemetry.
  */
-export function registerObservabilityResource(server: SdkMcpServer): void {
+export function registerObservabilityResource(
+  server: SdkMcpServer,
+  quiet = false,
+): void {
   server.registerResource(
     "mysql_metrics",
     "mysql://metrics",
@@ -214,5 +220,7 @@ export function registerObservabilityResource(server: SdkMcpServer): void {
       };
     },
   );
-  logger.info("Registered observability resource: mysql://metrics");
+  if (!quiet) {
+    logger.info("Registered observability resource: mysql://metrics");
+  }
 }

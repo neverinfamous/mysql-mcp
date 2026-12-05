@@ -8,6 +8,27 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const STATUS_CACHE_TTL_MS = 5_000;
+
+interface CachedStatusEntry {
+  expiresAt: number;
+  data?: { status: Record<string, string> };
+  inflight?: Promise<{ status: Record<string, string> }>;
+}
+
+const statusResourceCache = new WeakMap<MySQLAdapter, CachedStatusEntry>();
+
+async function queryServerStatus(
+  adapter: MySQLAdapter,
+): Promise<{ status: Record<string, string> }> {
+  const result = await adapter.executeReadQuery("SHOW GLOBAL STATUS");
+  const status: Record<string, string> = {};
+  for (const row of result.rows ?? []) {
+    status[getString(row, "Variable_name")] = getString(row, "Value");
+  }
+  return Object.freeze({ status });
+}
+
 export function createStatusResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -22,12 +43,33 @@ export function createStatusResource(
       priority: 0.7,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      const result = await adapter.executeReadQuery("SHOW GLOBAL STATUS");
-      const status: Record<string, string> = {};
-      for (const row of result.rows ?? []) {
-        status[getString(row, "Variable_name")] = getString(row, "Value");
+      let entry = statusResourceCache.get(adapter);
+      const now = Date.now();
+      if (entry?.data !== undefined && now < entry.expiresAt) {
+        return entry.data;
       }
-      return { status };
+      if (entry?.inflight !== undefined) {
+        return entry.inflight;
+      }
+      if (!entry) {
+        entry = { expiresAt: 0 };
+        statusResourceCache.set(adapter, entry);
+      }
+      const activeEntry = entry;
+      const inflight = queryServerStatus(adapter).then(
+        (data) => {
+          activeEntry.data = data;
+          activeEntry.expiresAt = Date.now() + STATUS_CACHE_TTL_MS;
+          delete activeEntry.inflight;
+          return data;
+        },
+        (err: unknown) => {
+          delete activeEntry.inflight;
+          throw err;
+        },
+      );
+      activeEntry.inflight = inflight;
+      return inflight;
     },
   };
 }

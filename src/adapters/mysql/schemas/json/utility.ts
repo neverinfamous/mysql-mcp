@@ -186,6 +186,16 @@ export const JsonDiffSchemaBase = z.object({
   source: z.unknown().optional().describe("Alias for json2"),
 });
 
+const JSON_PARSE_ERROR = Symbol("JSON_PARSE_ERROR");
+
+function safeParseJsonString(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return JSON_PARSE_ERROR;
+  }
+}
+
 export const JsonMergeSchema = z
   .object({
     json1: boundedJsonInput.optional().describe("First JSON document"),
@@ -210,26 +220,22 @@ export const JsonMergeSchema = z
       mode: data.mode,
       _raw1: val1,
       _raw2: val2,
+      _parsed1: typeof val1 === "string" ? safeParseJsonString(val1) : val1,
+      _parsed2: typeof val2 === "string" ? safeParseJsonString(val2) : val2,
     };
   })
-  .refine((data) => data._raw1 !== undefined, {
-    message: "json1 (or doc1 alias) is required",
-  })
-  .refine((data) => data._raw2 !== undefined, {
-    message: "json2 (or doc2 alias) is required",
-  })
-  .refine((data) => {
-    if (typeof data._raw1 === "string") {
-      try { JSON.parse(data._raw1); } catch { return false; }
+  .superRefine((data, ctx) => {
+    if (data._raw1 === undefined) {
+      ctx.addIssue({ code: "custom", message: "json1 (or doc1 alias) is required" });
+    } else if (data._parsed1 === JSON_PARSE_ERROR) {
+      ctx.addIssue({ code: "custom", message: "json1 must be a valid JSON string or object" });
     }
-    return true;
-  }, { message: "json1 must be a valid JSON string or object" })
-  .refine((data) => {
-    if (typeof data._raw2 === "string") {
-      try { JSON.parse(data._raw2); } catch { return false; }
+    if (data._raw2 === undefined) {
+      ctx.addIssue({ code: "custom", message: "json2 (or doc2 alias) is required" });
+    } else if (data._parsed2 === JSON_PARSE_ERROR) {
+      ctx.addIssue({ code: "custom", message: "json2 must be a valid JSON string or object" });
     }
-    return true;
-  }, { message: "json2 must be a valid JSON string or object" });
+  });
 
 export const JsonDiffSchema = z
   .object({
@@ -247,26 +253,22 @@ export const JsonDiffSchema = z
     return {
       json1: typeof val1 === "string" ? val1 : JSON.stringify(val1),
       json2: typeof val2 === "string" ? val2 : JSON.stringify(val2),
+      parsed1: typeof val1 === "string" ? safeParseJsonString(val1) : val1,
+      parsed2: typeof val2 === "string" ? safeParseJsonString(val2) : val2,
       _raw1: val1,
       _raw2: val2,
     };
   })
-  .refine((data) => data._raw1 !== undefined, {
-    message: "json1 (or doc1 alias) is required",
-  })
-  .refine((data) => data._raw2 !== undefined, {
-    message: "json2 (or doc2 alias) is required",
-  })
-  .refine((data) => {
-    if (typeof data._raw1 === "string") {
-      try { JSON.parse(data._raw1); } catch { return false; }
+  .superRefine((data, ctx) => {
+    if (data._raw1 === undefined) {
+      ctx.addIssue({ code: "custom", message: "json1 (or doc1 alias) is required" });
+    } else if (data.parsed1 === JSON_PARSE_ERROR) {
+      ctx.addIssue({ code: "custom", message: "json1 must be a valid JSON string or object" });
     }
-    return true;
-  }, { message: "json1 must be a valid JSON string or object" })
-  .refine((data) => {
-    if (typeof data._raw2 === "string") {
-      try { JSON.parse(data._raw2); } catch { return false; }
+    if (data._raw2 === undefined) {
+      ctx.addIssue({ code: "custom", message: "json2 (or doc2 alias) is required" });
+    } else if (data.parsed2 === JSON_PARSE_ERROR) {
+      ctx.addIssue({ code: "custom", message: "json2 must be a valid JSON string or object" });
     }
-    return true;
-  }, { message: "json2 must be a valid JSON string or object" });
+  });
 

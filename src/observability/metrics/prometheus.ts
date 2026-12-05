@@ -26,6 +26,15 @@ const PROM_LABEL_CACHE = new Map<string, string>();
  * Escape a Prometheus label value per the OpenMetrics / Prometheus text format specification.
  */
 export function escapePromLabel(value: string): string {
+  if (
+    !value.includes("\\") &&
+    !value.includes("\n") &&
+    !value.includes("\r") &&
+    !value.includes('"')
+  ) {
+    return value;
+  }
+
   const cached = PROM_LABEL_CACHE.get(value);
   if (cached !== undefined) {
     PROM_LABEL_CACHE.delete(value);
@@ -33,16 +42,10 @@ export function escapePromLabel(value: string): string {
     return cached;
   }
 
-  const escaped =
-    !value.includes("\\") &&
-    !value.includes("\n") &&
-    !value.includes("\r") &&
-    !value.includes('"')
-      ? value
-      : value
-          .replace(/\\/g, "\\\\")
-          .replace(/\r?\n/g, "\\n")
-          .replace(/"/g, '\\"');
+  const escaped = value
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/"/g, '\\"');
 
   if (PROM_LABEL_CACHE.size >= MAX_PROM_LABEL_CACHE) {
     const oldest = PROM_LABEL_CACHE.keys().next().value;

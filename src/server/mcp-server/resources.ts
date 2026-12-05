@@ -365,7 +365,9 @@ export function registerHelpResources(
       buildHelpGroupResponse(server, uri, variables),
   );
 
-  logger.info("Help resources: mysql://help, mysql://help/{group}");
+  if (targetSdkServer === undefined) {
+    logger.info("Help resources: mysql://help, mysql://help/{group}");
+  }
 }
 
 export {

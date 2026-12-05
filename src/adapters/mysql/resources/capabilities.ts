@@ -17,21 +17,62 @@ import {
 const CACHED_TOOL_GROUPS = getToolGroupInfo();
 const CACHED_META_GROUPS = getMetaGroupInfo();
 
-interface CachedServerCapabilities {
-  version: string;
-  features: {
-    json: boolean;
-    fulltext: boolean;
-    partitioning: boolean;
-    replication: boolean;
-    gtid: boolean;
+interface CapabilitiesPayload {
+  server: {
+    version: string;
+    features: {
+      json: boolean;
+      fulltext: boolean;
+      partitioning: boolean;
+      replication: boolean;
+      gtid: boolean;
+    };
   };
+  toolCategoryCount: number;
+  metaGroupCount: number;
+  toolGroups: typeof CACHED_TOOL_GROUPS;
+  metaGroups: typeof CACHED_META_GROUPS;
 }
 
-const serverCapabilitiesCache = new WeakMap<
-  MySQLAdapter,
-  CachedServerCapabilities
->();
+interface CachedCapabilitiesEntry {
+  data?: CapabilitiesPayload;
+  inflight?: Promise<CapabilitiesPayload>;
+}
+
+const capabilitiesCache = new WeakMap<MySQLAdapter, CachedCapabilitiesEntry>();
+
+async function queryCapabilitiesPayload(
+  adapter: MySQLAdapter,
+): Promise<CapabilitiesPayload> {
+  const versionResult = await adapter.executeReadQuery(
+    "SELECT VERSION() as version",
+  );
+  const versionRow = versionResult.rows?.[0];
+  const version = versionRow
+    ? getString(versionRow, "version", "unknown")
+    : "unknown";
+  const majorVersion = parseInt(version.split(".")[0] ?? "0", 10) || 0;
+
+  return Object.freeze({
+    server: {
+      version,
+      features: {
+        json: majorVersion >= 8 || version.startsWith("5.7"),
+        fulltext: true,
+        partitioning: true,
+        replication: true,
+        gtid:
+          majorVersion >= 8 ||
+          version.startsWith("5.6") ||
+          version.startsWith("5.7"),
+      },
+    },
+    toolCategoryCount: CACHED_TOOL_GROUPS.length,
+    metaGroupCount: CACHED_META_GROUPS.length,
+    toolGroups: CACHED_TOOL_GROUPS,
+    metaGroups: CACHED_META_GROUPS,
+  });
+}
 
 export function createCapabilitiesResource(
   adapter: MySQLAdapter,
@@ -48,49 +89,37 @@ export function createCapabilitiesResource(
       priority: 0.9,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      let server = adapter.isConnected()
-        ? serverCapabilitiesCache.get(adapter)
-        : undefined;
-
-      if (!server) {
-        // Get server version
-        const versionResult = await adapter.executeReadQuery(
-          "SELECT VERSION() as version",
-        );
-        const versionRow = versionResult.rows?.[0];
-        const version = versionRow
-          ? getString(versionRow, "version", "unknown")
-          : "unknown";
-
-        // Parse major version for feature detection (handles 8.x, 9.x, 10.x+)
-        const majorVersion = parseInt(version.split(".")[0] ?? "0", 10) || 0;
-
-        server = {
-          version,
-          features: {
-            json: majorVersion >= 8 || version.startsWith("5.7"),
-            fulltext: true,
-            partitioning: true,
-            replication: true,
-            gtid:
-              majorVersion >= 8 ||
-              version.startsWith("5.6") ||
-              version.startsWith("5.7"),
-          },
-        };
-
-        if (adapter.isConnected() && version !== "unknown") {
-          serverCapabilitiesCache.set(adapter, server);
-        }
+      const canCache = adapter.isConnected();
+      let entry = canCache ? capabilitiesCache.get(adapter) : undefined;
+      if (entry?.data !== undefined) {
+        return entry.data;
       }
-
-      return {
-        server,
-        toolCategoryCount: CACHED_TOOL_GROUPS.length,
-        metaGroupCount: CACHED_META_GROUPS.length,
-        toolGroups: CACHED_TOOL_GROUPS,
-        metaGroups: CACHED_META_GROUPS,
-      };
+      if (entry?.inflight !== undefined) {
+        return entry.inflight;
+      }
+      if (!canCache) {
+        return queryCapabilitiesPayload(adapter);
+      }
+      if (!entry) {
+        entry = {};
+        capabilitiesCache.set(adapter, entry);
+      }
+      const activeEntry = entry;
+      const inflight = queryCapabilitiesPayload(adapter).then(
+        (payload) => {
+          if (payload.server.version !== "unknown" && adapter.isConnected()) {
+            activeEntry.data = payload;
+          }
+          delete activeEntry.inflight;
+          return payload;
+        },
+        (err: unknown) => {
+          delete activeEntry.inflight;
+          throw err;
+        },
+      );
+      activeEntry.inflight = inflight;
+      return inflight;
     },
   };
 }

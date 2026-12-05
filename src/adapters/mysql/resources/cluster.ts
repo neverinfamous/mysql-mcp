@@ -8,6 +8,92 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const CLUSTER_TTL_MS = 10_000;
+const GROUP_NAME_TTL_MS = 60_000;
+
+interface ClusterCacheEntry {
+  groupName?: string | null;
+  groupNameExpiresAt?: number;
+  data?: Record<string, unknown>;
+  expiresAt?: number;
+  inflight?: Promise<Record<string, unknown>>;
+}
+
+const clusterResourceCache = new WeakMap<MySQLAdapter, ClusterCacheEntry>();
+
+async function queryClusterStatus(
+  adapter: MySQLAdapter,
+  entry: ClusterCacheEntry,
+): Promise<Record<string, unknown>> {
+  try {
+    const now = Date.now();
+    let groupName: string | null;
+    if (
+      entry.groupName !== undefined &&
+      entry.groupNameExpiresAt !== undefined &&
+      now < entry.groupNameExpiresAt
+    ) {
+      groupName = entry.groupName;
+    } else {
+      const grResult = await adapter.executeReadQuery(
+        "SHOW VARIABLES LIKE 'group_replication_group_name'",
+      );
+      const grRow = grResult.rows?.[0];
+      const groupNameVal = grRow?.["Value"];
+      groupName = typeof groupNameVal === "string" ? groupNameVal : null;
+      entry.groupName = groupName;
+      entry.groupNameExpiresAt = Date.now() + GROUP_NAME_TTL_MS;
+    }
+
+    if (groupName === null || groupName === "") {
+      const payload = Object.freeze({
+        groupReplicationEnabled: false,
+        message: "Group Replication is not configured",
+      });
+      entry.data = payload;
+      entry.expiresAt = Date.now() + CLUSTER_TTL_MS;
+      return payload;
+    }
+
+    const membersResult = await adapter.executeReadQuery(`
+      SELECT 
+          MEMBER_ID as id,
+          MEMBER_HOST as host,
+          MEMBER_PORT as port,
+          MEMBER_STATE as state,
+          MEMBER_ROLE as role,
+          MEMBER_VERSION as version
+      FROM performance_schema.replication_group_members
+    `);
+
+    const members = membersResult.rows ?? [];
+    const primaryRow = members.find((r) => r["role"] === "PRIMARY");
+
+    const payload = Object.freeze({
+      groupReplicationEnabled: true,
+      groupName,
+      memberCount: members.length,
+      members,
+      primary: primaryRow
+        ? `${String(primaryRow["host"])}:${String(primaryRow["port"])}`
+        : null,
+    });
+    entry.data = payload;
+    entry.expiresAt = Date.now() + CLUSTER_TTL_MS;
+    return payload;
+  } catch (err) {
+    logger.warn("Cluster resource query failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return {
+      groupReplicationEnabled: false,
+      message: "Unable to retrieve cluster information",
+      suggestion:
+        "Group Replication may not be configured or insufficient privileges",
+    };
+  }
+}
+
 export function createClusterResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -22,67 +108,28 @@ export function createClusterResource(
       priority: 0.7,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      try {
-        // Fetch Group Replication group name and cluster members in parallel
-        const [grSettled, membersSettled] = await Promise.allSettled([
-          adapter.executeReadQuery(
-            "SHOW VARIABLES LIKE 'group_replication_group_name'",
-          ),
-          adapter.executeReadQuery(`
-                    SELECT 
-                        MEMBER_ID as id,
-                        MEMBER_HOST as host,
-                        MEMBER_PORT as port,
-                        MEMBER_STATE as state,
-                        MEMBER_ROLE as role,
-                        MEMBER_VERSION as version
-                    FROM performance_schema.replication_group_members
-                `),
-        ]);
-
-        if (grSettled.status === "rejected") {
-          throw grSettled.reason;
-        }
-
-        const grRow = grSettled.value.rows?.[0];
-        const groupNameVal = grRow?.["Value"];
-        const groupName =
-          typeof groupNameVal === "string" ? groupNameVal : null;
-
-        if (groupName === null || groupName === "") {
-          return {
-            groupReplicationEnabled: false,
-            message: "Group Replication is not configured",
-          };
-        }
-
-        if (membersSettled.status === "rejected") {
-          throw membersSettled.reason;
-        }
-
-        const members = membersSettled.value.rows ?? [];
-        const primaryRow = members.find((r) => r["role"] === "PRIMARY");
-
-        return {
-          groupReplicationEnabled: true,
-          groupName,
-          memberCount: members.length,
-          members,
-          primary: primaryRow
-            ? `${String(primaryRow["host"])}:${String(primaryRow["port"])}`
-            : null,
-        };
-      } catch (err) {
-        logger.warn("Cluster resource query failed", {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        return {
-          groupReplicationEnabled: false,
-          message: "Unable to retrieve cluster information",
-          suggestion:
-            "Group Replication may not be configured or insufficient privileges",
-        };
+      let entry = clusterResourceCache.get(adapter);
+      const now = Date.now();
+      if (
+        entry?.data !== undefined &&
+        entry.expiresAt !== undefined &&
+        now < entry.expiresAt
+      ) {
+        return entry.data;
       }
+      if (entry?.inflight !== undefined) {
+        return entry.inflight;
+      }
+      if (!entry) {
+        entry = {};
+        clusterResourceCache.set(adapter, entry);
+      }
+      const activeEntry = entry;
+      const inflight = queryClusterStatus(adapter, activeEntry).finally(() => {
+        delete activeEntry.inflight;
+      });
+      activeEntry.inflight = inflight;
+      return inflight;
     },
   };
 }

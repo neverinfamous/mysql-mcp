@@ -53,6 +53,16 @@ export function applyLiveDeltas(
   }
 }
 
+function hasClearableCategoryOrErrorKeys(tools: Map<string, ToolMetric>): boolean {
+  for (const metric of tools.values()) {
+    if (Object.keys(metric.errorCategories).length > 0) return true;
+    for (const errKey of Object.keys(metric.errors)) {
+      if (errKey !== "historical") return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Reset and merge live error categories and error types against snapshot baselines.
  */
@@ -67,34 +77,36 @@ export function applyCategoryDeltas(
   if (
     parsedLiveCategoryRows.length === 0 &&
     baselines.categories.size === 0 &&
-    baselines.errors.size === 0
+    baselines.errors.size === 0 &&
+    !hasClearableCategoryOrErrorKeys(tools)
   ) {
-    let hasClearableKeys = false;
-    for (const metric of tools.values()) {
-      if (Object.keys(metric.errorCategories).length > 0) {
-        hasClearableKeys = true;
-        break;
-      }
-      for (const errKey of Object.keys(metric.errors)) {
-        if (errKey !== "historical") {
-          hasClearableKeys = true;
-          break;
-        }
-      }
-      if (hasClearableKeys) break;
-    }
-    if (!hasClearableKeys) {
-      return;
-    }
+    return;
   }
 
   for (const [toolName, metric] of tools.entries()) {
-    const catBaseline = baselines.categories.get(toolName) ?? {};
-    metric.errorCategories = { ...catBaseline };
+    const catBaseline = baselines.categories.get(toolName);
+    if (catBaseline !== undefined) {
+      metric.errorCategories = { ...catBaseline };
+    } else if (Object.keys(metric.errorCategories).length > 0) {
+      metric.errorCategories = {};
+    }
 
-    const errBaseline = baselines.errors.get(toolName) ?? {};
+    const errBaseline = baselines.errors.get(toolName);
     const historical = metric.errors["historical"] ?? 0;
-    metric.errors = { ...errBaseline, historical };
+    if (errBaseline !== undefined) {
+      metric.errors = { ...errBaseline, historical };
+    } else {
+      let hasOtherErrKey = false;
+      for (const k of Object.keys(metric.errors)) {
+        if (k !== "historical") {
+          hasOtherErrKey = true;
+          break;
+        }
+      }
+      if (hasOtherErrKey || metric.errors["historical"] === undefined) {
+        metric.errors = { historical };
+      }
+    }
   }
 
   for (const row of parsedLiveCategoryRows) {

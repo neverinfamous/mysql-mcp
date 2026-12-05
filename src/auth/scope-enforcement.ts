@@ -7,7 +7,7 @@
 
 import {
   SCOPES,
-  SCOPE_PATTERNS,
+  getScopeProfile,
   hasDatabaseScope,
   hasScope,
   hasTableScope,
@@ -322,6 +322,7 @@ export function authorizeToolCallScope(
   defaultDatabase?: string,
 ): ScopeAuthorizationResult {
   const requiredScope = getRequiredScope(toolName);
+  const profile = getScopeProfile(grantedScopes);
   if (!hasScope(grantedScopes, requiredScope)) {
     return {
       allowed: false,
@@ -329,16 +330,10 @@ export function authorizeToolCallScope(
       reason: `Insufficient scope. Required: ${requiredScope}`,
     };
   }
-  if (
-    grantedScopes.includes(SCOPES.FULL) ||
-    grantedScopes.includes(SCOPES.ADMIN)
-  ) {
+  if (profile.hasFull || profile.hasAdmin) {
     return { allowed: true, requiredScope };
   }
-  const hasResourceRestrictions = grantedScopes.some(
-    (s) => SCOPE_PATTERNS.DATABASE.test(s) || SCOPE_PATTERNS.TABLE.test(s),
-  );
-  if (!hasResourceRestrictions) {
+  if (!profile.hasResourceRestrictions) {
     return { allowed: true, requiredScope };
   }
   if (RESTRICTED_WITHOUT_SQL_PARSER.has(toolName)) {
@@ -394,12 +389,7 @@ const SCHEMA_SCOPED_RESOURCE_URIS = new Set([
  * without full/admin bypass privileges.
  */
 export function hasResourceScopeRestrictions(grantedScopes: string[]): boolean {
-  if (grantedScopes.includes(SCOPES.FULL) || grantedScopes.includes(SCOPES.ADMIN)) {
-    return false;
-  }
-  return grantedScopes.some(
-    (s) => SCOPE_PATTERNS.DATABASE.test(s) || SCOPE_PATTERNS.TABLE.test(s),
-  );
+  return getScopeProfile(grantedScopes).hasResourceRestrictions;
 }
 
 /**

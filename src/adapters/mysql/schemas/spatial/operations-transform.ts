@@ -59,10 +59,6 @@ function hasValidGeoJsonCoords(
   return true;
 }
 
-function hasOnlyFiniteGeoJsonValues(node: unknown): boolean {
-  return hasValidGeoJsonCoords(node, true, false);
-}
-
 export const BufferSchemaBase = z.object({
   geometry: z
     .unknown()
@@ -235,11 +231,7 @@ export const GeoJSONSchemaStrict = z
         geoJson: z
           .union([
             z.string().max(100_000),
-            z
-              .record(z.string(), z.unknown())
-              .refine((obj) => hasOnlyFiniteGeoJsonValues(obj), {
-                message: "GeoJSON object must not contain non-finite numbers",
-              }),
+            z.record(z.string(), z.unknown()),
           ])
           .optional(),
         srid: z.unknown().optional(),
@@ -378,14 +370,13 @@ export const GeoJSONSchema = GeoJSONSchemaStrict.refine(
       });
       return;
     }
-    if (
-      data.srid === 4326 &&
-      !hasValidGeoJsonCoords(parsedGeoJson, false, true)
-    ) {
+    if (!hasValidGeoJsonCoords(parsedGeoJson, true, data.srid === 4326)) {
       ctx.addIssue({
         code: "custom",
         message:
-          "GeoJSON coordinates must be valid for WGS84: longitude between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+          data.srid === 4326
+            ? "GeoJSON coordinates must be finite numbers and valid for WGS84: longitude between -180 and 180, and latitude between -90 and 90 for SRID 4326"
+            : "GeoJSON object must not contain non-finite numbers",
       });
     }
   }

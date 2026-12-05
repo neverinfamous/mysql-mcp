@@ -143,7 +143,9 @@ export class MetricsRegistry {
     this.syncDelayTimer = setTimeout(() => {
       this.syncDelayTimer = null;
       this.startHistoricalSync();
-      this.startFlushTimer();
+      if (!systemDb.isMemoryDb) {
+        this.startFlushTimer();
+      }
     }, 2000);
     this.syncDelayTimer.unref();
   }
@@ -213,17 +215,9 @@ export class MetricsRegistry {
         const catJson = JSON.stringify(metric.errorCategories);
         const errJson = JSON.stringify(metric.errors);
         toolStmt.run(
-          timestamp,
-          name,
-          summary.calls,
-          totalErrors,
-          summary.p50,
-          summary.p95,
-          summary.p99,
-          summary.tokens,
-          summary.completionTokens,
-          catJson,
-          errJson,
+          timestamp, name, summary.calls, totalErrors,
+          summary.p50, summary.p95, summary.p99,
+          summary.tokens, summary.completionTokens, catJson, errJson,
         );
       }
       if (this.lastFlushedCacheVersion !== this.cache.version) {
@@ -367,23 +361,29 @@ export class MetricsRegistry {
     }
   }
 
+  private lastCacheAuditMs = 0;
+
   recordCacheHit(): void {
     this.cache.recordHit();
     this.localActivityVersion++;
     this.promPrefixCache = null;
     if (!this.systemDb && this.auditLogger) {
-      this.auditLogger.log({
-        timestamp: new Date().toISOString(),
-        requestId: "cache",
-        tool: "mysql://cache/hit",
-        category: "resource",
-        scope: "read",
-        user: null,
-        scopes: [],
-        durationMs: 0,
-        success: true,
-        status: "info",
-      });
+      const now = Date.now();
+      if (this.lastCacheAuditMs === 0 || now - this.lastCacheAuditMs >= 60_000) {
+        this.lastCacheAuditMs = now;
+        this.auditLogger.log({
+          timestamp: new Date(now).toISOString(),
+          requestId: "cache",
+          tool: "mysql://cache/hit",
+          category: "resource",
+          scope: "read",
+          user: null,
+          scopes: [],
+          durationMs: 0,
+          success: true,
+          status: "info",
+        });
+      }
     }
   }
 
@@ -392,18 +392,22 @@ export class MetricsRegistry {
     this.localActivityVersion++;
     this.promPrefixCache = null;
     if (!this.systemDb && this.auditLogger) {
-      this.auditLogger.log({
-        timestamp: new Date().toISOString(),
-        requestId: "cache",
-        tool: "mysql://cache/miss",
-        category: "resource",
-        scope: "read",
-        user: null,
-        scopes: [],
-        durationMs: 0,
-        success: true,
-        status: "info",
-      });
+      const now = Date.now();
+      if (this.lastCacheAuditMs === 0 || now - this.lastCacheAuditMs >= 60_000) {
+        this.lastCacheAuditMs = now;
+        this.auditLogger.log({
+          timestamp: new Date(now).toISOString(),
+          requestId: "cache",
+          tool: "mysql://cache/miss",
+          category: "resource",
+          scope: "read",
+          user: null,
+          scopes: [],
+          durationMs: 0,
+          success: true,
+          status: "info",
+        });
+      }
     }
   }
 

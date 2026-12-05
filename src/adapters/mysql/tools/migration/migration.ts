@@ -36,6 +36,9 @@ import {
 import { WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
 import { logger } from "../../../../utils/logger.js";
 
+const INSERTED_MIGRATION_COLS =
+  "id, version, description, applied_at, applied_by, migration_hash, source_system, rollback_sql IS NOT NULL AS has_rollback, status, error_information";
+
 async function fetchInsertedMigrationRow(
   adapter: MySQLAdapter,
   qualifiedTable: string,
@@ -48,11 +51,11 @@ async function fetchInsertedMigrationRow(
     (typeof lastInsertId === "bigint" && lastInsertId > 0n);
   const result = hasValidId
     ? await adapter.executeReadQuery(
-        `SELECT * FROM ${qualifiedTable} WHERE id = ?`,
+        `SELECT ${INSERTED_MIGRATION_COLS} FROM ${qualifiedTable} WHERE id = ?`,
         [Number(lastInsertId)],
       )
     : await adapter.executeReadQuery(
-        `SELECT * FROM ${qualifiedTable} WHERE version = ? AND migration_hash = ? ORDER BY id DESC LIMIT 1`,
+        `SELECT ${INSERTED_MIGRATION_COLS} FROM ${qualifiedTable} WHERE version = ? AND migration_hash = ? ORDER BY id DESC LIMIT 1`,
         [version, migrationHash],
       );
   return result.rows ?? [];

@@ -358,11 +358,8 @@ function buildSnapshotFromState(
   const categoryRows: LiveCategoryRow[] = [];
   for (const [tool, stats] of jsonlState.toolStats.entries()) {
     liveRows.push({
-      tool,
-      live_calls: stats.calls,
-      live_errors: stats.errors,
-      live_tokens: stats.tokens,
-      live_completion_tokens: stats.completionTokens,
+      tool, live_calls: stats.calls, live_errors: stats.errors,
+      live_tokens: stats.tokens, live_completion_tokens: stats.completionTokens,
       durations: stats.durations,
     });
     for (const [type, count] of Object.entries(stats.errorTypes)) {
@@ -382,15 +379,21 @@ function buildSnapshotFromState(
 async function skipOversizedLineAsync(
   handle: Awaited<ReturnType<typeof open>>,
   buffer: Buffer,
-  scanOffset: number,
+  startOffset: number,
   fileSize: number,
 ): Promise<number | null> {
-  if (scanOffset >= fileSize) return null;
-  const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, fileSize - scanOffset), scanOffset);
-  if (bytesRead <= 0) return null;
-  const nlIdx = buffer.subarray(0, bytesRead).indexOf(0x0a);
-  if (nlIdx !== -1) return scanOffset + nlIdx + 1;
-  return skipOversizedLineAsync(handle, buffer, scanOffset + bytesRead, fileSize);
+  let scanOffset = startOffset;
+  while (scanOffset < fileSize) {
+    // eslint-disable-next-line no-await-in-loop -- sequential file chunk scan at advancing byte offset
+    const { bytesRead } = await handle.read(
+      buffer, 0, Math.min(buffer.length, fileSize - scanOffset), scanOffset,
+    );
+    if (bytesRead <= 0) return null;
+    const nlIdx = buffer.subarray(0, bytesRead).indexOf(0x0a);
+    if (nlIdx !== -1) return scanOffset + nlIdx + 1;
+    scanOffset += bytesRead;
+  }
+  return null;
 }
 
 async function parseJsonlChunkedAsync(
@@ -406,31 +409,26 @@ async function parseJsonlChunkedAsync(
     if (fileStat.size < jsonlState.offset) jsonlState.offset = 0;
     if (fileStat.size <= jsonlState.offset) return false;
     const buffer = Buffer.allocUnsafe(Math.min(MAX_JSONL_CHUNK_BYTES, fileStat.size - jsonlState.offset));
-    const readLoop = async (): Promise<boolean> => {
-      if (!handle || jsonlState.offset >= fileStat.size) return consumedAny;
+    while (jsonlState.offset < fileStat.size) {
       const toRead = Math.min(buffer.length, fileStat.size - jsonlState.offset);
+      // eslint-disable-next-line no-await-in-loop -- sequential file chunk reads advancing jsonlState.offset
       const { bytesRead } = await handle.read(buffer, 0, toRead, jsonlState.offset);
-      if (bytesRead <= 0) return consumedAny;
+      if (bytesRead <= 0) break;
       const slice = buffer.subarray(0, bytesRead);
       const lastNewline = slice.lastIndexOf(0x0a);
       if (lastNewline === -1) {
-        if (bytesRead < buffer.length) return consumedAny;
-        const nextLineOffset = await skipOversizedLineAsync(
-          handle,
-          buffer,
-          jsonlState.offset + bytesRead,
-          fileStat.size,
-        );
-        if (nextLineOffset === null) return consumedAny;
+        if (bytesRead < buffer.length) break;
+        // eslint-disable-next-line no-await-in-loop -- sequential scan past oversized line
+        const nextLineOffset = await skipOversizedLineAsync(handle, buffer, jsonlState.offset + bytesRead, fileStat.size);
+        if (nextLineOffset === null) break;
         jsonlState.offset = nextLineOffset;
-        return readLoop();
+        continue;
       }
       jsonlState.offset += lastNewline + 1;
       ingestJsonlContent(slice.subarray(0, lastNewline).toString("utf8"), jsonlState, since);
       consumedAny = true;
-      return readLoop();
-    };
-    return await readLoop();
+    }
+    return consumedAny;
   } catch (e: unknown) {
     if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT") {
       throw e;

@@ -11,6 +11,7 @@ import type { Statement } from "better-sqlite3";
 import type { AuditConfig, AuditEntry, AuditCategory } from "./types.js";
 import type { SystemDb } from "../observability/system-db.js";
 import {
+  type AuditInsertRow,
   type BufferedAuditEntry,
   getInsertTx,
   getRecentStmt,
@@ -178,16 +179,36 @@ export class AuditLogger {
       const cleanArgs = cleanEntry.args;
       let argsJson: string | null = null;
       let baseJson: string;
+      let rowEntry: AuditInsertRow;
       if (cleanEntry.scopes !== undefined || cleanArgs !== undefined) {
-        const baseEntry: Record<string, unknown> = {};
+        const stripped: Record<string, unknown> = {};
         for (const [key, val] of Object.entries(cleanEntry)) {
           if (key !== "args" && key !== "scopes") {
-            baseEntry[key] = val;
+            stripped[key] = val;
           }
         }
-        baseJson = JSON.stringify(baseEntry);
+        baseJson = JSON.stringify(stripped);
+        rowEntry = {
+          timestamp: cleanEntry.timestamp,
+          requestId: cleanEntry.requestId,
+          tool: cleanEntry.tool,
+          category: cleanEntry.category,
+          scope: cleanEntry.scope,
+          durationMs: cleanEntry.durationMs,
+          success: cleanEntry.success,
+          ...(cleanEntry.user !== undefined ? { user: cleanEntry.user } : {}),
+          ...(cleanEntry.tokenEstimate !== undefined
+            ? { tokenEstimate: cleanEntry.tokenEstimate }
+            : {}),
+          ...(cleanEntry.completionTokens !== undefined
+            ? { completionTokens: cleanEntry.completionTokens }
+            : {}),
+          ...(cleanEntry.error !== undefined ? { error: cleanEntry.error } : {}),
+          ...(cleanEntry.backup !== undefined ? { backup: cleanEntry.backup } : {}),
+        };
       } else {
         baseJson = JSON.stringify(cleanEntry);
+        rowEntry = cleanEntry;
       }
       const extras: string[] = [];
       if (scopesJson !== null) extras.push(`"scopes":${scopesJson}`);
@@ -202,7 +223,7 @@ export class AuditLogger {
         extras.length === 0
           ? baseJson
           : `${baseJson.slice(0, -1)},${extras.join(",")}}`;
-      this.buffer.push({ json, entry: cleanEntry, scopesJson, argsJson });
+      this.buffer.push({ json, entry: rowEntry, scopesJson, argsJson });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       process.stderr.write(`[AUDIT] Entry sanitization failed: ${message}\n`);
@@ -322,12 +343,8 @@ export class AuditLogger {
     }
 
     try {
-      let fh: Awaited<ReturnType<typeof open>>;
-      try {
-        fh = await open(this.config.logPath, "r");
-      } catch {
-        return [];
-      }
+      const fh = await open(this.config.logPath, "r").catch(() => null);
+      if (fh === null) return [];
 
       try {
         const info = await fh.stat();

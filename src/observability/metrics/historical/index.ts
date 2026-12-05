@@ -34,11 +34,14 @@ export async function loadHistoricalAsync(
 ): Promise<boolean> {
   if (!systemDb) return false;
 
+  const isMemoryDb = systemDb.isMemoryDb;
   let db: SqliteDbHandle | null = null;
-  try {
-    db = systemDb.getDb();
-  } catch {
-    // db remains null if native bindings fail to initialize
+  if (!isMemoryDb) {
+    try {
+      db = systemDb.getDb();
+    } catch {
+      // db remains null if native bindings fail to initialize
+    }
   }
 
   let parsedLiveRows: LiveMetricRow[] = [];
@@ -73,7 +76,6 @@ export async function loadHistoricalAsync(
     }
   }
 
-  const isMemoryDb = systemDb?.isMemoryDb ?? false;
   if (parsedLiveRows.length === 0 && (db === null || isMemoryDb)) {
     const fallback = await loadJsonlFallbackAsync(jsonlState, resources, cache, since);
     if (fallback.liveRows.length > 0 && (fallback.consumed || tools.size === 0)) {
@@ -99,11 +101,14 @@ export function loadHistorical(
 ): void {
   if (!systemDb) return;
 
+  const isMemoryDb = systemDb.isMemoryDb;
   let db: SqliteDbHandle | null = null;
-  try {
-    db = systemDb.getDb();
-  } catch {
-    // db remains null if native bindings fail to initialize
+  if (!isMemoryDb) {
+    try {
+      db = systemDb.getDb();
+    } catch {
+      // db remains null if native bindings fail to initialize
+    }
   }
 
   let parsedLiveRows: LiveMetricRow[] = [];
@@ -125,7 +130,6 @@ export function loadHistorical(
     }
   }
 
-  const isMemoryDb = systemDb?.isMemoryDb ?? false;
   if (parsedLiveRows.length === 0 && (db === null || isMemoryDb)) {
     const fallback = loadJsonlFallback(jsonlState, resources, cache, since);
     if (fallback.liveRows.length > 0 && (fallback.consumed || tools.size === 0)) {

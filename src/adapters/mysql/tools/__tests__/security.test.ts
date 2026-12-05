@@ -748,11 +748,7 @@ describe("Security Tools", () => {
       );
       // Tablespaces
       mockAdapter.executeReadQuery.mockResolvedValueOnce(
-        createMockQueryResult([{ NAME: "mysql", ENCRYPTION: "Y" }]),
-      );
-      // Tablespaces COUNT
-      mockAdapter.executeReadQuery.mockResolvedValueOnce(
-        createMockQueryResult([{ cnt: 1 }]),
+        createMockQueryResult([{ NAME: "mysql", ENCRYPTION: "Y", _total_count: 1 }]),
       );
       // Variables
       mockAdapter.executeReadQuery.mockResolvedValueOnce(
@@ -773,8 +769,6 @@ describe("Security Tools", () => {
     });
 
     it("should handle missing keyring", async () => {
-      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
-      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
       mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
       mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
       mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
@@ -824,15 +818,7 @@ describe("Security Tools", () => {
       mockAdapter.executeReadQuery.mockResolvedValueOnce({
         rows: undefined,
       });
-      // Tablespaces COUNT
-      mockAdapter.executeReadQuery.mockResolvedValueOnce({
-        rows: undefined,
-      });
       // Variables with invalid names
-      mockAdapter.executeReadQuery.mockResolvedValueOnce(
-        createMockQueryResult([{ Variable_name: 123, Value: "invalid" }]),
-      );
-      // InnoDB Vars with invalid names
       mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ Variable_name: 123, Value: "invalid" }]),
       );

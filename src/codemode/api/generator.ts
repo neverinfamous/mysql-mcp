@@ -55,18 +55,23 @@ function createToolMethodWrapper(
   auditInterceptor: AuditInterceptor | null | undefined,
   isReadonly: boolean,
 ): (...args: unknown[]) => Promise<unknown> {
-  const schema: z.ZodType = isZodType(tool.inputSchema)
-    ? tool.inputSchema
-    : z.object(toRawShape(tool.inputSchema));
+  const skipOuterValidation = tool.selfValidating === true;
+  const schema: z.ZodType | null = skipOuterValidation
+    ? null
+    : isZodType(tool.inputSchema)
+      ? tool.inputSchema
+      : z.object(toRawShape(tool.inputSchema));
   const paramConfig = resolveParamConfig(methodName, groupName);
 
   return async (...args: unknown[]) => {
     const normalizedParams = normalizeParams(methodName, args, groupName, paramConfig) ?? {};
 
     try {
-      const validationResult = schema.safeParse(normalizedParams);
-      if (!validationResult.success) {
-        return formatHandlerErrorResponse(validationResult.error);
+      if (schema !== null) {
+        const validationResult = schema.safeParse(normalizedParams);
+        if (!validationResult.success) {
+          return formatHandlerErrorResponse(validationResult.error);
+        }
       }
 
       const context = adapter.createContext();

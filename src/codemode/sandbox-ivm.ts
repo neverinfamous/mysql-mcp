@@ -19,9 +19,10 @@ import {
 import {
   buildIsolateWrappedCode,
   getBootstrapSnapshot,
-  parseIsolateResult,
+  parseIsolateResultWithBytes,
   readIsolateMetricsSafely,
   releaseIsolateResources,
+  reviveBuffers,
   runIsolateScriptWithTimeout,
   type WarmIsolateEnv,
 } from "./sandbox-ivm-runner.js";
@@ -51,66 +52,6 @@ const parsedDdlDelayMs = Number.parseInt(
 const DEFAULT_DDL_DELAY_MS = Number.isFinite(parsedDdlDelayMs)
   ? Math.min(Math.max(0, parsedDdlDelayMs), 10_000)
   : 0;
-
-function defineOwnProp(target: Record<string, unknown>, key: string, value: unknown): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    writable: true,
-    configurable: true,
-  });
-}
-
-function cloneRecordWithKey(
-  record: Record<string, unknown>,
-  overrideKey: string,
-): Record<string, unknown> {
-  const revived: Record<string, unknown> = {};
-  for (const copyKey in record) {
-    if (copyKey !== "__proto__" && copyKey !== overrideKey && Object.hasOwn(record, copyKey)) {
-      defineOwnProp(revived, copyKey, record[copyKey]);
-    }
-  }
-  return revived;
-}
-
-/** Copy-on-write Buffer reviver: returns original reference untouched when no serialized Buffers exist. */
-function reviveBuffers(obj: unknown): unknown {
-  if (obj === null || typeof obj !== "object") return obj;
-  if (Array.isArray(obj)) {
-    let cloned: unknown[] | null = null;
-    for (let i = 0; i < obj.length; i++) {
-      const item: unknown = obj[i];
-      const next = reviveBuffers(item);
-      if (next !== item) {
-        cloned ??= obj.slice();
-        cloned[i] = next;
-      }
-    }
-    return cloned ?? obj;
-  }
-  if (!isRecord(obj)) return obj;
-  const record = obj;
-  const bufData = record["data"];
-  if (
-    record["type"] === "Buffer" &&
-    Array.isArray(bufData) &&
-    bufData.every((b): b is number => typeof b === "number")
-  ) {
-    return Buffer.from(bufData);
-  }
-  let revived: Record<string, unknown> | null = null;
-  for (const k in record) {
-    if (k === "__proto__" || !Object.hasOwn(record, k)) continue;
-    const orig = record[k];
-    const next = reviveBuffers(orig);
-    if (next !== orig) {
-      revived ??= cloneRecordWithKey(record, k);
-      defineOwnProp(revived, k, next);
-    }
-  }
-  return revived ?? record;
-}
 
 const READ_WRITE_QUERY_LABELS = new Set([
   "readQuery",
@@ -174,11 +115,19 @@ function getOrBuildGroupEntry(groupObj: Record<string, unknown>): CachedGroupEnt
   let cached = groupEntryCache.get(groupObj);
   if (cached) return cached;
   const methods = new Map<string, (...args: unknown[]) => Promise<unknown>>();
-  const methodSpecs: ManifestItemSpec[] = [];
   for (const [methodName, methodFn] of Object.entries(groupObj)) {
-    if (!isAsyncFn(methodFn)) continue;
-    methods.set(methodName, methodFn);
-    methodSpecs.push(toHostSnakeSpec(methodName));
+    if (isAsyncFn(methodFn)) methods.set(methodName, methodFn);
+  }
+  const seenAliases = new Set<string>();
+  const methodSpecs: ManifestItemSpec[] = [];
+  for (const methodName of methods.keys()) {
+    const spec = toHostSnakeSpec(methodName);
+    if (Array.isArray(spec) && !methods.has(spec[1]) && !seenAliases.has(spec[1])) {
+      seenAliases.add(spec[1]);
+      methodSpecs.push(spec);
+    } else {
+      methodSpecs.push(methodName);
+    }
   }
   cached = { methodSpecs, methods };
   groupEntryCache.set(groupObj, cached);
@@ -252,6 +201,37 @@ function findCachedGroupManifest(apiBindings: Record<string, unknown>): {
   return { firstGroupObj, cachedCandidate: undefined };
 }
 
+function resolveUniqueManifestAliases(
+  manifestGroups: Record<string, ManifestItemSpec[]>,
+  rawTopNames: string[],
+  hasSysSchema: boolean,
+  usedKeys: Set<string>,
+): { manifestGroupAliases: Record<string, string>; hasSysAlias: boolean; manifestTopLevel: ManifestItemSpec[] } {
+  const manifestGroupAliases: Record<string, string> = {};
+  const manifestTopLevel: ManifestItemSpec[] = [];
+  for (const groupName of Object.keys(manifestGroups)) {
+    const spec = toHostSnakeSpec(groupName);
+    if (Array.isArray(spec) && !usedKeys.has(spec[1])) {
+      usedKeys.add(spec[1]);
+      manifestGroupAliases[groupName] = spec[1];
+    }
+  }
+  const hasSysAlias = hasSysSchema && !usedKeys.has("sys");
+  if (hasSysAlias) usedKeys.add("sys");
+  for (const topName of rawTopNames) {
+    if (usedKeys.has(topName)) continue;
+    usedKeys.add(topName);
+    const spec = toHostSnakeSpec(topName);
+    if (Array.isArray(spec) && !usedKeys.has(spec[1])) {
+      usedKeys.add(spec[1]);
+      manifestTopLevel.push(spec);
+    } else {
+      manifestTopLevel.push(topName);
+    }
+  }
+  return { manifestGroupAliases, hasSysAlias, manifestTopLevel };
+}
+
 function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
   manifestJson: string;
@@ -278,8 +258,8 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
     : undefined;
   const groupDispatch = new Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>();
   const manifestGroups: Record<string, ManifestItemSpec[]> = {};
-  const manifestGroupAliases: Record<string, string> = {};
-  const manifestTopLevel: ManifestItemSpec[] = [];
+  const rawTopNames: string[] = [];
+  const usedKeys = new Set<string>();
   const groupObjects = new Map<string, object>();
 
   for (const groupName in apiBindings) {
@@ -291,26 +271,29 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
       groupDispatch.set(groupName, entry.methods);
       if (!(groupName === "sys" && groupValue === sysSchemaRef)) {
         manifestGroups[groupName] = entry.methodSpecs;
-        const spec = toHostSnakeSpec(groupName);
-        if (Array.isArray(spec)) {
-          manifestGroupAliases[groupName] = spec[1];
-        }
+        usedKeys.add(groupName);
       }
     } else if (isAsyncFn(groupValue)) {
-      manifestTopLevel.push(toHostSnakeSpec(groupName));
+      rawTopNames.push(groupName);
     }
   }
-
+  const { manifestGroupAliases, hasSysAlias, manifestTopLevel } = resolveUniqueManifestAliases(
+    manifestGroups,
+    rawTopNames,
+    sysSchemaRef !== undefined,
+    usedKeys,
+  );
   const manifestJson = JSON.stringify({
     groups: manifestGroups,
     groupAliases: manifestGroupAliases,
+    hasSysAlias,
     topLevel: manifestTopLevel,
   });
   const record: CachedManifestRecord = {
     groupCount: groupDispatch.size,
     groupObjects,
     groupDispatch,
-    topLevelCount: manifestTopLevel.length,
+    topLevelCount: rawTopNames.length,
     manifestJson,
   };
   manifestJsonCache.set(apiBindings, record);
@@ -439,6 +422,7 @@ export async function executeMysqlIsolate(
   const abortController = new AbortController();
   const startTime = performance.now();
   let result: unknown;
+  let resultBytes: number | undefined;
   let success = true;
   let errorMsg: string | undefined;
   let metricsSnapshot = { cpuTimeMs: 0, memoryUsedMb: 0 };
@@ -472,7 +456,9 @@ export async function executeMysqlIsolate(
     if (hasCpuLimit && metricsSnapshot.cpuTimeMs > cpuLimitMs) {
       throw new Error(`CPU time limit exceeded (${String(metricsSnapshot.cpuTimeMs)}ms > ${String(cpuLimitMs)}ms)`);
     }
-    result = parseIsolateResult(isolateRes);
+    const parsed = parseIsolateResultWithBytes(isolateRes);
+    result = parsed.value;
+    resultBytes = parsed.resultBytes;
   } catch (error: unknown) {
     success = false;
     errorMsg = redactInlineSecrets(error instanceof Error ? error.message : String(error));
@@ -487,7 +473,7 @@ export async function executeMysqlIsolate(
   return {
     success,
     ...(success
-      ? { result }
+      ? { result, ...(resultBytes !== undefined ? { resultBytes } : {}) }
       : { error: errorMsg, code: "EXECUTION_ERROR", category: "execution", recoverable: false }),
     logs,
     metrics: {

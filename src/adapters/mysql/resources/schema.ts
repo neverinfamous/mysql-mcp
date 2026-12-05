@@ -24,7 +24,7 @@ export function createSchemaResource(
     },
     handler: async (_uri: string, _context: RequestContext) => {
       const schema = await adapter.getSchema();
-      return schema;
+      return Object.freeze(schema);
     },
   };
 }

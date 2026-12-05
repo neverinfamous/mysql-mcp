@@ -40,16 +40,10 @@ interface SqlTokenAnalysis {
   parenClose: Int32Array;
 }
 
+const EMPTY_UINT8 = new Uint8Array(0);
+const EMPTY_INT32 = new Int32Array(0);
+
 function analyzeTokens(tokens: SqlToken[]): SqlTokenAnalysis {
-  for (const tok of tokens) {
-    if (tok.kind === "word" && DYNAMIC_SQL_KEYWORDS.has(tok.upper)) {
-      return {
-        hasDynamicSql: true,
-        nonTableFromMask: new Uint8Array(0),
-        parenClose: new Int32Array(0),
-      };
-    }
-  }
   const len = tokens.length;
   const nonTableFromMask = new Uint8Array(len);
   const parenClose = new Int32Array(len).fill(-1);
@@ -59,6 +53,13 @@ function analyzeTokens(tokens: SqlToken[]): SqlTokenAnalysis {
   for (let i = 0; i < len; i++) {
     const tok = tokens[i];
     if (!tok) continue;
+    if (tok.kind === "word" && DYNAMIC_SQL_KEYWORDS.has(tok.upper)) {
+      return {
+        hasDynamicSql: true,
+        nonTableFromMask: EMPTY_UINT8,
+        parenClose: EMPTY_INT32,
+      };
+    }
     if (tok.kind === "semi") {
       parenMaskStack.length = 0;
       parenIdxStack.length = 0;

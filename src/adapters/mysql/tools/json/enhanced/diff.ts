@@ -103,16 +103,14 @@ function capDiffKeyLists(lists: string[][]): boolean {
 }
 
 function computeJsonDifferences(
-  json1: string,
-  json2: string,
+  doc1: unknown,
+  doc2: unknown,
   identical: boolean,
   type1: unknown,
   type2: unknown,
   sharedKeys: string[],
 ): { differences: JsonDiffItem[]; truncated: boolean } {
   if (identical) return { differences: [], truncated: false };
-  const doc1: unknown = JSON.parse(json1);
-  const doc2: unknown = JSON.parse(json2);
   if (type1 !== "OBJECT" || type2 !== "OBJECT" || !isRecord(doc1) || !isRecord(doc2)) {
     return {
       differences: [{ path: "$", value1: formatDiffValue(doc1), value2: formatDiffValue(doc2) }],
@@ -128,7 +126,7 @@ async function executeJsonDiff(
   params: unknown,
 ): Promise<unknown> {
   try {
-    const { json1, json2 } = JsonDiffSchema.parse(params);
+    const { json1, json2, parsed1, parsed2 } = JsonDiffSchema.parse(params);
 
     const sql = `
       SELECT 
@@ -157,7 +155,7 @@ async function executeJsonDiff(
 
     let truncated = capDiffKeyLists([json1Keys, json2Keys, addedKeys, removedKeys, sharedKeys]);
     const diffRes = computeJsonDifferences(
-      json1, json2, identical, row?.["json1_type"], row?.["json2_type"], sharedKeys,
+      parsed1, parsed2, identical, row?.["json1_type"], row?.["json2_type"], sharedKeys,
     );
     truncated = truncated || diffRes.truncated;
 

@@ -140,42 +140,38 @@ async function queryTablespaceEncryption(adapter: MySQLAdapter): Promise<{
   encryptedTablespaces: Record<string, unknown>[];
   encryptedTablespaceCount: number;
 }> {
-  let tablespaceErrorMsg: string | null = null;
-  const [tablespaceResult, countResult] = await Promise.all([
-    adapter
-      .executeReadQuery(`
+  try {
+    const tablespaceResult = await adapter.executeReadQuery(`
               /* admin */ SELECT
                   NAME,
-                  ENCRYPTION
+                  ENCRYPTION,
+                  COUNT(*) OVER() AS _total_count
               FROM information_schema.INNODB_TABLESPACES
               WHERE ENCRYPTION = 'Y'
               LIMIT 100
-          `)
-      .catch((err: unknown) => {
-        tablespaceErrorMsg ??= err instanceof Error ? err.message : String(err);
-        return null;
-      }),
-    adapter
-      .executeReadQuery(`
-              /* admin */ SELECT COUNT(*) as cnt
-              FROM information_schema.INNODB_TABLESPACES
-              WHERE ENCRYPTION = 'Y'
-          `)
-      .catch((err: unknown) => {
-        tablespaceErrorMsg ??= err instanceof Error ? err.message : String(err);
-        return null;
-      }),
-  ]);
-  if (tablespaceErrorMsg !== null) {
+          `);
+    const rows = tablespaceResult.rows ?? [];
+    const encryptedTablespaceCount =
+      rows.length > 0
+        ? (toFiniteNumber(rows[0]?.["_total_count"]) ?? rows.length)
+        : 0;
+    const encryptedTablespaces = rows.map((row) => {
+      if (!("_total_count" in row)) return row;
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(row)) {
+        if (k !== "_total_count") {
+          out[k] = v;
+        }
+      }
+      return out;
+    });
+    return { encryptedTablespaces, encryptedTablespaceCount };
+  } catch (err: unknown) {
     logger.warn("Encrypted tablespace lookup failed; omitting tablespace encryption details", {
-      error: tablespaceErrorMsg,
+      error: err instanceof Error ? err.message : String(err),
     });
     return { encryptedTablespaces: [], encryptedTablespaceCount: 0 };
   }
-  const encryptedTablespaces = tablespaceResult?.rows ?? [];
-  const encryptedTablespaceCount =
-    toFiniteNumber(countResult?.rows?.[0]?.["cnt"]) ?? encryptedTablespaces.length;
-  return { encryptedTablespaces, encryptedTablespaceCount };
 }
 
 async function handleEncryptionStatus(

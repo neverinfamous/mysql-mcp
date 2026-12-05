@@ -60,9 +60,16 @@ export function applySdkPatch(): void {
           };
           const compact = JSON.stringify(finalObj);
           const tokenEstimate = Math.ceil(Buffer.byteLength(compact, "utf8") / 4);
-          finalObj.metrics.tokenEstimate = tokenEstimate;
-          finalObj._meta.tokenEstimate = tokenEstimate;
-          result.content[0].text = JSON.stringify(finalObj);
+          const tailNeedle = '"metrics":{"tokenEstimate":0},"_meta":{"tokenEstimate":0}';
+          const tailIdx = compact.lastIndexOf(tailNeedle);
+          if (tailIdx !== -1) {
+            const estStr = String(tokenEstimate);
+            result.content[0].text = `${compact.slice(0, tailIdx)}"metrics":{"tokenEstimate":${estStr}},"_meta":{"tokenEstimate":${estStr}}${compact.slice(tailIdx + tailNeedle.length)}`;
+          } else {
+            finalObj.metrics.tokenEstimate = tokenEstimate;
+            finalObj._meta.tokenEstimate = tokenEstimate;
+            result.content[0].text = JSON.stringify(finalObj);
+          }
           result.isError = true;
         }
       }

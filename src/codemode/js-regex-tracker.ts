@@ -152,6 +152,70 @@ function isIdentCharCode(c: number): boolean {
   );
 }
 
+function trackJsCharCode(tracker: JsRegexTracker, code: number): void {
+  switch (code) {
+    case 40: {
+      const isStmt = tracker.last === "kw_paren_stmt" || tracker.last === "kw_catch";
+      tracker.stack.push(isStmt ? "paren_stmt" : "paren_expr");
+      tracker.last = "regex_op";
+      return;
+    }
+    case 41:
+      tracker.last = tracker.stack.pop() === "paren_stmt" ? "paren_stmt_close" : "val";
+      return;
+    case 123: {
+      const l = tracker.last;
+      const isBlock =
+        l === "start" ||
+        l === "stmt_sep" ||
+        l === "kw_block_stmt" ||
+        l === "kw_catch" ||
+        l === "paren_stmt_close" ||
+        l === "brace_block_close";
+      tracker.stack.push(isBlock ? "brace_block" : "brace_obj");
+      tracker.last = isBlock ? "stmt_sep" : "regex_op";
+      return;
+    }
+    case 125:
+      tracker.last = tracker.stack.pop() === "brace_block" ? "brace_block_close" : "val";
+      return;
+    case 91:
+      tracker.stack.push("bracket");
+      tracker.last = "regex_op";
+      return;
+    case 93:
+      tracker.stack.pop();
+      tracker.last = "val";
+      return;
+    case 59:
+      tracker.last = "stmt_sep";
+      return;
+    case 46:
+      tracker.last = "dot";
+      return;
+    case 44:
+    case 63:
+    case 58:
+    case 33:
+    case 61:
+    case 38:
+    case 124:
+    case 94:
+    case 126:
+    case 42:
+    case 47:
+    case 37:
+    case 60:
+    case 62:
+    case 43:
+    case 45:
+      tracker.last = "regex_op";
+      return;
+    default:
+      tracker.last = "val";
+  }
+}
+
 export function trackJsPlainSlice(
   tracker: JsRegexTracker,
   source: string,
@@ -168,18 +232,20 @@ export function trackJsPlainSlice(
     if (isIdentCharCode(code)) {
       let j = i + 1;
       while (j < end && isIdentCharCode(source.charCodeAt(j))) j++;
-      trackJsToken(tracker, source.slice(i, j));
+      if ((code >= 48 && code <= 57) || j - i > 7) {
+        tracker.last = "val";
+      } else {
+        trackJsToken(tracker, source.slice(i, j));
+      }
       i = j;
       continue;
     }
-    const ch = source[i] ?? "";
-    const next = i + 1 < end ? (source[i + 1] ?? "") : "";
-    if ((ch === "+" && next === "+") || (ch === "-" && next === "-")) {
-      trackJsToken(tracker, ch + next);
+    if ((code === 43 || code === 45) && i + 1 < end && source.charCodeAt(i + 1) === code) {
+      tracker.last = "inc_op";
       i += 2;
       continue;
     }
-    trackJsToken(tracker, ch);
+    trackJsCharCode(tracker, code);
     i++;
   }
 }

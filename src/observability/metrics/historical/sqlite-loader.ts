@@ -367,6 +367,17 @@ function refreshSqlitePercentiles(
   if (now - lastPercentileUpdate.value <= 15_000) return;
   lastPercentileUpdate.value = now;
 
+  if (tools.size > 0) {
+    let allLocal = true;
+    for (const metric of tools.values()) {
+      if (!metric.hasLocalActivity()) {
+        allLocal = false;
+        break;
+      }
+    }
+    if (allLocal) return;
+  }
+
   const percentileRows = getLoaderStatements(db).percentiles.all();
 
   for (const row of PercentileRowArraySchema.parse(percentileRows)) {

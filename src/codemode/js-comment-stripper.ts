@@ -277,6 +277,8 @@ interface JsScanState {
   source: string;
   emitPreserve: boolean;
   emitStrip: boolean;
+  trackBackslash: boolean;
+  hasNonLiteralBackslash: boolean;
   preserveParts: string[];
   stripParts: string[];
   chunkStart: number;
@@ -286,9 +288,15 @@ interface JsScanState {
 
 function flushJsPlain(state: JsScanState, endIdx: number): void {
   if (endIdx <= state.chunkStart) return;
-  const chunk = state.source.slice(state.chunkStart, endIdx);
-  if (state.emitPreserve) state.preserveParts.push(chunk);
-  if (state.emitStrip) state.stripParts.push(chunk);
+  if (state.trackBackslash && !state.hasNonLiteralBackslash) {
+    const bsIdx = state.source.indexOf("\\", state.chunkStart);
+    if (bsIdx !== -1 && bsIdx < endIdx) state.hasNonLiteralBackslash = true;
+  }
+  if (state.emitPreserve || state.emitStrip) {
+    const chunk = state.source.slice(state.chunkStart, endIdx);
+    if (state.emitPreserve) state.preserveParts.push(chunk);
+    if (state.emitStrip) state.stripParts.push(chunk);
+  }
   trackJsPlainSlice(state.tracker, state.source, state.chunkStart, endIdx);
 }
 
@@ -303,6 +311,15 @@ function emitJsToken(
   flushJsPlain(state, pos);
   if (state.emitPreserve) state.preserveParts.push(preserveText);
   if (state.emitStrip && stripText !== "") state.stripParts.push(stripText);
+  if (
+    state.trackBackslash &&
+    !state.hasNonLiteralBackslash &&
+    stripText !== "" &&
+    stripText !== " " &&
+    stripText.includes("\\")
+  ) {
+    state.hasNonLiteralBackslash = true;
+  }
   if (tokenKind !== null) trackJsToken(state.tracker, tokenKind);
   state.chunkStart = nextPos;
   return nextPos;
@@ -312,11 +329,14 @@ function scanJsSourcePass(
   source: string,
   emitPreserve: boolean,
   emitStrip: boolean,
-): { preserveStrings: string; nonLiteral: string } {
+  trackBackslash = false,
+): { preserveStrings: string; nonLiteral: string; hasNonLiteralBackslash: boolean } {
   const state: JsScanState = {
     source,
     emitPreserve,
     emitStrip,
+    trackBackslash,
+    hasNonLiteralBackslash: false,
     preserveParts: [],
     stripParts: [],
     chunkStart: 0,
@@ -325,19 +345,11 @@ function scanJsSourcePass(
   };
   const len = source.length;
   let i = 0;
-
   while (i < len) {
     const ch = source[i] ?? "";
     const next = source[i + 1] ?? "";
     if (state.braceDepthStack.length > 0 && (ch === "{" || ch === "}")) {
-      const step = advanceTemplateBrace(
-        source,
-        i,
-        ch,
-        state.braceDepthStack,
-        state.tracker,
-        state.emitPreserve,
-      );
+      const step = advanceTemplateBrace(source, i, ch, state.braceDepthStack, state.tracker, state.emitPreserve);
       if (step !== null) {
         i = emitJsToken(state, i, step.nextPos, step.text, step.stripText, null);
         continue;
@@ -357,7 +369,6 @@ function scanJsSourcePass(
       i = findNextJsLineBreak(source, i + 2);
       state.chunkStart = i;
     } else if (ch === "/") {
-      // Flush plain prefix BEFORE testing tracker so tokens immediately preceding '/' are applied
       flushJsPlain(state, i);
       state.chunkStart = i;
       if (isRegexAtTracker(state.tracker)) {
@@ -370,20 +381,18 @@ function scanJsSourcePass(
       i++;
     }
   }
-
   flushJsPlain(state, len);
-  return {
-    preserveStrings: emitPreserve
-      ? state.chunkStart === 0 && state.preserveParts.length <= 1
-        ? (state.preserveParts[0] ?? "")
-        : state.preserveParts.join("")
-      : "",
-    nonLiteral: emitStrip
-      ? state.chunkStart === 0 && state.stripParts.length <= 1
-        ? (state.stripParts[0] ?? "")
-        : state.stripParts.join("")
-      : "",
-  };
+  const preserveStrings = !emitPreserve
+    ? ""
+    : state.chunkStart === 0 && state.preserveParts.length <= 1
+      ? (state.preserveParts[0] ?? "")
+      : state.preserveParts.join("");
+  const nonLiteral = !emitStrip
+    ? ""
+    : state.chunkStart === 0 && state.stripParts.length <= 1
+      ? (state.stripParts[0] ?? "")
+      : state.stripParts.join("");
+  return { preserveStrings, nonLiteral, hasNonLiteralBackslash: state.hasNonLiteralBackslash };
 }
 
 /**
@@ -410,4 +419,15 @@ export function stripJsCommentsBoth(source: string): {
   nonLiteral: string;
 } {
   return scanJsSourcePass(source, true, true);
+}
+
+/**
+ * Single-pass validation helper returning `preserveStrings` plus whether any
+ * non-literal token (or block comment) contains a backslash before running Unicode escape regex.
+ */
+export function stripJsCommentsForValidation(source: string): {
+  preserveStrings: string;
+  hasNonLiteralBackslash: boolean;
+} {
+  return scanJsSourcePass(source, true, false, true);
 }

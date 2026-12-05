@@ -48,6 +48,30 @@ const MALFORMED_URL_JSON = JSON.stringify({ error: "Bad Request: Malformed URL" 
  *
  * Uses the Streamable HTTP transport (2025-03-26) via `/mcp`.
  */
+const SIMPLE_PATHNAME_RE = /^\/[^\s\\?#]*$/;
+
+function extractRequestPathname(
+  rawUrl: string | undefined,
+  hostHeader: string | undefined,
+): string | null {
+  const pathStr = rawUrl ?? "/";
+  if (pathStr.startsWith("/") && !pathStr.startsWith("//")) {
+    const qIdx = pathStr.indexOf("?");
+    const hIdx = pathStr.indexOf("#");
+    const cutIdx =
+      qIdx === -1 ? hIdx : hIdx === -1 ? qIdx : Math.min(qIdx, hIdx);
+    const candidate = cutIdx === -1 ? pathStr : pathStr.slice(0, cutIdx);
+    if (SIMPLE_PATHNAME_RE.test(candidate)) {
+      return candidate;
+    }
+  }
+  try {
+    return new URL(pathStr, `http://${hostHeader ?? "localhost"}`).pathname;
+  } catch {
+    return null;
+  }
+}
+
 export class HttpTransport {
   private server: ReturnType<typeof createServer> | null = null;
   private readonly config: HttpTransportConfig;
@@ -335,7 +359,6 @@ export class HttpTransport {
       return;
     }
 
-    attachByteTracking(req, res, lenCheck.rxBytes);
     setSecurityHeaders(res, this.config);
     setCorsHeaders(req, res, this.config);
 
@@ -350,25 +373,22 @@ export class HttpTransport {
       return;
     }
 
-    let url: URL;
-    try {
-      url = new URL(
-        req.url ?? "/",
-        `http://${req.headers.host ?? "localhost"}`,
-      );
-    } catch {
+    const pathname = extractRequestPathname(req.url, req.headers.host);
+    if (pathname === null) {
       metrics.recordHttpError(400);
       res.writeHead(400, { "Content-Type": "application/json" });
       res.end(MALFORMED_URL_JSON);
       return;
     }
 
-    if (url.pathname === "/.well-known/oauth-protected-resource") {
+    attachByteTracking(req, res, lenCheck.rxBytes);
+
+    if (pathname === "/.well-known/oauth-protected-resource") {
       handleProtectedResourceMetadata(res, this.config);
       return;
     }
 
-    if (url.pathname === "/health") {
+    if (pathname === "/health") {
       handleHealthCheck(res, this.config, this.sessionManager.size);
       return;
     }
@@ -388,7 +408,7 @@ export class HttpTransport {
     const authResult = await authenticateRequest(
       req,
       res,
-      url.pathname,
+      pathname,
       this.config,
     );
     if (!authResult.ok) {
@@ -398,7 +418,7 @@ export class HttpTransport {
     await this.dispatchEndpoint(
       req,
       res,
-      url.pathname,
+      pathname,
       maxBodySize,
       authResult.context,
     );

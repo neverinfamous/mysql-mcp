@@ -160,6 +160,19 @@ async function handleReplicationResource(
   };
 }
 
+const REPLICATION_CACHE_TTL_MS = 5_000;
+
+interface CachedReplicationEntry {
+  expiresAt: number;
+  data?: Record<string, unknown>;
+  inflight?: Promise<Record<string, unknown>>;
+}
+
+const replicationResourceCache = new WeakMap<
+  MySQLAdapter,
+  CachedReplicationEntry
+>();
+
 export function createReplicationResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -173,7 +186,38 @@ export function createReplicationResource(
       audience: ["user", "assistant"],
       priority: 0.6,
     },
-    handler: (_uri: string, _context: RequestContext) =>
-      handleReplicationResource(adapter),
+    handler: async (_uri: string, _context: RequestContext) => {
+      let entry = replicationResourceCache.get(adapter);
+      const now = Date.now();
+      if (entry?.data !== undefined && now < entry.expiresAt) {
+        return entry.data;
+      }
+      if (entry?.inflight !== undefined) {
+        return entry.inflight;
+      }
+      if (!entry) {
+        entry = { expiresAt: 0 };
+        replicationResourceCache.set(adapter, entry);
+      }
+      const activeEntry = entry;
+      const inflight = handleReplicationResource(adapter).then(
+        (data) => {
+          const warnings = data["warnings"];
+          if (!Array.isArray(warnings) || warnings.length === 0) {
+            const frozen = Object.freeze(data);
+            activeEntry.data = frozen;
+            activeEntry.expiresAt = Date.now() + REPLICATION_CACHE_TTL_MS;
+          }
+          delete activeEntry.inflight;
+          return activeEntry.data ?? data;
+        },
+        (err: unknown) => {
+          delete activeEntry.inflight;
+          throw err;
+        },
+      );
+      activeEntry.inflight = inflight;
+      return inflight;
+    },
   };
 }

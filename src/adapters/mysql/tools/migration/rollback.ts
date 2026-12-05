@@ -68,7 +68,7 @@ async function resolveRollbackRow(
   const coercedId = parsed.id;
   const whereClause = coercedId !== undefined ? "id = ?" : "version = ?";
   const findResult = await adapter.executeReadQuery(
-    `SELECT * FROM ${qualifiedTable} WHERE ${whereClause} ORDER BY id DESC LIMIT 1`,
+    `SELECT id, version, description, applied_at, applied_by, migration_hash, source_system, rollback_sql, rollback_sql IS NOT NULL AS has_rollback, status, error_information FROM ${qualifiedTable} WHERE ${whereClause} ORDER BY id DESC LIMIT 1`,
     [coercedId ?? parsed.version],
   );
   const findRows = findResult.rows ?? [];

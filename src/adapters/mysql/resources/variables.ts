@@ -29,7 +29,7 @@ async function queryVariables(
   for (const row of result.rows ?? []) {
     variables[getString(row, "Variable_name")] = getString(row, "Value");
   }
-  return { variables };
+  return Object.freeze({ variables });
 }
 
 export function createVariablesResource(

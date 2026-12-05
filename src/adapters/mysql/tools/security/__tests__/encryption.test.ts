@@ -90,13 +90,9 @@ describe("Security Encryption Tools", () => {
         .mockResolvedValueOnce({
           rows: [{ Name: "keyring_file", Status: "ACTIVE" }],
         })
-        // tablespaces
+        // tablespaces + window count
         .mockResolvedValueOnce({
-          rows: [{ NAME: "mysql", ENCRYPTION: "Y" }],
-        })
-        // tablespaces count
-        .mockResolvedValueOnce({
-          rows: [{ cnt: 1 }],
+          rows: [{ NAME: "mysql", ENCRYPTION: "Y", _total_count: 1 }],
         })
         // variables
         .mockResolvedValueOnce({

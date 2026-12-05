@@ -67,7 +67,7 @@ export function createSessionSdkServer(
     );
   }
   registerHelpResources(mcpServer, sessionServer);
-  registerObservabilityResource(sessionServer);
+  registerObservabilityResource(sessionServer, true);
   registerDynamicTableResource(mcpServer, sessionServer);
 
   const auditLogger = mcpServer.getAuditLogger();
@@ -76,6 +76,7 @@ export function createSessionSdkServer(
       sessionServer,
       auditLogger,
       mcpServer.getBackupManager(),
+      true,
     );
   }
 
@@ -157,7 +158,8 @@ export async function createConfiguredHttpTransport(
 
   const isStateless = config.stateless === true;
   const statelessPool: SdkMcpServer[] = [];
-  const MAX_STATELESS_POOL = 8;
+  const pendingReturns = new Set<Promise<void>>();
+  const MAX_STATELESS_POOL = 64;
 
   return createHttpTransport(
     buildHttpTransportOptions(mcpServer, oauthConfig),
@@ -165,9 +167,21 @@ export async function createConfiguredHttpTransport(
       if (!isStateless) {
         logger.info("New client connection");
       }
-      const sessionServer = isStateless
-        ? (statelessPool.pop() ?? createSessionSdkServer(mcpServer, { stateless: true }))
-        : createSessionSdkServer(mcpServer);
+      let sessionServer: SdkMcpServer;
+      if (isStateless) {
+        let pooled = statelessPool.pop();
+        if (!pooled && pendingReturns.size > 0) {
+          const nextClose = pendingReturns.values().next().value;
+          if (nextClose !== undefined) {
+            await nextClose;
+            pooled = statelessPool.pop();
+          }
+        }
+        sessionServer =
+          pooled ?? createSessionSdkServer(mcpServer, { stateless: true });
+      } else {
+        sessionServer = createSessionSdkServer(mcpServer);
+      }
       const prevOnClose = mcpTransport.onclose;
       mcpTransport.onclose = () => {
         try {
@@ -176,7 +190,7 @@ export async function createConfiguredHttpTransport(
           if (!isStateless) {
             mcpServer.subscriptionManager.unregisterServer(sessionServer);
           }
-          void sessionServer
+          const closePromise = sessionServer
             .close()
             .then(() => {
               if (isStateless && statelessPool.length < MAX_STATELESS_POOL) {
@@ -187,7 +201,13 @@ export async function createConfiguredHttpTransport(
               logger.warn("Error closing session MCP server", {
                 error: String(err),
               });
+            })
+            .finally(() => {
+              pendingReturns.delete(closePromise);
             });
+          if (isStateless) {
+            pendingReturns.add(closePromise);
+          }
         }
       };
 

@@ -109,6 +109,20 @@ export function registerResources(
   logger.info(`Registered ${resources.length} resources from ${adapter.name}`);
 }
 
+const immutableResourceTextCache = new WeakMap<object, string>();
+
+function serializeResourceResult(result: unknown): string {
+  if (typeof result === "string") return result;
+  if (typeof result === "object" && result !== null && Object.isFrozen(result)) {
+    const cached = immutableResourceTextCache.get(result);
+    if (cached !== undefined) return cached;
+    const text = JSON.stringify(result, null, 2);
+    immutableResourceTextCache.set(result, text);
+    return text;
+  }
+  return JSON.stringify(result, null, 2);
+}
+
 /**
  * Register a single resource with the MCP server
  */
@@ -161,10 +175,7 @@ export function registerResource(
           {
             uri: uri.toString(),
             mimeType: resource.mimeType ?? "application/json",
-            text:
-              typeof result === "string"
-                ? result
-                : JSON.stringify(result, null, 2),
+            text: serializeResourceResult(result),
           },
         ],
         ...(resource.ttlMs !== undefined ? { ttlMs: resource.ttlMs } : {}),

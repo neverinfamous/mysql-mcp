@@ -7,6 +7,28 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const PROCESSLIST_CACHE_TTL_MS = 2_000;
+
+interface CachedProcesslistEntry {
+  expiresAt: number;
+  data?: { processes: Record<string, unknown>[] };
+  inflight?: Promise<{ processes: Record<string, unknown>[] }>;
+}
+
+const processlistResourceCache = new WeakMap<
+  MySQLAdapter,
+  CachedProcesslistEntry
+>();
+
+async function queryProcesslist(
+  adapter: MySQLAdapter,
+): Promise<{ processes: Record<string, unknown>[] }> {
+  const result = await adapter.executeReadQuery(
+    "SELECT ID AS Id, USER AS User, HOST AS Host, DB AS db, COMMAND AS Command, TIME AS Time, STATE AS State, LEFT(INFO, 1000) AS Info FROM information_schema.PROCESSLIST LIMIT 200",
+  );
+  return Object.freeze({ processes: result.rows ?? [] });
+}
+
 export function createProcesslistResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -21,10 +43,33 @@ export function createProcesslistResource(
       priority: 0.8,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      const result = await adapter.executeReadQuery(
-        "SELECT ID AS Id, USER AS User, HOST AS Host, DB AS db, COMMAND AS Command, TIME AS Time, STATE AS State, LEFT(INFO, 1000) AS Info FROM information_schema.PROCESSLIST LIMIT 200",
+      let entry = processlistResourceCache.get(adapter);
+      const now = Date.now();
+      if (entry?.data !== undefined && now < entry.expiresAt) {
+        return entry.data;
+      }
+      if (entry?.inflight !== undefined) {
+        return entry.inflight;
+      }
+      if (!entry) {
+        entry = { expiresAt: 0 };
+        processlistResourceCache.set(adapter, entry);
+      }
+      const activeEntry = entry;
+      const inflight = queryProcesslist(adapter).then(
+        (data) => {
+          activeEntry.data = data;
+          activeEntry.expiresAt = Date.now() + PROCESSLIST_CACHE_TTL_MS;
+          delete activeEntry.inflight;
+          return data;
+        },
+        (err: unknown) => {
+          delete activeEntry.inflight;
+          throw err;
+        },
       );
-      return { processes: result.rows ?? [] };
+      activeEntry.inflight = inflight;
+      return inflight;
     },
   };
 }
