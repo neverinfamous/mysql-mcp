@@ -10,11 +10,6 @@ vi.mock("../streamable.js", () => ({
   handleStatelessRequest: vi.fn(),
 }));
 
-vi.mock("../sse.js", () => ({
-  handleLegacySSERequest: vi.fn(),
-  handleLegacyMessageRequest: vi.fn(),
-}));
-
 vi.mock("node:http", () => {
   const mockServer = {
     listen: vi.fn((port, host, cb) => cb?.()),
@@ -325,21 +320,24 @@ describe("HttpTransport", () => {
       });
     });
 
-    it("should handle /sse and /messages", async () => {
+    it("should return 404 for removed legacy /sse and /messages endpoints", async () => {
       await transport.start();
       const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
-      
-      // Test /sse
+
       req.url = "/sse";
-      await requestHandler(req, res);
-      try { await requestHandler(req, res); } catch {
-        // ignore
-      }
-      
+      req.method = "GET";
+      requestHandler(req, res);
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(404);
+      });
+
+      (res.writeHead as ReturnType<typeof vi.fn>).mockClear();
       req.url = "/messages";
-      try { await requestHandler(req, res); } catch {
-        // ignore
-      }
+      req.method = "POST";
+      requestHandler(req, res);
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(404);
+      });
     });
 
     it("should fail closed with 500 in authenticateRequest when resourceServer lacks tokenValidator", async () => {

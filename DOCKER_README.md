@@ -251,7 +251,7 @@ Add a configuration to your IDE's MCP settings file.
 > - **InnoDB Cluster** must be configured and running with Group Replication enabled
 > - Connect to a cluster node directly (e.g., `localhost:3307`) — NOT a standalone MySQL instance
 > - Use `cluster_admin` or `root` user with appropriate privileges
-> - See [MySQL Ecosystem Setup Guide](https://github.com/neverinfamous/mysql-mcp/wiki/MySQL-Ecosystem-Setup) for cluster setup instructions
+> - See [Test Ecosystem Guide](https://github.com/neverinfamous/mysql-mcp/wiki/Test-Ecosystem) for cluster setup instructions
 
 ```json
 {
@@ -295,7 +295,7 @@ Add a configuration to your IDE's MCP settings file.
 > - **InnoDB Cluster** requires a running cluster. This enables Router REST API authentication.
 > - Router REST API uses self-signed HTTPS certificates. Set `MYSQL_ROUTER_INSECURE=true` to bypass verification.
 > - **X Protocol:** InnoDB Cluster includes the MySQL X Plugin by default. Set `MYSQL_XPORT` to the Router's X Protocol port (e.g., `6448`). This enables `mysqlsh_import_json` and `docstore` tools
-> - See [MySQL Ecosystem Setup Guide](https://github.com/neverinfamous/mysql-mcp/wiki/MySQL-Ecosystem-Setup) for detailed instructions
+> - See [Test Ecosystem Guide](https://github.com/neverinfamous/mysql-mcp/wiki/Test-Ecosystem) for detailed instructions
 
 ```json
 {
