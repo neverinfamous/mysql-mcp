@@ -236,14 +236,14 @@ describe("Window Function Tools", () => {
         mockContext,
       );
       expect(res1).toMatchObject({ success: true });
-      expect(mockAdapter.executeReadQuery.mock.calls[0]?.[0]).toContain("WHERE active = 1");
+      expect(mockAdapter.executeReadQuery.mock.calls[0]?.[0]).toContain("WHERE (active = 1)");
 
       const res2 = await tool.handler(
         { table: "users", orderBy: "score DESC", condition: "role = 'admin'" },
         mockContext,
       );
       expect(res2).toMatchObject({ success: true });
-      expect(mockAdapter.executeReadQuery.mock.calls[1]?.[0]).toContain("WHERE role = 'admin'");
+      expect(mockAdapter.executeReadQuery.mock.calls[1]?.[0]).toContain("WHERE (role = 'admin')");
     });
 
     it("supports col alias and rejects loose booleans on windowSize", async () => {

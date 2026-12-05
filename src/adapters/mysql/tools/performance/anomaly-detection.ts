@@ -33,6 +33,11 @@ import {
 } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
+import { getAuthContext } from "../../../../auth/auth-context.js";
+import {
+  hasResourceScopeRestrictions,
+  isTableAllowedByAuthScope,
+} from "../../../../auth/scope-enforcement.js";
 import { ValidationError, ExtensionNotAvailableError } from "../../../../types/index.js";
 
 // =============================================================================
@@ -173,6 +178,7 @@ async function resolveBloatFilters(
   adapter: MySQLAdapter,
   schema: string | undefined,
   table: string | undefined,
+  restrictedScopes?: string[],
 ): Promise<{
   schemaFilter: string;
   tableFilter: string;
@@ -198,8 +204,8 @@ async function resolveBloatFilters(
     table
       ? adapter.executeReadQuery(
           schema
-            ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?`
-            : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND ${schemaFilter}`,
+            ? `SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?`
+            : `SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES WHERE TABLE_NAME = ? AND ${schemaFilter}`,
           schema ? [table, schema] : [table],
         )
       : Promise.resolve(null),
@@ -214,7 +220,17 @@ async function resolveBloatFilters(
   }
 
   if (table) {
-    if (!tableExists?.rows || tableExists.rows.length === 0) {
+    let matchedRows = tableExists?.rows ?? [];
+    if (restrictedScopes !== undefined && !schema) {
+      matchedRows = matchedRows.filter((r) =>
+        isTableAllowedByAuthScope(
+          restrictedScopes,
+          toStr(r["TABLE_SCHEMA"]),
+          toStr(r["TABLE_NAME"]) || table,
+        ),
+      );
+    }
+    if (matchedRows.length === 0) {
       throw new ValidationError(`Table '${table}' does not exist`);
     }
     tableFilter = `TABLE_NAME = ?`;
@@ -284,8 +300,13 @@ async function executeDetectBloatRisk(
 ): Promise<unknown> {
   try {
     const { minSizeMb, schema, table } = DetectBloatRiskSchema.parse(params);
+    const authCtx = getAuthContext();
+    const restrictedScopes =
+      authCtx !== undefined && hasResourceScopeRestrictions(authCtx.scopes)
+        ? authCtx.scopes
+        : undefined;
     const { schemaFilter, tableFilter, queryParams } =
-      await resolveBloatFilters(adapter, schema, table);
+      await resolveBloatFilters(adapter, schema, table, restrictedScopes);
 
     const minSizeParam = table ? 0 : minSizeMb * 1024 * 1024;
     queryParams.unshift(minSizeParam);
@@ -316,7 +337,18 @@ async function executeDetectBloatRisk(
       queryParams,
     );
 
-    const tables = (result.rows ?? [])
+    const rawRows =
+      restrictedScopes !== undefined
+        ? (result.rows ?? []).filter((r) =>
+            isTableAllowedByAuthScope(
+              restrictedScopes,
+              toStr(r["db_schema"]),
+              toStr(r["table_name"]),
+            ),
+          )
+        : (result.rows ?? []);
+
+    const tables = rawRows
       .map(scoreTableBloatRow)
       .sort((a, b) => b.riskScore - a.riskScore);
     const highRiskCount = tables.filter((t) => t.riskScore >= 60).length;

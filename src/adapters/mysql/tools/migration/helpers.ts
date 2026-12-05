@@ -36,10 +36,23 @@ export interface MigrationErrorPayload {
 export function makeMigrationResponse<T extends Record<string, unknown>>(
   payload: T,
 ): T & { metrics: { tokenEstimate: number } } {
+  const normalized = { ...payload };
+  if (normalized["success"] === false) {
+    if (typeof normalized["error"] === "string") {
+      Object.assign(normalized, {
+        error: sanitizeLogText(normalized["error"]).replace(/%/g, "%%"),
+      });
+    }
+    if (typeof normalized["suggestion"] === "string") {
+      Object.assign(normalized, {
+        suggestion: sanitizeLogText(normalized["suggestion"]),
+      });
+    }
+  }
   const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(payload), "utf8") / 4,
+    Buffer.byteLength(JSON.stringify(normalized), "utf8") / 4,
   );
-  return { ...payload, metrics: { tokenEstimate } };
+  return { ...normalized, metrics: { tokenEstimate } };
 }
 
 /**

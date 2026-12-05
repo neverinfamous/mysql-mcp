@@ -9,6 +9,9 @@ import {
   type NodeStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/node";
 import type { AuthenticatedContext } from "../../../auth/middleware.js";
+import { formatOAuthError } from "../../../auth/middleware.js";
+import { InsufficientScopeError } from "../../../auth/errors.js";
+import { authorizeResourceScope } from "../../../auth/scope-enforcement.js";
 import { logger } from "../../../utils/logger.js";
 import type { HttpTransportConfig, RateLimitEntry } from "../types.js";
 import {
@@ -323,6 +326,25 @@ export class HttpTransport {
       (this.config.metricsExport === "prometheus" ||
         this.config.metricsExport === true)
     ) {
+      if (authContext !== undefined) {
+        const scopeResult = authorizeResourceScope(
+          authContext.scopes,
+          "mysql://metrics",
+        );
+        if (!scopeResult.allowed) {
+          const formatted = formatOAuthError(
+            new InsufficientScopeError([scopeResult.requiredScope], scopeResult.reason),
+          );
+          res.writeHead(formatted.status, {
+            "Content-Type": "application/json",
+            ...(formatted.wwwAuthenticate !== undefined
+              ? { "WWW-Authenticate": formatted.wwwAuthenticate }
+              : {}),
+          });
+          res.end(JSON.stringify(formatted.body));
+          return;
+        }
+      }
       res.writeHead(200, {
         "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
       });

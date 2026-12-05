@@ -1,6 +1,7 @@
 import type { MysqlApi } from "./mysql-api.js";
 import { isRecord, isAsyncFn } from "../../../utils/type-guards.js";
 import { progressFactory } from "../../../progress/index.js";
+import { redactInlineSecrets, sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import {
   WRITE_ONLY_GROUPS,
   createBlockedWriteOnlyGroup,
@@ -189,6 +190,7 @@ function bindTopLevelAliases(bindings: Record<string, unknown>): void {
   bindings["sys"] = bindings["sysschema"];
 }
 
+const MAX_PROGRESS_MESSAGE_LEN = 1024;
 const NO_PROGRESS_RESULT = Promise.resolve({
   success: false,
   error: "No progress token available in context",
@@ -221,14 +223,34 @@ export function createReportProgressBinding(
       return NO_PROGRESS_RESULT;
     }
     try {
+      if (typeof progress !== "number" || !Number.isFinite(progress)) {
+        return Promise.resolve({ success: false, error: "progress must be a finite number" });
+      }
+      if (total !== undefined && (typeof total !== "number" || !Number.isFinite(total))) {
+        return Promise.resolve({ success: false, error: "total must be a finite number" });
+      }
+      let safeMessage: string | undefined;
+      if (message !== undefined) {
+        if (typeof message !== "string") {
+          return Promise.resolve({ success: false, error: "message must be a string" });
+        }
+        const cleaned = sanitizeLogText(message);
+        safeMessage =
+          cleaned.length > MAX_PROGRESS_MESSAGE_LEN
+            ? cleaned.slice(0, MAX_PROGRESS_MESSAGE_LEN) + "...[TRUNCATED]"
+            : cleaned;
+      }
       const reporter = progressFactory.create(resolvedToken);
       if (!reporter) {
         return Promise.resolve({ success: false, error: "Progress reporter is not available" });
       }
-      reporter.report(progress, total, message);
+      reporter.report(progress, total, safeMessage);
       return Promise.resolve({ success: true });
     } catch (err) {
-      return Promise.resolve({ success: false, error: String(err) });
+      return Promise.resolve({
+        success: false,
+        error: redactInlineSecrets(err instanceof Error ? err.message : String(err)),
+      });
     }
   };
 }

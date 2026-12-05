@@ -253,6 +253,10 @@ function collectArgTableTargets(args: Record<string, unknown>, toolName?: string
       extractNestedStrings(args[key], NESTED_TABLE_KEYS, false).forEach(pushTableTarget);
     }
   }
+  if (toolName === "mysql_migration_record") {
+    targets.push({ table: "_mcp_schema_versions" });
+    return targets;
+  }
   if (toolName === "mysql_audit_list_backups" && args["target"] !== undefined) {
     extractNestedStrings(args["target"], NESTED_TABLE_KEYS, false).forEach(pushTableTarget);
   }
@@ -301,11 +305,13 @@ export function extractArgTargets(
   const explicitDbs = collectExplicitDatabases(args, toolName);
   const targets = collectArgTableTargets(args, toolName);
   const sqlKeys =
-    toolName === "mysql_create_trigger"
-      ? TRIGGER_SQL_ARG_KEYS
-      : toolName === "mysql_create_view"
-        ? VIEW_SQL_ARG_KEYS
-        : BASE_SQL_ARG_KEYS;
+    toolName === "mysql_migration_record"
+      ? ([] as const)
+      : toolName === "mysql_create_trigger"
+        ? TRIGGER_SQL_ARG_KEYS
+        : toolName === "mysql_create_view"
+          ? VIEW_SQL_ARG_KEYS
+          : BASE_SQL_ARG_KEYS;
 
   for (const sqlKey of sqlKeys) {
     if (args[sqlKey] === undefined) continue;

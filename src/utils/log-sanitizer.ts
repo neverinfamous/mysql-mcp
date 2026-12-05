@@ -7,6 +7,7 @@
 
 import { isRecord } from "./type-guards.js";
 import { redactSqlCredentials } from "./sql-secret-redactor.js";
+import { redactUrlCredentials } from "./url-secret-redactor.js";
 
 const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
 
@@ -17,147 +18,10 @@ const JSON_QUOTED_SECRET_RE =
   /"([a-zA-Z0-9_.-]{1,64})"\s*:\s*(?:"((?:[^"\\]|\\.)*)(?:"|$)|(-?\d+(?:\.\d+)?))/g;
 
 const KV_SECRET_RE =
-  /(^|[\s,{;(?&])(['"]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))\2\s*([=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
+  /(^|[\s,{;(?&[])(['"]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))(['"]?)\s*([=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
 
 const AUTH_HEADER_SECRET_RE =
-  /(^|[\s,{;(?&])(['"]?)((?:[a-zA-Z0-9-]+-)?authorization)\2\s*([:=])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|([A-Za-z][A-Za-z0-9_-]{1,31})[ \t]+[^\s,;'"\r\n&][^\r\n,;}&]{0,10000}|([^\s,;'"}\r\n&]{1,10000}))/gi;
-
-const URL_SCHEME_PREFIX_RE =
-  /\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb\+srv|mongodb|amqp|https?|ftp):\/\/$/i;
-
-const PORT_NUM_RE = /^\d{1,5}$/;
-
-function isUrlBoundaryChar(ch: string): boolean {
-  return (
-    ch === "" ||
-    ch === " " ||
-    ch === "\t" ||
-    ch === "\r" ||
-    ch === "\n" ||
-    ch === '"' ||
-    ch === "'" ||
-    ch === "<" ||
-    ch === ">" ||
-    ch === "(" ||
-    ch === ")" ||
-    ch === "[" ||
-    ch === "]" ||
-    ch === "," ||
-    ch === ";"
-  );
-}
-
-function scanUrlPasswordSpan(
-  str: string,
-  passStart: number,
-): { redactEnd: number } {
-  let endIdx = passStart;
-  let lastAt = -1;
-  let firstSlash = -1;
-  let firstQueryOrHash = -1;
-  while (endIdx < str.length) {
-    const ch = str.charAt(endIdx);
-    if (isUrlBoundaryChar(ch)) break;
-    if (
-      ch === ":" &&
-      str.startsWith("://", endIdx) &&
-      URL_SCHEME_PREFIX_RE.test(str.slice(Math.max(passStart, endIdx - 12), endIdx + 3))
-    ) {
-      let stopPos = endIdx;
-      while (stopPos > passStart && /[a-z]/i.test(str.charAt(stopPos - 1))) {
-        stopPos--;
-      }
-      endIdx = stopPos;
-      break;
-    }
-    if ((ch === "?" || ch === "#") && firstQueryOrHash === -1) firstQueryOrHash = endIdx;
-    if (ch === "/" && firstSlash === -1 && firstQueryOrHash === -1) firstSlash = endIdx;
-    if (ch === "@") lastAt = endIdx;
-    endIdx++;
-  }
-
-  const firstDelim =
-    firstSlash !== -1 && firstQueryOrHash !== -1
-      ? Math.min(firstSlash, firstQueryOrHash)
-      : firstSlash !== -1
-        ? firstSlash
-        : firstQueryOrHash;
-
-  if (lastAt !== -1) {
-    if (
-      firstDelim !== -1 &&
-      lastAt > firstDelim &&
-      PORT_NUM_RE.test(str.slice(passStart, firstDelim)) &&
-      ((firstSlash !== -1 &&
-        firstQueryOrHash !== -1 &&
-        lastAt > firstQueryOrHash) ||
-        (firstSlash !== -1 && lastAt === firstSlash + 1))
-    ) {
-      return { redactEnd: -1 };
-    }
-    return { redactEnd: lastAt >= passStart ? lastAt : -1 };
-  }
-  if (endIdx > passStart) {
-    const tokenEnd = firstDelim !== -1 ? firstDelim : endIdx;
-    const cand = str.slice(passStart, tokenEnd);
-    const trailingDots = cand.endsWith("...");
-    const cleanCand = trailingDots ? cand.slice(0, -3) : cand;
-    if (cleanCand.length > 0 && !PORT_NUM_RE.test(cleanCand)) {
-      return { redactEnd: trailingDots ? tokenEnd - 3 : tokenEnd };
-    }
-  }
-  return { redactEnd: -1 };
-}
-
-function redactUrlCredentials(str: string): string {
-  const parts: string[] = [];
-  let cursor = 0;
-  let searchFrom = 0;
-
-  while (searchFrom < str.length) {
-    const schemeEnd = str.indexOf("://", searchFrom);
-    if (schemeEnd === -1) break;
-    const afterScheme = schemeEnd + 3;
-    const prefixStart = Math.max(0, schemeEnd - 16);
-    if (!URL_SCHEME_PREFIX_RE.test(str.slice(prefixStart, afterScheme))) {
-      searchFrom = afterScheme;
-      continue;
-    }
-
-    let colonIdx = -1;
-    let i = afterScheme;
-    const userLimit = Math.min(str.length, afterScheme + 64);
-    while (i < userLimit) {
-      const ch = str.charAt(i);
-      if (ch === ":") {
-        colonIdx = i;
-        break;
-      }
-      if (isUrlBoundaryChar(ch) || ch === "/" || ch === "@" || ch === "?" || ch === "#") {
-        break;
-      }
-      i++;
-    }
-    if (colonIdx === -1) {
-      searchFrom = afterScheme;
-      continue;
-    }
-
-    const passStart = colonIdx + 1;
-    const { redactEnd } = scanUrlPasswordSpan(str, passStart);
-    if (redactEnd >= passStart) {
-      parts.push(str.slice(cursor, passStart), "[REDACTED]");
-      cursor = redactEnd;
-      searchFrom = Math.max(redactEnd + 1, afterScheme);
-    } else {
-      searchFrom = afterScheme;
-    }
-  }
-
-  if (cursor === 0) return str;
-  if (cursor < str.length) parts.push(str.slice(cursor));
-  return parts.join("");
-}
+  /(^|[\s,{;(?&[])(['"]?)((?:[a-zA-Z0-9-]+-)?authorization)(['"]?)\s*([:=])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|([A-Za-z][A-Za-z0-9_-]{1,31})[ \t]+[^\s,;'"\r\n&][^\r\n,;}&]{0,10000}|([^\s,;'"}\r\n&]{1,10000}))/gi;
 
 const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 
@@ -228,33 +92,45 @@ export function redactInlineSecrets(input: string): string {
       .replace(BEARER_TOKEN_RE, "$1 [REDACTED]")
       .replace(
         AUTH_HEADER_SECRET_RE,
-        (full, lead: string, quote: string, hdr: string, sep: string, scheme: string | undefined) => {
+        (
+          full,
+          lead: string,
+          quote1: string,
+          hdr: string,
+          quote2: string,
+          sep: string,
+          scheme: string | undefined,
+        ) => {
           if (full.endsWith('"[REDACTED]"') || full.endsWith("'[REDACTED]'") || full.endsWith("[REDACTED]")) {
             return full;
           }
+          const suffix =
+            lead === "[" && full.endsWith("]") ? "]" : "";
           const sepStr = sep === ":" ? ": " : "=";
           return scheme !== undefined
-            ? `${lead}${quote}${hdr}${quote}${sepStr}${scheme} [REDACTED]`
-            : `${lead}${quote}${hdr}${quote}${sepStr}[REDACTED]`;
+            ? `${lead}${quote1}${hdr}${quote2}${sepStr}${scheme} [REDACTED]${suffix}`
+            : `${lead}${quote1}${hdr}${quote2}${sepStr}[REDACTED]${suffix}`;
         },
       );
   }
 
-  if (/identified|password/i.test(result)) {
+  if (/identified|password|passwd/i.test(result)) {
     result = redactSqlCredentials(result);
   }
 
   if ((result.includes("=") || result.includes(":")) && KV_SECRET_TEST_RE.test(result)) {
     result = result.replace(
       KV_SECRET_RE,
-      (full, lead: string, quote: string, key: string, sep: string) => {
+      (full, lead: string, quote1: string, key: string, quote2: string, sep: string) => {
         if (
           SAFE_TOKEN_KEYS_RE.test(key) ||
-          (quote === '"' && full.endsWith('"[REDACTED]"'))
+          (quote1 === '"' && quote2 === '"' && full.endsWith('"[REDACTED]"'))
         ) {
           return full;
         }
-        return `${lead}${quote}${key}${quote}${sep}[REDACTED]`;
+        const suffix =
+          lead === "[" && full.endsWith("]") && !full.endsWith("[REDACTED]") ? "]" : "";
+        return `${lead}${quote1}${key}${quote2}${sep}[REDACTED]${suffix}`;
       },
     );
   }
@@ -458,25 +334,7 @@ export function redactSensitiveVariableMap(
   return out;
 }
 
-export function stripControlCharsDeep(value: unknown, depth = 0): unknown {
-  if (depth > 12) return value;
-  if (typeof value === "string") {
-    if (!value.includes(ESC_CHAR) && !hasControlOrNewlineExceptTab(value)) return value;
-    const noAnsi = value.includes(ESC_CHAR) ? value.replace(ANSI_ESCAPE_RE, "") : value;
-    return noAnsi.replace(STRIP_CONTROL_RE, "").replace(/[\u2028\u2029]/g, "\n");
-  }
-  if (Array.isArray(value)) return value.map((item) => stripControlCharsDeep(item, depth + 1));
-  if (!isRecord(value)) return value;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
-    const cleanKey =
-      typeof k === "string" && (k.includes(ESC_CHAR) || hasControlOrNewlineExceptTab(k))
-        ? k.replace(ANSI_ESCAPE_RE, "").replace(STRIP_CONTROL_RE, "")
-        : k;
-    out[cleanKey] = stripControlCharsDeep(v, depth + 1);
-  }
-  return out;
-}
+export { stripControlCharsDeep } from "./control-char-sanitizer.js";
 
 export function safeSanitizedJsonStringify(
   value: unknown,

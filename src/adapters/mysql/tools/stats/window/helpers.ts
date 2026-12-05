@@ -171,5 +171,5 @@ export function partitionClause(partitionBy?: string): string {
 
 export function whereClause(where?: string): string {
   if (!where) return "";
-  return `WHERE ${where}`;
+  return `WHERE (${where})`;
 }

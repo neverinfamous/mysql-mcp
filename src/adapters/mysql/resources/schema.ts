@@ -18,7 +18,7 @@ export function createSchemaResource(
     description: "Full database schema including tables, views, and indexes",
     mimeType: "application/json",
     ttlMs: 300000,
-    cacheScope: "public",
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 0.8,

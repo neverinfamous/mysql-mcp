@@ -13,9 +13,10 @@ const DANGEROUS_WHERE_PATTERNS = [
   /\b(?:UNION|EXCEPT|INTERSECT)\b/i,
   // Subquery injection - SELECT/WITH/TABLE/VALUES inside WHERE (data exfiltration)
   /\(\s*(?:SELECT|WITH|TABLE|VALUES)\b/i,
-  // File export / import / INTO variable operations
+  // File export / import / INTO variable operations and session-variable assignment
   /\bINTO\s+(?:OUTFILE|DUMPFILE)\b/i,
   /\bINTO\s+@/i,
+  /:=/,
   /\bLOAD_FILE\s*\(/i,
   // Locking, ordering, grouping, limiting, and procedure clauses
   /\bFOR\s+(?:UPDATE|SHARE)\b/i,
@@ -25,7 +26,7 @@ const DANGEROUS_WHERE_PATTERNS = [
   /\b(?:INFORMATION_SCHEMA|PERFORMANCE_SCHEMA)\b/i,
   /\b(?:MYSQL|SYS)\s*\./i,
   // Timing & locking side-channel functions
-  /\b(?:BENCHMARK|SLEEP|GET_LOCK|RELEASE_LOCK|IS_FREE_LOCK|IS_USED_LOCK)\s*\(/i,
+  /\b(?:BENCHMARK|SLEEP|GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS|IS_FREE_LOCK|IS_USED_LOCK)\s*\(/i,
 ];
 
 function consumeQuotedString(

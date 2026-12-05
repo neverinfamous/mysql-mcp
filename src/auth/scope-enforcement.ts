@@ -34,6 +34,20 @@ const RESTRICTED_WITHOUT_SQL_PARSER = new Set<string>([
   "mysql_role_grants",
   "mysql_user_roles",
   "mysql_scheduler_status",
+  "mysql_detect_query_anomalies",
+  "mysql_sys_statement_summary",
+  "mysql_sys_innodb_lock_waits",
+  "mysql_sys_io_summary",
+  "mysql_thread_stats",
+  "mysql_detect_connection_spike",
+  "mysql_sys_user_summary",
+  "mysql_sys_host_summary",
+  "mysql_sys_memory_summary",
+  "mysql_sys_wait_summary",
+  "proxysql_query_digest",
+  "proxysql_process_list",
+  "proxysql_users",
+  "proxysql_query_rules",
 ]);
 
 function checkTargetScope(
@@ -134,6 +148,7 @@ const NON_DB_RESOURCE_URIS = new Set([
   "mysql://capabilities",
   "mysql://pool",
   "mysql://insights",
+  "mysql://help",
 ]);
 
 const SCHEMA_SCOPED_RESOURCE_URIS = new Set([
@@ -146,11 +161,46 @@ const SCHEMA_SCOPED_RESOURCE_URIS = new Set([
 ]);
 
 /**
+ * Normalize an MCP resource URI so uppercase scheme/host variants (e.g. `MYSQL://AUDIT`)
+ * match canonical checks while preserving table path case. Returns null on malformed URIs.
+ */
+function normalizeResourceUri(rawUri: string): string | null {
+  const trimmed = rawUri.trim();
+  if (trimmed === "") return null;
+  try {
+    const parsed = new URL(trimmed);
+    const scheme = parsed.protocol.toLowerCase();
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname === "/" ? "" : parsed.pathname;
+    return `${scheme}//${host}${pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Return true when granted scopes include db:* or table:*:* restrictions
  * without full/admin bypass privileges.
  */
 export function hasResourceScopeRestrictions(grantedScopes: string[]): boolean {
   return getScopeProfile(grantedScopes).hasResourceRestrictions;
+}
+
+/**
+ * Return true when granted scopes allow accessing the specified database/table
+ * (always true when full/admin or no db/table restrictions are active).
+ */
+export function isTableAllowedByAuthScope(
+  grantedScopes: string[],
+  database: string,
+  table: string,
+): boolean {
+  const profile = getScopeProfile(grantedScopes);
+  if (profile.hasFull || profile.hasAdmin || !profile.hasResourceRestrictions) {
+    return true;
+  }
+  if (database === "" || table === "") return false;
+  return hasTableScope(grantedScopes, database, table);
 }
 
 /**
@@ -163,7 +213,16 @@ export function authorizeResourceScope(
   uri: string,
   defaultDatabase?: string,
 ): ScopeAuthorizationResult {
-  if (uri === "mysql://audit") {
+  const normalizedUri = normalizeResourceUri(uri);
+  if (normalizedUri === null) {
+    return {
+      allowed: false,
+      requiredScope: SCOPES.READ,
+      reason: "Invalid resource URI",
+    };
+  }
+
+  if (normalizedUri === "mysql://audit") {
     return hasScope(grantedScopes, SCOPES.ADMIN)
       ? { allowed: true, requiredScope: SCOPES.ADMIN }
       : {
@@ -174,14 +233,18 @@ export function authorizeResourceScope(
   }
 
   if (!hasScope(grantedScopes, SCOPES.READ)) {
-    const reason = uri.toLowerCase().startsWith("skill://")
+    const reason = normalizedUri.startsWith("skill://")
       ? "Bundled skills require read scope"
       : "Reading MCP resources requires read scope";
     return { allowed: false, requiredScope: SCOPES.READ, reason };
   }
 
-  if (uri.startsWith("mysql://table/")) {
-    let tableName = uri.slice("mysql://table/".length);
+  if (normalizedUri.startsWith("mysql://help/")) {
+    return { allowed: true, requiredScope: SCOPES.READ };
+  }
+
+  if (normalizedUri.startsWith("mysql://table/")) {
+    let tableName = normalizedUri.slice("mysql://table/".length);
     try {
       tableName = decodeURIComponent(tableName);
     } catch {
@@ -195,7 +258,7 @@ export function authorizeResourceScope(
     );
   }
 
-  if (SCHEMA_SCOPED_RESOURCE_URIS.has(uri)) {
+  if (SCHEMA_SCOPED_RESOURCE_URIS.has(normalizedUri)) {
     return authorizeToolCallScope(
       grantedScopes,
       "mysql_list_tables",
@@ -204,12 +267,12 @@ export function authorizeResourceScope(
     );
   }
 
-  if (uri.startsWith("mysql://") && !NON_DB_RESOURCE_URIS.has(uri)) {
+  if (normalizedUri.startsWith("mysql://") && !NON_DB_RESOURCE_URIS.has(normalizedUri)) {
     if (hasResourceScopeRestrictions(grantedScopes)) {
       return {
         allowed: false,
         requiredScope: SCOPES.READ,
-        reason: `Database/table scope restrictions do not permit server-wide resource ${uri}`,
+        reason: `Database/table scope restrictions do not permit server-wide resource ${normalizedUri}`,
       };
     }
     return { allowed: true, requiredScope: SCOPES.READ };

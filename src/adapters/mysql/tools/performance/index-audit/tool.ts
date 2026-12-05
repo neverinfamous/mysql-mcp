@@ -8,8 +8,17 @@ import {
   IndexRecommendationSchemaBase,
   IndexRecommendationOutputSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { getAuthContext } from "../../../../../auth/auth-context.js";
+import {
+  hasResourceScopeRestrictions,
+  isTableAllowedByAuthScope,
+} from "../../../../../auth/scope-enforcement.js";
+import { parseQualifiedTable } from "../../../../../utils/validators.js";
 import type { IndexFinding } from "./types.js";
 import {
   validateTable,
@@ -80,10 +89,34 @@ function buildIndexRecommendationResponse(
       ...(warnings.length > 0 ? { warnings } : {}),
     },
   };
-  const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+  return withTokenEstimate(response);
+}
+
+function isScopedTableEntryAllowed(
+  scopes: string[],
+  fallbackDb: string,
+  tableName: string,
+): boolean {
+  const parsed = parseQualifiedTable(tableName);
+  return isTableAllowedByAuthScope(
+    scopes,
+    parsed.schema ?? fallbackDb,
+    parsed.table,
   );
-  return { ...response, metrics: { tokenEstimate } };
+}
+
+function filterScopedMap<V>(
+  source: Map<string, V>,
+  scopes: string[],
+  fallbackDb: string,
+): Map<string, V> {
+  const out = new Map<string, V>();
+  for (const [key, val] of source) {
+    if (isScopedTableEntryAllowed(scopes, fallbackDb, key)) {
+      out.set(key, val);
+    }
+  }
+  return out;
 }
 
 async function executeIndexRecommendation(
@@ -105,10 +138,30 @@ async function executeIndexRecommendation(
       }
     }
 
+    const authCtx = getAuthContext();
+    const restrictedScopes =
+      !table && authCtx !== undefined && hasResourceScopeRestrictions(authCtx.scopes)
+        ? authCtx.scopes
+        : undefined;
+    let restrictedDb = "";
+    if (restrictedScopes !== undefined) {
+      const dbRes = await adapter.executeReadQuery("SELECT DATABASE() AS db");
+      const rawDb = dbRes.rows?.[0]?.["db"];
+      restrictedDb = typeof rawDb === "string" ? rawDb : "";
+    }
+
     const bulkMeta = !table ? await bulkFetchDatabaseMetadata(adapter) : null;
-    const indexesByTable = bulkMeta
+    const rawIndexesByTable = bulkMeta
       ? bulkMeta.indexesByTable
       : await getAllUserIndexes(adapter, table);
+    const indexesByTable =
+      restrictedScopes !== undefined
+        ? filterScopedMap(rawIndexesByTable, restrictedScopes, restrictedDb)
+        : rawIndexesByTable;
+    const scopedColumnsByTable =
+      restrictedScopes !== undefined && bulkMeta?.columnsByTable
+        ? filterScopedMap(bulkMeta.columnsByTable, restrictedScopes, restrictedDb)
+        : (bulkMeta?.columnsByTable ?? singleTableColumns);
     const warnings: string[] = [];
     const findings: IndexFinding[] = [];
 
@@ -128,10 +181,18 @@ async function executeIndexRecommendation(
               indexesByTable,
               table,
               warnings,
-              bulkMeta?.columnsByTable ?? singleTableColumns,
+              scopedColumnsByTable,
             ),
       ]);
-    findings.push(...fkFindings, ...unindexedFindings, ...queryOrHeuristicFindings);
+    const scopedFk =
+      restrictedScopes !== undefined
+        ? fkFindings.filter((f) => isScopedTableEntryAllowed(restrictedScopes, restrictedDb, f.table))
+        : fkFindings;
+    const scopedUnindexed =
+      restrictedScopes !== undefined
+        ? unindexedFindings.filter((f) => isScopedTableEntryAllowed(restrictedScopes, restrictedDb, f.table))
+        : unindexedFindings;
+    findings.push(...scopedFk, ...scopedUnindexed, ...queryOrHeuristicFindings);
 
     return buildIndexRecommendationResponse(table, indexesByTable, findings, warnings);
   } catch (err) {

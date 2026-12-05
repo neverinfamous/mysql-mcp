@@ -31,7 +31,7 @@ async function executeJsonNormalize(
       validateWhereClause(where);
     }
 
-    const whereClause = where ? `WHERE ${where}` : "";
+    const whereClause = where ? `WHERE (${where})` : "";
 
     // Single-pass CTE sample + JSON_TABLE key/type aggregation (eliminates 21x table scan fanout)
     const normalizeQuery = `

@@ -7,6 +7,7 @@ import {
 import {
   POOLED_SESSION_STATE_KEYWORDS,
   hasContentAfterTopLevelSemicolon,
+  hasPooledSessionStateMutation,
   isCreateTemporaryTable,
 } from "./sql-safety-helpers.js";
 
@@ -464,6 +465,11 @@ export function validateSqlSafety(
     if (firstKeyword === "CREATE" && isCreateTemporaryTable(extractTopLevelTokens(sanitized))) {
       throw new ValidationError(
         "CREATE TEMPORARY TABLE statements are not allowed on shared pooled connections.",
+      );
+    }
+    if (hasPooledSessionStateMutation(sanitized)) {
+      throw new ValidationError(
+        "Session-scoped user variable assignments (INTO @var, :=) and advisory locks are not allowed on shared pooled connections.",
       );
     }
   }

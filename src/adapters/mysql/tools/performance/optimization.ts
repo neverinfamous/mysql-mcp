@@ -245,7 +245,7 @@ async function executeQueryRewrite(
       }
     }
 
-    const response: Record<string, unknown> = {
+    return withTokenEstimate({
       success: true,
       data: {
         originalQuery: query,
@@ -253,11 +253,7 @@ async function executeQueryRewrite(
         suggestions,
         explainPlan: explainResult,
       },
-    };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
-    return { ...response, metrics: { tokenEstimate } };
+    });
   } catch (err) {
     return formatHandlerErrorResponse(err);
   }

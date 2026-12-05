@@ -8,7 +8,10 @@ import {
   ThreadStatsSchemaBase,
   ThreadStatsSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 export function createThreadStatsTool(adapter: MySQLAdapter): ToolDefinition {
@@ -55,11 +58,7 @@ export function createThreadStatsTool(adapter: MySQLAdapter): ToolDefinition {
           return clean;
         });
 
-        const response = { success: true, data: { threads } };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
+        return withTokenEstimate({ success: true, data: { threads } });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

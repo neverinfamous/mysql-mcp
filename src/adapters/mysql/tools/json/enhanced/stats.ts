@@ -17,6 +17,7 @@ import {
 } from "../../../../../utils/validators.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { logger } from "../../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 
 async function fetchTopJsonKeys(
@@ -43,7 +44,7 @@ async function fetchTopJsonKeys(
       })),
     };
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
     logger.warn("JSON top-keys analysis failed; omitting topKeys", {
       module: "TOOLS",
       operation: "fetchTopJsonKeys",
@@ -69,7 +70,7 @@ async function executeJsonStats(
       validateWhereClause(where);
     }
 
-    const whereClause = where ? `WHERE ${where}` : "";
+    const whereClause = where ? `WHERE (${where})` : "";
     const statsQuery = `
       SELECT 
           COUNT(*) as total_rows,
@@ -126,7 +127,7 @@ async function executeJsonStats(
         sampleSize,
         topKeys: topKeysResult.keys,
         ...(topKeysResult.warning !== undefined
-          ? { warnings: [topKeysResult.warning] }
+          ? { warnings: [sanitizeLogText(topKeysResult.warning)] }
           : {}),
       },
     });

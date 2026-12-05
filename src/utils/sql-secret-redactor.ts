@@ -140,6 +140,33 @@ function skipPluginIdentifier(
   return end > start ? end : null;
 }
 
+const PASSWORD_HASH_FUNCTIONS = new Set([
+  "PASSWORD",
+  "OLD_PASSWORD",
+  "SHA2",
+  "MD5",
+  "SHA1",
+  "SHA",
+  "AES_ENCRYPT",
+]);
+
+function skipToClosingParenOrEnd(str: string, fromPos: number): number {
+  let pos = fromPos;
+  let depth = 1;
+  while (pos < str.length && depth > 0) {
+    const ch = str.charAt(pos);
+    if (ch === QUOTE_CHAR_SINGLE || ch === QUOTE_CHAR_DOUBLE) {
+      const lit = readQuotedLit(str, pos, true);
+      pos = lit !== null ? lit.end : str.length;
+      continue;
+    }
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    pos++;
+  }
+  return pos;
+}
+
 function findPasswordClauseLiteral(
   str: string,
   pos: number,
@@ -155,20 +182,19 @@ function findPasswordClauseLiteral(
       }
     }
   }
-  if (tok?.upper === "PASSWORD") {
-    const afterPw = skipSqlGap(str, tok.end);
-    if (str.charAt(afterPw) === "(") {
-      const innerPos = skipSqlGap(str, afterPw + 1);
+  if (tok !== null && PASSWORD_HASH_FUNCTIONS.has(tok.upper)) {
+    const afterFn = skipSqlGap(str, tok.end);
+    if (str.charAt(afterFn) === "(") {
+      const innerPos = skipSqlGap(str, afterFn + 1);
       const lit = readQuotedLit(str, innerPos, true);
       if (lit !== null) {
-        const afterLit = skipSqlGap(str, lit.end);
-        const resumePos = str.charAt(afterLit) === ")" ? afterLit + 1 : lit.end;
+        const resumePos = skipToClosingParenOrEnd(str, lit.end);
         return { redactStart: innerPos, redactEnd: lit.end, resumePos };
       }
-    } else if (afterPw > tok.end) {
-      const lit = readQuotedLit(str, afterPw, true);
+    } else if (tok.upper === "PASSWORD" && afterFn > tok.end) {
+      const lit = readQuotedLit(str, afterFn, true);
       if (lit !== null) {
-        return { redactStart: afterPw, redactEnd: lit.end, resumePos: lit.end };
+        return { redactStart: afterFn, redactEnd: lit.end, resumePos: lit.end };
       }
     }
   }
@@ -293,10 +319,19 @@ function tryRedactAssignPassword(str: string, wordEnd: number, spans: [number, n
   const eqPos = skipSqlGap(str, wordEnd);
   if (str.charAt(eqPos) !== "=") return null;
   const valPos = skipSqlGap(str, eqPos + 1);
-  const lit = readQuotedLit(str, valPos, true);
-  if (lit === null) return null;
-  spans.push([valPos, lit.end]);
-  return lit.end;
+  const target = findPasswordClauseLiteral(str, valPos, false);
+  if (target === null || target.redactStart < 0) return null;
+  spans.push([target.redactStart, target.redactEnd]);
+  return target.resumePos;
+}
+
+function isPasswordAssignKeyword(upper: string): boolean {
+  return (
+    upper === "PASSWORD" ||
+    upper === "PASSWD" ||
+    upper === "AUTHENTICATION_STRING" ||
+    upper.endsWith("_PASSWORD")
+  );
 }
 
 /**
@@ -327,7 +362,7 @@ export function redactSqlCredentials(input: string): string {
       if (setRes.scannedTo > setForHorizon) {
         setForHorizon = setRes.scannedTo;
       }
-    } else if (tok.upper === "SOURCE_PASSWORD" || tok.upper === "MASTER_PASSWORD") {
+    } else if (isPasswordAssignKeyword(tok.upper)) {
       nextPos = tryRedactAssignPassword(input, tok.end, spans);
     }
     i = nextPos !== null && nextPos > tok.end ? nextPos : tok.end;

@@ -1,6 +1,7 @@
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import { ValidationError } from "../../../../../types/modules/errors.js";
 import { logger } from "../../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 import {
   escapeIdentifier,
@@ -308,7 +309,7 @@ export async function detectMissingFkIndexes(
       }
     }
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
     logger.warn("Failed to inspect foreign keys in information_schema.key_column_usage", {
       table: targetTable,
       error: msg,
@@ -369,7 +370,7 @@ export async function detectUnindexedTables(
       }
     }
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
     logger.warn("Failed to read SHOW TABLE STATUS for unindexed table detection", {
       table: targetTable,
       error: msg,
@@ -462,12 +463,12 @@ export async function heuristicColumnRecommendations(
         findings,
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
       logger.warn("Failed to inspect table columns for heuristic index recommendations", {
         table,
         error: msg,
       });
-      warnings?.push(`Heuristic index audit skipped for ${table}: ${msg}`);
+      warnings?.push(`Heuristic index audit skipped for ${sanitizeLogText(table)}: ${msg}`);
     }
   });
 

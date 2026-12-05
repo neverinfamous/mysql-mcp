@@ -16,6 +16,9 @@ import {
   extractParameterSummary,
 } from "./schema-extractor.js";
 import { toolNameToMethodName } from "../../codemode/api/generator.js";
+import { getAuthContext } from "../../auth/auth-context.js";
+import { authorizeResourceScope } from "../../auth/scope-enforcement.js";
+import { InsufficientScopeError } from "../../auth/errors.js";
 
 function stringifyWithTokenEstimate(payload: Record<string, unknown>): string {
   const initial = JSON.stringify({ ...payload, _meta: { tokenEstimate: 0 } }, null, 2);
@@ -344,6 +347,13 @@ export function registerHelpResources(
       mimeType: "application/json",
     },
     () => {
+      const authCtx = getAuthContext();
+      if (authCtx !== undefined) {
+        const authResult = authorizeResourceScope(authCtx.scopes, "mysql://help");
+        if (!authResult.allowed) {
+          throw new InsufficientScopeError([authResult.requiredScope], authResult.reason);
+        }
+      }
       metrics.recordResourceRead("mysql://help");
       const toolFilter = server.getToolFilter();
       const allTools = getCachedAllTools(server);
@@ -361,8 +371,16 @@ export function registerHelpResources(
       description: "Specific documentation for a tool group",
       mimeType: "application/json",
     },
-    (uri: URL, variables: Variables) =>
-      buildHelpGroupResponse(server, uri, variables),
+    (uri: URL, variables: Variables) => {
+      const authCtx = getAuthContext();
+      if (authCtx !== undefined) {
+        const authResult = authorizeResourceScope(authCtx.scopes, uri.href);
+        if (!authResult.allowed) {
+          throw new InsufficientScopeError([authResult.requiredScope], authResult.reason);
+        }
+      }
+      return buildHelpGroupResponse(server, uri, variables);
+    },
   );
 
   if (targetSdkServer === undefined) {

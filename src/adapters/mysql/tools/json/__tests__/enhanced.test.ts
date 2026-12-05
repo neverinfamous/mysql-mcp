@@ -284,7 +284,7 @@ describe("JSON Enhanced Tools", () => {
       );
 
       const keysQuery = mockAdapter.executeReadQuery.mock.calls[0][0];
-      expect(keysQuery).toContain("WHERE active = 1");
+      expect(keysQuery).toContain("WHERE (active = 1)");
     });
 
     it("should set truncated flag when more than 20 keys", async () => {
@@ -360,7 +360,7 @@ describe("JSON Enhanced Tools", () => {
       );
 
       const query = mockAdapter.executeReadQuery.mock.calls[0][0];
-      expect(query).toContain('WHERE status = "active"');
+      expect(query).toContain('WHERE (status = "active")');
     });
   });
 

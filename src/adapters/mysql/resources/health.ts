@@ -175,7 +175,7 @@ export function createHealthResource(
     description: "Comprehensive database health status",
     mimeType: "application/json",
     ttlMs: 10000,
-    cacheScope: "public",
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 1.0,

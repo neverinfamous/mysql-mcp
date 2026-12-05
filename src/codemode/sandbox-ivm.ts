@@ -94,7 +94,7 @@ interface CachedManifestRecord {
   groupCount: number;
   groupObjects: Map<string, object>;
   groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
-  topLevelCount: number;
+  topLevelFns: Map<string, (...args: unknown[]) => Promise<unknown>>;
   manifestJson: string;
 }
 
@@ -105,7 +105,7 @@ function findCachedGroupManifest(apiBindings: Record<string, unknown>): {
   let firstGroupObj: object | null = null;
   let cachedCandidate: CachedManifestRecord | undefined;
   let groupCount = 0;
-  let topLevelCount = 0;
+  const topLevelEntries: [string, (...args: unknown[]) => Promise<unknown>][] = [];
 
   for (const groupName in apiBindings) {
     if (!Object.hasOwn(apiBindings, groupName)) continue;
@@ -120,13 +120,14 @@ function findCachedGroupManifest(apiBindings: Record<string, unknown>): {
         cachedCandidate = undefined;
       }
     } else if (isAsyncFn(groupValue)) {
-      topLevelCount++;
+      topLevelEntries.push([groupName, groupValue]);
     }
   }
 
   if (
     cachedCandidate?.groupCount === groupCount &&
-    cachedCandidate.topLevelCount === topLevelCount
+    cachedCandidate.topLevelFns.size === topLevelEntries.length &&
+    topLevelEntries.every(([name, fn]) => cachedCandidate.topLevelFns.get(name) === fn)
   ) {
     return { firstGroupObj, cachedCandidate };
   }
@@ -193,6 +194,7 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   const rawTopNames: string[] = [];
   const usedKeys = new Set<string>();
   const groupObjects = new Map<string, object>();
+  const topLevelFns = new Map<string, (...args: unknown[]) => Promise<unknown>>();
 
   for (const groupName in apiBindings) {
     if (!Object.hasOwn(apiBindings, groupName)) continue;
@@ -207,6 +209,7 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
       }
     } else if (isAsyncFn(groupValue)) {
       rawTopNames.push(groupName);
+      topLevelFns.set(groupName, groupValue);
     }
   }
   const { manifestGroupAliases, hasSysAlias, manifestTopLevel } = resolveUniqueManifestAliases(
@@ -225,7 +228,7 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
     groupCount: groupDispatch.size,
     groupObjects,
     groupDispatch,
-    topLevelCount: rawTopNames.length,
+    topLevelFns,
     manifestJson,
   };
   manifestJsonCache.set(apiBindings, record);

@@ -8,7 +8,11 @@ import {
   TableStatsSchemaBase,
   TableStatsOutputSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../../core/error-helpers.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 export function createTableStatsTool(adapter: MySQLAdapter): ToolDefinition {
@@ -48,25 +52,17 @@ export function createTableStatsTool(adapter: MySQLAdapter): ToolDefinition {
         const result = await adapter.executeReadQuery(sql, [table]);
 
         if (!result.rows || result.rows.length === 0) {
-          const response = {
+          return withTokenEstimate({
             success: false,
-            error: `Table '${table}' does not exist`,
+            error: `Table '${sanitizeLogText(table)}' does not exist`.replace(/%/g, "%%"),
             code: "TABLE_NOT_FOUND",
             category: "resource",
             suggestion: "Verify the table name exists in the target database.",
             recoverable: true,
-          };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-          );
-          return { ...response, metrics: { tokenEstimate } };
+          });
         }
 
-        const response = { success: true, data: { stats: result.rows[0] } };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
+        return withTokenEstimate({ success: true, data: { stats: result.rows[0] } });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }
