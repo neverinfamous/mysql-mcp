@@ -34,6 +34,10 @@ const SENSITIVE_DB_ALIASES = ["table", "tableName"] as const;
 const BASE_SQL_ARG_KEYS = ["query", "sql", "statement", "statements", "queries", "sqls", "ddlQuery"] as const;
 const VIEW_SQL_ARG_KEYS = [...BASE_SQL_ARG_KEYS, "definition"] as const;
 const TRIGGER_SQL_ARG_KEYS = [...BASE_SQL_ARG_KEYS, "definition", "body"] as const;
+const SPATIAL_SWAP_TOOLS = new Set(["mysql_spatial_contains", "mysql_spatial_within"]);
+const SPATIAL_SWAP_KEYS = ["spatialColumn", "geometryColumn", "column", "col"] as const;
+const WKT_PREFIX_RE =
+  /^\s*(?:SRID\s*=\s*\d+\s*;\s*)?(?:MULTI)?(?:POINT|LINESTRING|POLYGON|GEOMETRYCOLLECTION)\b/i;
 
 const DB_ARG_KEYS = [
   "database",
@@ -257,6 +261,21 @@ function collectArgTableTargets(args: Record<string, unknown>, toolName?: string
     }
   } else if (toolName === undefined && targets.length === 0 && args["name"] !== undefined) {
     extractNestedStrings(args["name"], NESTED_TABLE_KEYS, false).forEach(pushTableTarget);
+  }
+  if (toolName !== undefined && SPATIAL_SWAP_TOOLS.has(toolName)) {
+    const tableSlotValues: string[] = [];
+    for (const k of ["table", "tableName", "name"] as const) {
+      if (args[k] !== undefined) {
+        tableSlotValues.push(...extractNestedStrings(args[k], NESTED_TABLE_KEYS, false));
+      }
+    }
+    if (tableSlotValues.some((v) => WKT_PREFIX_RE.test(v))) {
+      for (const colKey of SPATIAL_SWAP_KEYS) {
+        if (args[colKey] !== undefined) {
+          extractNestedStrings(args[colKey], NESTED_TABLE_KEYS, false).forEach(pushTableTarget);
+        }
+      }
+    }
   }
   return targets;
 }

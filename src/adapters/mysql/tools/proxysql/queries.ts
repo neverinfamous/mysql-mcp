@@ -43,7 +43,24 @@ export function createProxySQLQueryRulesTool(): ToolDefinition {
           undefined,
           [maxRows],
         );
-        const parsedRows = rows.map(r => ProxySQLQueryRuleSchema.parse(r));
+        const parsedRows = rows.map((r) => {
+          const parsed = ProxySQLQueryRuleSchema.parse(r);
+          return {
+            ...parsed,
+            ...(typeof parsed.match_pattern === "string"
+              ? { match_pattern: sanitizeLogText(parsed.match_pattern) }
+              : {}),
+            ...(typeof parsed.replace_pattern === "string"
+              ? { replace_pattern: sanitizeLogText(parsed.replace_pattern) }
+              : {}),
+            ...(typeof parsed.error_msg === "string"
+              ? { error_msg: sanitizeLogText(parsed.error_msg) }
+              : {}),
+            ...(typeof parsed.comment === "string"
+              ? { comment: sanitizeLogText(parsed.comment) }
+              : {}),
+          };
+        });
         return withTokenEstimate({
           success: true,
           data: {

@@ -77,7 +77,7 @@ function skipSqlGap(str: string, start: number): number {
   return i;
 }
 
-function readQuotedLit(str: string, start: number): { end: number } | null {
+function readQuotedLit(str: string, start: number, allowUnclosedAtEof = false): { end: number } | null {
   const quote = str.charAt(start);
   if (quote !== QUOTE_CHAR_SINGLE && quote !== QUOTE_CHAR_DOUBLE) return null;
   let i = start + 1;
@@ -97,21 +97,22 @@ function readQuotedLit(str: string, start: number): { end: number } | null {
     }
     i++;
   }
-  return null;
+  return allowUnclosedAtEof ? { end: len } : null;
 }
 
-function skipPluginIdentifier(str: string, start: number): number | null {
+function skipPluginIdentifier(str: string, start: number, maxLen = str.length): number | null {
   const ch = str.charAt(start);
+  const stopAt = Math.min(str.length, start + maxLen);
   if (ch === QUOTE_CHAR_BACKTICK || ch === QUOTE_CHAR_SINGLE || ch === QUOTE_CHAR_DOUBLE) {
     let i = start + 1;
-    while (i < str.length) {
+    while (i < stopAt) {
       const cur = str.charAt(i);
       if (cur === "\\" && ch !== QUOTE_CHAR_BACKTICK) {
         i += 2;
         continue;
       }
       if (cur === ch) {
-        if (i + 1 < str.length && str.charAt(i + 1) === ch) {
+        if (i + 1 < stopAt && str.charAt(i + 1) === ch) {
           i += 2;
           continue;
         }
@@ -123,7 +124,7 @@ function skipPluginIdentifier(str: string, start: number): number | null {
     return null;
   }
   let end = start;
-  while (end < str.length) {
+  while (end < stopAt) {
     const cur = str.charAt(end);
     if (isWordChar(cur) || cur === "-" || cur === ".") {
       end++;
@@ -153,24 +154,42 @@ function findPasswordClauseLiteral(
     const afterPw = skipSqlGap(str, tok.end);
     if (str.charAt(afterPw) === "(") {
       const innerPos = skipSqlGap(str, afterPw + 1);
-      const lit = readQuotedLit(str, innerPos);
+      const lit = readQuotedLit(str, innerPos, true);
       if (lit !== null) {
         const afterLit = skipSqlGap(str, lit.end);
         const resumePos = str.charAt(afterLit) === ")" ? afterLit + 1 : lit.end;
         return { redactStart: innerPos, redactEnd: lit.end, resumePos };
       }
     } else if (afterPw > tok.end) {
-      const lit = readQuotedLit(str, afterPw);
+      const lit = readQuotedLit(str, afterPw, true);
       if (lit !== null) {
         return { redactStart: afterPw, redactEnd: lit.end, resumePos: lit.end };
       }
     }
   }
-  const directLit = readQuotedLit(str, pos);
+  const directLit = readQuotedLit(str, pos, true);
   if (directLit !== null) {
     return { redactStart: pos, redactEnd: directLit.end, resumePos: directLit.end };
   }
   return null;
+}
+
+function redactOptionalReplace(str: string, resume: number, spans: [number, number][]): number {
+  const repGap = skipSqlGap(str, resume);
+  if (repGap > resume) {
+    const repKw = readWord(str, repGap);
+    if (repKw?.upper === "REPLACE") {
+      const oldPos = skipSqlGap(str, repKw.end);
+      if (oldPos > repKw.end) {
+        const oldLit = readQuotedLit(str, oldPos, true);
+        if (oldLit !== null) {
+          spans.push([oldPos, oldLit.end]);
+          return oldLit.end;
+        }
+      }
+    }
+  }
+  return resume;
 }
 
 function tryRedactIdentified(str: string, wordEnd: number, spans: [number, number][]): number | null {
@@ -202,23 +221,7 @@ function tryRedactIdentified(str: string, wordEnd: number, spans: [number, numbe
   if (first.redactStart >= 0) {
     spans.push([first.redactStart, first.redactEnd]);
   }
-
-  let resume = first.resumePos;
-  const repGap = skipSqlGap(str, resume);
-  if (repGap > resume) {
-    const repKw = readWord(str, repGap);
-    if (repKw?.upper === "REPLACE") {
-      const oldPos = skipSqlGap(str, repKw.end);
-      if (oldPos > repKw.end) {
-        const oldLit = readQuotedLit(str, oldPos);
-        if (oldLit !== null) {
-          spans.push([oldPos, oldLit.end]);
-          resume = oldLit.end;
-        }
-      }
-    }
-  }
-  return resume;
+  return redactOptionalReplace(str, first.resumePos, spans);
 }
 
 function tryRedactSetPassword(str: string, wordEnd: number, spans: [number, number][]): number | null {
@@ -231,13 +234,13 @@ function tryRedactSetPassword(str: string, wordEnd: number, spans: [number, numb
   const forKw = readWord(str, pos);
   if (forKw?.upper === "FOR" && pos > pwKw.end) {
     let cur = skipSqlGap(str, forKw.end);
-    const limit = Math.min(str.length, cur + 160);
+    const limit = Math.min(str.length, cur + 512);
     while (cur < limit) {
       const ch = str.charAt(cur);
       if (ch === "=" || ch === ";" || ch === "\r" || ch === "\n") break;
       if (ch === QUOTE_CHAR_SINGLE || ch === QUOTE_CHAR_DOUBLE || ch === QUOTE_CHAR_BACKTICK) {
-        const end = skipPluginIdentifier(str, cur);
-        if (end === null) break;
+        const end = skipPluginIdentifier(str, cur, limit - cur);
+        if (end === null) return str.length;
         cur = end;
         continue;
       }
@@ -252,14 +255,14 @@ function tryRedactSetPassword(str: string, wordEnd: number, spans: [number, numb
   const target = findPasswordClauseLiteral(str, valPos, false);
   if (target === null || target.redactStart < 0) return null;
   spans.push([target.redactStart, target.redactEnd]);
-  return target.resumePos;
+  return redactOptionalReplace(str, target.resumePos, spans);
 }
 
 function tryRedactAssignPassword(str: string, wordEnd: number, spans: [number, number][]): number | null {
   const eqPos = skipSqlGap(str, wordEnd);
   if (str.charAt(eqPos) !== "=") return null;
   const valPos = skipSqlGap(str, eqPos + 1);
-  const lit = readQuotedLit(str, valPos);
+  const lit = readQuotedLit(str, valPos, true);
   if (lit === null) return null;
   spans.push([valPos, lit.end]);
   return lit.end;

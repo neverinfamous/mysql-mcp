@@ -15,6 +15,7 @@ import type {
 import { parseArgs } from "./cli/args/parse-args.js";
 import type { logger as LoggerInstance } from "./utils/logger.js";
 import { isRecord } from "./utils/type-guards.js";
+import { redactInlineSecrets } from "./utils/log-sanitizer.js";
 import { cliError, cliInfo, cliFatal } from "./cli/output.js";
 
 /**
@@ -53,32 +54,59 @@ async function canSkipMySQLConnection(toolFilter: string | undefined): Promise<b
   return nonAutoInjectedCount > 0;
 }
 
-function redactSslFields(ssl: Record<string, unknown>): void {
-  for (const field of ["key", "passphrase", "cert", "ca", "pfx"] as const) {
-    if (ssl[field] !== undefined) ssl[field] = "***REDACTED***";
-  }
+const SECRET_CONFIG_KEY_RE =
+  /password|passwd|pwd|secret|token|passphrase|private[_-]?key|api[_-]?key|ssl[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|ticketkeys|credential|dsn|connection[_-]?string|pem|buf|^key$|^cert$|^ca$|^pfx$|^crl$/i;
+const URL_CONFIG_KEY_RE = /^(?:jwksuri|issuer|authorizationserverurl|tokenendpoint|url|uri)$/i;
+
+function isBufferSnapshot(val: unknown): boolean {
+  return isRecord(val) && val["type"] === "Buffer" && Array.isArray(val["data"]);
 }
 
-function redactDatabaseConfig(db: Record<string, unknown>): void {
-  if (typeof db["password"] === "string") db["password"] = "***REDACTED***";
-  if (typeof db["connectionString"] === "string") {
-    db["connectionString"] = "***REDACTED***";
+function redactConfigValue(key: string, val: unknown, inSslObject: boolean, depth = 0): unknown {
+  if (depth > 16 || val === null || val === undefined) return val;
+  const lowerKey = key.toLowerCase();
+  if (lowerKey === "connectionstring" && (typeof val === "string" || isBufferSnapshot(val))) {
+    return "***REDACTED***";
   }
-  const ssl = db["ssl"];
-  if (isRecord(ssl)) {
-    redactSslFields(ssl);
-  } else if (typeof ssl === "string" && ssl !== "true" && ssl !== "false") {
-    db["ssl"] = "***REDACTED***";
-  }
-  const options = db["options"];
-  if (isRecord(options)) {
-    if (typeof options["password"] === "string") options["password"] = "***REDACTED***";
-    if (isRecord(options["ssl"])) {
-      redactSslFields(options["ssl"]);
-    } else if (typeof options["ssl"] === "string" && options["ssl"] !== "true" && options["ssl"] !== "false") {
-      options["ssl"] = "***REDACTED***";
+  if (lowerKey === "ssl") {
+    if (typeof val === "boolean" || val === "true" || val === "false") return val;
+    if (isRecord(val) && !isBufferSnapshot(val)) {
+      return redactConfigRecord(val, true, depth + 1);
     }
+    return "***REDACTED***";
   }
+  if (lowerKey === "jwksuri" && typeof val === "string") {
+    return "***REDACTED***";
+  }
+  if (URL_CONFIG_KEY_RE.test(lowerKey) && typeof val === "string") {
+    return redactInlineSecrets(val);
+  }
+  if (SECRET_CONFIG_KEY_RE.test(key) || (inSslObject && lowerKey !== "rejectunauthorized" && lowerKey !== "servername")) {
+    if (typeof val === "boolean" || typeof val === "number") return val;
+    return "***REDACTED***";
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => redactConfigValue(key, item, inSslObject, depth + 1));
+  }
+  if (isRecord(val)) {
+    return redactConfigRecord(val, inSslObject, depth + 1);
+  }
+  if (typeof val === "string" && (val.includes("://") || val.includes("="))) {
+    return redactInlineSecrets(val);
+  }
+  return val;
+}
+
+function redactConfigRecord(
+  rec: Record<string, unknown>,
+  inSslObject: boolean,
+  depth: number,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rec)) {
+    out[k] = redactConfigValue(k, v, inSslObject, depth);
+  }
+  return out;
 }
 
 function redactConfigForDump(payload: {
@@ -87,22 +115,7 @@ function redactConfigForDump(payload: {
   oauth: OAuthConfig | undefined;
 }): Record<string, unknown> {
   const parsed: unknown = JSON.parse(JSON.stringify(payload));
-  const safeConfig: Record<string, unknown> = isRecord(parsed) ? parsed : {};
-  const config = safeConfig["config"];
-  if (isRecord(config) && typeof config["authToken"] === "string") {
-    config["authToken"] = "***REDACTED***";
-  }
-  const oauth = safeConfig["oauth"];
-  if (isRecord(oauth) && typeof oauth["jwksUri"] === "string") {
-    oauth["jwksUri"] = "***REDACTED***";
-  }
-  const databases = safeConfig["databases"];
-  if (Array.isArray(databases)) {
-    for (const db of databases) {
-      if (isRecord(db)) redactDatabaseConfig(db);
-    }
-  }
-  return safeConfig;
+  return isRecord(parsed) ? redactConfigRecord(parsed, false, 0) : {};
 }
 
 function registerAdapters(

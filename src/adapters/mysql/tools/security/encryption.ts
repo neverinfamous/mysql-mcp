@@ -23,6 +23,7 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 import { ExtensionNotAvailableError } from "../../../../types/modules/errors.js";
 import { logger } from "../../../../utils/logger.js";
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
 // =============================================================================
 // Helpers
@@ -115,12 +116,11 @@ export function createSecuritySSLStatusTool(
             sslVersion: str(status["Ssl_version"], "N/A"),
             serverCertVerification: false, // Unknown in recent versions via variables
             configuration: {
-              sslCa: str(variables["ssl_ca"]),
-              sslCert: str(variables["ssl_cert"]),
-              sslKey: str(variables["ssl_key"]),
-              requireSecureTransport: str(
-                variables["require_secure_transport"],
-                "OFF",
+              sslCa: sanitizeLogText(str(variables["ssl_ca"])),
+              sslCert: sanitizeLogText(str(variables["ssl_cert"])),
+              sslKey: variables["ssl_key"] !== undefined && str(variables["ssl_key"]) !== "" ? "********" : "",
+              requireSecureTransport: sanitizeLogText(
+                str(variables["require_secure_transport"], "OFF"),
               ),
             },
             sessionStats: {

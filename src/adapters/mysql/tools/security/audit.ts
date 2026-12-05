@@ -23,6 +23,7 @@ import {
   AuthorizationError,
   ExtensionNotAvailableError,
 } from "../../../../types/modules/errors.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 export {
   createSecurityFirewallStatusTool,
@@ -238,7 +239,7 @@ export function createSecurityAuditTool(adapter: MySQLAdapter): ToolDefinition {
           success: true,
           data: {
             source: "mysql.audit_log",
-            events: result.rows ?? [],
+            events: (result.rows ?? []).map((row) => sanitizeLogValue(row)),
             count: result.rows?.length ?? 0,
           },
         });

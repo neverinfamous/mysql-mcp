@@ -18,6 +18,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   DetectQueryAnomaliesSchemaBase,
   DetectQueryAnomaliesSchema,
@@ -119,7 +120,7 @@ async function executeDetectQueryAnomalies(
     const totalAnalyzed = toNum(countResult.rows?.[0]?.["total"]);
 
     const anomalies = (result.rows ?? []).map((row) => ({
-      queryPreview: toStr(row["query_preview"]),
+      queryPreview: sanitizeLogText(toStr(row["query_preview"])),
       schema: toStr(row["db_schema"]),
       calls: toNum(row["calls"]),
       avgExecTimeMs: toNum(row["avg_exec_time_ms"]),

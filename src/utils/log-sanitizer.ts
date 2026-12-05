@@ -14,16 +14,115 @@ const SENSITIVE_KEY_SUBSTRING_RE =
   /password|passwd|pwd|secret|token|authorization|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|auth[_-]?token|credential|issuer|audience|jwks[_-]?uri|dsn|connection[_-]?string|ssl[_-]?key|passphrase/i;
 
 const JSON_QUOTED_SECRET_RE =
-  /"([a-zA-Z0-9_-]{1,64})"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/g;
+  /"([a-zA-Z0-9_.-]{1,64})"\s*:\s*(?:"((?:[^"\\]|\\.)*)(?:"|$)|(-?\d+(?:\.\d+)?))/g;
 
 const KV_SECRET_RE =
-  /(^|[\s,{;(?&['])('?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|dsn|connection[_-]?string|passphrase))\2\s*([=:])\s*(?:"(?:""|\\[^\r\n]|[^"\\\r\n])*"|'(?:''|\\[^\r\n]|[^'\\\r\n])*'|[^\s,;'"\r\n&]{1,10000})/gi;
+  /(^|[\s,{;(?&['])('?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|dsn|connection[_-]?string|passphrase))\2\s*([=:])\s*(?:"(?:""|\\[^\r\n]|[^"\\\r\n])*(?:"|$)|'(?:''|\\[^\r\n]|[^'\\\r\n])*(?:'|$)|[^\s,;'"\r\n&]{1,10000})/gi;
 
 const AUTH_HEADER_SECRET_RE =
-  /\b(authorization)\s*:\s*(bearer|basic)\s+\S{1,10000}/gi;
+  /\b(authorization)\s*:\s*(?:(bearer|basic|token|apikey)\s+\S{1,10000}|([^\s,;'"\r\n]{1,10000}))/gi;
 
-const URL_CREDENTIALS_RE =
-  /(\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\/\/[^:\s/@"']{0,64}:)([^\s/"'@]{1,10000})(@[^\s/"'@]{1,256}|\.\.\.$|$)/gi;
+const URL_SCHEME_PREFIX_RE =
+  /\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\/\/$/i;
+
+const PORT_NUM_RE = /^\d{1,5}$/;
+
+function isUrlBoundaryChar(ch: string): boolean {
+  return (
+    ch === "" ||
+    ch === " " ||
+    ch === "\t" ||
+    ch === "\r" ||
+    ch === "\n" ||
+    ch === '"' ||
+    ch === "'" ||
+    ch === "<" ||
+    ch === ">" ||
+    ch === "(" ||
+    ch === ")" ||
+    ch === "[" ||
+    ch === "]" ||
+    ch === "," ||
+    ch === ";"
+  );
+}
+
+function redactUrlCredentials(str: string): string {
+  const parts: string[] = [];
+  let cursor = 0;
+  let searchFrom = 0;
+
+  while (searchFrom < str.length) {
+    const schemeEnd = str.indexOf("://", searchFrom);
+    if (schemeEnd === -1) break;
+    const afterScheme = schemeEnd + 3;
+    const prefixStart = Math.max(0, schemeEnd - 12);
+    if (!URL_SCHEME_PREFIX_RE.test(str.slice(prefixStart, afterScheme))) {
+      searchFrom = afterScheme;
+      continue;
+    }
+
+    let colonIdx = -1;
+    let i = afterScheme;
+    const userLimit = Math.min(str.length, afterScheme + 64);
+    while (i < userLimit) {
+      const ch = str.charAt(i);
+      if (ch === ":") {
+        colonIdx = i;
+        break;
+      }
+      if (isUrlBoundaryChar(ch) || ch === "/" || ch === "@" || ch === "?" || ch === "#") {
+        break;
+      }
+      i++;
+    }
+    if (colonIdx === -1) {
+      searchFrom = afterScheme;
+      continue;
+    }
+
+    const passStart = colonIdx + 1;
+    let endIdx = passStart;
+    let lastAt = -1;
+    let firstSlash = -1;
+    while (endIdx < str.length) {
+      const ch = str.charAt(endIdx);
+      if (isUrlBoundaryChar(ch) || ch === "?" || ch === "#") break;
+      if (ch === "/" && firstSlash === -1) firstSlash = endIdx;
+      if (ch === "@") lastAt = endIdx;
+      endIdx++;
+    }
+
+    let redactEnd = -1;
+    if (lastAt !== -1) {
+      if (firstSlash !== -1 && lastAt > firstSlash && PORT_NUM_RE.test(str.slice(passStart, firstSlash))) {
+        redactEnd = -1;
+      } else if (lastAt >= passStart) {
+        redactEnd = lastAt;
+      }
+    } else if (endIdx > passStart) {
+      const tokenEnd = firstSlash !== -1 ? firstSlash : endIdx;
+      const cand = str.slice(passStart, tokenEnd);
+      const trailingDots = cand.endsWith("...");
+      const cleanCand = trailingDots ? cand.slice(0, -3) : cand;
+      if (cleanCand.length > 0 && !PORT_NUM_RE.test(cleanCand)) {
+        redactEnd = trailingDots ? tokenEnd - 3 : tokenEnd;
+      }
+    }
+
+    if (redactEnd >= passStart) {
+      parts.push(str.slice(cursor, passStart), "[REDACTED]");
+      cursor = redactEnd;
+      searchFrom = Math.max(redactEnd + 1, afterScheme);
+    } else {
+      searchFrom = Math.max(endIdx, afterScheme);
+    }
+  }
+
+  if (cursor === 0) return str;
+  if (cursor < str.length) parts.push(str.slice(cursor));
+  return parts.join("");
+}
 
 const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
 
@@ -61,7 +160,6 @@ const CONTROL_OR_NEWLINE_RE = new RegExp(
 const KV_SECRET_TEST_RE =
   /password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|dsn|connection[_-]?string|passphrase/i;
 const HAS_BEARER_OR_AUTH_RE = /bearer|basic|authorization/i;
-const PORT_NUM_RE = /^\d{1,5}$/;
 
 const MAX_REDACT_LENGTH = 10_000;
 
@@ -78,20 +176,15 @@ export function redactInlineSecrets(input: string): string {
 
   let result = input;
   if (result.includes("://")) {
-    result = result.replace(
-      URL_CREDENTIALS_RE,
-      (full, prefix: string, cred: string, suffix: string) => {
-        if (suffix.startsWith("@")) return `${prefix}[REDACTED]${suffix}`;
-        if (PORT_NUM_RE.test(cred)) return full;
-        return `${prefix}[REDACTED]${suffix}`;
-      },
-    );
+    result = redactUrlCredentials(result);
   }
 
   if (HAS_BEARER_OR_AUTH_RE.test(result)) {
     result = result
       .replace(BEARER_TOKEN_RE, "$1 [REDACTED]")
-      .replace(AUTH_HEADER_SECRET_RE, "$1: $2 [REDACTED]");
+      .replace(AUTH_HEADER_SECRET_RE, (_m, hdr: string, scheme: string | undefined) =>
+        scheme !== undefined ? `${hdr}: ${scheme} [REDACTED]` : `${hdr}: [REDACTED]`,
+      );
   }
 
   if (result.includes('"')) {

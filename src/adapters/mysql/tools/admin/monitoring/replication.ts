@@ -7,6 +7,7 @@ import { ReplicationStatusSchema, ReplicationStatusSchemaBase, ReplicationStatus
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { isMysqlSyntaxError } from "../../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 
 function buildReplicationResult(
   rows: Record<string, unknown>[] | undefined,
@@ -23,11 +24,17 @@ function buildReplicationResult(
       },
     });
   }
+  const sanitizedFirst: Record<string, unknown> = { ...first };
+  for (const k of ["Last_Error", "Last_SQL_Error", "Last_IO_Error", "last_error", "last_sql_error"] as const) {
+    if (typeof sanitizedFirst[k] === "string") {
+      sanitizedFirst[k] = sanitizeLogText(sanitizedFirst[k]);
+    }
+  }
   return withTokenEstimate({
     success: true,
     data: {
       configured: true,
-      status: summary ? extractSummary(first) : first,
+      status: summary ? extractSummary(sanitizedFirst) : sanitizedFirst,
       ...(summary ? { summary: true } : {}),
     },
   });

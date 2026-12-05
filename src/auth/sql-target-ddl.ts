@@ -146,6 +146,10 @@ function skipTableModifiers(
       i = skipIndexHints(tokens, i, endIdx, parenClose);
       continue;
     }
+    if (isKw(cur, "IGNORE") && isKw(tokens[i + 1], "LEAVES")) {
+      i += 2;
+      continue;
+    }
     break;
   }
   return i;

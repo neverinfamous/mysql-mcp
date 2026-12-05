@@ -96,8 +96,16 @@ function handleShowCommand(
     return idx + 1;
   }
 
-  if (isKw(tokens[i], "OPEN") && isKw(tokens[i + 1], "TABLES")) i += 2;
-  else if (isKw(tokens[i], "TABLE") && isKw(tokens[i + 1], "STATUS")) i += 2;
+  if (isKw(tokens[i], "OPEN") && isKw(tokens[i + 1], "TABLES")) {
+    i += 2;
+    const dbTok = tokens[i + 1];
+    if ((isKw(tokens[i], "FROM") || isKw(tokens[i], "IN")) && isTargetIdent(dbTok)) {
+      targets.push({ database: dbTok.value });
+      return i + 2;
+    }
+    state.hasDynamicOrGlobal = true;
+    return idx + 1;
+  } else if (isKw(tokens[i], "TABLE") && isKw(tokens[i + 1], "STATUS")) i += 2;
   else if (isKw(tokens[i], "TABLES") || isKw(tokens[i], "TRIGGERS") || isKw(tokens[i], "EVENTS")) i++;
   else {
     state.hasDynamicOrGlobal = true;
@@ -304,7 +312,11 @@ function checkGlobalOrPrivilegeStmt(
     prev.value === ":" ||
     (prev.kind === "word" && STMT_START_PREV_KEYWORDS.has(prev.upper)) ||
     isConditionOrTriggerFollower(tokens, i);
-  if (isKw(tokens[i], "SONAME") || (isKw(tokens[i], "AGGREGATE") && isKw(tokens[i + 1], "FUNCTION"))) {
+  if (
+    isKw(tokens[i], "SONAME") ||
+    (isKw(tokens[i], "AGGREGATE") && isKw(tokens[i + 1], "FUNCTION")) ||
+    (isKw(tokens[i], "IMPORT") && isKw(tokens[i + 1], "TABLE"))
+  ) {
     state.hasDynamicOrGlobal = true;
     return i + 1;
   }

@@ -54,7 +54,10 @@ const ConfigFileSchema = z.object({
   host: z.string().optional(),
   databases: z.array(DatabaseEntrySchema).optional(),
   oauth: OAuthConfigSchema.optional(),
-  authToken: z.string().optional(),
+  authToken: z
+    .string()
+    .refine((v) => v.trim().length > 0, "authToken must not be empty or whitespace-only")
+    .optional(),
   stateless: z.boolean().optional(),
   enableHSTS: z.boolean().optional(),
   trustProxy: z.boolean().optional(),

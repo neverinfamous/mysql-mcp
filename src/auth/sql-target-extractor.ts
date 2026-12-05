@@ -194,13 +194,21 @@ function handleTableMaintenanceKeyword(
     return scanTableCommaList(tokens, i + 4, endIdx, parenClose, targets, scanNested);
   }
   if (
-    (isKw(tokens[i], "OPTIMIZE") ||
-      isKw(tokens[i], "ANALYZE") ||
-      isKw(tokens[i], "REPAIR") ||
-      isKw(tokens[i], "CHECK") ||
-      isKw(tokens[i], "CHECKSUM")) &&
-    isKw(tokens[i + 1], "TABLE")
+    isKw(tokens[i], "OPTIMIZE") ||
+    isKw(tokens[i], "ANALYZE") ||
+    isKw(tokens[i], "REPAIR") ||
+    isKw(tokens[i], "CHECK") ||
+    isKw(tokens[i], "CHECKSUM")
   ) {
+    let k = i + 1;
+    while (isKw(tokens[k], "LOCAL") || isKw(tokens[k], "NO_WRITE_TO_BINLOG")) {
+      k++;
+    }
+    if (isKw(tokens[k], "TABLE")) {
+      return scanTableCommaList(tokens, k + 1, endIdx, parenClose, targets, scanNested);
+    }
+  }
+  if (isKw(tokens[i], "CACHE") && isKw(tokens[i + 1], "INDEX")) {
     return scanTableCommaList(tokens, i + 2, endIdx, parenClose, targets, scanNested);
   }
   return undefined;

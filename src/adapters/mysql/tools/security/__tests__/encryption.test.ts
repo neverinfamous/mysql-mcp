@@ -56,7 +56,7 @@ describe("Security Encryption Tools", () => {
           configuration: {
             sslCa: "ca.pem",
             sslCert: "cert.pem",
-            sslKey: "key.pem",
+            sslKey: "********",
             requireSecureTransport: "ON",
           },
           sessionStats: {

@@ -8,6 +8,17 @@
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import { getErrorCode, getOptionalString, isRecord, toFiniteNumber } from "../../../utils/type-guards.js";
 import { escapeSqlStringLiteral } from "../../../utils/validators.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
+
+function sanitizeReplicaStatusRow(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...row };
+  for (const k of ["Last_Error", "Last_IO_Error", "Last_SQL_Error", "last_error"] as const) {
+    if (typeof out[k] === "string") {
+      out[k] = sanitizeLogText(out[k]);
+    }
+  }
+  return out;
+}
 
 /** [BOUNDARY] Narrow an unknown thrown value to the fields inspected here. */
 function describeDbError(error: unknown): {
@@ -150,7 +161,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
         const result = await adapter.executeReadQuery(`SHOW REPLICA STATUS${channelClause}`);
         const status = result.rows?.[0];
         if (status) {
-          const response = { success: true as const, data: { status } };
+          const response = { success: true as const, data: { status: sanitizeReplicaStatusRow(status) } };
           return withTokenEstimate(response);
         }
       } catch (error) {
@@ -160,7 +171,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
             const result = await adapter.executeReadQuery(`SHOW SLAVE STATUS${channelClause}`);
             const status = result.rows?.[0];
             if (status) {
-              const response = { success: true as const, data: { status } };
+              const response = { success: true as const, data: { status: sanitizeReplicaStatusRow(status) } };
               return withTokenEstimate(response);
             }
           } catch (error2) {
@@ -250,7 +261,7 @@ async function executeBinlogEvents(
     try {
       const result = await adapter.executeReadQuery(sql);
       const events = (result.rows ?? []).map((row: Record<string, unknown>) => {
-        let info = row["Info"];
+        let info = typeof row["Info"] === "string" ? sanitizeLogText(row["Info"]) : row["Info"];
         if (typeof info === "string" && info.length > 50) {
           info = info.substring(0, 47) + "...";
         }
@@ -385,7 +396,10 @@ async function fetchLegacySlaveLag(
           lagSeconds: toFiniteNumber(status["Seconds_Behind_Master"]),
           ioRunning: status["Slave_IO_Running"],
           sqlRunning: status["Slave_SQL_Running"],
-          lastError: status["Last_Error"],
+          lastError:
+            typeof status["Last_Error"] === "string"
+              ? sanitizeLogText(status["Last_Error"])
+              : status["Last_Error"],
         },
       });
     }
@@ -435,7 +449,10 @@ async function executeReplicationLag(
             status["Replica_IO_Running"] ?? status["Slave_IO_Running"],
           sqlRunning:
             status["Replica_SQL_Running"] ?? status["Slave_SQL_Running"],
-          lastError: status["Last_Error"],
+          lastError:
+            typeof status["Last_Error"] === "string"
+              ? sanitizeLogText(status["Last_Error"])
+              : status["Last_Error"],
         },
       });
     }

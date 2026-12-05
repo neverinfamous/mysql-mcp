@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { logger } from "../../utils/logger.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import type {
   ToolDefinition,
   ResourceDefinition,
@@ -175,7 +176,13 @@ export function registerResource(
       }
       metrics.recordResourceRead(uriStr);
       const context = adapter.createContext();
-      const result = await resource.handler(uriStr, context);
+      let result: unknown;
+      try {
+        result = await resource.handler(uriStr, context);
+      } catch (err: unknown) {
+        if (err instanceof ProtocolError) throw err;
+        throw new Error(sanitizeLogText(err instanceof Error ? err.message : String(err)), { cause: err });
+      }
 
       return {
         contents: [

@@ -33,13 +33,20 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeObjectKeys = Object.keys;
   const nativeDefineProperty = Object.defineProperty;
   const nativeDefineProperties = Object.defineProperties;
+  const nativeSetPrototypeOf = Object.setPrototypeOf;
   const nativeObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
   const nativeString = String;
   const nativeNumber = Number;
   const nativeNumToString = Number.prototype.toString;
+  const symReplace = Symbol.replace;
+  const PIN_FLAG_PROPS = ["global", "unicode", "ignoreCase", "multiline", "dotAll", "sticky", "flags"];
   const pinRegex = (re) => {
     nativeDefineProperty(re, "exec", { value: nativeRegexExec, writable: false, configurable: false });
-    nativeDefineProperty(re, Symbol.replace, { value: nativeSymbolReplace, writable: false, configurable: false });
+    nativeDefineProperty(re, symReplace, { value: nativeSymbolReplace, writable: false, configurable: false });
+    for (let i = 0; i < PIN_FLAG_PROPS.length; i++) {
+      const k = PIN_FLAG_PROPS[i];
+      nativeDefineProperty(re, k, { value: re[k], writable: false, configurable: false });
+    }
     return re;
   };
   const SAFE_TOKEN_KEYS_RE = pinRegex(/^(?:token_?estimate|tokens|tokenizer)$/i);
@@ -174,13 +181,15 @@ ${SANDBOX_POLYFILLS_JS}
     escapeJsonString(preview) +
     "}";
 
+  const nullProto = (obj) => nativeSetPrototypeOf(obj, null);
+
   const finalizeResult = function(value, maxSize) {
     const unwrapped =
       value !== null && typeof value === "object" && wrappedProxyTargets.has(value)
         ? wrappedProxyTargets.get(value)
         : value;
     if (unwrapped === undefined) {
-      return { __isIsolateSuccess: true };
+      return nullProto({ __isIsolateSuccess: true });
     }
     let rawStr;
     if (
@@ -202,35 +211,29 @@ ${SANDBOX_POLYFILLS_JS}
       rawStr = safeStringify(unwrapped, false);
     }
     if (rawStr === undefined) {
-      return { __isIsolateSuccess: true };
+      return nullProto({ __isIsolateSuccess: true });
     }
     if (rawStr.length > maxSize) {
       const previewSlice = redactPreviewStr(strSlice(rawStr, 0, 1000)) + "...";
-      return {
-        __isIsolateSuccess: true,
-        dataJson: buildTruncatedJson(rawStr.length, maxSize, previewSlice),
-      };
+      return nullProto({ __isIsolateSuccess: true, dataJson: buildTruncatedJson(rawStr.length, maxSize, previewSlice) });
     }
     if (rawStr.length * 3 > maxSize) {
       const byteSize = utf8ByteLength(rawStr, maxSize);
       if (byteSize > maxSize) {
         const previewSlice = redactPreviewStr(strSlice(rawStr, 0, 1000)) + "...";
-        return {
-          __isIsolateSuccess: true,
-          dataJson: buildTruncatedJson(byteSize, maxSize, previewSlice),
-        };
+        return nullProto({ __isIsolateSuccess: true, dataJson: buildTruncatedJson(byteSize, maxSize, previewSlice) });
       }
     }
-    return { __isIsolateSuccess: true, dataJson: rawStr };
+    return nullProto({ __isIsolateSuccess: true, dataJson: rawStr });
   };
 
   const finalizeError = function(e) {
     try {
       const rawErr = e && e.message ? nativeString(e.message) : nativeString(e);
       const message = rawErr.length > 16384 ? strSlice(rawErr, 0, 16384) + "...[TRUNCATED]" : rawErr;
-      return { __isIsolateSuccess: false, message };
+      return nullProto({ __isIsolateSuccess: false, message });
     } catch {
-      return { __isIsolateSuccess: false, message: "Unhandled non-serializable error in sandbox" };
+      return nullProto({ __isIsolateSuccess: false, message: "Unhandled non-serializable error in sandbox" });
     }
   };
 

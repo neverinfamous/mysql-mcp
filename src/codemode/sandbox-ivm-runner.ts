@@ -162,7 +162,6 @@ export async function runIsolateScriptWithTimeout(
     return {
       ...(typeof success === "boolean" ? { __isIsolateSuccess: success } : {}),
       ...(typeof dataJson === "string" ? { dataJson } : {}),
-      ...("data" in raw ? { data: raw["data"] } : {}),
       ...(typeof message === "string" ? { message } : {}),
     };
   } finally {
@@ -218,9 +217,9 @@ export function parseIsolateResultWithBytes(
         resultBytes,
       };
     }
-    return { value: isolateRes.data };
+    return { value: undefined };
   }
-  return { value: isolateRes };
+  throw new Error("Invalid isolate execution response");
 }
 
 export function parseIsolateResult(isolateRes: {
