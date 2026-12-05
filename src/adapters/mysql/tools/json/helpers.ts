@@ -237,7 +237,7 @@ async function executeJsonSearch(
     const selectCols = formatSelectColumns(select);
     const qualifiedTable = escapeQualifiedTable(table);
     const searchArgs = path ? "?, ?, " + escapeSql + ", ?" : hasEscape ? "?, ?, " + escapeSql : "?, ?";
-    const sql = `SELECT ${selectCols}, CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_SEARCH(\`${column}\`, ${searchArgs}) ELSE NULL END as match_path FROM ${qualifiedTable} WHERE JSON_VALID(\`${column}\`) = 1${userWhere} HAVING match_path IS NOT NULL${limitClause}`;
+    const sql = `SELECT * FROM (SELECT ${selectCols}, JSON_SEARCH(\`${column}\`, ${searchArgs}) as match_path FROM ${qualifiedTable} WHERE JSON_VALID(\`${column}\`) = 1${userWhere}) AS _js WHERE match_path IS NOT NULL${limitClause}`;
     const args = path ? [mode, searchValue, path] : [mode, searchValue];
     const result = await adapter.executeReadQuery(sql, args);
 

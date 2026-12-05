@@ -1,44 +1,91 @@
 import { z } from "zod";
 import {
-  hasValidWgs84WktCoords,
   isValidSrid,
-  isValidWKT,
   parseSpatialNumber,
   preprocessSpatialFor,
   validateWKT,
 } from "./setup.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
-function validatePolygonRings(coords: number[][][]): boolean {
-  if (coords.length === 0) return false;
+type RingValidationError = "invalid_ring" | "invalid_wgs84" | null;
+
+function validatePolygonRings(
+  coords: number[][][],
+  checkWgs84: boolean,
+): RingValidationError {
+  if (coords.length === 0) return "invalid_ring";
+  let hasWgs84Violation = false;
   for (const ring of coords) {
-    if (ring.length < 4) return false;
+    if (ring.length < 4) return "invalid_ring";
     const first = ring[0];
     const last = ring[ring.length - 1];
     if (!first || !last || first[0] !== last[0] || first[1] !== last[1]) {
-      return false;
+      return "invalid_ring";
+    }
+    if (checkWgs84 && !hasWgs84Violation) {
+      for (const point of ring) {
+        const lon = point[0];
+        const lat = point[1];
+        if (
+          (lon !== undefined && (lon < -180 || lon > 180)) ||
+          (lat !== undefined && (lat < -90 || lat > 90))
+        ) {
+          hasWgs84Violation = true;
+          break;
+        }
+      }
     }
   }
-  return true;
+  return hasWgs84Violation ? "invalid_wgs84" : null;
 }
 
-function validatePolygonWktString(wktRaw: string): boolean {
+function validatePolygonWktString(
+  wktRaw: string,
+  checkWgs84: boolean,
+): RingValidationError {
   const wkt = wktRaw.trim().toUpperCase();
-  if (!wkt.startsWith("POLYGON")) return false;
-  const match = /POLYGON\s*\(\s*(.*)\s*\)/.exec(wkt);
-  if (!match?.[1]) return false;
-  const innerContent = match[1].trim();
-  if (!innerContent.startsWith("(") || !innerContent.endsWith(")")) {
-    return false;
-  }
-  for (let ring of innerContent.split(/\)\s*,\s*\(/)) {
-    ring = ring.replace(/[()]/g, "").trim();
-    const points = ring.split(",").map((p) => p.trim());
-    if (points.length < 4 || points[0] !== points[points.length - 1]) {
-      return false;
+  if (!wkt.startsWith("POLYGON")) return "invalid_ring";
+  const checked = validateWKT(wktRaw, checkWgs84);
+  if (!checked.valid) return "invalid_ring";
+  return checkWgs84 && !checked.validWgs84 ? "invalid_wgs84" : null;
+}
+
+function coercePolygonCoordStrings(raw: unknown): unknown {
+  if (!Array.isArray(raw)) return raw;
+  let modified = false;
+  const outRings = new Array<unknown>(raw.length);
+  for (let i = 0; i < raw.length; i++) {
+    const ring: unknown = raw[i];
+    if (!Array.isArray(ring)) {
+      outRings[i] = ring;
+      continue;
     }
+    let ringModified = false;
+    const outPts = new Array<unknown>(ring.length);
+    for (let j = 0; j < ring.length; j++) {
+      const pt: unknown = ring[j];
+      if (!Array.isArray(pt)) {
+        outPts[j] = pt;
+        continue;
+      }
+      let ptModified = false;
+      const outNums = new Array<unknown>(pt.length);
+      for (let k = 0; k < pt.length; k++) {
+        const val: unknown = pt[k];
+        if (typeof val === "string") {
+          outNums[k] = parseSpatialNumber(val);
+          ptModified = true;
+        } else {
+          outNums[k] = val;
+        }
+      }
+      outPts[j] = ptModified ? outNums : pt;
+      if (ptModified) ringModified = true;
+    }
+    outRings[i] = ringModified ? outPts : ring;
+    if (ringModified) modified = true;
   }
-  return true;
+  return modified ? outRings : raw;
 }
 
 export const PointSchemaBase = z.object({
@@ -152,8 +199,8 @@ export const PolygonSchema = z
 
       if (
         typeof data["table"] === "string" &&
-        isValidWKT(data["table"]) &&
-        data["table"].trim().toUpperCase().startsWith("POLYGON")
+        data["table"].trim().toUpperCase().startsWith("POLYGON") &&
+        validateWKT(data["table"], false).valid
       ) {
         coords = data["table"];
       } else if (Array.isArray(data["table"])) {
@@ -188,18 +235,7 @@ export const PolygonSchema = z
             coords = [coords];
           }
         }
-        const ringList: unknown[] = Array.isArray(coords) ? coords : [];
-        coords = ringList.map((ring: unknown) =>
-          Array.isArray(ring)
-            ? ring.map((pt: unknown) =>
-                Array.isArray(pt)
-                  ? pt.map((n: unknown) =>
-                      typeof n === "string" ? parseSpatialNumber(n) : n,
-                    )
-                  : pt,
-              )
-            : ring,
-        );
+        coords = coercePolygonCoordStrings(coords);
       }
       const out = { ...data };
       for (const alias of ["wkt", "geometry", "coords", "points", "table"]) {
@@ -239,42 +275,28 @@ export const PolygonSchema = z
   .refine((data) => data.coordinates ?? data.polygon, {
     message: "Either coordinates or polygon WKT must be provided",
   })
-  .refine(
-    (data) => {
-      if (Array.isArray(data.coordinates)) {
-        return validatePolygonRings(data.coordinates);
-      }
-      return data.polygon ? validatePolygonWktString(data.polygon) : true;
-    },
-    {
-      message:
-        "polygon WKT or coordinates must contain closed rings with at least 4 points each",
-    },
-  )
-  .refine(
-    (data) => {
-      if (data.srid !== 4326) return true;
-      if (Array.isArray(data.coordinates)) {
-        for (const ring of data.coordinates) {
-          for (const point of ring) {
-            if (point[0] !== undefined && (point[0] < -180 || point[0] > 180)) {
-              return false;
-            }
-            if (point[1] !== undefined && (point[1] < -90 || point[1] > 90)) {
-              return false;
-            }
-          }
-        }
-      } else if (data.polygon) {
-        return hasValidWgs84WktCoords(data.polygon);
-      }
-      return true;
-    },
-    {
-      message:
-        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
-    },
-  )
+  .superRefine((data, ctx) => {
+    const checkWgs84 = data.srid === 4326;
+    let err: RingValidationError = null;
+    if (Array.isArray(data.coordinates)) {
+      err = validatePolygonRings(data.coordinates, checkWgs84);
+    } else if (data.polygon) {
+      err = validatePolygonWktString(data.polygon, checkWgs84);
+    }
+    if (err === "invalid_ring") {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "polygon WKT or coordinates must contain closed rings with at least 4 points each",
+      });
+    } else if (err === "invalid_wgs84") {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+      });
+    }
+  })
   .refine((data) => isValidSrid(data.srid), {
     message: "srid must be a valid positive integer (0 to 4294967295)",
   });

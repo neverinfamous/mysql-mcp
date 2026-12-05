@@ -35,26 +35,23 @@ export class QueryExecutor {
 
   constructor(private adapter: MySQLAdapter) {}
 
-  private rememberUnsupportedPs(sql: string, error: unknown): void {
-    const code = getErrorCode(error);
-    const msg = error instanceof Error ? error.message : "";
-    if (code === "ER_UNSUPPORTED_PS" || msg.includes("ER_UNSUPPORTED_PS")) {
-      if (this.unsupportedPsSql.size >= MAX_UNSUPPORTED_PS_CACHE) {
-        const oldest = this.unsupportedPsSql.values().next().value;
-        if (oldest !== undefined) {
-          this.unsupportedPsSql.delete(oldest);
-        }
+  private rememberUnsupportedPs(sql: string): void {
+    if (this.unsupportedPsSql.size >= MAX_UNSUPPORTED_PS_CACHE) {
+      const oldest = this.unsupportedPsSql.values().next().value;
+      if (oldest !== undefined) {
+        this.unsupportedPsSql.delete(oldest);
       }
-      this.unsupportedPsSql.add(sql);
     }
+    this.unsupportedPsSql.add(sql);
   }
 
   async executeQuery(
     sql: string,
     params?: unknown[],
     transactionId?: string,
+    skipReadonlyCheck = false,
   ): Promise<QueryResult> {
-    if (isReadonlyContextActive() && !isReadOnlyMysqlStatement(sql)) {
+    if (!skipReadonlyCheck && isReadonlyContextActive() && !isReadOnlyMysqlStatement(sql)) {
       assertWriteAllowedInContext("write query");
     }
     await this.adapter.ensureConnection();
@@ -85,7 +82,7 @@ export class QueryExecutor {
       return this.processExecutionResult(results, fields, startTime);
     } catch (error) {
       if (this.isUnsupportedPreparedStatementError(error)) {
-        this.rememberUnsupportedPs(sql, error);
+        this.rememberUnsupportedPs(sql);
         try {
           const [results, fields] = await this.adapter.pool.query(sql, params);
           return this.processExecutionResult(results, fields, startTime);
@@ -125,7 +122,7 @@ export class QueryExecutor {
       return this.processExecutionResult(results, fields, startTime);
     } catch (error) {
       if (this.isUnsupportedPreparedStatementError(error)) {
-        this.rememberUnsupportedPs(sql, error);
+        this.rememberUnsupportedPs(sql);
         try {
           const [results, fields] = await connection.query(sql, params);
           return this.processExecutionResult(results, fields, startTime);

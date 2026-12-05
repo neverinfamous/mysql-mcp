@@ -197,7 +197,11 @@ const NO_PROGRESS_BINDING = (): Promise<{ success: boolean; error?: string }> =>
   NO_PROGRESS_RESULT;
 
 export function createReportProgressBinding(
-  progressToken: string | number | undefined,
+  progressToken:
+    | string
+    | number
+    | (() => string | number | undefined)
+    | undefined,
 ): (
   progress: number,
   total?: number,
@@ -211,8 +215,13 @@ export function createReportProgressBinding(
     total?: number,
     message?: string,
   ): Promise<{ success: boolean; error?: string }> => {
+    const resolvedToken =
+      typeof progressToken === "function" ? progressToken() : progressToken;
+    if (resolvedToken === undefined) {
+      return NO_PROGRESS_RESULT;
+    }
     try {
-      const reporter = progressFactory.create(progressToken);
+      const reporter = progressFactory.create(resolvedToken);
       if (!reporter) {
         return Promise.resolve({ success: false, error: "Progress reporter is not available" });
       }

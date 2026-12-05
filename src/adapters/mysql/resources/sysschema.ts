@@ -8,6 +8,98 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const SYSSCHEMA_CACHE_TTL_MS = 10_000;
+
+interface CachedSysSchemaEntry {
+  expiresAt: number;
+  data?: Record<string, unknown>;
+  inflight?: Promise<Record<string, unknown>>;
+}
+
+const sysSchemaResourceCache = new WeakMap<
+  MySQLAdapter,
+  CachedSysSchemaEntry
+>();
+
+async function querySysSchemaOverview(
+  adapter: MySQLAdapter,
+): Promise<{ cacheable: boolean; payload: Record<string, unknown> }> {
+  try {
+    const [usersResult, statementsResult, locksResult] = await Promise.all([
+      adapter.executeReadQuery(`
+        SELECT user, total_connections, current_connections, 
+               total_memory_allocated as memory_bytes
+        FROM sys.user_summary
+        ORDER BY total_memory_allocated DESC
+        LIMIT 5
+      `),
+      adapter.executeReadQuery(`
+        SELECT SUBSTRING(query, 1, 100) as query_preview,
+               exec_count, total_latency, avg_latency
+        FROM sys.statements_with_runtimes_in_95th_percentile
+        LIMIT 5
+      `),
+      adapter.executeReadQuery(`
+        SELECT COUNT(*) as lock_wait_count FROM sys.innodb_lock_waits
+      `),
+    ]);
+    const lockRow = locksResult.rows?.[0];
+
+    return {
+      cacheable: true,
+      payload: {
+        available: true,
+        topUsers: usersResult.rows ?? [],
+        slowStatements: statementsResult.rows ?? [],
+        currentLockWaits: toFiniteNumber(lockRow?.["lock_wait_count"]) ?? 0,
+      },
+    };
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return {
+      cacheable: false,
+      payload: {
+        available: false,
+        message: `sys schema not available or error occurred: ${msg}`,
+      },
+    };
+  }
+}
+
+async function handleSysSchemaResource(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  let entry = sysSchemaResourceCache.get(adapter);
+  const now = Date.now();
+  if (entry?.data !== undefined && now < entry.expiresAt) {
+    return entry.data;
+  }
+  if (entry?.inflight !== undefined) {
+    return entry.inflight;
+  }
+  if (!entry) {
+    entry = { expiresAt: 0 };
+    sysSchemaResourceCache.set(adapter, entry);
+  }
+  const activeEntry = entry;
+  const inflight = querySysSchemaOverview(adapter).then(
+    ({ cacheable, payload }) => {
+      if (cacheable) {
+        activeEntry.data = payload;
+        activeEntry.expiresAt = Date.now() + SYSSCHEMA_CACHE_TTL_MS;
+      }
+      delete activeEntry.inflight;
+      return payload;
+    },
+    (err: unknown) => {
+      delete activeEntry.inflight;
+      throw err;
+    },
+  );
+  activeEntry.inflight = inflight;
+  return inflight;
+}
+
 export function createSysSchemaResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -21,45 +113,7 @@ export function createSysSchemaResource(
       audience: ["user", "assistant"],
       priority: 0.7,
     },
-    handler: async (_uri: string, _context: RequestContext) => {
-      try {
-        // Performance optimization: run all three independent queries in parallel
-        const [usersResult, statementsResult, locksResult] = await Promise.all([
-          // Top resource consumers
-          adapter.executeReadQuery(`
-                    SELECT user, total_connections, current_connections, 
-                           total_memory_allocated as memory_bytes
-                    FROM sys.user_summary
-                    ORDER BY total_memory_allocated DESC
-                    LIMIT 5
-                `),
-          // Slow statements
-          adapter.executeReadQuery(`
-                    SELECT SUBSTRING(query, 1, 100) as query_preview,
-                           exec_count, total_latency, avg_latency
-                    FROM sys.statements_with_runtimes_in_95th_percentile
-                    LIMIT 5
-                `),
-          // Current lock waits
-          adapter.executeReadQuery(`
-                    SELECT COUNT(*) as lock_wait_count FROM sys.innodb_lock_waits
-                `),
-        ]);
-        const lockRow = locksResult.rows?.[0];
-
-        return {
-          available: true,
-          topUsers: usersResult.rows ?? [],
-          slowStatements: statementsResult.rows ?? [],
-          currentLockWaits: toFiniteNumber(lockRow?.["lock_wait_count"]) ?? 0,
-        };
-      } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error);
-        return {
-          available: false,
-          message: `sys schema not available or error occurred: ${msg}`,
-        };
-      }
-    },
+    handler: (_uri: string, _context: RequestContext) =>
+      handleSysSchemaResource(adapter),
   };
 }

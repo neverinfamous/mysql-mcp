@@ -287,7 +287,7 @@ export function handleDdlKeyword(
 
   if (isKw(tokens[i], "INDEX")) {
     i = skipOptionalIfExists(tokens, i + 1);
-    while (i < tokens.length && tokens[i]?.kind !== "semi") {
+    while (i < endIdx && tokens[i]?.kind !== "semi") {
       if (isKw(tokens[i], "ON")) {
         const parsed = parseQualifiedIdent(tokens, i + 1);
         if (parsed !== undefined) targets.push(parsed.target);

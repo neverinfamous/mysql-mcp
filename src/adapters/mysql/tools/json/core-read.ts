@@ -156,10 +156,10 @@ export function createJsonKeysTool(adapter: MySQLAdapter): ToolDefinition {
         }
 
         const jsonPath = path ?? "$";
-        const whereClause = where ? `WHERE ${where}` : "";
         const safeCol = escapeIdentifier(column);
+        const userWhere = where ? ` AND (${where})` : "";
 
-        const sql = `SELECT CASE WHEN JSON_VALID(\`${safeCol}\`) THEN JSON_KEYS(\`${safeCol}\`, ${escape(jsonPath)}) ELSE NULL END as json_keys FROM ${escapeQualifiedTable(table)} ${whereClause} HAVING json_keys IS NOT NULL LIMIT 1`;
+        const sql = `SELECT json_keys FROM (SELECT JSON_KEYS(\`${safeCol}\`, ${escape(jsonPath)}) as json_keys FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${safeCol}\`) = 1${userWhere}) AS _jk WHERE json_keys IS NOT NULL LIMIT 1`;
 
         const result = await adapter.executeReadQuery(sql);
 

@@ -125,7 +125,11 @@ export class ConnectionPool {
     try {
       this.pool = mysql.createPool(this.buildMysqlPoolOptions());
       const connection = await this.pool.getConnection();
-      connection.release();
+      try {
+        await this.initializeConnection(connection);
+      } finally {
+        connection.release();
+      }
 
       logger.info("Connection pool initialized", {
         host: this.config.host,

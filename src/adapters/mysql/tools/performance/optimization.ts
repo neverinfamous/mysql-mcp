@@ -32,6 +32,32 @@ export { createOptimizerTraceTool } from "./optimizer-trace.js";
 const MASK_SQL_COMMENTS_AND_STRINGS_RE =
   /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|--[^\r\n]*|#[^\r\n]*|\/\*[\s\S]*?\*\//g;
 
+const MAX_FORCE_INDEX_REGEX_CACHE = 64;
+const forceIndexPatternCache = new Map<string, RegExp>();
+
+function getForceIndexPattern(table: string): RegExp {
+  const cached = forceIndexPatternCache.get(table);
+  if (cached !== undefined) {
+    cached.lastIndex = 0;
+    return cached;
+  }
+  const tableParts = table.split(".");
+  const tableMatchExpr =
+    tableParts.length === 2 && tableParts[0] && tableParts[1]
+      ? `\`?${escapeRegExp(tableParts[0])}\`?\\.\`?${escapeRegExp(tableParts[1])}\`?`
+      : `(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapeRegExp(table)}\`?`;
+  const pattern = new RegExp(
+    `((?:FROM|JOIN|UPDATE|,)\\s+${tableMatchExpr}(?:\\s+(?:AS\\s+)?(?!(?:WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT)\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
+    "ig",
+  );
+  if (forceIndexPatternCache.size >= MAX_FORCE_INDEX_REGEX_CACHE) {
+    const oldest = forceIndexPatternCache.keys().next().value;
+    if (oldest !== undefined) forceIndexPatternCache.delete(oldest);
+  }
+  forceIndexPatternCache.set(table, pattern);
+  return pattern;
+}
+
 function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -261,6 +287,7 @@ async function handleForceIndex(
 ): Promise<unknown> {
   try {
     const { table, query, indexName } = ForceIndexSchema.parse(params);
+    // P154 negative short-circuit: validate table existence before querying index metadata
     const tableInfo = await adapter.describeTable(table);
     if (!tableInfo.columns || tableInfo.columns.length === 0) {
       throw new ValidationError(`Table '${table}' does not exist`);
@@ -273,15 +300,7 @@ async function handleForceIndex(
       );
     }
 
-    const tableParts = table.split(".");
-    const tableMatchExpr =
-      tableParts.length === 2 && tableParts[0] && tableParts[1]
-        ? `\`?${escapeRegExp(tableParts[0])}\`?\\.\`?${escapeRegExp(tableParts[1])}\`?`
-        : `(?:(?:[a-zA-Z0-9_$\`]+\\.)?)\`?${escapeRegExp(table)}\`?`;
-    const targetPattern = new RegExp(
-      `((?:FROM|JOIN|UPDATE|,)\\s+${tableMatchExpr}(?:\\s+(?:AS\\s+)?(?!(?:WHERE|JOIN|INNER|LEFT|RIGHT|CROSS|ON|GROUP|ORDER|HAVING|LIMIT|SET|FORCE|USE|IGNORE|PARTITION|FOR|LOCK|INTO|VALUES|UNION|EXCEPT|INTERSECT)\\b)[a-zA-Z0-9_$\`]+)?)(?=\\s|,|;|\\)|$)`,
-      "ig",
-    );
+    const targetPattern = getForceIndexPattern(table);
     MASK_SQL_COMMENTS_AND_STRINGS_RE.lastIndex = 0;
     const segments: { start: number; end: number; code: boolean }[] = [];
     let cursor = 0;
@@ -299,6 +318,7 @@ async function handleForceIndex(
       .map((seg) => {
         const slice = query.slice(seg.start, seg.end);
         if (!seg.code) return slice;
+        targetPattern.lastIndex = 0;
         return slice.replace(targetPattern, (_, p1: string) => {
           matched = true;
           return `${p1} FORCE INDEX (\`${escapedIndexName}\`)`;

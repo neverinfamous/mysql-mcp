@@ -1,5 +1,4 @@
-import type { ToolDefinition } from "../../../../types/index.js";
-import type { RequestContext } from "../../../../types/index.js";
+import type { ColumnInfo, RequestContext, ToolDefinition } from "../../../../types/index.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-helpers.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
@@ -14,7 +13,7 @@ import {
   VectorRangeSearchOutputSchema,
   VectorHybridSearchOutputSchema,
 } from "../../schemas/vector.js";
-import { ensureVectorSupport, formatVector, sanitizeIdentifier, resolveVectorColumn, resolveVectorColumnWithMeta } from "./helpers.js";
+import { ensureVectorSupport, formatVector, sanitizeIdentifier, resolveVectorColumnWithMeta } from "./helpers.js";
 import {
   escapeIdentifier,
   escapeQualifiedTable,
@@ -27,15 +26,27 @@ import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import { MySQLMcpError } from "../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 
-function formatSelectColumns(cols: string[] | undefined): string {
-  if (!cols || cols.length === 0) return "*";
-  return cols
-    .map((c) => {
-      if (c === "*") return "*";
-      validateIdentifier(c, "column");
-      return `\`${escapeIdentifier(c)}\``;
-    })
-    .join(", ");
+function buildNonVectorSelectColumns(
+  select: string[] | undefined,
+  columns: ColumnInfo[],
+  targetColumn: string,
+  tableAlias?: string,
+): string {
+  const prefix = tableAlias ? `${tableAlias}.` : "";
+  if (select && select.length > 0) {
+    return select
+      .map((c) => {
+        if (c === "*") return `${prefix}*`;
+        validateIdentifier(c, "column");
+        return `${prefix}\`${escapeIdentifier(c)}\``;
+      })
+      .join(", ");
+  }
+  const targetLower = targetColumn.toLowerCase();
+  const nonVectorCols = columns
+    .filter((c) => c.name.toLowerCase() !== targetLower)
+    .map((c) => `${prefix}\`${escapeIdentifier(c.name)}\``);
+  return nonVectorCols.length > 0 ? nonVectorCols.join(", ") : `${prefix}*`;
 }
 
 function transformVectorSearchRows(
@@ -43,9 +54,9 @@ function transformVectorSearchRows(
   select: string[] | undefined,
   targetColumn: string,
 ): Record<string, unknown>[] {
-  // Strip the raw vector from the output to save tokens
+  // Strip the raw vector from the output to save tokens when fallback * projection was used
   return (rows ?? []).map((row) =>
-    select && select.length > 0
+    (select && select.length > 0) || !(targetColumn in row)
       ? row
       : Object.fromEntries(Object.entries(row).filter(([key]) => key !== targetColumn)),
   );
@@ -59,17 +70,17 @@ async function handleVectorSearch(
     const validated = VectorSearchSchema.parse(params);
     validateQualifiedIdentifier(validated.table, "table");
     const table = sanitizeIdentifier(validated.table);
-    const [colOutcome, supportOutcome] = await Promise.allSettled([
-      resolveVectorColumn(adapter, validated.table, validated.column),
+    const [metaOutcome, supportOutcome] = await Promise.allSettled([
+      resolveVectorColumnWithMeta(adapter, validated.table, validated.column),
       ensureVectorSupport(adapter),
     ]);
-    if (colOutcome.status === "rejected") throw colOutcome.reason;
+    if (metaOutcome.status === "rejected") throw metaOutcome.reason;
     if (supportOutcome.status === "rejected") throw supportOutcome.reason;
-    const targetColumn = colOutcome.value;
+    const { columnName: targetColumn, columns } = metaOutcome.value;
     validateIdentifier(targetColumn, "column");
     const column = escapeIdentifier(sanitizeIdentifier(targetColumn));
 
-    const selectCols = formatSelectColumns(validated.select);
+    const selectCols = buildNonVectorSelectColumns(validated.select, columns, targetColumn);
     const vectorStr = formatVector(validated.queryVector);
     let whereClause = `WHERE \`${column}\` IS NOT NULL`;
     if (validated.filter && validated.filter.trim().length > 0) {
@@ -119,13 +130,13 @@ async function handleVectorRangeSearch(
     const validated = VectorRangeSearchSchema.parse(params);
     validateQualifiedIdentifier(validated.table, "table");
     const table = sanitizeIdentifier(validated.table);
-    const [colOutcome, supportOutcome] = await Promise.allSettled([
-      resolveVectorColumn(adapter, validated.table, validated.column),
+    const [metaOutcome, supportOutcome] = await Promise.allSettled([
+      resolveVectorColumnWithMeta(adapter, validated.table, validated.column),
       ensureVectorSupport(adapter),
     ]);
-    if (colOutcome.status === "rejected") throw colOutcome.reason;
+    if (metaOutcome.status === "rejected") throw metaOutcome.reason;
     if (supportOutcome.status === "rejected") throw supportOutcome.reason;
-    const targetColumn = colOutcome.value;
+    const { columnName: targetColumn, columns } = metaOutcome.value;
     validateIdentifier(targetColumn, "column");
     const column = escapeIdentifier(sanitizeIdentifier(targetColumn));
 
@@ -137,8 +148,8 @@ async function handleVectorRangeSearch(
     }
 
     const metricLiteral = validated.metric === "DOT" ? "DOT" : validated.metric === "EUCLIDEAN" ? "EUCLIDEAN" : "COSINE";
-    const selectCols = formatSelectColumns(validated.select);
-    const query = `SELECT ${selectCols}, DISTANCE(\`${column}\`, STRING_TO_VECTOR('${vectorStr}'), '${metricLiteral}') as distance FROM ${escapeQualifiedTable(table)} ${whereClause} HAVING distance <= ? ORDER BY distance ASC LIMIT ${validated.limit}`.replace(/\s+/g, " ").trim();
+    const selectCols = buildNonVectorSelectColumns(validated.select, columns, targetColumn);
+    const query = `SELECT * FROM (SELECT ${selectCols}, DISTANCE(\`${column}\`, STRING_TO_VECTOR('${vectorStr}'), '${metricLiteral}') as distance FROM ${escapeQualifiedTable(table)} ${whereClause}) AS _vr WHERE distance <= ? ORDER BY distance ASC LIMIT ${validated.limit}`.replace(/\s+/g, " ").trim();
     const result = await adapter.executeReadQuery(query, [validated.maxDistance]);
     const transformedRows = transformVectorSearchRows(result.rows, validated.select, targetColumn);
 
@@ -242,10 +253,10 @@ function buildHybridSearchQuery(cfg: HybridQueryConfig): { query: string; queryP
   }
   if (hasVector) {
     const vectorStr = formatVector(cfg.queryVector ?? []);
-    const query = `SELECT ${cfg.selectCols}, distance as vector_distance, 0 as text_score, (1.0 / (${cfg.rrfK} + ROW_NUMBER() OVER (ORDER BY distance ASC))) * ${cfg.vectorWeight} as combined_score FROM ( SELECT *, DISTANCE(\`${cfg.vCol}\`, STRING_TO_VECTOR('${vectorStr}'), '${cfg.metricLiteral}') as distance FROM ${escapedTable} ${cfg.whereClause} ORDER BY distance ASC LIMIT ${cfg.limit} ) ranked`.replace(/\s+/g, " ").trim();
+    const query = `SELECT ${cfg.selectCols}, distance as vector_distance, 0 as text_score, (1.0 / (${cfg.rrfK} + ROW_NUMBER() OVER (ORDER BY distance ASC))) * ${cfg.vectorWeight} as combined_score FROM ( SELECT ${cfg.selectCols}, DISTANCE(\`${cfg.vCol}\`, STRING_TO_VECTOR('${vectorStr}'), '${cfg.metricLiteral}') as distance FROM ${escapedTable} ${cfg.whereClause} ORDER BY distance ASC LIMIT ${cfg.limit} ) ranked`.replace(/\s+/g, " ").trim();
     return { query, queryParams: [] };
   }
-  const query = `SELECT ${cfg.selectCols}, NULL as vector_distance, text_score, (1.0 / (${cfg.rrfK} + ROW_NUMBER() OVER (ORDER BY text_score DESC))) * ${cfg.textWeight} as combined_score FROM ( SELECT *, MATCH(${cfg.tCols}) AGAINST(? IN NATURAL LANGUAGE MODE) as text_score FROM ${escapedTable} WHERE MATCH(${cfg.tCols}) AGAINST(? IN NATURAL LANGUAGE MODE) ${cfg.filterAnd} ORDER BY text_score DESC LIMIT ${cfg.limit} ) ranked`.replace(/\s+/g, " ").trim();
+  const query = `SELECT ${cfg.selectCols}, NULL as vector_distance, text_score, (1.0 / (${cfg.rrfK} + ROW_NUMBER() OVER (ORDER BY text_score DESC))) * ${cfg.textWeight} as combined_score FROM ( SELECT ${cfg.selectCols}, MATCH(${cfg.tCols}) AGAINST(? IN NATURAL LANGUAGE MODE) as text_score FROM ${escapedTable} WHERE MATCH(${cfg.tCols}) AGAINST(? IN NATURAL LANGUAGE MODE) ${cfg.filterAnd} ORDER BY text_score DESC LIMIT ${cfg.limit} ) ranked`.replace(/\s+/g, " ").trim();
   return { query, queryParams: [cfg.queryText, cfg.queryText] };
 }
 
@@ -261,7 +272,10 @@ function formatHybridSearchRows(
         row[key] = parsed;
       }
     });
-    if (select && select.length > 0) {
+    if (
+      (select && select.length > 0) ||
+      (!(targetColumn in row) && !("distance" in row) && !("v_rank" in row) && !("t_rank" in row))
+    ) {
       return row;
     }
     return Object.fromEntries(
@@ -301,17 +315,8 @@ async function handleVectorHybridSearch(
       throw new MySQLMcpError("Must provide either a valid queryVector or queryText", "VALIDATION_ERROR", ErrorCategory.VALIDATION);
     }
 
-    const selectCols = validated.select && validated.select.length > 0 ? formatSelectColumns(validated.select) : "*";
-    const tSelectCols =
-      validated.select && validated.select.length > 0
-        ? validated.select
-            .map((c) => {
-              if (c === "*") return "t.*";
-              validateIdentifier(c, "column");
-              return `t.\`${escapeIdentifier(c)}\``;
-            })
-            .join(", ")
-        : "t.*";
+    const selectCols = buildNonVectorSelectColumns(validated.select, columns, targetColumn);
+    const tSelectCols = buildNonVectorSelectColumns(validated.select, columns, targetColumn, "t");
 
     let whereClause = `WHERE \`${vCol}\` IS NOT NULL`;
     let filterAnd = "";

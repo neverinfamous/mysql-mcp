@@ -28,6 +28,27 @@ export function parsePositiveIntEnv(
 
 export { buildAllowedHosts } from "./allowed-hosts.js";
 
+const ERR_INVALID_CONTENT_LENGTH_JSON = JSON.stringify({
+  error: "bad_request",
+  error_description: "Invalid Content-Length header.",
+});
+const ERR_RATE_LIMIT_JSON = JSON.stringify({
+  error: "rate_limit_exceeded",
+  error_description: "Too many requests. Please try again later.",
+});
+const ERR_BEARER_REQUIRED_JSON = JSON.stringify({
+  error: "unauthorized",
+  error_description: "Bearer token required",
+});
+const ERR_INVALID_BEARER_JSON = JSON.stringify({
+  error: "unauthorized",
+  error_description: "Invalid bearer token",
+});
+const ERR_OAUTH_MISCONFIGURED_JSON = JSON.stringify({
+  error: "server_error",
+  error_description: "OAuth resource server misconfigured: missing tokenValidator",
+});
+
 /**
  * Wrap `res.write` and `res.end` to track outbound HTTP byte volume.
  */
@@ -37,56 +58,57 @@ export function attachByteTracking(
   rxBytes: number,
 ): void {
   let txBytes = 0;
-  const origWrite: unknown = Reflect.get(res, "write");
-  const origEnd: unknown = Reflect.get(res, "end");
-  const rawWrite = (...args: unknown[]): boolean => {
-    if (typeof origWrite !== "function") return false;
-    const r: unknown = Reflect.apply(origWrite, res, args);
-    return r === true;
-  };
-  const rawEnd = (...args: unknown[]): ServerResponse => {
-    if (typeof origEnd === "function") Reflect.apply(origEnd, res, args);
-    return res;
-  };
+  const origWrite: typeof res.write = res.write.bind(res);
+  const origEnd: typeof res.end = res.end.bind(res);
 
   const trackedWrite: typeof res.write = (
     chunk: unknown,
-    encodingOrCb?: unknown,
-    cb?: unknown,
+    encodingOrCb?: BufferEncoding | ((error: Error | null | undefined) => void),
+    cb?: (error: Error | null | undefined) => void,
   ): boolean => {
-    if (
-      typeof chunk === "string" ||
-      Buffer.isBuffer(chunk) ||
-      chunk instanceof Uint8Array
-    ) {
+    if (typeof chunk === "string") {
       txBytes += Buffer.byteLength(chunk);
+    } else if (chunk instanceof Uint8Array) {
+      txBytes += chunk.byteLength;
     }
-    return cb !== undefined
-      ? rawWrite(chunk, encodingOrCb, cb)
-      : encodingOrCb !== undefined
-        ? rawWrite(chunk, encodingOrCb)
-        : rawWrite(chunk);
+    if (typeof encodingOrCb === "function") {
+      return origWrite(chunk, encodingOrCb);
+    }
+    if (encodingOrCb !== undefined) {
+      return cb !== undefined
+        ? origWrite(chunk, encodingOrCb, cb)
+        : origWrite(chunk, encodingOrCb);
+    }
+    return cb !== undefined ? origWrite(chunk, cb) : origWrite(chunk);
   };
 
   const trackedEnd: typeof res.end = (
     chunk?: unknown,
-    encodingOrCb?: unknown,
-    cb?: unknown,
+    encodingOrCb?: BufferEncoding | (() => void),
+    cb?: () => void,
   ): ServerResponse => {
-    if (
-      typeof chunk === "string" ||
-      Buffer.isBuffer(chunk) ||
-      chunk instanceof Uint8Array
-    ) {
+    if (typeof chunk === "string") {
       txBytes += Buffer.byteLength(chunk);
+    } else if (chunk instanceof Uint8Array) {
+      txBytes += chunk.byteLength;
     }
-    return cb !== undefined
-      ? rawEnd(chunk, encodingOrCb, cb)
-      : encodingOrCb !== undefined
-        ? rawEnd(chunk, encodingOrCb)
-        : chunk !== undefined
-          ? rawEnd(chunk)
-          : rawEnd();
+    if (typeof chunk === "function") {
+      return origEnd(() => {
+        Reflect.apply(chunk, res, []);
+      });
+    }
+    if (typeof encodingOrCb === "function") {
+      return origEnd(chunk, encodingOrCb);
+    }
+    if (encodingOrCb !== undefined) {
+      return cb !== undefined
+        ? origEnd(chunk, encodingOrCb, cb)
+        : origEnd(chunk, encodingOrCb);
+    }
+    if (cb !== undefined) {
+      return origEnd(chunk, cb);
+    }
+    return chunk !== undefined ? origEnd(chunk) : origEnd();
   };
 
   res.write = trackedWrite;
@@ -114,12 +136,7 @@ export function parseAndValidateContentLength(
     typeof firstHeader === "string" ? firstHeader : undefined;
   if (headerValue === undefined || !/^\d+$/.test(headerValue)) {
     res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        error: "bad_request",
-        error_description: "Invalid Content-Length header.",
-      }),
-    );
+    res.end(ERR_INVALID_CONTENT_LENGTH_JSON);
     metrics.recordHttpError(400);
     return { valid: false };
   }
@@ -164,12 +181,7 @@ export async function checkRateLimitOrRespond(
     headers["Retry-After"] = String(rateLimitResult.retryAfterSeconds);
   }
   res.writeHead(429, headers);
-  res.end(
-    JSON.stringify({
-      error: "rate_limit_exceeded",
-      error_description: "Too many requests. Please try again later.",
-    }),
-  );
+  res.end(ERR_RATE_LIMIT_JSON);
   metrics.recordHttpError(429);
   return false;
 }
@@ -185,12 +197,7 @@ function authenticateSimpleBearer(
       "Content-Type": "application/json",
       "WWW-Authenticate": 'Bearer realm="mysql-mcp"',
     });
-    res.end(
-      JSON.stringify({
-        error: "unauthorized",
-        error_description: "Bearer token required",
-      }),
-    );
+    res.end(ERR_BEARER_REQUIRED_JSON);
     metrics.recordHttpError(401);
     return false;
   }
@@ -199,12 +206,7 @@ function authenticateSimpleBearer(
       "Content-Type": "application/json",
       "WWW-Authenticate": 'Bearer realm="mysql-mcp", error="invalid_token"',
     });
-    res.end(
-      JSON.stringify({
-        error: "unauthorized",
-        error_description: "Invalid bearer token",
-      }),
-    );
+    res.end(ERR_INVALID_BEARER_JSON);
     metrics.recordHttpError(401);
     return false;
   }
@@ -257,12 +259,7 @@ export async function authenticateRequest(
   if (config.resourceServer) {
     if (!config.tokenValidator) {
       res.writeHead(500, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          error: "server_error",
-          error_description: "OAuth resource server misconfigured: missing tokenValidator",
-        }),
-      );
+      res.end(ERR_OAUTH_MISCONFIGURED_JSON);
       return { ok: false };
     }
     const oauthResult = await authenticateOAuth(req, res, config);

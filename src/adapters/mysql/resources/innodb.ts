@@ -84,12 +84,32 @@ function buildInnodbResponse(
   };
 }
 
-async function handleInnodbResource(
+const INNODB_CACHE_TTL_MS = 10_000;
+const INNODB_CONFIG_CACHE_TTL_MS = 60_000;
+
+interface InnodbCacheEntry {
+  expiresAt: number;
+  data?: Record<string, unknown>;
+  inflight?: Promise<Record<string, unknown>>;
+  configExpiresAt: number;
+  config?: Record<string, string>;
+}
+
+const innodbResourceCache = new WeakMap<MySQLAdapter, InnodbCacheEntry>();
+
+async function queryInnodbResource(
   adapter: MySQLAdapter,
+  entry: InnodbCacheEntry,
 ): Promise<Record<string, unknown>> {
+  const now = Date.now();
+  const hasWarmConfig =
+    entry.config !== undefined && now < entry.configExpiresAt;
+
   const [statusResult, configResult] = await Promise.all([
     adapter.executeReadQuery(INNODB_STATUS_SQL),
-    adapter.executeReadQuery(INNODB_CONFIG_SQL),
+    hasWarmConfig
+      ? Promise.resolve(null)
+      : adapter.executeReadQuery(INNODB_CONFIG_SQL),
   ]);
 
   const bufferPool: Record<string, number> = {};
@@ -104,12 +124,49 @@ async function handleInnodbResource(
     }
   }
 
-  const config: Record<string, string> = {};
-  for (const row of configResult.rows ?? []) {
-    config[getString(row, "Variable_name")] = getString(row, "Value");
+  let config = entry.config;
+  if (configResult !== null || config === undefined) {
+    config = {};
+    for (const row of configResult?.rows ?? []) {
+      config[getString(row, "Variable_name")] = getString(row, "Value");
+    }
+    entry.config = config;
+    entry.configExpiresAt = Date.now() + INNODB_CONFIG_CACHE_TTL_MS;
   }
 
   return buildInnodbResponse(bufferPool, config, operations);
+}
+
+async function handleInnodbResource(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  let entry = innodbResourceCache.get(adapter);
+  const now = Date.now();
+  if (entry?.data !== undefined && now < entry.expiresAt) {
+    return entry.data;
+  }
+  if (entry?.inflight !== undefined) {
+    return entry.inflight;
+  }
+  if (!entry) {
+    entry = { expiresAt: 0, configExpiresAt: 0 };
+    innodbResourceCache.set(adapter, entry);
+  }
+  const activeEntry = entry;
+  const inflight = queryInnodbResource(adapter, activeEntry).then(
+    (data) => {
+      activeEntry.data = data;
+      activeEntry.expiresAt = Date.now() + INNODB_CACHE_TTL_MS;
+      delete activeEntry.inflight;
+      return data;
+    },
+    (err: unknown) => {
+      delete activeEntry.inflight;
+      throw err;
+    },
+  );
+  activeEntry.inflight = inflight;
+  return inflight;
 }
 
 export function createInnodbResource(

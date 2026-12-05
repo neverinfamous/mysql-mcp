@@ -448,9 +448,24 @@ export class SchemaManager {
 
   async getTableIndexes(tableName: string): Promise<IndexInfo[]> {
     validateQualifiedIdentifier(tableName, "table");
-    const cacheKey = `indexes:${tableName.includes(".") ? tableName : `${this.getDbNamespace()}.${tableName}`}`;
+    const dbNs = this.getDbNamespace();
+    const dotIdx = tableName.indexOf(".");
+    const isDefaultDbTable =
+      dotIdx === -1 || tableName.slice(0, dotIdx) === dbNs;
+    const cacheKey = `indexes:${dotIdx !== -1 ? tableName : `${dbNs}.${tableName}`}`;
     const cached = this.getCached(cacheKey);
     if (isIndexInfoArray(cached)) return cached;
+
+    if (isDefaultDbTable) {
+      const allIndexes = this.getCached(`all_indexes:${dbNs}`);
+      if (isIndexInfoArray(allIndexes)) {
+        const bareTable =
+          dotIdx === -1 ? tableName : tableName.slice(dotIdx + 1);
+        const filtered = allIndexes.filter((idx) => idx.tableName === bareTable);
+        this.setCache(cacheKey, filtered);
+        return filtered;
+      }
+    }
 
     return this.runCoalesced(cacheKey, isIndexInfoArray, async () => {
       const targetTable = escapeQualifiedTable(tableName);

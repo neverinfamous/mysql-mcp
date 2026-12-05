@@ -350,7 +350,13 @@ export async function readBody(
       if (settled) return;
       settled = true;
       cleanup();
-      const raw = Buffer.concat(chunks).toString("utf-8");
+      const firstChunk = chunks[0];
+      const raw =
+        firstChunk !== undefined && chunks.length === 1
+          ? firstChunk.toString("utf-8")
+          : chunks.length === 0
+            ? ""
+            : Buffer.concat(chunks).toString("utf-8");
       if (!raw) {
         resolve(undefined);
         return;

@@ -232,17 +232,18 @@ async function collectUserPrivilegeRecords(
   for (let i = 0; i < userRows.length; i += BATCH_SIZE) {
     chunks.push(userRows.slice(i, i + BATCH_SIZE));
   }
-  const chunkGroups = await Promise.all(
-    chunks.map(async (chunk) => {
-      const roleMap = includeRoles
-        ? await fetchRoleMap(adapter, chunk)
-        : new Map<string, string[]>();
-      return Promise.all(
-        chunk.map((u) => buildUserPrivilegeRecord(adapter, u, includeRoles, summary, roleMap)),
-      );
-    }),
-  );
-  return chunkGroups.flat();
+  const allRecords: Record<string, unknown>[] = [];
+  await chunks.reduce<Promise<void>>(async (chain, chunk) => {
+    await chain;
+    const roleMap = includeRoles
+      ? await fetchRoleMap(adapter, chunk)
+      : new Map<string, string[]>();
+    const chunkRecords = await Promise.all(
+      chunk.map((u) => buildUserPrivilegeRecord(adapter, u, includeRoles, summary, roleMap)),
+    );
+    allRecords.push(...chunkRecords);
+  }, Promise.resolve());
+  return allRecords;
 }
 
 /**
@@ -270,17 +271,22 @@ export function createSecurityUserPrivilegesTool(
           );
         }
 
-        const userCheck = await adapter.rawQuery(
-          format("/* mcp-force-write */ SELECT User FROM mysql.user WHERE User = ? LIMIT 1", [user]),
-        );
-        if (!userCheck.rows || userCheck.rows.length === 0) {
-          return formatHandlerErrorResponse(
-            new ValidationError(`User '${user}' does not exist.`),
-            { module: "security", tool: "mysql_security_user_privileges" },
-          );
-        }
-
         const userPrivileges = await collectUserPrivilegeRecords(adapter, user, host, includeRoles, summary);
+        if (userPrivileges.length === 0) {
+          let userExists = false;
+          if (host !== "%") {
+            const userCheck = await adapter.rawQuery(
+              format("/* mcp-force-write */ SELECT User FROM mysql.user WHERE User = ? LIMIT 1", [user]),
+            );
+            userExists = Boolean(userCheck.rows && userCheck.rows.length > 0);
+          }
+          if (!userExists) {
+            return formatHandlerErrorResponse(
+              new ValidationError(`User '${user}' does not exist.`),
+              { module: "security", tool: "mysql_security_user_privileges" },
+            );
+          }
+        }
         return withTokenEstimate({
           success: true,
           data: { users: userPrivileges, count: userPrivileges.length, summary },

@@ -562,10 +562,6 @@ describe("Security Tools", () => {
   describe("mysql_security_user_privileges", () => {
     it("should return comprehensive user report", async () => {
       // mysql.user
-      // P154: User existence pre-check
-      mockAdapter.rawQuery.mockResolvedValueOnce(
-        createMockQueryResult([{ User: "root" }]),
-      );
       mockAdapter.rawQuery.mockResolvedValueOnce(
         createMockQueryResult([
           {
@@ -599,10 +595,6 @@ describe("Security Tools", () => {
     });
 
     it("should include roles if requested", async () => {
-      // P154: User existence pre-check
-      mockAdapter.rawQuery.mockResolvedValueOnce(
-        createMockQueryResult([{ User: "root" }]),
-      );
       mockAdapter.rawQuery.mockResolvedValueOnce(
         createMockQueryResult([{ User: "root", Host: "localhost" }]),
       );
@@ -625,26 +617,21 @@ describe("Security Tools", () => {
     });
 
     it("should filter by specific host", async () => {
-      // P154 pre-check
+      mockAdapter.rawQuery.mockResolvedValueOnce(createMockQueryResult([]));
       mockAdapter.rawQuery.mockResolvedValueOnce(
         createMockQueryResult([{ User: "root" }]),
       );
-      mockAdapter.rawQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find(
         (t) => t.name === "mysql_security_user_privileges",
       );
       await tool?.handler({ user: "root", host: "127.0.0.1" }, mockContext);
 
-      const call = mockAdapter.rawQuery.mock.calls[1][0];
+      const call = mockAdapter.rawQuery.mock.calls[0][0];
       expect(call).toContain("Host = '127.0.0.1'");
     });
 
     it("should return condensed summary when summary=true", async () => {
-      // P154 pre-check
-      mockAdapter.rawQuery.mockResolvedValueOnce(
-        createMockQueryResult([{ User: "root" }]),
-      );
       mockAdapter.rawQuery.mockResolvedValueOnce(
         createMockQueryResult([
           {
@@ -923,10 +910,6 @@ describe("Security Tools", () => {
     });
 
     it("mysql_security_user_privileges should use backtick-quoted identifiers in SHOW GRANTS", async () => {
-      // P154 pre-check
-      mockAdapter.rawQuery.mockResolvedValueOnce(
-        createMockQueryResult([{ User: "test_user" }]),
-      );
       // Setup: one user returned
       mockAdapter.rawQuery.mockResolvedValueOnce(
         createMockQueryResult([
@@ -955,8 +938,8 @@ describe("Security Tools", () => {
       );
       await tool?.handler({ user: "test_user" }, mockContext);
 
-      // The SHOW GRANTS call is the fourth call (index 3)
-      const grantsCall = mockAdapter.rawQuery.mock.calls[3][0];
+      // The SHOW GRANTS call is the third call (index 2)
+      const grantsCall = mockAdapter.rawQuery.mock.calls[2][0];
       expect(grantsCall).toContain("`test_user`@`localhost`");
       expect(grantsCall).not.toContain("'test_user'@'localhost'");
     });

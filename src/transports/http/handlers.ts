@@ -64,6 +64,8 @@ export function handleRootInfo(res: ServerResponse): void {
 // OAuth Protected Resource Metadata
 // =============================================================================
 
+const OAUTH_NOT_CONFIGURED_JSON = JSON.stringify({ error: "OAuth not configured" });
+
 /**
  * Handle GET /.well-known/oauth-protected-resource
  */
@@ -73,7 +75,7 @@ export function handleProtectedResourceMetadata(
 ): void {
   if (!config.resourceServer) {
     res.writeHead(404);
-    res.end(JSON.stringify({ error: "OAuth not configured" }));
+    res.end(OAUTH_NOT_CONFIGURED_JSON);
     return;
   }
 

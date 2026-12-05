@@ -60,25 +60,32 @@ async function fetchMigrationHistoryData(
     ? whereClause.replace(/status/g, "m.status").replace(/source_system/g, "m.source_system")
     : "";
 
-  const [countResult, dataResult] = await Promise.all([
-    adapter.executeReadQuery(
-      `SELECT COUNT(*) AS count FROM ${qualifiedTable} ${whereClause}`,
-      values.length > 0 ? values : undefined,
-    ),
-    adapter.executeReadQuery(
-      `SELECT m.id, m.version, m.description, m.applied_at, m.applied_by,
+  const dataResult = await adapter.executeReadQuery(
+    `SELECT m.id, m.version, m.description, m.applied_at, m.applied_by,
           m.migration_hash, m.source_system, m.rollback_sql IS NOT NULL AS has_rollback, m.status, m.error_information,
-          (SELECT EXISTS(SELECT 1 FROM ${qualifiedTable} prev WHERE prev.status IN ('applied', 'recorded') AND prev.id < m.id AND prev.version > m.version)) AS out_of_order
+          (SELECT EXISTS(SELECT 1 FROM ${qualifiedTable} prev WHERE prev.status IN ('applied', 'recorded') AND prev.id < m.id AND prev.version > m.version)) AS out_of_order,
+          COUNT(*) OVER() AS _total_count
    FROM ${qualifiedTable} m
    ${aliasedWhere}
    ORDER BY m.applied_at DESC
    LIMIT ? OFFSET ?`,
-      [...values, limit, offset],
-    ),
-  ]);
-  const total = toFiniteNumber((countResult.rows ?? [])[0]?.["count"]) ?? 0;
+    [...values, limit, offset],
+  );
+  const rows = dataResult.rows ?? [];
+  let total: number;
+  if (rows.length > 0) {
+    total = toFiniteNumber(rows[0]?.["_total_count"]) ?? rows.length;
+  } else if (offset > 0) {
+    const countResult = await adapter.executeReadQuery(
+      `SELECT COUNT(*) AS count FROM ${qualifiedTable} ${whereClause}`,
+      values.length > 0 ? values : undefined,
+    );
+    total = toFiniteNumber((countResult.rows ?? [])[0]?.["count"]) ?? 0;
+  } else {
+    total = 0;
+  }
 
-  return { records: (dataResult.rows ?? []).map(formatRecord), total, limit, offset };
+  return { records: rows.map(formatRecord), total, limit, offset };
 }
 
 async function fetchMigrationStatusData(

@@ -12,6 +12,18 @@ import { SESSION_ABSOLUTE_TTL_MS } from "../types.js";
 import type { SessionManager } from "../session-manager.js";
 import { checkToolScope } from "./utils.js";
 
+const MAX_SESSIONS_JSON = JSON.stringify({
+  error: "Service Unavailable: Maximum active sessions reached",
+});
+const STATELESS_SSE_UNAVAILABLE_JSON = JSON.stringify({
+  error: {
+    message: "SSE connections not available in stateless mode",
+  },
+});
+const METHOD_NOT_ALLOWED_JSON = JSON.stringify({
+  error: { message: "Method not allowed" },
+});
+
 /** Optional hooks and limits for streamable/stateless HTTP handling */
 export interface StreamableRequestOptions {
   maxBodySize?: number;
@@ -149,11 +161,7 @@ async function handleInitializePost(
 ): Promise<void> {
   if (sessionManager.isFull()) {
     res.writeHead(503, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        error: "Service Unavailable: Maximum active sessions reached",
-      }),
-    );
+    res.end(MAX_SESSIONS_JSON);
     return;
   }
 
@@ -271,13 +279,7 @@ export async function handleStatelessRequest(
 ): Promise<void> {
   if (req.method === "GET") {
     res.writeHead(405, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        error: {
-          message: "SSE connections not available in stateless mode",
-        },
-      }),
-    );
+    res.end(STATELESS_SSE_UNAVAILABLE_JSON);
     return;
   }
 
@@ -289,7 +291,7 @@ export async function handleStatelessRequest(
 
   if (req.method !== "POST") {
     res.writeHead(405, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: { message: "Method not allowed" } }));
+    res.end(METHOD_NOT_ALLOWED_JSON);
     return;
   }
 

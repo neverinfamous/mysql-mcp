@@ -1,8 +1,8 @@
 import { z } from "zod";
 import {
-  hasValidWgs84WktCoords,
   isValidSrid,
   isValidWKT,
+  looksLikeWkt,
   parseSpatialNumber,
   preprocessSpatialFor,
   validateWKT,
@@ -91,7 +91,7 @@ export const DistanceSchema = z
     const pointStr = typeof data.point === "string" ? data.point : null;
 
     // Heal positional args when geometry strings appear in table/spatialColumn slots
-    if (isValidWKT(table)) {
+    if (looksLikeWkt(table) && isValidWKT(table)) {
       pt1 = table;
       pt2 = pointStr ?? spatialColumn;
       table = "";
@@ -174,38 +174,35 @@ export const DistanceSchema = z
   .refine((data) => isValidSrid(data.srid), {
     message: "srid must be a valid positive integer (0 to 4294967295)",
   })
-  .refine(
-    (data) => {
-      if (data.table) return true;
-      if (!data.geometry1 || !data.geometry2) return false;
-      const g1 = typeof data.geometry1 === "string" ? data.geometry1 : "";
-      const g2 = typeof data.geometry2 === "string" ? data.geometry2 : "";
-      if (
-        g1.toUpperCase().includes("EMPTY") ||
-        g2.toUpperCase().includes("EMPTY")
-      ) {
-        return false;
-      }
-      return isValidWKT(g1) && isValidWKT(g2);
-    },
-    {
-      message:
-        "geometry1 and geometry2 must be valid WKT strings (e.g. POINT(1 1)). EMPTY geometries are not supported.",
-    },
-  )
-  .refine(
-    (data) => {
-      if (data.table || data.srid !== 4326) return true;
-      return (
-        hasValidWgs84WktCoords(data.geometry1) &&
-        hasValidWgs84WktCoords(data.geometry2)
-      );
-    },
-    {
-      message:
-        "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
-    },
-  );
+  .superRefine((data, ctx) => {
+    if (data.table) return;
+    const g1 = typeof data.geometry1 === "string" ? data.geometry1 : "";
+    const g2 = typeof data.geometry2 === "string" ? data.geometry2 : "";
+    const checkWgs84 = data.srid === 4326;
+    const r1 =
+      g1 && !g1.toUpperCase().includes("EMPTY")
+        ? validateWKT(g1, checkWgs84)
+        : null;
+    const r2 =
+      g2 && !g2.toUpperCase().includes("EMPTY")
+        ? validateWKT(g2, checkWgs84)
+        : null;
+    if (!r1?.valid || !r2?.valid) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "geometry1 and geometry2 must be valid WKT strings (e.g. POINT(1 1)). EMPTY geometries are not supported.",
+      });
+      return;
+    }
+    if (checkWgs84 && (!r1.validWgs84 || !r2.validWgs84)) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "longitude must be between -180 and 180, and latitude between -90 and 90 for SRID 4326",
+      });
+    }
+  });
 
 export const ContainsSchemaBase = z.object({
   table: z.unknown().optional().describe("Table name"),
@@ -244,9 +241,9 @@ export const ContainsSchema = z
         let polygon = data.polygon ?? "";
         const upperTable = table.trim().toUpperCase();
         if (
-          isValidWKT(table) &&
           (upperTable.startsWith("POLYGON") ||
-            upperTable.startsWith("MULTIPOLYGON"))
+            upperTable.startsWith("MULTIPOLYGON")) &&
+          isValidWKT(table)
         ) {
           const actualPolygon = table;
           table = spatialColumn;
@@ -337,7 +334,7 @@ export const WithinSchema = z
         let table = data.table ?? "";
         let spatialColumn = data.spatialColumn ?? "";
         let geometry = data.geometry ?? "";
-        if (isValidWKT(table)) {
+        if (looksLikeWkt(table) && isValidWKT(table)) {
           const actualGeometry = table;
           table = spatialColumn;
           spatialColumn = geometry;

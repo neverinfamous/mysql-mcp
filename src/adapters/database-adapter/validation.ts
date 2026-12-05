@@ -271,13 +271,15 @@ export function sanitizeSqlForKeywordScan(sql: string): string {
   return lexSqlSinglePass(sql, false).sanitized;
 }
 
+const TOP_LEVEL_TOKEN_REGEX = /\(|\)|;|[A-Za-z_][A-Za-z0-9_]*|=/g;
+
 function extractTopLevelTokens(sanitizedSql: string): string[] {
   const tokens: string[] = [];
   let depth = 0;
-  const tokenRegex = /\(|\)|;|[A-Za-z_][A-Za-z0-9_]*|=/g;
+  TOP_LEVEL_TOKEN_REGEX.lastIndex = 0;
   let match: RegExpExecArray | null;
 
-  while ((match = tokenRegex.exec(sanitizedSql)) !== null) {
+  while ((match = TOP_LEVEL_TOKEN_REGEX.exec(sanitizedSql)) !== null) {
     const tok = match[0];
     if (tok === "(") {
       depth++;

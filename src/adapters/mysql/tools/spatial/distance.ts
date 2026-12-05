@@ -22,6 +22,7 @@ import {
 } from "../../schemas/spatial.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import {
+  buildNonSpatialSelectColumns,
   ensureSpatialTableColumn,
   handleSpatialQueryError,
   stripSpatialColumn,
@@ -83,6 +84,40 @@ function validateSphereInputs(
   return null;
 }
 
+function buildDistanceTableQuery(opts: {
+  table: string;
+  spatialColumn: string;
+  srid: number;
+  limit: number;
+  spherical: boolean;
+  hasMaxDistance: boolean;
+  nonSpatialColumns?: string[] | undefined;
+}): string {
+  const { table, spatialColumn, srid, limit, spherical, hasMaxDistance, nonSpatialColumns } = opts;
+  const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
+  const escapedTable = escapeQualifiedTable(table);
+  const colId = escapeIdentifier(spatialColumn);
+  const colRef = `tbl.\`${colId}\``;
+  const fnName = spherical ? "ST_Distance_Sphere" : "ST_Distance";
+  const alias = spherical ? "distance_meters" : "distance";
+  const sphericalWhere = spherical
+    ? `\n          WHERE ST_GeometryType(${colRef}) IN ('POINT', 'MULTIPOINT')`
+    : "";
+  const tblCols = buildNonSpatialSelectColumns(nonSpatialColumns, "tbl");
+  const subCols = buildNonSpatialSelectColumns(nonSpatialColumns, "sub");
+  const hasExplicitCols = Boolean(nonSpatialColumns && nonSpatialColumns.length > 0);
+  const innerRef = `FROM ${escapedTable} AS tbl\n            CROSS JOIN (SELECT ST_GeomFromText(?, ${String(srid)}${axisOrder}) AS ref_pt) AS ref${sphericalWhere}`;
+
+  if (hasMaxDistance) {
+    return hasExplicitCols
+      ? `SELECT ${subCols}, ${colId}_wkt, ROUND(raw_dist, 5) as ${alias}\n          FROM (\n            SELECT ${tblCols}, ST_AsText(${colRef}${axisOrder}) as ${colId}_wkt, ${fnName}(${colRef}, ref.ref_pt) as raw_dist\n            ${innerRef}\n          ) AS sub\n          WHERE raw_dist <= ?\n          ORDER BY raw_dist\n          LIMIT ${String(limit)}`
+      : `SELECT ${subCols}, ST_AsText(sub.\`${colId}\`${axisOrder}) as ${colId}_wkt, ROUND(raw_dist, 5) as ${alias}\n          FROM (\n            SELECT ${tblCols}, ${fnName}(${colRef}, ref.ref_pt) as raw_dist\n            ${innerRef}\n          ) AS sub\n          WHERE raw_dist <= ?\n          ORDER BY raw_dist\n          LIMIT ${String(limit)}`;
+  }
+  return hasExplicitCols
+    ? `SELECT ${tblCols}, ST_AsText(${colRef}${axisOrder}) as ${colId}_wkt, ROUND(${fnName}(${colRef}, ref.ref_pt), 5) as ${alias}\n          ${innerRef}\n          ORDER BY ${alias}\n          LIMIT ${String(limit)}`
+    : `SELECT ${subCols}, ST_AsText(sub.\`${colId}\`${axisOrder}) as ${colId}_wkt\n          FROM (\n            SELECT ${tblCols}, ROUND(${fnName}(${colRef}, ref.ref_pt), 5) as ${alias}\n            ${innerRef}\n            ORDER BY ${alias}\n            LIMIT ${String(limit)}\n          ) AS sub`;
+}
+
 async function executeTableDistanceQuery(
   adapter: MySQLAdapter,
   options: {
@@ -95,48 +130,30 @@ async function executeTableDistanceQuery(
     spherical: boolean;
   },
   skipColumnGuard = false,
+  preloadedNonSpatialColumns?: string[],
 ): Promise<ReturnType<typeof withTokenEstimate>> {
   const { table, spatialColumn, point, maxDistance, limit, srid, spherical } = options;
+  let nonSpatialColumns = preloadedNonSpatialColumns;
   if (!skipColumnGuard) {
     const guard = await ensureSpatialTableColumn(adapter, table, spatialColumn, srid);
     if (guard.errorResult) return guard.errorResult;
+    nonSpatialColumns = guard.nonSpatialColumns;
   }
-
-  const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
-  const escapedTable = escapeQualifiedTable(table);
-  const colId = escapeIdentifier(spatialColumn);
-  const colRef = `tbl.\`${colId}\``;
-  const fnName = spherical ? "ST_Distance_Sphere" : "ST_Distance";
-  const alias = spherical ? "distance_meters" : "distance";
-  const geomExpr = spherical
-    ? `IF(ST_GeometryType(${colRef}) IN ('POINT', 'MULTIPOINT'), ${colRef}, ST_GeomFromText('POINT(0 0)', ${String(srid)}))`
-    : colRef;
 
   const queryParams: unknown[] = [
     `POINT(${String(point.longitude)} ${String(point.latitude)})`,
   ];
-  const whereClauses: string[] = [];
-  if (spherical) {
-    whereClauses.push(
-      `ST_GeometryType(${colRef}) IN ('POINT', 'MULTIPOINT')`,
-    );
-  }
-  if (maxDistance !== undefined) {
-    whereClauses.push(`${fnName}(${geomExpr}, ref.ref_pt) <= ?`);
-    queryParams.push(maxDistance);
-  }
-  const whereSql =
-    whereClauses.length > 0 ? `\n          WHERE ${whereClauses.join(" AND ")}` : "";
+  if (maxDistance !== undefined) queryParams.push(maxDistance);
 
-  const query = `SELECT sub.*, ST_AsText(sub.\`${colId}\`${axisOrder}) as ${colId}_wkt
-          FROM (
-            SELECT tbl.*,
-                   ROUND(${fnName}(${geomExpr}, ref.ref_pt), 5) as ${alias}
-            FROM ${escapedTable} AS tbl
-            CROSS JOIN (SELECT ST_GeomFromText(?, ${String(srid)}${axisOrder}) AS ref_pt) AS ref${whereSql}
-            ORDER BY ${alias}
-            LIMIT ${String(limit)}
-          ) AS sub`;
+  const query = buildDistanceTableQuery({
+    table,
+    spatialColumn,
+    srid,
+    limit,
+    spherical,
+    hasMaxDistance: maxDistance !== undefined,
+    nonSpatialColumns,
+  });
 
   const result = await adapter.executeReadQuery(query, queryParams);
   const rows = stripSpatialColumn(result.rows, spatialColumn);
@@ -211,6 +228,7 @@ export function createSpatialDistanceTool(
           adapter,
           { table, spatialColumn, point, maxDistance, limit, srid, spherical: false },
           true,
+          guard.nonSpatialColumns,
         );
       } catch (error) {
         return handleSpatialQueryError(error, params);

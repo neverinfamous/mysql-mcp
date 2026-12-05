@@ -9,48 +9,58 @@ import { isRecord, toRecord } from "../../../../utils/type-guards.js";
 
 const MAX_GEOJSON_COORD_DEPTH = 32;
 
-function hasOnlyFiniteGeoJsonValues(node: unknown, depth = 0): boolean {
+function hasValidGeoJsonCoords(
+  node: unknown,
+  checkFinite: boolean,
+  checkWgs84: boolean,
+  depth = 0,
+): boolean {
   if (depth > MAX_GEOJSON_COORD_DEPTH) return false;
-  if (typeof node === "number") return Number.isFinite(node);
-  if (Array.isArray(node)) {
-    return node.every((item) => hasOnlyFiniteGeoJsonValues(item, depth + 1));
-  }
-  if (isRecord(node)) {
-    return Object.values(node).every((v) => hasOnlyFiniteGeoJsonValues(v, depth + 1));
-  }
-  return true;
-}
-
-function hasValidWgs84GeoJsonCoords(node: unknown, depth = 0): boolean {
-  if (depth > MAX_GEOJSON_COORD_DEPTH) return false;
+  if (typeof node === "number") return !checkFinite || Number.isFinite(node);
   if (Array.isArray(node)) {
     if (node.length === 0) return true;
-    const isCoordTuple = node.some((item) => !Array.isArray(item) && !isRecord(item));
-    if (isCoordTuple) {
-      if (node.length < 2) return false;
-      const lon: unknown = node[0];
-      const lat: unknown = node[1];
-      return (
-        typeof lon === "number" &&
-        typeof lat === "number" &&
-        Number.isFinite(lon) &&
-        Number.isFinite(lat) &&
-        lon >= -180 &&
-        lon <= 180 &&
-        lat >= -90 &&
-        lat <= 90
-      );
+    if (checkWgs84) {
+      const isCoordTuple = node.some((item) => !Array.isArray(item) && !isRecord(item));
+      if (isCoordTuple) {
+        if (node.length < 2) return false;
+        const lon: unknown = node[0];
+        const lat: unknown = node[1];
+        return (
+          typeof lon === "number" &&
+          typeof lat === "number" &&
+          Number.isFinite(lon) &&
+          Number.isFinite(lat) &&
+          lon >= -180 &&
+          lon <= 180 &&
+          lat >= -90 &&
+          lat <= 90
+        );
+      }
     }
-    return node.every((item) => hasValidWgs84GeoJsonCoords(item, depth + 1));
+    return node.every((item) =>
+      hasValidGeoJsonCoords(item, checkFinite, checkWgs84, depth + 1),
+    );
   }
   if (isRecord(node)) {
+    if (checkFinite) {
+      return Object.values(node).every((v) =>
+        hasValidGeoJsonCoords(v, true, checkWgs84, depth + 1),
+      );
+    }
     for (const key of ["coordinates", "geometry", "geometries", "features"] as const) {
-      if (node[key] !== undefined && !hasValidWgs84GeoJsonCoords(node[key], depth + 1)) {
+      if (
+        node[key] !== undefined &&
+        !hasValidGeoJsonCoords(node[key], false, checkWgs84, depth + 1)
+      ) {
         return false;
       }
     }
   }
   return true;
+}
+
+function hasOnlyFiniteGeoJsonValues(node: unknown): boolean {
+  return hasValidGeoJsonCoords(node, true, false);
 }
 
 export const BufferSchemaBase = z.object({
@@ -239,10 +249,7 @@ export const GeoJSONSchemaStrict = z
         let geoJsonStr: string | undefined;
         if (typeof data.geoJson === "object" && data.geoJson !== null) {
           geoJsonStr = JSON.stringify(data.geoJson);
-          lastParsedGeoJson = {
-            raw: geoJsonStr,
-            parsed: toRecord(data.geoJson),
-          };
+          cacheParsedGeoJson(geoJsonStr, toRecord(data.geoJson));
         } else {
           geoJsonStr = data.geoJson;
         }
@@ -269,15 +276,29 @@ const VALID_GEOJSON_TYPES = new Set([
   "FeatureCollection",
 ]);
 
-let lastParsedGeoJson: { raw: string; parsed: Record<string, unknown> } | null = null;
+const MAX_GEOJSON_CACHE = 16;
+const parsedGeoJsonCache = new Map<string, Record<string, unknown>>();
+
+function cacheParsedGeoJson(raw: string, parsed: Record<string, unknown>): void {
+  if (parsedGeoJsonCache.has(raw)) {
+    parsedGeoJsonCache.delete(raw);
+  } else if (parsedGeoJsonCache.size >= MAX_GEOJSON_CACHE) {
+    const oldest = parsedGeoJsonCache.keys().next().value;
+    if (oldest !== undefined) parsedGeoJsonCache.delete(oldest);
+  }
+  parsedGeoJsonCache.set(raw, parsed);
+}
 
 /**
- * Parse a GeoJSON string into a record, reusing the most recently validated parse result.
+ * Parse a GeoJSON string into a record, reusing a small bounded parse cache.
  */
 export function parseGeoJsonCached(rawJson: string): Record<string, unknown> | null {
   if (rawJson.trim() === "") return null;
-  if (lastParsedGeoJson !== null && lastParsedGeoJson.raw === rawJson) {
-    return lastParsedGeoJson.parsed;
+  const cached = parsedGeoJsonCache.get(rawJson);
+  if (cached !== undefined) {
+    parsedGeoJsonCache.delete(rawJson);
+    parsedGeoJsonCache.set(rawJson, cached);
+    return cached;
   }
   try {
     const parsed = JSON.parse(rawJson) as unknown;
@@ -285,7 +306,7 @@ export function parseGeoJsonCached(rawJson: string): Record<string, unknown> | n
       return null;
     }
     const rec = toRecord(parsed);
-    lastParsedGeoJson = { raw: rawJson, parsed: rec };
+    cacheParsedGeoJson(rawJson, rec);
     return rec;
   } catch {
     return null;
@@ -357,7 +378,10 @@ export const GeoJSONSchema = GeoJSONSchemaStrict.refine(
       });
       return;
     }
-    if (data.srid === 4326 && !hasValidWgs84GeoJsonCoords(parsedGeoJson)) {
+    if (
+      data.srid === 4326 &&
+      !hasValidGeoJsonCoords(parsedGeoJson, false, true)
+    ) {
       ctx.addIssue({
         code: "custom",
         message:

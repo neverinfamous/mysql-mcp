@@ -39,6 +39,10 @@ import {
   parsePositiveIntEnv,
 } from "./request-pipeline.js";
 
+const INTERNAL_SERVER_ERROR_JSON = JSON.stringify({ error: "Internal server error" });
+const NOT_FOUND_JSON = JSON.stringify({ error: "Not found" });
+const MALFORMED_URL_JSON = JSON.stringify({ error: "Bad Request: Malformed URL" });
+
 /**
  * HTTP Transport for MCP
  *
@@ -108,7 +112,7 @@ export class HttpTransport {
           logger.error("HTTP request handler error", { error: String(error) });
           if (!res.headersSent) {
             res.writeHead(500);
-            res.end(JSON.stringify({ error: "Internal server error" }));
+            res.end(INTERNAL_SERVER_ERROR_JSON);
           }
         });
       });
@@ -315,7 +319,7 @@ export class HttpTransport {
 
     metrics.recordHttpError(404);
     res.writeHead(404);
-    res.end(JSON.stringify({ error: "Not found" }));
+    res.end(NOT_FOUND_JSON);
   }
 
   /**
@@ -355,7 +359,7 @@ export class HttpTransport {
     } catch {
       metrics.recordHttpError(400);
       res.writeHead(400, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Bad Request: Malformed URL" }));
+      res.end(MALFORMED_URL_JSON);
       return;
     }
 

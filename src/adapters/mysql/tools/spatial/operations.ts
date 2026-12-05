@@ -81,15 +81,19 @@ async function handleSpatialIntersection(
     }
     await assertValidSrid(adapter, srid);
 
-    // Use IF(ST_Intersects...) to avoid crashing MySQL on disjoint geometries; materialize ST_GeomFromText/ST_Intersection once
+    // Use IF(ST_Intersects...) to avoid crashing MySQL on disjoint geometries; compute ST_Intersects once
     const result = await adapter.executeReadQuery(
       `WITH geoms AS (
          SELECT ST_GeomFromText(?, 0) AS g1, ST_GeomFromText(?, 0) AS g2
        ),
-       calc AS (
-         SELECT ST_Intersects(g1, g2) AS intersects,
-                IF(ST_Intersects(g1, g2), ST_Intersection(g1, g2), NULL) AS inter
+       checked AS (
+         SELECT g1, g2, ST_Intersects(g1, g2) AS intersects
          FROM geoms
+       ),
+       calc AS (
+         SELECT intersects,
+                IF(intersects, ST_Intersection(g1, g2), NULL) AS inter
+         FROM checked
        )
        SELECT intersects,
               IF(intersects, ST_AsText(inter), 'GEOMETRYCOLLECTION EMPTY') as intersection_wkt,

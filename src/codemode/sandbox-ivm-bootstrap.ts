@@ -121,8 +121,44 @@ ${SANDBOX_POLYFILLS_JS}
     enumerable: false,
   });
 
+  nativeDefineProperty(globalThis.Buffer.prototype, "toJSON", {
+    value: function() {
+      return { type: "Buffer", data: nativeArrayFrom(this) };
+    },
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  });
+
+  const wrappedProxyTargets = new WeakMap();
+
   const finalizeResult = function(value, maxSize) {
-    const rawStr = safeStringify(value, false);
+    const unwrapped =
+      value !== null && typeof value === "object" && wrappedProxyTargets.has(value)
+        ? wrappedProxyTargets.get(value)
+        : value;
+    if (unwrapped === undefined) {
+      return { __isIsolateSuccess: true };
+    }
+    let rawStr;
+    if (
+      !(unwrapped instanceof Error) &&
+      !(
+        typeof unwrapped === "object" &&
+        unwrapped !== null &&
+        unwrapped instanceof Uint8Array &&
+        !(unwrapped instanceof globalThis.Buffer)
+      )
+    ) {
+      try {
+        rawStr = nativeJsonStringify(unwrapped);
+      } catch {
+        // Fallback to safeStringify on BigInt/circular/proxy errors
+      }
+    }
+    if (rawStr === undefined) {
+      rawStr = safeStringify(unwrapped, false);
+    }
     if (rawStr === undefined) {
       return { __isIsolateSuccess: true };
     }
@@ -373,10 +409,14 @@ ${SANDBOX_POLYFILLS_JS}
   const wrapResultFn = function(result) {
     if (result !== null && result !== undefined && typeof result === "object") {
       if ("success" in result && result.success === false) {
-        return new NativeProxy(result, failedResultHandler);
+        const proxy = new NativeProxy(result, failedResultHandler);
+        wrappedProxyTargets.set(proxy, result);
+        return proxy;
       }
       if (!nativeArrayIsArray(result)) {
-        return new NativeProxy(result, successResultHandler);
+        const proxy = new NativeProxy(result, successResultHandler);
+        wrappedProxyTargets.set(proxy, result);
+        return proxy;
       }
     }
     return result;

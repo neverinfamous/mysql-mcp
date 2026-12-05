@@ -31,10 +31,11 @@ const STRIP_CONTROL_RE = new RegExp(
   "g",
 );
 
-const CONTROL_OR_NEWLINE_RE = new RegExp(
-  `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}\u2028\u2029]`,
-  "g",
-);
+const CONTROL_OR_NEWLINE_RANGE = `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}\u2028\u2029]`;
+const CONTROL_OR_NEWLINE_RE = new RegExp(CONTROL_OR_NEWLINE_RANGE, "g");
+const CONTROL_OR_NEWLINE_TEST_RE = new RegExp(CONTROL_OR_NEWLINE_RANGE);
+const KV_SECRET_TEST_RE =
+  /password|passwd|pwd|secret|token|api_?key|access_?key|private_?key|credential|dsn|connection_?string|passphrase/i;
 const HAS_BEARER_OR_AUTH_RE = /bearer|basic|authorization/i;
 const PORT_NUM_RE = /^\d{1,5}$/;
 
@@ -78,7 +79,7 @@ export function redactInlineSecrets(input: string): string {
     });
   }
 
-  if (result.includes("=") || result.includes(":")) {
+  if ((result.includes("=") || result.includes(":")) && KV_SECRET_TEST_RE.test(result)) {
     result = result.replace(
       KV_SECRET_RE,
       (full, lead: string, key: string, sep: string) => {
@@ -100,13 +101,15 @@ export function sanitizeLogText(input: string): string {
   const withoutAnsi = input.includes(ESC_CHAR)
     ? input.replace(ANSI_ESCAPE_RE, "")
     : input;
-  const normalized = withoutAnsi.replace(CONTROL_OR_NEWLINE_RE, (ch) =>
-    ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029"
-      ? " "
-      : ch === "\t"
-        ? "\t"
-        : "",
-  );
+  const normalized = CONTROL_OR_NEWLINE_TEST_RE.test(withoutAnsi)
+    ? withoutAnsi.replace(CONTROL_OR_NEWLINE_RE, (ch) =>
+        ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029"
+          ? " "
+          : ch === "\t"
+            ? "\t"
+            : "",
+      )
+    : withoutAnsi;
   return redactInlineSecrets(normalized);
 }
 

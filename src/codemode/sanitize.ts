@@ -85,8 +85,9 @@ function sanitizeArrayCow(
   arr: unknown[],
   ancestors: Set<object>,
   budget?: ByteBudget,
+  fromParsedJson = false,
 ): { value: unknown[]; bytes: number } {
-  ancestors.add(arr);
+  if (!fromParsedJson) ancestors.add(arr);
   let cloned: unknown[] | null = null;
   let bytes = 2;
   if (budget) budget.bytes += 2;
@@ -99,7 +100,7 @@ function sanitizeArrayCow(
       bytes += sepBytes;
       if (budget) budget.bytes += sepBytes;
       const item: unknown = arr[i];
-      const next = sanitizeValueCow(item, ancestors, budget);
+      const next = sanitizeValueCow(item, ancestors, budget, fromParsedJson);
       const itemBytes = next.omit ? 4 : next.bytes;
       bytes += itemBytes;
       if (budget && next.omit) budget.bytes += 4;
@@ -111,7 +112,7 @@ function sanitizeArrayCow(
     }
     return { value: cloned ?? arr, bytes };
   } finally {
-    ancestors.delete(arr);
+    if (!fromParsedJson) ancestors.delete(arr);
   }
 }
 
@@ -119,6 +120,7 @@ export function sanitizeValueCow(
   val: unknown,
   ancestors: Set<object>,
   budget?: ByteBudget,
+  fromParsedJson = false,
 ): { value: unknown; bytes: number; omit: boolean } {
   const leaf = sanitizeLeafOrScalar(val);
   if (leaf !== null) {
@@ -128,40 +130,42 @@ export function sanitizeValueCow(
   if (typeof val !== "object" || val === null) {
     return { value: undefined, bytes: 0, omit: true };
   }
-  if (val instanceof Error) {
-    const errObj = {
-      name: sanitizeLogText(val.name),
-      message: sanitizeLogText(val.message),
-    };
-    const errBytes =
-      19 + estimateJsonStringBytes(errObj.name) + estimateJsonStringBytes(errObj.message);
-    if (budget) budget.bytes += errBytes;
-    return { value: errObj, bytes: errBytes, omit: false };
-  }
-  if (ancestors.has(val)) throw CIRCULAR_ERR;
+  if (!fromParsedJson) {
+    if (val instanceof Error) {
+      const errObj = {
+        name: sanitizeLogText(val.name),
+        message: sanitizeLogText(val.message),
+      };
+      const errBytes =
+        19 + estimateJsonStringBytes(errObj.name) + estimateJsonStringBytes(errObj.message);
+      if (budget) budget.bytes += errBytes;
+      return { value: errObj, bytes: errBytes, omit: false };
+    }
+    if (ancestors.has(val)) throw CIRCULAR_ERR;
 
-  const toJsonFn: unknown = Reflect.get(val, "toJSON");
-  if (typeof toJsonFn === "function") {
-    ancestors.add(val);
-    try {
-      const jsonVal: unknown = Reflect.apply(toJsonFn, val, []);
-      return sanitizeValueCow(jsonVal, ancestors, budget);
-    } finally {
-      ancestors.delete(val);
+    const toJsonFn: unknown = Reflect.get(val, "toJSON");
+    if (typeof toJsonFn === "function") {
+      ancestors.add(val);
+      try {
+        const jsonVal: unknown = Reflect.apply(toJsonFn, val, []);
+        return sanitizeValueCow(jsonVal, ancestors, budget, false);
+      } finally {
+        ancestors.delete(val);
+      }
     }
   }
   if (Array.isArray(val)) {
-    const arrRes = sanitizeArrayCow(val, ancestors, budget);
+    const arrRes = sanitizeArrayCow(val, ancestors, budget, fromParsedJson);
     return { value: arrRes.value, bytes: arrRes.bytes, omit: false };
   }
 
-  ancestors.add(val);
+  if (!fromParsedJson) ancestors.add(val);
   if (!isRecord(val)) {
-    ancestors.delete(val);
+    if (!fromParsedJson) ancestors.delete(val);
     if (budget) budget.bytes += 2;
     return { value: val, bytes: 2, omit: false };
   }
-  return sanitizeRecordCow(val, ancestors, budget);
+  return sanitizeRecordCow(val, ancestors, budget, fromParsedJson);
 }
 
 const MAX_KEY_META_CACHE = 2000;
@@ -169,7 +173,13 @@ const keyMetaCache = new Map<string, { keyBytes: number; isSensitiveKey: boolean
 
 function getKeySanitizeMeta(key: string): { keyBytes: number; isSensitiveKey: boolean } {
   const cached = keyMetaCache.get(key);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    if (keyMetaCache.size > MAX_KEY_META_CACHE / 2) {
+      keyMetaCache.delete(key);
+      keyMetaCache.set(key, cached);
+    }
+    return cached;
+  }
   const meta = {
     keyBytes: estimateJsonStringBytes(key) + 1,
     isSensitiveKey:
@@ -189,6 +199,7 @@ function sanitizeRecordCow(
   val: Record<string, unknown>,
   ancestors: Set<object>,
   budget?: ByteBudget,
+  fromParsedJson = false,
 ): { value: unknown; bytes: number; omit: boolean } {
   let cloned: Record<string, unknown> | null = null;
   let bytes = 2;
@@ -218,7 +229,7 @@ function sanitizeRecordCow(
         continue;
       }
       if (budget) budget.bytes += sepBytes + keyBytes;
-      const res = sanitizeValueCow(orig, ancestors, budget);
+      const res = sanitizeValueCow(orig, ancestors, budget, fromParsedJson);
       if (res.omit) {
         if (budget) budget.bytes -= sepBytes + keyBytes;
         continue;
@@ -232,7 +243,7 @@ function sanitizeRecordCow(
     }
     return { value: cloned ?? val, bytes, omit: false };
   } finally {
-    ancestors.delete(val);
+    if (!fromParsedJson) ancestors.delete(val);
   }
 }
 
@@ -309,10 +320,11 @@ function buildBoundedJsonPreview(val: unknown, maxChars: number): string {
 export function sanitizeResultWithBytes(
   result: unknown,
   maxResultSize: number,
+  fromParsedJson = false,
 ): { value: unknown; byteLength: number } {
   try {
     const budget: ByteBudget = { bytes: 0, maxBytes: maxResultSize };
-    const sanitized = sanitizeValueCow(result, new Set(), budget);
+    const sanitized = sanitizeValueCow(result, new Set(), budget, fromParsedJson);
     if (sanitized.omit) {
       return { value: result, byteLength: 4 };
     }

@@ -165,7 +165,7 @@ export function registerAuditResource(
           {
             uri: "mysql://audit",
             mimeType: "application/json",
-            text: JSON.stringify({ summary, recent }, null, 2),
+            text: JSON.stringify({ summary, recent }),
           },
         ],
         ttlMs: 0,
@@ -206,7 +206,7 @@ export function registerObservabilityResource(server: SdkMcpServer): void {
           {
             uri: "mysql://metrics",
             mimeType: "application/json",
-            text: JSON.stringify(summary, null, 2),
+            text: JSON.stringify(summary),
           },
         ],
         ttlMs: 0,

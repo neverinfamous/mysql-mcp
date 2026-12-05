@@ -84,9 +84,22 @@ function buildPerformanceResponse(
   };
 }
 
-async function handlePerformanceResource(
+const PERF_CACHE_TTL_MS = 10_000;
+
+interface CachedPerformanceEntry {
+  expiresAt: number;
+  data?: Record<string, unknown>;
+  inflight?: Promise<Record<string, unknown>>;
+}
+
+const performanceResourceCache = new WeakMap<
+  MySQLAdapter,
+  CachedPerformanceEntry
+>();
+
+async function queryPerformanceResource(
   adapter: MySQLAdapter,
-): Promise<Record<string, unknown>> {
+): Promise<{ cacheable: boolean; payload: Record<string, unknown> }> {
   const warnings: string[] = [];
   const statusPromise = adapter.executeReadQuery(PERF_STATUS_SQL);
   const perfPromise = adapter
@@ -112,7 +125,43 @@ async function handlePerformanceResource(
   }
 
   const response = buildPerformanceResponse(status, perfResult.rows ?? []);
-  return warnings.length > 0 ? { ...response, warnings } : response;
+  return warnings.length > 0
+    ? { cacheable: false, payload: { ...response, warnings } }
+    : { cacheable: true, payload: response };
+}
+
+async function handlePerformanceResource(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  let entry = performanceResourceCache.get(adapter);
+  const now = Date.now();
+  if (entry?.data !== undefined && now < entry.expiresAt) {
+    return entry.data;
+  }
+  if (entry?.inflight !== undefined) {
+    return entry.inflight;
+  }
+  if (!entry) {
+    entry = { expiresAt: 0 };
+    performanceResourceCache.set(adapter, entry);
+  }
+  const activeEntry = entry;
+  const inflight = queryPerformanceResource(adapter).then(
+    ({ cacheable, payload }) => {
+      if (cacheable) {
+        activeEntry.data = payload;
+        activeEntry.expiresAt = Date.now() + PERF_CACHE_TTL_MS;
+      }
+      delete activeEntry.inflight;
+      return payload;
+    },
+    (err: unknown) => {
+      delete activeEntry.inflight;
+      throw err;
+    },
+  );
+  activeEntry.inflight = inflight;
+  return inflight;
 }
 
 export function createPerformanceResource(

@@ -504,94 +504,80 @@ describe("Handler Execution", () => {
   describe("proxysql_global_variables", () => {
     it("should return all variables by default", async () => {
       const mockVars = [
-        { variable_name: "mysql-threads", variable_value: "4" },
+        { variable_name: "mysql-threads", variable_value: "4", _total_count: 1 },
       ];
-      mockQuery
-        .mockResolvedValueOnce([[{ cnt: 1 }]])
-        .mockResolvedValueOnce([mockVars]);
+      mockQuery.mockResolvedValueOnce([mockVars]);
 
       const tool = tools.find((t) => t.name === "proxysql_global_variables");
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT COUNT(*) AS cnt FROM global_variables",
-      );
-      expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM global_variables LIMIT ?",
+        "SELECT *, COUNT(*) OVER() AS _total_count FROM global_variables LIMIT ?",
         [10],
       );
-      expect(result).toHaveProperty("data.variables", mockVars);
+      expect(result).toHaveProperty("data.variables", [
+        { variable_name: "mysql-threads", variable_value: "4" },
+      ]);
       expect(result).toHaveProperty("data.totalVarsAvailable", 1);
     });
 
     it("should filter by mysql prefix", async () => {
-      mockQuery
-        .mockResolvedValueOnce([[{ cnt: 0 }]])
-        .mockResolvedValueOnce([[]]);
+      mockQuery.mockResolvedValueOnce([[]]);
 
       const tool = tools.find((t) => t.name === "proxysql_global_variables");
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({ prefix: "mysql" }, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT COUNT(*) AS cnt FROM global_variables WHERE variable_name LIKE 'mysql-%'",
-      );
-      expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM global_variables WHERE variable_name LIKE 'mysql-%' LIMIT ?",
+        "SELECT *, COUNT(*) OVER() AS _total_count FROM global_variables WHERE variable_name LIKE 'mysql-%' LIMIT ?",
         [10],
       );
     });
 
     it("should filter by admin prefix", async () => {
-      mockQuery
-        .mockResolvedValueOnce([[{ cnt: 0 }]])
-        .mockResolvedValueOnce([[]]);
+      mockQuery.mockResolvedValueOnce([[]]);
 
       const tool = tools.find((t) => t.name === "proxysql_global_variables");
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({ prefix: "admin" }, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT COUNT(*) AS cnt FROM global_variables WHERE variable_name LIKE 'admin-%'",
-      );
-      expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM global_variables WHERE variable_name LIKE 'admin-%' LIMIT ?",
+        "SELECT *, COUNT(*) OVER() AS _total_count FROM global_variables WHERE variable_name LIKE 'admin-%' LIMIT ?",
         [10],
       );
     });
 
     it("should respect custom limit", async () => {
-      mockQuery
-        .mockResolvedValueOnce([[{ cnt: 0 }]])
-        .mockResolvedValueOnce([[]]);
+      mockQuery.mockResolvedValueOnce([[]]);
 
       const tool = tools.find((t) => t.name === "proxysql_global_variables");
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({ limit: 50 }, mockContext);
 
       expect(mockQuery).toHaveBeenCalledWith(
-        "SELECT * FROM global_variables LIMIT ?",
+        "SELECT *, COUNT(*) OVER() AS _total_count FROM global_variables LIMIT ?",
         [50],
       );
     });
 
     it("should redact sensitive credential variables", async () => {
       const mockVars = [
-        { variable_name: "mysql-threads", variable_value: "4" },
+        { variable_name: "mysql-threads", variable_value: "4", _total_count: 4 },
         {
           variable_name: "admin-admin_credentials",
-          variable_value: "admin:admin" },
+          variable_value: "admin:admin",
+          _total_count: 4 },
         {
           variable_name: "mysql-monitor_password",
-          variable_value: "monpass" },
+          variable_value: "monpass",
+          _total_count: 4 },
         {
           variable_name: "admin-stats_credentials",
-          variable_value: "stats:stats" },
+          variable_value: "stats:stats",
+          _total_count: 4 },
       ];
-      mockQuery
-        .mockResolvedValueOnce([[{ cnt: 4 }]])
-        .mockResolvedValueOnce([mockVars]);
+      mockQuery.mockResolvedValueOnce([mockVars]);
 
       const tool = tools.find((t) => t.name === "proxysql_global_variables");
       if (!tool) throw new Error('Tool not found');;

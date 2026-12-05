@@ -293,7 +293,10 @@ function validateAstNode(
  */
 export function validateAstOrError(code: string): SandboxResult | null {
   try {
-    const codeHash = createHash("sha256").update(code, "utf8").digest("hex");
+    const codeHash =
+      code.length <= 2048
+        ? code
+        : createHash("sha256").update(code, "utf8").digest("hex");
     if (astHashCache.has(codeHash)) {
       // Refresh LRU recency
       astHashCache.delete(codeHash);

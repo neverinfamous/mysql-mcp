@@ -72,12 +72,7 @@ describe("Security Data Protection Tools", () => {
 
   describe("createSecurityUserPrivilegesTool", () => {
     it("should get user privileges and roles", async () => {
-      // Mock P154 user existence pre-check
-      mockAdapter.rawQuery.mockResolvedValueOnce(
-        createMockQueryResult([{ User: "john", Host: "localhost" }]),
-      );
-
-      // Mock users query
+      // Mock single mysql.user query
       mockAdapter.rawQuery.mockResolvedValueOnce(
         createMockQueryResult([
           {
@@ -114,7 +109,7 @@ describe("Security Data Protection Tools", () => {
         mockContext,
       )) as { data: { users: any[] } };
 
-      expect(mockAdapter.rawQuery).toHaveBeenCalledTimes(4);
+      expect(mockAdapter.rawQuery).toHaveBeenCalledTimes(3);
       expect(result.data.users).toHaveLength(1);
       expect(result.data.users[0].user).toBe("john");
       expect(result.data.users[0].grants).toHaveLength(1);

@@ -252,8 +252,11 @@ export class CodeModeSecurityManager {
    * Sanitize, redact credentials/secrets, and truncate result if too large
    * (supports BigInt & Error values).
    */
-  sanitizeResultWithBytes(result: unknown): { value: unknown; byteLength: number } {
-    return sanitizeResultWithBytes(result, this.config.maxResultSize);
+  sanitizeResultWithBytes(
+    result: unknown,
+    fromParsedJson = false,
+  ): { value: unknown; byteLength: number } {
+    return sanitizeResultWithBytes(result, this.config.maxResultSize, fromParsedJson);
   }
 
   sanitizeResult(result: unknown): unknown {

@@ -16,6 +16,11 @@ import type { SandboxExecuteOptions } from "./sandbox-factory.js";
 import { logger } from "../utils/logger.js";
 import { PoolError } from "../types/modules/errors.js";
 import { executeMysqlIsolate } from "./sandbox-ivm.js";
+import {
+  disposeWarmIsolateEnv,
+  prewarmIsolateEnv,
+  type WarmIsolateEnv,
+} from "./sandbox-ivm-runner.js";
 import { validateAstOrError } from "./ast-validator.js";
 
 const GROUP_NAME_REGEX = /^[a-zA-Z0-9_]+$/;
@@ -27,6 +32,7 @@ export class CodeModeSandbox {
   private readonly options: Required<SandboxOptions>;
   private disposed = false;
   private accumulatedLogs: string[] = [];
+  private warmEnvPromise: Promise<WarmIsolateEnv | null> | null = null;
 
   private constructor(options: Required<SandboxOptions>) {
     this.options = options;
@@ -123,6 +129,9 @@ export class CodeModeSandbox {
       };
     }
 
+    const warmEnv = this.warmEnvPromise;
+    this.warmEnvPromise = null;
+
     const rawResult = await executeMysqlIsolate(
       ivmLib,
       code,
@@ -131,14 +140,43 @@ export class CodeModeSandbox {
       this.options.memoryLimitMb,
       undefined,
       this.options.cpuLimitMs,
+      warmEnv,
     );
 
     const nextLogs =
       rawResult.logs.length > MAX_ACCUMULATED_LOGS
         ? rawResult.logs.slice(0, MAX_ACCUMULATED_LOGS)
         : rawResult.logs;
-    this.accumulatedLogs = nextLogs.slice();
+    this.accumulatedLogs = nextLogs;
     return { ...rawResult, logs: nextLogs };
+  }
+
+  prewarm(): void {
+    if (this.disposed || this.warmEnvPromise !== null || !SandboxPool.hasLoadedIvmLib()) {
+      return;
+    }
+    const ivmLib = SandboxPool.getIvmLib();
+    const pending = prewarmIsolateEnv(ivmLib, this.options.memoryLimitMb)
+      .then((env) => {
+        if (this.disposed && env !== null) {
+          disposeWarmIsolateEnv(env);
+          return null;
+        }
+        return env;
+      })
+      .catch(() => null);
+    this.warmEnvPromise = pending;
+  }
+
+  async prepareWarm(): Promise<void> {
+    if (this.disposed) return;
+    if (!SandboxPool.hasLoadedIvmLib()) {
+      await SandboxPool.initialize();
+    }
+    this.prewarm();
+    if (this.warmEnvPromise !== null) {
+      await this.warmEnvPromise;
+    }
   }
 
   getConsoleOutput(): string[] {
@@ -156,6 +194,15 @@ export class CodeModeSandbox {
   dispose(): void {
     this.disposed = true;
     this.accumulatedLogs = [];
+    const pending = this.warmEnvPromise;
+    this.warmEnvPromise = null;
+    if (pending !== null) {
+      void pending.then((env) => {
+        if (env !== null) {
+          disposeWarmIsolateEnv(env);
+        }
+      });
+    }
   }
 }
 
@@ -236,8 +283,14 @@ export class SandboxPool {
       return;
     }
     const warmTarget = Math.min(this.options.minInstances, this.options.maxInstances);
+    const newlyWarmed: CodeModeSandbox[] = [];
     while (this.idlePool.length < warmTarget) {
-      this.idlePool.push(CodeModeSandbox.create(this.sandboxOptions));
+      const sb = CodeModeSandbox.create(this.sandboxOptions);
+      this.idlePool.push(sb);
+      newlyWarmed.push(sb);
+    }
+    if (newlyWarmed.length > 0) {
+      await Promise.all(newlyWarmed.map((sb) => sb.prepareWarm()));
     }
   }
 
@@ -277,6 +330,7 @@ export class SandboxPool {
       sandbox.clearConsoleOutput();
       const maxIdle = Math.max(this.options.minInstances, Math.min(this.options.maxInstances, 4));
       if (!this.disposed && this.idlePool.length < maxIdle && sandbox.isHealthy()) {
+        sandbox.prewarm();
         this.idlePool.push(sandbox);
         this.scheduleIdleEviction(sandbox);
       } else {

@@ -66,6 +66,7 @@ export async function loadHistoricalAsync(
         baselines.calls.size,
         parsedLiveRows.length,
         since,
+        sqliteData.watermarks,
       )
     ) {
       changed = true;
@@ -108,16 +109,20 @@ export function loadHistorical(
   let parsedLiveRows: LiveMetricRow[] = [];
   let baselines: SnapshotBaselines = createEmptyBaselines();
   let since = "1970-01-01T00:00:00.000Z";
+  let watermarks: ReturnType<typeof loadSqliteSnapshotsAndLive>["watermarks"] = null;
 
   if (db) {
     const sqliteData = loadSqliteSnapshotsAndLive(db, tools);
     parsedLiveRows = sqliteData.parsedLiveRows;
     baselines = sqliteData.baselines;
     since = sqliteData.since;
-    if (parsedLiveRows.length > 0) {
-      applyLiveDeltas(parsedLiveRows, tools, baselines);
+    watermarks = sqliteData.watermarks;
+    if (sqliteData.changed) {
+      if (parsedLiveRows.length > 0) {
+        applyLiveDeltas(parsedLiveRows, tools, baselines);
+      }
+      applyCategoryDeltas(sqliteData.parsedLiveCategoryRows, tools, baselines);
     }
-    applyCategoryDeltas(sqliteData.parsedLiveCategoryRows, tools, baselines);
   }
 
   const isMemoryDb = systemDb?.isMemoryDb ?? false;
@@ -139,6 +144,7 @@ export function loadHistorical(
       baselines.calls.size,
       parsedLiveRows.length,
       since,
+      watermarks,
     );
   }
 }

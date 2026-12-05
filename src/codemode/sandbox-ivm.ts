@@ -15,14 +15,15 @@ import { isRecord, isAsyncFn } from "../utils/type-guards.js";
 import {
   SANDBOX_ATTACH_AND_BIND_CLOSURE,
   SANDBOX_SETUP_AND_BIND_CLOSURE,
-  SANDBOX_SNAPSHOT_CODE,
 } from "./sandbox-ivm-bootstrap.js";
 import {
   buildIsolateWrappedCode,
+  getBootstrapSnapshot,
   parseIsolateResult,
   readIsolateMetricsSafely,
   releaseIsolateResources,
   runIsolateScriptWithTimeout,
+  type WarmIsolateEnv,
 } from "./sandbox-ivm-runner.js";
 
 const MAX_RPC_CALLS = 1000;
@@ -148,29 +149,23 @@ function shouldDelayAfterDdl(
   return sql !== "" && /^\s*(?:CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i.test(sql);
 }
 
-const snapshotCache = new WeakMap<typeof ivm, ivm.ExternalCopy<ArrayBuffer> | null>();
-
-function getBootstrapSnapshot(ivmLib: typeof ivm): ivm.ExternalCopy<ArrayBuffer> | null {
-  if (snapshotCache.has(ivmLib)) {
-    return snapshotCache.get(ivmLib) ?? null;
-  }
-  if (typeof ivmLib.Isolate?.createSnapshot !== "function") {
-    snapshotCache.set(ivmLib, null);
-    return null;
-  }
-  try {
-    const snap = ivmLib.Isolate.createSnapshot([{ code: SANDBOX_SNAPSHOT_CODE }]);
-    snapshotCache.set(ivmLib, snap);
-    return snap;
-  } catch {
-    snapshotCache.set(ivmLib, null);
-    return null;
-  }
-}
+type ManifestItemSpec = string | [string, string];
 
 interface CachedGroupEntry {
-  methodNames: string[];
+  methodSpecs: ManifestItemSpec[];
   methods: Map<string, (...args: unknown[]) => Promise<unknown>>;
+}
+
+const HOST_UPPER_RE = /[A-Z]/;
+const HOST_SNAKE_CASE_RE = /([a-z0-9])([A-Z])/g;
+
+function toHostSnakeSpec(name: string): ManifestItemSpec {
+  if (!HOST_UPPER_RE.test(name)) return name;
+  const snake = name.replace(
+    HOST_SNAKE_CASE_RE,
+    (_, prev: string, ch: string) => `${prev}_${ch.toLowerCase()}`,
+  );
+  return snake !== name ? [name, snake] : name;
 }
 
 const groupEntryCache = new WeakMap<object, CachedGroupEntry>();
@@ -179,13 +174,13 @@ function getOrBuildGroupEntry(groupObj: Record<string, unknown>): CachedGroupEnt
   let cached = groupEntryCache.get(groupObj);
   if (cached) return cached;
   const methods = new Map<string, (...args: unknown[]) => Promise<unknown>>();
-  const methodNames: string[] = [];
+  const methodSpecs: ManifestItemSpec[] = [];
   for (const [methodName, methodFn] of Object.entries(groupObj)) {
     if (!isAsyncFn(methodFn)) continue;
     methods.set(methodName, methodFn);
-    methodNames.push(methodName);
+    methodSpecs.push(toHostSnakeSpec(methodName));
   }
-  cached = { methodNames, methods };
+  cached = { methodSpecs, methods };
   groupEntryCache.set(groupObj, cached);
   return cached;
 }
@@ -282,8 +277,9 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
     ? apiBindings["sysschema"]
     : undefined;
   const groupDispatch = new Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>();
-  const manifestGroups: Record<string, string[]> = {};
-  const manifestTopLevel: string[] = [];
+  const manifestGroups: Record<string, ManifestItemSpec[]> = {};
+  const manifestGroupAliases: Record<string, string> = {};
+  const manifestTopLevel: ManifestItemSpec[] = [];
   const groupObjects = new Map<string, object>();
 
   for (const groupName in apiBindings) {
@@ -294,14 +290,22 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
       const entry = getOrBuildGroupEntry(groupValue);
       groupDispatch.set(groupName, entry.methods);
       if (!(groupName === "sys" && groupValue === sysSchemaRef)) {
-        manifestGroups[groupName] = entry.methodNames;
+        manifestGroups[groupName] = entry.methodSpecs;
+        const spec = toHostSnakeSpec(groupName);
+        if (Array.isArray(spec)) {
+          manifestGroupAliases[groupName] = spec[1];
+        }
       }
     } else if (isAsyncFn(groupValue)) {
-      manifestTopLevel.push(groupName);
+      manifestTopLevel.push(toHostSnakeSpec(groupName));
     }
   }
 
-  const manifestJson = JSON.stringify({ groups: manifestGroups, topLevel: manifestTopLevel });
+  const manifestJson = JSON.stringify({
+    groups: manifestGroups,
+    groupAliases: manifestGroupAliases,
+    topLevel: manifestTopLevel,
+  });
   const record: CachedManifestRecord = {
     groupCount: groupDispatch.size,
     groupObjects,
@@ -424,6 +428,7 @@ export async function executeMysqlIsolate(
   memoryLimitMb: number,
   maxResultSize: number = DEFAULT_SECURITY_CONFIG.maxResultSize,
   cpuLimitMs?: number,
+  warmEnvPromise?: Promise<WarmIsolateEnv | null> | null,
 ): Promise<SandboxResult & { logs: string[] }> {
   let isolate: ivm.Isolate | undefined;
   let context: ivm.Context | undefined;
@@ -441,13 +446,25 @@ export async function executeMysqlIsolate(
   const hasCpuLimit = cpuLimitMs !== undefined && Number.isFinite(cpuLimitMs) && cpuLimitMs > 0;
   const cpuTimeoutMs = hasCpuLimit ? Math.min(effectiveTimeout, cpuLimitMs) : effectiveTimeout;
   const wrappedSource = buildIsolateWrappedCode(code, maxResultSize);
-  const snapshot = getBootstrapSnapshot(ivmLib);
 
   try {
-    isolate = new ivmLib.Isolate({ memoryLimit: memoryLimitMb, ...(snapshot !== null ? { snapshot } : {}) });
-    context = await isolate.createContext();
+    const prewarmed = warmEnvPromise ? await warmEnvPromise : null;
+    let hasSnapshot: boolean;
+    if (prewarmed !== null && !prewarmed.isolate.isDisposed) {
+      isolate = prewarmed.isolate;
+      context = prewarmed.context;
+      hasSnapshot = prewarmed.hasSnapshot;
+    } else {
+      const snapshot = getBootstrapSnapshot(ivmLib);
+      hasSnapshot = snapshot !== null;
+      isolate = new ivmLib.Isolate({
+        memoryLimit: memoryLimitMb,
+        ...(snapshot !== null ? { snapshot } : {}),
+      });
+      context = await isolate.createContext();
+    }
     logRef = createSanitizedLogReference(ivmLib, logs);
-    await bindApiToIsolate(ivmLib, context, logRef, snapshot !== null, apiBindings, refCleanup, abortController.signal);
+    await bindApiToIsolate(ivmLib, context, logRef, hasSnapshot, apiBindings, refCleanup, abortController.signal);
     script = await isolate.compileScript(wrappedSource, { filename: `code-mode-${crypto.randomUUID()}.js` });
     const isolateRes = await runIsolateScriptWithTimeout(script, context, effectiveTimeout, cpuTimeoutMs);
     metricsSnapshot = await readIsolateMetricsSafely(isolate);

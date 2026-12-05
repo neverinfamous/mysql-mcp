@@ -57,6 +57,80 @@ export function createProxySQLUsersTool(): ToolDefinition {
   };
 }
 
+async function fetchProxySQLGlobalVariables(
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { prefix, like, limit } = ProxySQLVariableFilterSchema.parse(params);
+    const conditions: string[] = [];
+    const queryParams: unknown[] = [];
+
+    if (prefix === "mysql") {
+      conditions.push("variable_name LIKE 'mysql-%'");
+    } else if (prefix === "admin") {
+      conditions.push("variable_name LIKE 'admin-%'");
+    }
+
+    if (like) {
+      conditions.push("variable_name LIKE ?");
+      queryParams.push(like);
+    }
+
+    const whereClause =
+      conditions.length > 0 ? " WHERE " + conditions.join(" AND ") : "";
+
+    const maxRows = Math.max(0, Math.floor(limit ?? 10));
+    const rows = await proxySQLQuery(
+      `SELECT *, COUNT(*) OVER() AS _total_count FROM global_variables${whereClause} LIMIT ?`,
+      undefined,
+      [...queryParams, maxRows],
+    );
+
+    let totalVarsAvailable: number;
+    if (rows.length > 0) {
+      const rawTotal = rows[0]?.["_total_count"];
+      totalVarsAvailable =
+        typeof rawTotal === "number" || typeof rawTotal === "string"
+          ? Number(rawTotal)
+          : rows.length;
+    } else if (maxRows === 0) {
+      const countRows = await proxySQLQuery(
+        `SELECT COUNT(*) AS cnt FROM global_variables${whereClause}`,
+        undefined,
+        queryParams,
+      );
+      const countRow = countRows[0] ?? { cnt: 0 };
+      totalVarsAvailable = Number(countRow["cnt"]);
+    } else {
+      totalVarsAvailable = 0;
+    }
+
+    const cleanRows = rows.map((row) => {
+      if (!("_total_count" in row)) return row;
+      const out: Record<string, unknown> = {};
+      for (const [key, val] of Object.entries(row)) {
+        if (key !== "_total_count") {
+          out[key] = val;
+        }
+      }
+      return out;
+    });
+
+    const redactedRows = redactSensitiveVariables(cleanRows);
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        variables: redactedRows,
+        count: redactedRows.length,
+        totalVarsAvailable,
+      },
+    });
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
+
 export function createProxySQLGlobalVariablesTool(): ToolDefinition {
   return {
     name: "proxysql_global_variables",
@@ -74,57 +148,8 @@ export function createProxySQLGlobalVariablesTool(): ToolDefinition {
       destructiveHint: false,
       sensitiveHint: false,
     },
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { prefix, like, limit } =
-          ProxySQLVariableFilterSchema.parse(params);
-        const conditions: string[] = [];
-        const queryParams: unknown[] = [];
-
-        if (prefix === "mysql") {
-          conditions.push("variable_name LIKE 'mysql-%'");
-        } else if (prefix === "admin") {
-          conditions.push("variable_name LIKE 'admin-%'");
-        }
-
-        if (like) {
-          conditions.push("variable_name LIKE ?");
-          queryParams.push(like);
-        }
-
-        const whereClause =
-          conditions.length > 0 ? " WHERE " + conditions.join(" AND ") : "";
-
-        const maxRows = Math.max(0, Math.floor(limit ?? 10));
-        const [countRows, rows] = await Promise.all([
-          proxySQLQuery(
-            `SELECT COUNT(*) AS cnt FROM global_variables${whereClause}`,
-            undefined,
-            queryParams,
-          ),
-          proxySQLQuery(
-            `SELECT * FROM global_variables${whereClause} LIMIT ?`,
-            undefined,
-            [...queryParams, maxRows],
-          ),
-        ]);
-        const countRow = countRows[0] ?? { cnt: 0 };
-        const totalVarsAvailable = Number(countRow["cnt"]);
-
-        const redactedRows = redactSensitiveVariables(rows);
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            variables: redactedRows,
-            count: redactedRows.length,
-            totalVarsAvailable,
-          },
-        });
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      fetchProxySQLGlobalVariables(params),
   };
 }
 

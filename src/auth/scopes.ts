@@ -318,7 +318,7 @@ export function hasTableScope(
   }
 
   // Check for db:{name} scope (grants access to all tables in db)
-  if (hasDatabaseScope(grantedScopes, database)) {
+  if (grantedScopes.includes(`db:${database}`)) {
     return true;
   }
 

@@ -62,14 +62,15 @@ function createToolMethodWrapper(
 
   return async (...args: unknown[]) => {
     const normalizedParams = normalizeParams(methodName, args, groupName, paramConfig) ?? {};
-    const context = adapter.createContext();
-    context.isCodeMode = true;
 
     try {
       const validationResult = schema.safeParse(normalizedParams);
       if (!validationResult.success) {
         return formatHandlerErrorResponse(validationResult.error);
       }
+
+      const context = adapter.createContext();
+      context.isCodeMode = true;
 
       const needsReadonlyWrapper = isReadonly && !isReadonlyContextActive();
 

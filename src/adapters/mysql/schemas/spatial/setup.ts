@@ -158,6 +158,13 @@ export function validateWKT(wkt: string, validateWgs84 = false): {
   return { valid: true, validWgs84: allWgs84Valid };
 }
 
+export function looksLikeWkt(val: string): boolean {
+  const trimmed = val.trimStart();
+  const parenIdx = trimmed.indexOf("(");
+  if (parenIdx <= 0) return false;
+  return VALID_GEOMETRY_TYPES.has(trimmed.slice(0, parenIdx).trimEnd().toUpperCase());
+}
+
 export function isValidWKT(wkt: string): boolean {
   return validateWKT(wkt, false).valid;
 }

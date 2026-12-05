@@ -175,10 +175,20 @@ export class AuditLogger {
       const cleanEntry = sanitizeAuditEntry(entry);
       const scopesJson =
         cleanEntry.scopes !== undefined ? JSON.stringify(cleanEntry.scopes) : null;
+      const cleanArgs = cleanEntry.args;
       let argsJson: string | null = null;
-      const { args: cleanArgs, ...baseEntry } = cleanEntry;
-      Reflect.deleteProperty(baseEntry, "scopes");
-      const baseJson = JSON.stringify(baseEntry);
+      let baseJson: string;
+      if (cleanEntry.scopes !== undefined || cleanArgs !== undefined) {
+        const baseEntry: Record<string, unknown> = {};
+        for (const [key, val] of Object.entries(cleanEntry)) {
+          if (key !== "args" && key !== "scopes") {
+            baseEntry[key] = val;
+          }
+        }
+        baseJson = JSON.stringify(baseEntry);
+      } else {
+        baseJson = JSON.stringify(cleanEntry);
+      }
       const extras: string[] = [];
       if (scopesJson !== null) extras.push(`"scopes":${scopesJson}`);
       try {

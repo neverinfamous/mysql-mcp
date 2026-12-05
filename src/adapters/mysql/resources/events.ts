@@ -7,6 +7,88 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
+const EVENTS_CACHE_TTL_MS = 30_000;
+
+interface CachedEventsEntry {
+  expiresAt: number;
+  data?: Record<string, unknown>;
+  inflight?: Promise<Record<string, unknown>>;
+  listenerAttached?: boolean;
+}
+
+const eventsResourceCache = new WeakMap<MySQLAdapter, CachedEventsEntry>();
+
+async function queryEventsOverview(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  const [schedulerResult, eventsResult] = await Promise.all([
+    adapter.executeReadQuery("SHOW VARIABLES LIKE 'event_scheduler'"),
+    adapter.executeReadQuery(`
+      SELECT 
+          EVENT_SCHEMA as schema_name,
+          EVENT_NAME as name,
+          EVENT_TYPE as type,
+          STATUS as status,
+          EXECUTE_AT as execute_at,
+          INTERVAL_VALUE as interval_value,
+          INTERVAL_FIELD as interval_field,
+          LAST_EXECUTED as last_executed
+      FROM information_schema.EVENTS
+      ORDER BY EVENT_SCHEMA, EVENT_NAME
+    `),
+  ]);
+  const schedulerRow = schedulerResult.rows?.[0];
+  const schedulerVal = schedulerRow?.["Value"];
+  const schedulerStatus =
+    typeof schedulerVal === "string" ? schedulerVal : "OFF";
+
+  return {
+    schedulerEnabled: schedulerStatus === "ON",
+    schedulerStatus,
+    eventCount: eventsResult.rows?.length ?? 0,
+    events: eventsResult.rows ?? [],
+  };
+}
+
+async function handleEventsResource(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  let entry = eventsResourceCache.get(adapter);
+  const now = Date.now();
+  if (entry?.data !== undefined && now < entry.expiresAt) {
+    return entry.data;
+  }
+  if (entry?.inflight !== undefined) {
+    return entry.inflight;
+  }
+  if (!entry) {
+    entry = { expiresAt: 0 };
+    eventsResourceCache.set(adapter, entry);
+  }
+  if (!entry.listenerAttached && typeof adapter.on === "function") {
+    entry.listenerAttached = true;
+    adapter.on("schemaChanged", () => {
+      const current = eventsResourceCache.get(adapter);
+      if (current) delete current.data;
+    });
+  }
+  const activeEntry = entry;
+  const inflight = queryEventsOverview(adapter).then(
+    (data) => {
+      activeEntry.data = data;
+      activeEntry.expiresAt = Date.now() + EVENTS_CACHE_TTL_MS;
+      delete activeEntry.inflight;
+      return data;
+    },
+    (err: unknown) => {
+      delete activeEntry.inflight;
+      throw err;
+    },
+  );
+  activeEntry.inflight = inflight;
+  return inflight;
+}
+
 export function createEventsResource(
   adapter: MySQLAdapter,
 ): ResourceDefinition {
@@ -20,37 +102,7 @@ export function createEventsResource(
       audience: ["user", "assistant"],
       priority: 0.6,
     },
-    handler: async (_uri: string, _context: RequestContext) => {
-      // Performance optimization: run both independent queries in parallel
-      const [schedulerResult, eventsResult] = await Promise.all([
-        // Get scheduler status
-        adapter.executeReadQuery("SHOW VARIABLES LIKE 'event_scheduler'"),
-        // Get all events
-        adapter.executeReadQuery(`
-                SELECT 
-                    EVENT_SCHEMA as schema_name,
-                    EVENT_NAME as name,
-                    EVENT_TYPE as type,
-                    STATUS as status,
-                    EXECUTE_AT as execute_at,
-                    INTERVAL_VALUE as interval_value,
-                    INTERVAL_FIELD as interval_field,
-                    LAST_EXECUTED as last_executed
-                FROM information_schema.EVENTS
-                ORDER BY EVENT_SCHEMA, EVENT_NAME
-            `),
-      ]);
-      const schedulerRow = schedulerResult.rows?.[0];
-      const schedulerVal = schedulerRow?.["Value"];
-      const schedulerStatus =
-        typeof schedulerVal === "string" ? schedulerVal : "OFF";
-
-      return {
-        schedulerEnabled: schedulerStatus === "ON",
-        schedulerStatus,
-        eventCount: eventsResult.rows?.length ?? 0,
-        events: eventsResult.rows ?? [],
-      };
-    },
+    handler: (_uri: string, _context: RequestContext) =>
+      handleEventsResource(adapter),
   };
 }

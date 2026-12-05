@@ -1,6 +1,81 @@
 import type ivm from "isolated-vm";
 import { transformAutoReturn } from "./auto-return.js";
 import { isRecord } from "../utils/type-guards.js";
+import { SANDBOX_SNAPSHOT_CODE } from "./sandbox-ivm-bootstrap.js";
+
+export interface WarmIsolateEnv {
+  ivmLib: typeof ivm;
+  isolate: ivm.Isolate;
+  context: ivm.Context;
+  hasSnapshot: boolean;
+}
+
+const snapshotCache = new WeakMap<typeof ivm, ivm.ExternalCopy<ArrayBuffer> | null>();
+
+export function getBootstrapSnapshot(ivmLib: typeof ivm): ivm.ExternalCopy<ArrayBuffer> | null {
+  if (snapshotCache.has(ivmLib)) {
+    return snapshotCache.get(ivmLib) ?? null;
+  }
+  if (typeof ivmLib.Isolate?.createSnapshot !== "function") {
+    snapshotCache.set(ivmLib, null);
+    return null;
+  }
+  try {
+    const snap = ivmLib.Isolate.createSnapshot([{ code: SANDBOX_SNAPSHOT_CODE }]);
+    snapshotCache.set(ivmLib, snap);
+    return snap;
+  } catch {
+    snapshotCache.set(ivmLib, null);
+    return null;
+  }
+}
+
+/** Dispose an unused pre-warmed isolate environment. */
+export function disposeWarmIsolateEnv(env: WarmIsolateEnv): void {
+  try {
+    env.context.release();
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (!env.isolate.isDisposed) {
+      env.isolate.dispose();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Pre-warm a single-use clean V8 isolate and context off the critical execution path. */
+export async function prewarmIsolateEnv(
+  ivmLib: typeof ivm,
+  memoryLimitMb: number,
+): Promise<WarmIsolateEnv | null> {
+  let isolate: ivm.Isolate | undefined;
+  try {
+    const snapshot = getBootstrapSnapshot(ivmLib);
+    isolate = new ivmLib.Isolate({
+      memoryLimit: memoryLimitMb,
+      ...(snapshot !== null ? { snapshot } : {}),
+    });
+    const context = await isolate.createContext();
+    return {
+      ivmLib,
+      isolate,
+      context,
+      hasSnapshot: snapshot !== null,
+    };
+  } catch {
+    if (isolate !== undefined && !isolate.isDisposed) {
+      try {
+        isolate.dispose();
+      } catch {
+        /* ignore */
+      }
+    }
+    return null;
+  }
+}
 
 export function releaseIsolateResources(
   refCleanup: ivm.Reference<unknown>[],

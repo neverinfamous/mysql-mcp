@@ -23,6 +23,7 @@ import {
 } from "../../schemas/spatial.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import {
+  buildNonSpatialSelectColumns,
   ensureSpatialTableColumn,
   handleSpatialQueryError,
   stripSpatialColumn,
@@ -68,7 +69,8 @@ export function createSpatialContainsTool(
         const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
         const escapedTable = escapeQualifiedTable(table);
         const colId = escapeIdentifier(spatialColumn);
-        const query = `(SELECT *, ST_AsText(\`${colId}\`${axisOrder}) as ${colId}_wkt
+        const selectCols = buildNonSpatialSelectColumns(guard.nonSpatialColumns);
+        const query = `(SELECT ${selectCols}, ST_AsText(\`${colId}\`${axisOrder}) as ${colId}_wkt
                 FROM ${escapedTable}
                 WHERE ST_Contains(ST_GeomFromText(?, ${String(srid)}${axisOrder}), \`${colId}\`)
                 LIMIT ${String(limit)})`;
@@ -123,7 +125,8 @@ export function createSpatialWithinTool(adapter: MySQLAdapter): ToolDefinition {
         const axisOrder = srid !== 0 ? ", 'axis-order=long-lat'" : "";
         const escapedTable = escapeQualifiedTable(table);
         const colId = escapeIdentifier(spatialColumn);
-        const query = `(SELECT *, ST_AsText(\`${colId}\`${axisOrder}) as ${colId}_wkt
+        const selectCols = buildNonSpatialSelectColumns(guard.nonSpatialColumns);
+        const query = `(SELECT ${selectCols}, ST_AsText(\`${colId}\`${axisOrder}) as ${colId}_wkt
                 FROM ${escapedTable}
                 WHERE ST_Within(\`${colId}\`, ST_GeomFromText(?, ${String(srid)}${axisOrder}))
                 LIMIT ${String(limit)})`;

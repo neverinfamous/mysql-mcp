@@ -91,7 +91,7 @@ describe("JSON Helper Tools", () => {
 
       const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("JSON_SEARCH");
-      expect(call).toContain("SELECT *, CASE WHEN JSON_VALID");
+      expect(call).toContain("SELECT *, JSON_SEARCH");
       expect(call).not.toContain("SELECT id, `json_col`, JSON_SEARCH");
     });
   });

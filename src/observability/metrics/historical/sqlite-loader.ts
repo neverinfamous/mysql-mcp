@@ -75,7 +75,10 @@ interface DbWatermarks {
   cacheId: number;
   resourceId: number;
   since: string;
+  baselines: SnapshotBaselines;
 }
+
+export type DbWatermarkSnapshot = Omit<DbWatermarks, "since" | "baselines">;
 
 const toolWatermarksCache = new WeakMap<
   Map<string, ToolMetric>,
@@ -86,7 +89,7 @@ const assetWatermarksCache = new WeakMap<
   WeakMap<SqliteDbHandle, { auditId: number; cacheId: number; resourceId: number }>
 >();
 
-function readDbWatermarks(db: SqliteDbHandle): Omit<DbWatermarks, "since"> | null {
+function readDbWatermarks(db: SqliteDbHandle): DbWatermarkSnapshot | null {
   try {
     let stmt = watermarkStmtCache.get(db);
     if (!stmt) {
@@ -245,17 +248,25 @@ function applySnapshotBaselines(
   }
 }
 
-function queryLiveAuditDeltas(db: SqliteDbHandle): {
+function queryLiveAuditDeltas(
+  db: SqliteDbHandle,
+  cachedSince?: string,
+): {
   since: string;
   parsedLiveRows: LiveMetricRow[];
   parsedLiveCategoryRows: LiveCategoryRow[];
 } {
   const stmts = getLoaderStatements(db);
-  const lastSnapshotResult: unknown = stmts.lastSnapshotTs.get();
-  const since =
-    isRecord(lastSnapshotResult) && typeof lastSnapshotResult["last_ts"] === "string"
-      ? lastSnapshotResult["last_ts"]
-      : "1970-01-01T00:00:00.000Z";
+  let since: string;
+  if (cachedSince !== undefined) {
+    since = cachedSince;
+  } else {
+    const lastSnapshotResult: unknown = stmts.lastSnapshotTs.get();
+    since =
+      isRecord(lastSnapshotResult) && typeof lastSnapshotResult["last_ts"] === "string"
+        ? lastSnapshotResult["last_ts"]
+        : "1970-01-01T00:00:00.000Z";
+  }
 
   const liveRows = stmts.liveDeltas.all(since);
   const parsedLiveRows = LiveRowArraySchema.parse(liveRows);
@@ -289,42 +300,53 @@ export function loadSqliteSnapshotsAndLive(
   baselines: SnapshotBaselines;
   since: string;
   changed: boolean;
+  watermarks: DbWatermarkSnapshot | null;
 } {
-  const baselines = createEmptyBaselines();
+  let baselines = createEmptyBaselines();
   let parsedLiveRows: LiveMetricRow[] = [];
   let parsedLiveCategoryRows: LiveCategoryRow[] = [];
   let since = "1970-01-01T00:00:00.000Z";
   let changed = true;
+  let watermarks: DbWatermarkSnapshot | null = null;
 
   try {
     // Prepare the 7 core statements first so unit test mock call sequences stay aligned.
     getLoaderStatements(db);
-    const wm = readDbWatermarks(db);
+    watermarks = readDbWatermarks(db);
     let dbMap = toolWatermarksCache.get(tools);
-    const prev = wm !== null ? dbMap?.get(db) : undefined;
+    const prev = watermarks !== null ? dbMap?.get(db) : undefined;
     if (
-      wm !== null &&
-      prev?.snapshotId === wm.snapshotId &&
-      prev.auditId === wm.auditId
+      watermarks !== null &&
+      prev?.snapshotId === watermarks.snapshotId &&
+      prev.auditId === watermarks.auditId
     ) {
       return {
         parsedLiveRows,
         parsedLiveCategoryRows,
-        baselines,
+        baselines: prev.baselines,
         since: prev.since,
         changed: false,
+        watermarks,
       };
     }
 
-    applySnapshotBaselines(db, tools, baselines);
-    ({ since, parsedLiveRows, parsedLiveCategoryRows } = queryLiveAuditDeltas(db));
+    if (watermarks !== null && prev?.snapshotId === watermarks.snapshotId) {
+      baselines = prev.baselines;
+      ({ since, parsedLiveRows, parsedLiveCategoryRows } = queryLiveAuditDeltas(
+        db,
+        prev.since,
+      ));
+    } else {
+      applySnapshotBaselines(db, tools, baselines);
+      ({ since, parsedLiveRows, parsedLiveCategoryRows } = queryLiveAuditDeltas(db));
+    }
 
-    if (wm !== null) {
+    if (watermarks !== null) {
       if (!dbMap) {
         dbMap = new WeakMap<SqliteDbHandle, DbWatermarks>();
         toolWatermarksCache.set(tools, dbMap);
       }
-      dbMap.set(db, { ...wm, since });
+      dbMap.set(db, { ...watermarks, since, baselines });
     }
     changed = true;
   } catch (err) {
@@ -333,7 +355,7 @@ export function loadSqliteSnapshotsAndLive(
     });
   }
 
-  return { parsedLiveRows, parsedLiveCategoryRows, baselines, since, changed };
+  return { parsedLiveRows, parsedLiveCategoryRows, baselines, since, changed, watermarks };
 }
 
 function refreshSqlitePercentiles(
@@ -393,11 +415,13 @@ export function loadSqlitePercentilesAndAssets(
   snapshotCount: number,
   liveCount: number,
   since: string,
+  preloadedWatermarks?: DbWatermarkSnapshot | null,
 ): boolean {
   let assetOrPercentileChanged = false;
   try {
     getLoaderStatements(db);
-    const wm = readDbWatermarks(db);
+    const wm =
+      preloadedWatermarks !== undefined ? preloadedWatermarks : readDbWatermarks(db);
     let resMap = assetWatermarksCache.get(resources);
     const prev = wm !== null ? resMap?.get(db) : undefined;
 

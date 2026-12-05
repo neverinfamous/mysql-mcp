@@ -176,14 +176,20 @@ class Logger {
 
     // Add context if present (excluding module and code which are already in the format)
     if (entry.context) {
-      const restContext: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(entry.context)) {
-        if (key !== "module" && key !== "code") {
-          restContext[key] = value;
+      if ("module" in entry.context || "code" in entry.context) {
+        const restContext: Record<string, unknown> = {};
+        let hasRest = false;
+        for (const [key, value] of Object.entries(entry.context)) {
+          if (key !== "module" && key !== "code") {
+            restContext[key] = value;
+            hasRest = true;
+          }
         }
-      }
-      if (Object.keys(restContext).length > 0) {
-        parts.push(safeSanitizedJsonStringify(restContext));
+        if (hasRest) {
+          parts.push(safeSanitizedJsonStringify(restContext));
+        }
+      } else if (Object.keys(entry.context).length > 0) {
+        parts.push(safeSanitizedJsonStringify(entry.context));
       }
     }
 
@@ -193,7 +199,12 @@ class Logger {
   /**
    * Core logging method
    */
-  private log(level: LogLevel, message: string, context?: LogContext): void {
+  private log(
+    level: LogLevel,
+    message: string,
+    context?: LogContext,
+    explicitModule?: LogModule,
+  ): void {
     if (!this.shouldLog(level)) {
       return;
     }
@@ -202,7 +213,7 @@ class Logger {
 
     const entry: LogEntry = {
       level,
-      module: context?.module ?? this.defaultModule,
+      module: context?.module ?? explicitModule ?? this.defaultModule,
       code: context?.code !== undefined ? sanitizeLogText(context.code) : undefined,
       message: sanitizedMessage,
       timestamp: new Date().toISOString(),
@@ -213,8 +224,21 @@ class Logger {
 
     // Write to stderr to avoid interfering with MCP stdio transport
     // Sanitize newlines to prevent log injection
-    const safeOutput = formatted.replace(/\n|\r/g, " ");
+    const safeOutput =
+      formatted.includes("\n") || formatted.includes("\r")
+        ? formatted.replace(/\n|\r/g, " ")
+        : formatted;
     console.error(safeOutput);
+  }
+
+  /** @internal Module-scoped logging helper avoiding context cloning */
+  logWithModule(
+    module: LogModule,
+    level: LogLevel,
+    message: string,
+    context?: LogContext,
+  ): void {
+    this.log(level, message, context, module);
   }
 
   // =========================================================================
@@ -278,53 +302,40 @@ class ModuleLogger {
     private module: LogModule,
   ) {}
 
-  private withModule(context?: LogContext): LogContext {
-    return { ...context, module: this.module };
-  }
-
   debug(message: string, context?: LogContext): void {
-    if (!this.parent.isLevelEnabled("debug")) return;
-    this.parent.debug(message, this.withModule(context));
+    this.parent.logWithModule(this.module, "debug", message, context);
   }
 
   info(message: string, context?: LogContext): void {
-    if (!this.parent.isLevelEnabled("info")) return;
-    this.parent.info(message, this.withModule(context));
+    this.parent.logWithModule(this.module, "info", message, context);
   }
 
   notice(message: string, context?: LogContext): void {
-    if (!this.parent.isLevelEnabled("notice")) return;
-    this.parent.notice(message, this.withModule(context));
+    this.parent.logWithModule(this.module, "notice", message, context);
   }
 
   warn(message: string, context?: LogContext): void {
-    if (!this.parent.isLevelEnabled("warning")) return;
-    this.parent.warn(message, this.withModule(context));
+    this.parent.logWithModule(this.module, "warning", message, context);
   }
 
   warning(message: string, context?: LogContext): void {
-    if (!this.parent.isLevelEnabled("warning")) return;
-    this.parent.warning(message, this.withModule(context));
+    this.parent.logWithModule(this.module, "warning", message, context);
   }
 
   error(message: string, context?: LogContext): void {
-    if (!this.parent.isLevelEnabled("error")) return;
-    this.parent.error(message, this.withModule(context));
+    this.parent.logWithModule(this.module, "error", message, context);
   }
 
   critical(message: string, context?: LogContext): void {
-    if (!this.parent.isLevelEnabled("critical")) return;
-    this.parent.critical(message, this.withModule(context));
+    this.parent.logWithModule(this.module, "critical", message, context);
   }
 
   alert(message: string, context?: LogContext): void {
-    if (!this.parent.isLevelEnabled("alert")) return;
-    this.parent.alert(message, this.withModule(context));
+    this.parent.logWithModule(this.module, "alert", message, context);
   }
 
   emergency(message: string, context?: LogContext): void {
-    if (!this.parent.isLevelEnabled("emergency")) return;
-    this.parent.emergency(message, this.withModule(context));
+    this.parent.logWithModule(this.module, "emergency", message, context);
   }
 }
 

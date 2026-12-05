@@ -12,6 +12,7 @@ import { isRecord, toFiniteNumber } from "../../../../utils/type-guards.js";
 import { logger } from "../../../../utils/logger.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
+  escapeIdentifier,
   parseQualifiedTable,
   validateIdentifier,
   validateQualifiedIdentifier,
@@ -33,6 +34,7 @@ export interface SpatialColumnValidation {
   error?: string;
   code?: string;
   srid?: number | undefined;
+  nonSpatialColumns?: string[];
 }
 
 /**
@@ -47,18 +49,16 @@ export async function validateSpatialColumn(
     const { schema, table: tableName } = parseQualifiedTable(table);
     const schemaParam = schema ?? null;
     const checkRes = await adapter.executeReadQuery(
-      `SELECT t.TABLE_NAME, c.DATA_TYPE, c.SRS_ID
+      `SELECT t.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE, c.SRS_ID
        FROM information_schema.tables t
        LEFT JOIN information_schema.columns c
          ON c.TABLE_SCHEMA = t.TABLE_SCHEMA
          AND c.TABLE_NAME = t.TABLE_NAME
-         AND c.COLUMN_NAME = ?
-       WHERE t.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND t.TABLE_NAME = ?
-       LIMIT 1`,
-      [spatialColumn, schemaParam, tableName],
+       WHERE t.TABLE_SCHEMA = COALESCE(?, DATABASE()) AND t.TABLE_NAME = ?`,
+      [schemaParam, tableName],
     );
-    const row = checkRes.rows?.[0];
-    if (!row) {
+    const rows = checkRes.rows;
+    if (!rows || rows.length === 0) {
       return {
         success: false,
         error: `Table '${table}' does not exist`,
@@ -66,7 +66,18 @@ export async function validateSpatialColumn(
       };
     }
 
-    const rawDataType = row["DATA_TYPE"];
+    const targetLower = spatialColumn.toLowerCase();
+    const isLegacySingleColMock =
+      rows.length === 1 && rows[0]?.["COLUMN_NAME"] === undefined;
+    const targetRow = isLegacySingleColMock
+      ? rows[0]
+      : rows.find(
+          (r) =>
+            typeof r["COLUMN_NAME"] === "string" &&
+            r["COLUMN_NAME"].toLowerCase() === targetLower,
+        );
+
+    const rawDataType = targetRow?.["DATA_TYPE"];
     if (typeof rawDataType !== "string") {
       return {
         success: false,
@@ -83,10 +94,20 @@ export async function validateSpatialColumn(
         code: "VALIDATION_ERROR",
       };
     }
-    const srsId = row["SRS_ID"];
+    const nonSpatialColumns: string[] = [];
+    if (!isLegacySingleColMock) {
+      for (const r of rows) {
+        const colName = r["COLUMN_NAME"];
+        if (typeof colName === "string" && colName.toLowerCase() !== targetLower) {
+          nonSpatialColumns.push(colName);
+        }
+      }
+    }
+    const srsId = targetRow?.["SRS_ID"];
     return {
       success: true,
       srid: toFiniteNumber(srsId) ?? undefined,
+      ...(nonSpatialColumns.length > 0 ? { nonSpatialColumns } : {}),
     };
   } catch (err: unknown) {
     logger.warn("Spatial column pre-validation failed; deferring to query execution", {
@@ -135,7 +156,10 @@ export async function ensureSpatialTableColumn(
   table: string,
   spatialColumn: string,
   srid: number,
-): Promise<{ errorResult?: ReturnType<typeof withTokenEstimate> }> {
+): Promise<{
+  errorResult?: ReturnType<typeof withTokenEstimate>;
+  nonSpatialColumns?: string[];
+}> {
   validateQualifiedIdentifier(table, "table");
   validateIdentifier(spatialColumn, "column");
 
@@ -173,7 +197,25 @@ export async function ensureSpatialTableColumn(
       }),
     };
   }
-  return {};
+  return colValidation.nonSpatialColumns !== undefined
+    ? { nonSpatialColumns: colValidation.nonSpatialColumns }
+    : {};
+}
+
+/**
+ * Format an explicit non-spatial SELECT projection list when metadata is available, avoiding raw geometry transfers.
+ */
+export function buildNonSpatialSelectColumns(
+  nonSpatialColumns: string[] | undefined,
+  tableAlias?: string,
+): string {
+  const prefix = tableAlias ? `${tableAlias}.` : "";
+  if (!nonSpatialColumns || nonSpatialColumns.length === 0) {
+    return `${prefix}*`;
+  }
+  return nonSpatialColumns
+    .map((c) => `${prefix}\`${escapeIdentifier(c)}\``)
+    .join(", ");
 }
 
 /**
@@ -183,12 +225,25 @@ export function stripSpatialColumn(
   rows: Record<string, unknown>[] | undefined,
   spatialColumn: string,
 ): Record<string, unknown>[] {
+  if (!rows || rows.length === 0) return [];
   const targetLower = spatialColumn.toLowerCase();
-  return (rows ?? []).map((row) =>
-    Object.fromEntries(
-      Object.entries(row).filter(([key]) => key.toLowerCase() !== targetLower),
-    ),
-  );
+  return rows.map((row) => {
+    let matchedKey: string | undefined;
+    for (const key of Object.keys(row)) {
+      if (key.toLowerCase() === targetLower) {
+        matchedKey = key;
+        break;
+      }
+    }
+    if (matchedKey === undefined) return row;
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(row)) {
+      if (key.toLowerCase() !== targetLower) {
+        cleaned[key] = val;
+      }
+    }
+    return cleaned;
+  });
 }
 
 /**

@@ -129,6 +129,7 @@ interface TxTrackingContext {
 }
 
 const txTrackingStorage = new AsyncLocalStorage<TxTrackingContext>();
+const progressTokenStorage = new AsyncLocalStorage<string | number | undefined>();
 
 function wrapTxMethod(
   fn: (...args: unknown[]) => Promise<unknown>,
@@ -239,7 +240,6 @@ async function cleanupExecutionTransactions(
 function buildValidatedCodemodeBindings(
   adapter: MySQLAdapter,
   readonly: boolean | undefined,
-  context: RequestContext,
 ): Record<string, unknown> | null {
   const isRo = readonly === true;
   const toolsRef = adapter.getToolDefinitions();
@@ -254,7 +254,9 @@ function buildValidatedCodemodeBindings(
     if (!isRo) {
       wrapCachedTxBindings(bindings);
     }
-    bindings["reportProgress"] = createReportProgressBinding(undefined);
+    bindings["reportProgress"] = createReportProgressBinding(
+      () => progressTokenStorage.getStore(),
+    );
     let totalMethods = 0;
     for (const group of Object.values(bindings)) {
       if (typeof group === "object" && group !== null) {
@@ -270,16 +272,7 @@ function buildValidatedCodemodeBindings(
     adapterCache[slotKey] = cached;
   }
 
-  if (cached.totalMethods === 0) return null;
-
-  if (context.progressToken === undefined) {
-    return cached.bindings;
-  }
-
-  return {
-    ...cached.bindings,
-    reportProgress: createReportProgressBinding(context.progressToken),
-  };
+  return cached.totalMethods === 0 ? null : cached.bindings;
 }
 
 function finalizeCodemodeResult(
@@ -291,7 +284,7 @@ function finalizeCodemodeResult(
 ): Record<string, unknown> {
   let resultBytes = 4; // "null"
   if (result.success && result.result !== undefined) {
-    const sanitized = security.sanitizeResultWithBytes(result.result);
+    const sanitized = security.sanitizeResultWithBytes(result.result, true);
     result.result = sanitized.value;
     resultBytes = sanitized.byteLength;
   }
@@ -374,7 +367,7 @@ async function runExecuteCode(
 
     const pool = await ensureSandboxPool();
 
-    const bindings = buildValidatedCodemodeBindings(adapter, readonly, context);
+    const bindings = buildValidatedCodemodeBindings(adapter, readonly);
     if (!bindings) {
       return withZeroMetricsEstimate({
         success: false,
@@ -394,14 +387,19 @@ async function runExecuteCode(
 
     const normalizedCode = validation.normalizedCode ?? code;
     const execOptions = { skipAstValidation: true };
+    const runPool = (): Promise<Awaited<ReturnType<ISandboxPool["execute"]>>> =>
+      readonly === true
+        ? runInReadonlyContext(true, () =>
+            pool.execute(normalizedCode, bindings, timeout, execOptions),
+          )
+        : pool.execute(normalizedCode, bindings, timeout, execOptions);
+
     let result;
     try {
       result = await txTrackingStorage.run(txContext, () =>
-        readonly === true
-          ? runInReadonlyContext(true, () =>
-              pool.execute(normalizedCode, bindings, timeout, execOptions),
-            )
-          : pool.execute(normalizedCode, bindings, timeout, execOptions),
+        context.progressToken !== undefined
+          ? progressTokenStorage.run(context.progressToken, runPool)
+          : runPool(),
       );
     } finally {
       txContext.ended = true;

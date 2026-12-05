@@ -7,7 +7,11 @@
  */
 
 export const SANDBOX_POLYFILLS_JS = `
+  const polyFromCharCode = String.fromCharCode;
+  const polyApply = Reflect.apply;
+  const POLY_CHUNK = 4096;
   const BASE64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const BASE64_CHAR_ARR = BASE64_CHARS.split("");
   const BASE64_LOOKUP = new Int16Array(128).fill(-1);
   for (let i = 0; i < BASE64_CHARS.length; i++) {
     BASE64_LOOKUP[BASE64_CHARS.charCodeAt(i)] = i;
@@ -15,23 +19,26 @@ export const SANDBOX_POLYFILLS_JS = `
 
   globalThis.btoa = function(input) {
     const str = String(input);
-    let out = "";
-    for (let i = 0; i < str.length; i += 3) {
+    const len = str.length;
+    if (len === 0) return "";
+    const out = new Array(Math.ceil(len / 3) * 4);
+    let o = 0;
+    for (let i = 0; i < len; i += 3) {
       const c1 = str.charCodeAt(i);
-      const hasC2 = i + 1 < str.length;
+      const hasC2 = i + 1 < len;
       const c2 = hasC2 ? str.charCodeAt(i + 1) : 0;
-      const hasC3 = i + 2 < str.length;
+      const hasC3 = i + 2 < len;
       const c3 = hasC3 ? str.charCodeAt(i + 2) : 0;
       if (c1 > 0xff || c2 > 0xff || c3 > 0xff) {
         throw new Error("'btoa' failed: The string to be encoded contains characters outside of the Latin1 range.");
       }
       const triplet = (c1 << 16) | (c2 << 8) | c3;
-      out += BASE64_CHARS.charAt((triplet >> 18) & 63);
-      out += BASE64_CHARS.charAt((triplet >> 12) & 63);
-      out += hasC2 ? BASE64_CHARS.charAt((triplet >> 6) & 63) : "=";
-      out += hasC3 ? BASE64_CHARS.charAt(triplet & 63) : "=";
+      out[o++] = BASE64_CHAR_ARR[(triplet >> 18) & 63];
+      out[o++] = BASE64_CHAR_ARR[(triplet >> 12) & 63];
+      out[o++] = hasC2 ? BASE64_CHAR_ARR[(triplet >> 6) & 63] : "=";
+      out[o++] = hasC3 ? BASE64_CHAR_ARR[triplet & 63] : "=";
     }
-    return out;
+    return out.join("");
   };
 
   globalThis.atob = function(input) {
@@ -43,7 +50,8 @@ export const SANDBOX_POLYFILLS_JS = `
     if (padIdx !== -1 && (padIdx < clean.length - 2 || (padIdx === clean.length - 2 && clean.charAt(clean.length - 1) !== "="))) {
       throw new Error("'atob' failed: Invalid base64 padding.");
     }
-    let out = "";
+    const parts = [];
+    const chunk = [];
     for (let i = 0; i < clean.length; i += 4) {
       const c1 = BASE64_LOOKUP[clean.charCodeAt(i)] ?? -1;
       const c2 = BASE64_LOOKUP[clean.charCodeAt(i + 1)] ?? -1;
@@ -52,16 +60,23 @@ export const SANDBOX_POLYFILLS_JS = `
       const c3 = ch3 === 61 ? 0 : (BASE64_LOOKUP[ch3] ?? -1);
       const c4 = ch4 === 61 ? 0 : (BASE64_LOOKUP[ch4] ?? -1);
       const triplet = (c1 << 18) | (c2 << 12) | (c3 << 6) | c4;
-      out += String.fromCharCode((triplet >> 16) & 0xff);
-      if (ch3 !== 61) out += String.fromCharCode((triplet >> 8) & 0xff);
-      if (ch4 !== 61) out += String.fromCharCode(triplet & 0xff);
+      chunk.push((triplet >> 16) & 0xff);
+      if (ch3 !== 61) chunk.push((triplet >> 8) & 0xff);
+      if (ch4 !== 61) chunk.push(triplet & 0xff);
+      if (chunk.length >= POLY_CHUNK) {
+        parts.push(polyApply(polyFromCharCode, null, chunk));
+        chunk.length = 0;
+      }
     }
-    return out;
+    if (chunk.length > 0) {
+      parts.push(polyApply(polyFromCharCode, null, chunk));
+    }
+    return parts.length === 1 ? parts[0] : parts.join("");
   };
 
   globalThis.TextEncoder = class TextEncoder {
     encode(str) {
-      const out = [];
+      const out = new Uint8Array(str.length * 3);
       let p = 0;
       for (let i = 0; i < str.length; i++) {
         let c = str.charCodeAt(i);
@@ -74,24 +89,32 @@ export const SANDBOX_POLYFILLS_JS = `
           out[p++] = (c >> 12) | 224; out[p++] = ((c >> 6) & 63) | 128; out[p++] = (c & 63) | 128;
         }
       }
-      return new Uint8Array(out);
+      return out.subarray(0, p);
     }
   };
 
   globalThis.TextDecoder = class TextDecoder {
     decode(arr) {
-      let str = "";
+      const parts = [];
+      const chunk = [];
       for (let i = 0; i < arr.length; i++) {
         let c = arr[i];
-        if (c < 128) str += String.fromCharCode(c);
-        else if (c > 191 && c < 224) { str += String.fromCharCode(((c & 31) << 6) | (arr[++i] & 63)); }
-        else if (c > 223 && c < 240) { str += String.fromCharCode(((c & 15) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)); }
+        if (c < 128) chunk.push(c);
+        else if (c > 191 && c < 224) { chunk.push(((c & 31) << 6) | (arr[++i] & 63)); }
+        else if (c > 223 && c < 240) { chunk.push(((c & 15) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)); }
         else {
           c = (((c & 7) << 18) | ((arr[++i] & 63) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)) - 0x10000;
-          str += String.fromCharCode(0xD800 | (c >> 10), 0xDC00 | (c & 0x3FF));
+          chunk.push(0xD800 | (c >> 10), 0xDC00 | (c & 0x3FF));
+        }
+        if (chunk.length >= POLY_CHUNK) {
+          parts.push(polyApply(polyFromCharCode, null, chunk));
+          chunk.length = 0;
         }
       }
-      return str;
+      if (chunk.length > 0) {
+        parts.push(polyApply(polyFromCharCode, null, chunk));
+      }
+      return parts.length === 1 ? parts[0] : parts.join("");
     }
   };
 
@@ -133,18 +156,31 @@ export const SANDBOX_POLYFILLS_JS = `
     }
     toString(encoding) {
       if (encoding === "hex") {
-        let hex = "";
-        for (let i = 0; i < this.length; i++) {
-          hex += HEX_LUT[this[i]];
+        const len = this.length;
+        const parts = new Array(len);
+        for (let i = 0; i < len; i++) {
+          parts[i] = HEX_LUT[this[i]];
         }
-        return hex;
+        return parts.join("");
       }
       if (encoding === "base64") {
-        let bin = "";
-        for (let i = 0; i < this.length; i++) {
-          bin += String.fromCharCode(this[i]);
+        const len = this.length;
+        if (len === 0) return "";
+        const out = new Array(Math.ceil(len / 3) * 4);
+        let o = 0;
+        for (let i = 0; i < len; i += 3) {
+          const b1 = this[i];
+          const hasB2 = i + 1 < len;
+          const b2 = hasB2 ? this[i + 1] : 0;
+          const hasB3 = i + 2 < len;
+          const b3 = hasB3 ? this[i + 2] : 0;
+          const triplet = (b1 << 16) | (b2 << 8) | b3;
+          out[o++] = BASE64_CHAR_ARR[(triplet >> 18) & 63];
+          out[o++] = BASE64_CHAR_ARR[(triplet >> 12) & 63];
+          out[o++] = hasB2 ? BASE64_CHAR_ARR[(triplet >> 6) & 63] : "=";
+          out[o++] = hasB3 ? BASE64_CHAR_ARR[triplet & 63] : "=";
         }
-        return globalThis.btoa(bin);
+        return out.join("");
       }
       sharedTextDecoder ??= new globalThis.TextDecoder();
       return sharedTextDecoder.decode(this);
@@ -155,10 +191,6 @@ export const SANDBOX_POLYFILLS_JS = `
 export const SANDBOX_MANIFEST_BINDER_JS = `
   globalThis.__bindMysqlManifest = function(dispatchRef, manifestJson) {
     const manifest = nativeJsonParse(manifestJson);
-    const SNAKE_CASE_RE = /([a-z0-9])([A-Z])/g;
-    const UPPER_RE = /[A-Z]/;
-    const snakeReplacer = (_, prev, ch) => prev + "_" + ch.toLowerCase();
-    const toSnake = (name) => regexTest(UPPER_RE, name) ? strReplace(name, SNAKE_CASE_RE, snakeReplacer) : name;
     const makeMethod = (groupName, methodName) => (...args) => {
       let argsJson = "[]";
       if (args.length === 1 && typeof args[0] === "string") {
@@ -181,9 +213,8 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       });
       return globalThis.wrapPromise(promise, methodName);
     };
-    const defineLazyAlias = (target, prop, getFn) => {
-      const snake = toSnake(prop);
-      if (snake !== prop && !nativeApply(nativeHasOwn, target, [snake])) {
+    const bindAlias = (target, snake, getFn) => {
+      if (snake !== undefined && !nativeApply(nativeHasOwn, target, [snake])) {
         nativeDefineProperty(target, snake, {
           enumerable: false,
           configurable: false,
@@ -191,10 +222,12 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         });
       }
     };
-    const makeLazyGroup = (groupName, methodNames) => {
+    const makeLazyGroup = (groupName, methodSpecs) => {
       const group = {};
-      for (let i = 0; i < methodNames.length; i++) {
-        const methodName = methodNames[i];
+      for (let i = 0; i < methodSpecs.length; i++) {
+        const spec = methodSpecs[i];
+        const methodName = typeof spec === "string" ? spec : spec[0];
+        const snake = typeof spec === "string" ? undefined : spec[1];
         let cached;
         const getFn = () => {
           if (cached === undefined) {
@@ -209,12 +242,13 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
             get: getFn,
           });
         }
-        defineLazyAlias(group, methodName, getFn);
+        bindAlias(group, snake, getFn);
       }
       return Object.freeze(group);
     };
 
     const rawMysql = {};
+    const groupAliases = manifest.groupAliases || {};
     const groupNames = nativeObjectKeys(manifest.groups);
     for (let i = 0; i < groupNames.length; i++) {
       const groupName = groupNames[i];
@@ -232,7 +266,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
           get: getGroup,
         });
       }
-      defineLazyAlias(rawMysql, groupName, getGroup);
+      bindAlias(rawMysql, groupAliases[groupName], getGroup);
     }
     const sysSchemaDesc = nativeObjectGetOwnPropertyDescriptor(rawMysql, "sysschema");
     if (sysSchemaDesc && sysSchemaDesc.get && !nativeApply(nativeHasOwn, rawMysql, ["sys"])) {
@@ -243,7 +277,9 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       });
     }
     for (let i = 0; i < manifest.topLevel.length; i++) {
-      const topName = manifest.topLevel[i];
+      const spec = manifest.topLevel[i];
+      const topName = typeof spec === "string" ? spec : spec[0];
+      const snake = typeof spec === "string" ? undefined : spec[1];
       let cachedFn;
       const getTopFn = () => {
         if (cachedFn === undefined) {
@@ -258,7 +294,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
           get: getTopFn,
         });
       }
-      defineLazyAlias(rawMysql, topName, getTopFn);
+      bindAlias(rawMysql, snake, getTopFn);
     }
     const frozenMysql = Object.freeze(rawMysql);
     nativeDefineProperty(globalThis, "mysql", {

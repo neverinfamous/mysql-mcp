@@ -135,10 +135,12 @@ export function extractProgressToken(
   return typeof pt === "string" || typeof pt === "number" ? pt : undefined;
 }
 
+const resultTokenEstimateCache = new WeakMap<CallToolResult, number>();
+
 function serializeWithTokenEstimate(
   payload: Record<string, unknown>,
   pretty: boolean,
-): string {
+): { text: string; tokenEstimate: number } {
   const indent = pretty ? 2 : undefined;
   const normalized = Object.hasOwn(payload, "_meta")
     ? Object.fromEntries(Object.entries(payload).filter(([k]) => k !== "_meta"))
@@ -151,9 +153,10 @@ function serializeWithTokenEstimate(
   const tokenEstimate = Math.ceil(Buffer.byteLength(initial, "utf8") / 4);
   const needle = pretty ? '"tokenEstimate": 0' : '"tokenEstimate":0';
   const idx = initial.lastIndexOf(needle);
-  if (idx === -1) return initial;
+  if (idx === -1) return { text: initial, tokenEstimate };
   const prefix = pretty ? '"tokenEstimate": ' : '"tokenEstimate":';
-  return `${initial.slice(0, idx)}${prefix}${String(tokenEstimate)}${initial.slice(idx + needle.length)}`;
+  const text = `${initial.slice(0, idx)}${prefix}${String(tokenEstimate)}${initial.slice(idx + needle.length)}`;
+  return { text, tokenEstimate };
 }
 
 /** Format a tool handler return value into MCP CallToolResult */
@@ -162,13 +165,18 @@ export function formatSuccessToolResult(
   hasOutputSchema: boolean,
 ): CallToolResult {
   if (isRecord(result)) {
-    const finalText = serializeWithTokenEstimate(result, true);
+    const { text: finalText, tokenEstimate } = serializeWithTokenEstimate(
+      result,
+      true,
+    );
     const isError = result["success"] === false;
-    return {
+    const formatted: CallToolResult = {
       content: [{ type: "text", text: finalText }],
       ...(hasOutputSchema ? { structuredContent: result } : {}),
       ...(isError ? { isError: true } : {}),
-    } satisfies CallToolResult;
+    };
+    resultTokenEstimateCache.set(formatted, tokenEstimate);
+    return formatted;
   }
   return {
     content: [
@@ -196,12 +204,17 @@ export function formatErrorToolResult(
       category,
       recoverable: false,
     };
-    const finalText = serializeWithTokenEstimate(errorResult, false);
-    return {
+    const { text: finalText, tokenEstimate } = serializeWithTokenEstimate(
+      errorResult,
+      false,
+    );
+    const formatted: CallToolResult = {
       content: [{ type: "text", text: finalText }],
       structuredContent: errorResult,
       isError: true,
-    } satisfies CallToolResult;
+    };
+    resultTokenEstimateCache.set(formatted, tokenEstimate);
+    return formatted;
   }
   return {
     content: [{ type: "text", text: `Error: ${errorMessage}` }],
@@ -258,22 +271,31 @@ export async function executeWithMetrics(
   let errorType: string | undefined;
   let errorCategory: string | undefined;
 
-  try {
-    const paramsStr = JSON.stringify(params ?? {});
-    tokens = Math.ceil(Buffer.byteLength(paramsStr, "utf8") / 4) + 12;
-  } catch {
-    // ignore serialization error for metrics estimation
+  if (params === undefined || params === null) {
+    tokens = 13;
+  } else {
+    try {
+      const paramsStr = JSON.stringify(params);
+      tokens = Math.ceil(Buffer.byteLength(paramsStr, "utf8") / 4) + 12;
+    } catch {
+      // ignore serialization error for metrics estimation
+    }
   }
 
   try {
     const result = await execFn();
     success = !result.isError;
     if (success) {
-      const first = result.content?.[0];
-      completionTokens =
-        first?.type === "text"
-          ? Math.ceil(Buffer.byteLength(first.text, "utf8") / 4)
-          : 0;
+      const cachedEstimate = resultTokenEstimateCache.get(result);
+      if (cachedEstimate !== undefined) {
+        completionTokens = cachedEstimate;
+      } else {
+        const first = result.content?.[0];
+        completionTokens =
+          first?.type === "text"
+            ? Math.ceil(Buffer.byteLength(first.text, "utf8") / 4)
+            : 0;
+      }
     }
     return result;
   } catch (error: unknown) {

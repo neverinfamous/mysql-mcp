@@ -82,12 +82,35 @@ function buildHealthResponse(
   };
 }
 
-async function handleHealthResource(
+const HEALTH_CACHE_TTL_MS = 10_000;
+const MAX_CONN_CACHE_TTL_MS = 60_000;
+
+interface HealthCacheEntry {
+  expiresAt: number;
+  data?: Record<string, unknown>;
+  inflight?: Promise<Record<string, unknown>>;
+  maxConnExpiresAt: number;
+  maxConnections?: number;
+}
+
+const healthResourceCache = new WeakMap<MySQLAdapter, HealthCacheEntry>();
+
+async function queryHealthResource(
   adapter: MySQLAdapter,
+  entry: HealthCacheEntry,
 ): Promise<Record<string, unknown>> {
+  const now = Date.now();
+  const hasWarmMaxConn =
+    entry.maxConnections !== undefined && now < entry.maxConnExpiresAt;
+
+  const statusPromise = adapter.executeReadQuery(HEALTH_STATUS_SQL);
+  const maxConnPromise = hasWarmMaxConn
+    ? Promise.resolve(null)
+    : adapter.executeReadQuery("SHOW GLOBAL VARIABLES LIKE 'max_connections'");
+
   const [statusResult, maxConnResult] = await Promise.all([
-    adapter.executeReadQuery(HEALTH_STATUS_SQL),
-    adapter.executeReadQuery("SHOW GLOBAL VARIABLES LIKE 'max_connections'"),
+    statusPromise,
+    maxConnPromise,
   ]);
 
   const status: Record<string, string> = {};
@@ -95,13 +118,50 @@ async function handleHealthResource(
     status[getString(row, "Variable_name")] = getString(row, "Value");
   }
 
-  const maxRow = maxConnResult.rows?.[0];
-  const maxConnections = toFiniteNumber(maxRow?.["Value"]) ?? 151;
+  let maxConnections = entry.maxConnections ?? 151;
+  if (maxConnResult !== null) {
+    const maxRow = maxConnResult.rows?.[0];
+    maxConnections = toFiniteNumber(maxRow?.["Value"]) ?? 151;
+    entry.maxConnections = maxConnections;
+    entry.maxConnExpiresAt = Date.now() + MAX_CONN_CACHE_TTL_MS;
+  }
 
   const pool = adapter.getPool();
   const poolStats = pool?.getStats();
 
   return buildHealthResponse(status, maxConnections, poolStats);
+}
+
+async function handleHealthResource(
+  adapter: MySQLAdapter,
+): Promise<Record<string, unknown>> {
+  let entry = healthResourceCache.get(adapter);
+  const now = Date.now();
+  if (entry?.data !== undefined && now < entry.expiresAt) {
+    return entry.data;
+  }
+  if (entry?.inflight !== undefined) {
+    return entry.inflight;
+  }
+  if (!entry) {
+    entry = { expiresAt: 0, maxConnExpiresAt: 0 };
+    healthResourceCache.set(adapter, entry);
+  }
+  const activeEntry = entry;
+  const inflight = queryHealthResource(adapter, activeEntry).then(
+    (data) => {
+      activeEntry.data = data;
+      activeEntry.expiresAt = Date.now() + HEALTH_CACHE_TTL_MS;
+      delete activeEntry.inflight;
+      return data;
+    },
+    (err: unknown) => {
+      delete activeEntry.inflight;
+      throw err;
+    },
+  );
+  activeEntry.inflight = inflight;
+  return inflight;
 }
 
 export function createHealthResource(
