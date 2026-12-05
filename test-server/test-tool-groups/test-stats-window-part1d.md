@@ -83,7 +83,7 @@
 
 ## Group Focus
 
-> **Instructions**: The subagent MUST autonomously generate and execute exhaustive, adversarial tests for the explicitly required tools below. 
+> **Instructions**: The subagent MUST autonomously generate and execute exhaustive, deterministic tests (**zero usability fuzzing**) for the explicitly required tools below. 
 > 
 > **CRITICAL EXECUTION REQUIREMENTS**:
 > 1. **Live Execution**: You MUST execute live direct MCP tool calls. Do NOT simulate or mock responses.

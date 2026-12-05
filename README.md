@@ -57,6 +57,7 @@ This server exposes **a comprehensive set of resources** for database observabil
 | --- | --- | --- |
 | `mysql://schema` | Core | Full database schema |
 | `mysql://tables` | Core | Table listing with metadata |
+| `mysql://table/{name}` | Core | Dynamic table schema template (`ResourceTemplate`) |
 | `mysql://variables` | Core | Server configuration variables |
 | `mysql://status` | Core | Server status metrics |
 | `mysql://processlist` | Core | Active connections and queries |
@@ -76,8 +77,8 @@ This server exposes **a comprehensive set of resources** for database observabil
 | `mysql://insights` | Analytics | Business insights memo from mysql_append_insight |
 | `mysql://metrics` | Observability | In-memory token usage, latency, and request metrics |
 | `mysql://audit` | Observability | Forensic trail and snapshot of system errors |
-| `mysql://help` | Documentation | Critical gotchas and high-level API reference |
-| `mysql://help/{group}` | Documentation | Dynamic group-specific tool reference (e.g., `core`, `codemode`) |
+| `mysql://help` | Documentation | JSON directory of enabled tool groups and help URIs |
+| `mysql://help/{group}` | Documentation | Dynamic group-specific tool reference (e.g., `core`, `codemode`, `gotchas`) |
 
 ---
 

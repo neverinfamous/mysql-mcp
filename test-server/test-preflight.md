@@ -20,7 +20,7 @@ Report exactly what you received in the MCP server instructions during initializ
 - Character count of the instructions
 - Does it mention help resources? If so, what URIs?
 - Does it contain detailed tool parameter tables or response structure docs? (It should NOT)
-- Does it reference `mysql://help` for gotchas?
+- Does it reference `mysql://help` (group directory) and `mysql://help/gotchas` for gotchas?
 - Does it reference `mysql://help/{group}` for group-specific help?
 
 ## Step 2: Help Resource Access

@@ -49,10 +49,10 @@ Agents commonly extrapolate method names based on patterns (e.g., trying to call
 * **Safe Resolution:** Alias resolution happens at API construction time in \`src/codemode/api/generator.ts\`, gracefully copying the reference of the correctly bound function without "shadowing" bugs.
 
 ### Layer 5: Inject CLI Guardrails and Help
-When an agent hallucinates CLI flags or usage patterns for standalone scripts or the commander CLI:
-* **Option Aliasing:** Add hardcoded aliases for commonly truncated flags in commander (e.g., \`.option('--log, --audit-log')\`).
-* **Dummy Command Interception:** When creating dummy commands to intercept hallucinations, ALWAYS use \`[args...]\` in the signature to prevent Commander from throwing a "too many arguments" error.
-* **Help Meta-Prompting:** Use Commander's \`addHelpText('after', ...)\` to inject explicit \`🤖 AI AGENT INSTRUCTIONS\` directly into the \`--help\` output.
+When an agent hallucinates CLI flags or usage patterns for standalone scripts or the \`node:util\` \`parseArgs\` CLI:
+* **Option Aliasing:** Register option aliases and defaults in the single-source \`CLI_OPTIONS\` registry (\`src/cli/args/cli-options.ts\`) and validate coerced values in \`src/cli/args/cli-schema.ts\`.
+* **Arity & \`--\` Handling:** Keep option-arity awareness in \`scanCliFlag()\` and \`parseArgs\` (\`src/cli/args/parse-args.ts\`), reject blank path flags fail-closed, and honor \`--\` end-of-options markers.
+* **Help Meta-Prompting:** Keep \`src/cli/args/print-help.ts\` auto-generated from \`CLI_OPTIONS\` so \`--help\` output stays synchronized with supported flags and examples.
 * **Actionable Errors:** Prefix CLI validation failures with \`🛠️ AUTONOMOUS HEALING: \` to prevent agent loop retries.
 
 ### Layer 6: Environment & Tooling Guardrails (The Meta-Trap)

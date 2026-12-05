@@ -260,14 +260,15 @@ Core observability resources + help resources providing read-only metadata and a
 | --- | ------- |
 | `mysql://audit` | Recent forensic audit trail and pre-mutation snapshot stats. |
 | `mysql://metrics` | In-memory streaming telemetry (p50/p95/p99 latency). |
-| `mysql://help` | Core gotchas, parameter aliases, and Code Mode API reference (`gotchas.md`). |
+| `mysql://help` | JSON directory of enabled tool groups and help URIs (`buildHelpDirectory()`). |
+| `mysql://help/gotchas` | Core gotchas, parameter aliases, and Code Mode API reference (`gotchas.md`). |
 
 ### Help Resources (registered dynamically by McpServer)
 
 | URI                    | Source                                           | Content                                                |
 | ---------------------- | ------------------------------------------------ | ------------------------------------------------------ |
-| `mysql://help`         | `gotchas.md` (via `constants/instructions/gotchas.ts`) | Core gotchas, parameter aliases, and API reference     |
-| `mysql://help/{group}` | `instructions/markdown/{group}.md`               | Per-group tool reference — filtered by `--tool-filter` |
+| `mysql://help`         | `buildHelpDirectory()` (`resources.ts`)          | JSON directory of enabled tool groups and help URIs    |
+| `mysql://help/{group}` | `instructions/markdown/{group}.md`               | Per-group tool reference (incl. `gotchas`) — filtered by `--tool-filter` |
 
 Multiple group-specific help resources (one per tool group). Only groups enabled by `--tool-filter` are registered.
 
@@ -377,7 +378,7 @@ try {
 | **Dual-Schema Pattern**     | Tools use a plain `z.object()` Base schema for MCP parameter visibility. A `z.preprocess()` wrapper handles parsing. This supports aliases without breaking JSON Schema generation. |
 | **Dynamic Schema Extractor**| Help resources use the Zod 4 `~standard` StandardSchemaV1 interface to dynamically extract JSON schemas at runtime. This guarantees 1:1 parameter documentation parity without manual syncing. |
 | **O(1) Tool Filtering**     | Tool filter maps use pre-computed cached lookup tables (`getToolGroup`) instead of `O(N*M)` scans, guaranteeing instantaneous payload generation for massive resource endpoints. |
-| **Help Resources**          | Slim `INSTRUCTIONS` + on-demand `mysql://help` (`gotchas.md`) and `mysql://help/{group}` resources replace old 53KB monolith. `mysql://help/{group}` filtered by `--tool-filter`. |
+| **Help Resources**          | Slim `INSTRUCTIONS` + on-demand `mysql://help` (JSON group directory) and `mysql://help/{group}` (including `mysql://help/gotchas`) resources replace old 53KB monolith. `mysql://help/{group}` filtered by `--tool-filter`. |
 | **Barrel Re-exports**       | Import from `./module/index.js` (with `.js` extension for ESM).                                                                                                                                                                                                                                                                                                                        |
 | **Ecosystem Tools**         | Router, ProxySQL, Shell, and Cluster tools connect to external services on alternate ports (cluster: 3307).                                                                                                                                                                                                                                                                                                |
 | **OAuth Scope Enforcement** | Per-tool scope enforcement on `tools/call` JSON-RPC requests (including `Array.isArray(body)` batch arrays) via Streamable HTTP (`/mcp`) using live `runWithAuthContext` claims, `checkToolScope`, and `scope-map.ts` (derived from `ToolDefinition.requiredScopes` with fail-closed unknown-tool default). |

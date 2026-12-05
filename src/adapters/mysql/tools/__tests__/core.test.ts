@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getCoreTools } from "../core/index.js";
+import { DropTableSchemaBase } from "../../schemas/core/tables.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
   createMockMySQLAdapter,
@@ -646,6 +647,11 @@ describe("Handler Execution", () => {
       expect((result as Record<string, unknown>).error).toContain(
         "Access denied",
       );
+    });
+
+    it("DropTableSchemaBase should accept tbl and table_name aliases for Direct MCP parity", () => {
+      expect(DropTableSchemaBase.safeParse({ tbl: "users" }).success).toBe(true);
+      expect(DropTableSchemaBase.safeParse({ table_name: "users" }).success).toBe(true);
     });
   });
 

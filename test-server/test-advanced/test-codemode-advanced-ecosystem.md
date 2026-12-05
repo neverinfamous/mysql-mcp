@@ -100,7 +100,7 @@ This document provides deterministic Code Mode stress tests covering `mysql.clus
 
 ### 3. ProxySQL Admin & Credential Redaction Parity (`mysql.proxysql.*`)
 - Execute `mysql.proxysql.status({ summary: true })`, `mysql.proxysql.runtimeStatus({ summary: true })`, `mysql.proxysql.servers()`, `mysql.proxysql.connectionPool()`, `mysql.proxysql.users()`, `mysql.proxysql.globalVariables({ limit: 10 })`, `mysql.proxysql.queryRules({ limit: 10 })`, and `mysql.proxysql.processList()` inside Code Mode.
-- Verify password/credential fields in `globalVariables` and `runtimeStatus` are redacted, and verify invalid `limit: 0` or unreachable ProxySQL returns structured `{ success: false, error }` payloads.
+- Verify password/credential fields in `globalVariables` and `runtimeStatus` are redacted, and verify invalid `limit: -1` or unreachable ProxySQL returns structured `{ success: false, error }` payloads.
 
 ### 4. MySQL Shell Sandbox I/O & Readonly/DryRun Guardrails (`mysql.shell.*`)
 - Execute `mysql.shell.version()` and `mysql.shell.dumpSchemas({ schemas: ["mysql"], outputUrl: "../../etc/passwd", dryRun: true })` plus `mysql.shell.exportTable({ schema: "test_db", table: "users", outputUrl: "/nonexistent-root/evil.csv" })` inside Code Mode.

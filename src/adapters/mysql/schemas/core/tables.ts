@@ -388,6 +388,8 @@ export const DropTableSchemaBase = z.object({
   table: coercedTableString().pipe(z.string().max(130)).optional().describe("Table name to drop"),
   tableName: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for table"),
   name: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for table"),
+  tbl: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for table"),
+  table_name: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for table"),
   ifExists: z
     .union([z.boolean(), z.string().max(16)])
     .optional()

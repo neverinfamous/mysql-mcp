@@ -4,6 +4,11 @@ import path from 'node:path';
 import { TEST_FILES } from './test-manifest.js';
 import { renderManifestEntry } from './generate-tests.js';
 import { META_GROUPS, TOOL_GROUPS } from '../../src/filtering/tool-constants.js';
+import {
+  ProxySQLLimitInputSchema,
+  ProxySQLVariableFilterSchema,
+} from '../../src/adapters/mysql/schemas/proxysql/queries-stats.js';
+import { LimitSchema as ClusterLimitSchema } from '../../src/adapters/mysql/tools/cluster/innodb-cluster/schemas.js';
 
 const TEST_DIR = path.resolve('./test-server');
 const QUEUE_LINE_RE = /^\s*(?:-|\d+\.)\s+(?:\[)?`?(test-[a-z0-9-]+\.md)\b/;
@@ -128,29 +133,54 @@ test('test-manifest files exist on disk with zero orphans and 1:1 coordinator qu
   }
 });
 
-test('deterministic coordinators do not contain usability-fuzzing contamination', () => {
+test('deterministic coordinators and READMEs do not contain usability-fuzzing or legacy contamination', () => {
   const forbiddenPatterns = [
     /usability test:/i,
     /resolve a hallucination/i,
     /fuzzed payloads/i,
     /bun run (?:lint|typecheck|build)/i,
+    /graceful fails/i,
   ];
 
   for (const dir of ['test-advanced', 'test-tool-groups']) {
     const fullDir = path.join(TEST_DIR, dir);
-    const workflows = fs
+    const docs = fs
       .readdirSync(fullDir)
-      .filter((f) => f.startsWith('coordinator-workflow') && f.endsWith('.md'));
-    for (const wf of workflows) {
-      const content = fs.readFileSync(path.join(fullDir, wf), 'utf8');
+      .filter(
+        (f) =>
+          (f.startsWith('coordinator-workflow') && f.endsWith('.md')) ||
+          f === 'README.md',
+      );
+    for (const doc of docs) {
+      const content = fs.readFileSync(path.join(fullDir, doc), 'utf8');
       for (const re of forbiddenPatterns) {
         expect(
           re.test(content),
-          `${dir}/${wf} contains forbidden usability/wrong-runner pattern: ${re.source}`,
+          `${dir}/${doc} contains forbidden usability/legacy/wrong-runner pattern: ${re.source}`,
         ).toBe(false);
       }
     }
   }
+});
+
+test('ecosystem stress prompt negative boundary literals fail their target Zod schemas', () => {
+  const ecoPath = path.join(
+    TEST_DIR,
+    'scripts',
+    'content',
+    'test-codemode-advanced-ecosystem.content.md',
+  );
+  const content = fs.readFileSync(ecoPath, 'utf8');
+
+  expect(content).toContain('limit: -1');
+  expect(content).not.toMatch(/ProxySQL[^\n]*limit:\s*0\b/);
+
+  expect(ProxySQLLimitInputSchema.safeParse({ limit: -1 }).success).toBe(false);
+  expect(ProxySQLVariableFilterSchema.safeParse({ limit: -1 }).success).toBe(
+    false,
+  );
+  expect(ClusterLimitSchema.safeParse({ limit: 0 }).success).toBe(false);
+  expect(ClusterLimitSchema.safeParse({ limit: -1 }).success).toBe(false);
 });
 
 test('generated test files match renderManifestEntry byte-for-byte with zero drift', () => {

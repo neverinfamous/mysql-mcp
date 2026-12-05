@@ -9,6 +9,7 @@ import {
   resolveBundledSkillsDir,
   loadBundledSkillCatalog,
 } from "../bundled-skills.js";
+import { CLI_OPTIONS } from "../../../cli/args/cli-options.js";
 
 const EXPECTED_SKILLS = [
   "mysql-mcp",
@@ -148,5 +149,44 @@ describe("Bundled SEP-2640 Skills over MCP", () => {
     };
     walk(dir);
     expect(offenders).toEqual([]);
+  });
+
+  it("keeps every first-party SKILL.md under 500 lines", async () => {
+    const dir = await resolveBundledSkillsDir();
+    expect(dir).toBeDefined();
+    if (dir === undefined) return;
+    const oversized: string[] = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || entry.name === "datadog") continue;
+      const skillFile = path.join(dir, entry.name, "SKILL.md");
+      if (!fs.existsSync(skillFile)) continue;
+      const lineCount = fs.readFileSync(skillFile, "utf8").split(/\r?\n/).length;
+      if (lineCount >= 500) {
+        oversized.push(`${entry.name}/SKILL.md (${lineCount} lines)`);
+      }
+    }
+    expect(oversized).toEqual([]);
+  });
+
+  it("keeps mysql-mcp skill CLI flags aligned with CLI_OPTIONS", async () => {
+    const dir = await resolveBundledSkillsDir();
+    expect(dir).toBeDefined();
+    if (dir === undefined) return;
+    const validFlags = new Set(Object.keys(CLI_OPTIONS));
+    const nonServerFlags = new Set(["read-only", "list-boots", "services"]); // pup / journalctl / docker compose flags
+    const unknownFlags: string[] = [];
+    for (const skillName of ["mysql-mcp", "mysql-mcp-infrastructure"]) {
+      const content = fs.readFileSync(path.join(dir, skillName, "SKILL.md"), "utf8");
+      for (const line of content.split(/\r?\n/)) {
+        if (/^\s*(?:docker|list-boots|journalctl)\b/.test(line)) continue;
+        for (const match of line.matchAll(/(?<![A-Za-z0-9-])--([a-z][a-z0-9-]*)/g)) {
+          const flag = match[1];
+          if (flag !== undefined && !validFlags.has(flag) && !nonServerFlags.has(flag)) {
+            unknownFlags.push(`${skillName}/SKILL.md: --${flag}`);
+          }
+        }
+      }
+    }
+    expect(unknownFlags).toEqual([]);
   });
 });

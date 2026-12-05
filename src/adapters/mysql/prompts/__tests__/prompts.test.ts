@@ -398,13 +398,15 @@ describe("Prompt Handler Execution", () => {
   });
 
   describe("mysql_mcp_heal", () => {
-    it("should return healing guidance", async () => {
+    it("should return healing guidance referencing parseArgs and CLI_OPTIONS", async () => {
       const prompt = findPrompt("mysql_mcp_heal");
       expect(prompt).toBeDefined();
 
-      const result = await prompt!.handler({}, mockContext);
-      expect(typeof result).toBe("string");
+      const result = String(await prompt!.handler({}, mockContext));
       expect(result).toContain("mysql-mcp");
+      expect(result).toContain("CLI_OPTIONS");
+      expect(result).toContain("parseArgs");
+      expect(result).not.toMatch(/\bcommander\b/i);
     });
   });
 });

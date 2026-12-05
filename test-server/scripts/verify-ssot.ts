@@ -1,9 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { TEST_FILES } from './test-manifest.ts';
-import { TOOL_GROUPS } from '../../src/filtering/tool-constants.ts';
+import { TEST_FILES } from './test-manifest.js';
+import { TOOL_GROUPS } from '../../src/filtering/tool-constants.js';
 
-const outPath = process.argv[2] || 'ssot-mapping.md';
+const outPath = process.argv[2] || path.join(os.tmpdir(), 'mysql-mcp-ssot-mapping.md');
 
 const allToolsInGroups = new Set<string>();
 for (const tools of Object.values(TOOL_GROUPS)) {
@@ -65,7 +66,16 @@ if (!advancedSet.has('mysql_execute_code')) {
 
 const orphanFiles: string[] = [];
 const missingFilesOnDisk: string[] = [];
+const missingContentPartials: string[] = [];
 const TEST_DIR = path.resolve('./test-server');
+for (const entry of TEST_FILES) {
+  if (entry.contentPartial) {
+    const partialPath = path.join(TEST_DIR, 'scripts', 'content', entry.contentPartial);
+    if (!fs.existsSync(partialPath)) {
+      missingContentPartials.push(`${entry.directory}/${entry.filename}:${entry.contentPartial}`);
+    }
+  }
+}
 for (const [dir, expectedFiles] of Object.entries(testFileMapping)) {
   const expectedSet = new Set(expectedFiles);
   const fullDir = path.join(TEST_DIR, dir);
@@ -92,6 +102,7 @@ console.log(`Invalid Group Memberships:`, invalidGroupTools);
 console.log(`Duplicate Tools by Directory:`, duplicateToolsByDir);
 console.log(`Per-Dir Missing Non-Codemode Tools:`, perDirMissing);
 console.log(`Missing Manifest Files on Disk:`, missingFilesOnDisk);
+console.log(`Missing Content Partials on Disk:`, missingContentPartials);
 console.log(`Orphan Test Files on Disk:`, orphanFiles);
 
 if (
@@ -101,6 +112,7 @@ if (
   Object.keys(duplicateToolsByDir).length > 0 ||
   Object.keys(perDirMissing).length > 0 ||
   missingFilesOnDisk.length > 0 ||
+  missingContentPartials.length > 0 ||
   orphanFiles.length > 0
 ) {
   process.exitCode = 1;

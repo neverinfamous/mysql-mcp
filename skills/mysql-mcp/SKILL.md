@@ -82,7 +82,7 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 
 - **MySQL Version Awareness**: **\[WHEN\]** using vector tools (`mysql_vector_*`) -> **\[ALWAYS\]** verify the target database is MySQL 9.0+ / 26.10+ (9.1+ required for HNSW indexes). **\[WHEN\]** writing SQL that uses `VECTOR` data type or `VECTOR_DISTANCE()` -> **\[ALWAYS\]** load the **`mysql`** skill for MySQL 9.0+ / 26.10+ syntax rules.
 
-- **Server Instructions & SEP-2640 Bundled Skills**: The server uses a two-tier on-demand instruction system (slim init payload + lazy `mysql://help/{group}` and `mysql://help` gotchas resources) and serves all 8 companion skills over MCP via SEP-2640 (`skills/list`, `skills/get`, `skill://<name>/SKILL.md`). Server instructions own tool-level mechanics (parameter aliases, pagination defaults, error codes); this skill owns orchestration and cross-cutting concerns.
+- **Server Instructions & SEP-2640 Bundled Skills**: The server uses a two-tier on-demand instruction system (slim init payload + lazy `mysql://help` directory and `mysql://help/{group}` resources, including `mysql://help/gotchas`) and serves all 8 companion skills over MCP via SEP-2640 (`skills/list`, `skills/get`, `skill://<name>/SKILL.md`). Server instructions own tool-level mechanics (parameter aliases, pagination defaults, error codes); this skill owns orchestration and cross-cutting concerns.
 
 ## 5. Telemetry & Observability
 
