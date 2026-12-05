@@ -55,7 +55,7 @@ async function isRedisAvailable(): Promise<boolean> {
       resolve(false);
     });
 
-    const url = process.env.REDIS_URL || "redis://192.168.55.39:6379";
+    const url = process.env.REDIS_URL || "redis://127.0.0.1:6379";
     try {
       const parsed = new URL(url);
       socket.connect(parseInt(parsed.port || "6379", 10), parsed.hostname);
@@ -77,7 +77,7 @@ test.describe("Redis Rate Limiting", () => {
     redisAvailable = await isRedisAvailable();
     if (!redisAvailable) return;
 
-    const redisUrl = process.env.REDIS_URL || "redis://192.168.55.39:6379";
+    const redisUrl = process.env.REDIS_URL || "redis://127.0.0.1:6379";
     await Promise.all([
       startServer(
         PORT_1,
