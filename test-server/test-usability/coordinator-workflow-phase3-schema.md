@@ -60,25 +60,30 @@ mj.core.createEntry({
 
 ## Test Sequence Queue (Phase 3: Schema)
 
-1. `test-usability-schema-part1.md`
-2. `test-usability-schema-part2.md`
-3. `test-usability-schema-part3.md`
-4. `test-usability-schema-part4.md`
-5. `test-usability-schema-part5.md`
-6. `test-usability-schema-part6.md`
-7. `test-usability-stats-part1.md`
-8. `test-usability-stats-part2.md`
-9. `test-usability-stats-part3.md`
-10. `test-usability-stats-part4.md`
-11. `test-usability-stats-part5.md`
-12. `test-usability-stats-part6.md`
-13. `test-usability-stats-part7.md`
-14. `test-usability-stats-part8.md`
-15. `test-usability-stats-part9.md`
-16. `test-usability-stats-part10.md`
-17. `test-usability-events-part1.md`
-18. `test-usability-events-part2.md`
-19. `test-usability-events-part3.md`
+1. `test-usability-partitioning-part1.md`
+2. `test-usability-partitioning-part2.md`
+3. `test-usability-schema-part1.md`
+4. `test-usability-schema-part2.md`
+5. `test-usability-schema-part3.md`
+6. `test-usability-schema-part4.md`
+7. `test-usability-schema-part5.md`
+8. `test-usability-schema-part6.md`
+9. `test-usability-stats-part1.md`
+10. `test-usability-stats-part2.md`
+11. `test-usability-stats-part3.md`
+12. `test-usability-stats-part4.md`
+13. `test-usability-stats-part5.md`
+14. `test-usability-stats-part6.md`
+15. `test-usability-stats-part7.md`
+16. `test-usability-stats-part8.md`
+17. `test-usability-stats-part9.md`
+18. `test-usability-stats-part10.md`
+19. `test-usability-introspection-part1.md`
+20. `test-usability-introspection-part2.md`
+21. `test-usability-introspection-part3.md`
+22. `test-usability-migration-part1.md`
+23. `test-usability-migration-part2.md`
+24. `test-usability-migration-part3.md`
 
 ## Completion
 

@@ -65,12 +65,24 @@ mj.core.createEntry({
 3. `test-usability-admin-part3.md`
 4. `test-usability-admin-part4.md`
 5. `test-usability-admin-part5.md`
-6. `test-usability-performance-part1.md`
-7. `test-usability-performance-part2.md`
-8. `test-usability-performance-part3.md`
-9. `test-usability-performance-part4.md`
-10. `test-usability-performance-part5.md`
-11. `test-usability-performance-part6.md`
+6. `test-usability-backup-part1.md`
+7. `test-usability-backup-part2.md`
+8. `test-usability-backup-part3.md`
+9. `test-usability-backup-part4.md`
+10. `test-usability-monitoring-part1.md`
+11. `test-usability-monitoring-part2.md`
+12. `test-usability-monitoring-part3.md`
+13. `test-usability-monitoring-part4.md`
+14. `test-usability-performance-part1.md`
+15. `test-usability-performance-part2.md`
+16. `test-usability-performance-part3.md`
+17. `test-usability-performance-part4.md`
+18. `test-usability-performance-part5.md`
+19. `test-usability-performance-part6.md`
+20. `test-usability-transactions-part1.md`
+21. `test-usability-transactions-part2.md`
+22. `test-usability-transactions-part3.md`
+23. `test-usability-transactions-part4.md`
 
 ## Completion
 

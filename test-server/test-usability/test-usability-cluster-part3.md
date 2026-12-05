@@ -43,8 +43,8 @@
 
 > [!IMPORTANT]
 > **Environment Constraints**:
-> - **Sandbox I/O**: If tests write or read temporary files (e.g., export/import operations), the path must be permitted by `ALLOWED_IO_ROOTS`. We recommend using a path within the workspace root, such as `.agents/scratch`.
-> - **DDL Operations**: If a tool requires DDL (e.g., `CREATE TABLE`, `CREATE INDEX`), explicitly disable the global read-only lock before execution by running `SET GLOBAL super_read_only = 0;`. **DO NOT** re-enable `super_read_only` after your test is complete.
+> - **Sandbox I/O**: If tests write or read temporary files (e.g., export/import operations), the path must be an absolute path inside the configured `ALLOWED_IO_ROOTS` test temp directory (e.g., under `os.tmpdir()` when allowed). Never create temporary artifacts inside the repository or `.agents/scratch`.
+> - **DDL Operations**: If a tool requires DDL (e.g., `CREATE TABLE`, `CREATE INDEX`), toggle the global read-only lock using `node test-server/infrastructure/scripts/toggle-super-read.mjs OFF` before execution and `node test-server/infrastructure/scripts/toggle-super-read.mjs ON` after your test is complete.
 > - **Primary Keys Required**: Our test infrastructure uses InnoDB Cluster Group Replication. Every table created during tests MUST have an explicit `PRIMARY KEY`. Tables without a primary key will cause replication errors (MY-011542) and the DDL/DML will be rejected.
 
 ### Reference the Test Schema & Tool Definitions
@@ -71,7 +71,7 @@
 | Tool | Fuzz Call | Hallucination Found | Fix Applied |
 |---|---|---|---|
 | `mysql.cluster.grFlowControl` |   |   |   |
-| `mysql.cluster.status` |   |   |   |
+| `mysql.cluster.clusterStatus` |   |   |   |
 
 ---
 
@@ -80,20 +80,21 @@
 **CRITICAL**: You MUST rigorously test every single tool listed below in this test pass. Ensure that realistic data scenarios, edge cases, and all error paths are validated for each tool:
 
 - `mysql.cluster.grFlowControl`
-- `mysql.cluster.status`
+- `mysql.cluster.clusterStatus`
 
 
 ## Hallucination & Usability Fuzzing
 
-> **Instructions**: You must organically test the tool group using code mode (`mysql_execute_code`), intentionally fuzzing the inputs.
-> 1. Provide edge cases, unexpected types, and boundary values.
-> 2. Ensure that the tool gracefully handles errors and returns structured domain errors, rather than crashing or returning raw `-32602` or `FAILED_FILE_NOT_FOUND` errors.
-> 3. If you find a hallucination or unhandled edge case, you must apply a permanent fix to the codebase to harden it against this scenario.
+> **Instructions**: You must organically fuzz the tool group using Code Mode (`mysql_execute_code`) across all 6 anti-hallucination layers:
+> 1. **Aliases & Signatures (`METHOD_ALIASES`)**: Test intuitive method synonyms, snake_case vs camelCase parameter drift, and positional/multi-arg coercion (`normalizeParams` inside `createGroupApi`).
+> 2. **Proxy & Async Edge Cases**: Test missing `await` (`wrapPromise` proxy handling), wrong types, empty objects `{}`, boundary values, and hallucinated field names.
+> 3. **Structured Errors Only**: Ensure uncoercible inputs return structured `{ success: false, error, code, category, suggestion, recoverable }` (or `🛠️ AUTONOMOUS HEALING:` hints) rather than crashing the isolate or returning raw `-32602` / `FAILED_FILE_NOT_FOUND` errors.
+> 4. **Scale-Gated Healing**: Apply small, surgical fixes in-pass (never start major refactors unilaterally without notifying the user).
 
 ## Tasks
 
 - [ ] Ensure full coverage for mysql.cluster.grFlowControl
-- [ ] Ensure full coverage for mysql.cluster.status
+- [ ] Ensure full coverage for mysql.cluster.clusterStatus
 
 
 ---
@@ -119,5 +120,5 @@
 
 4. **Validate**: Run `pnpm run lint` and `pnpm run typecheck` to validate your changes. Do NOT run `pnpm run test`, `pnpm run check`, or `pnpm run build` as this takes too long. The main coordinator agent will run the test suite at the end.
 5. **Document**: Update `code-map.md` (if appropriate), and create a `memory-journal-mcp` entry detailing the changes and improvements made.
-6. **Commit**: Commit all changes locally using `bun ./.agents/scripts/commit.ts --msg "test(usability): ..." --impact 0.1 --confidence 1.0 --validation passed --journal --add .`. Do NOT push.
+6. **Commit**: Commit all verified changes locally with explicit repeatable `--add <path>` flags (never `--add .`) and `--session-id <conversation-id>` (e.g., `commit.ts --cwd <repo_root> --msg "test(usability): ..." --impact 0.1 --confidence 1.0 --validation passed --journal --journal-project 9 --session-id <conversation-id> --add <file1>`). Do NOT push.
 7. **Final summary**: Provide the final summary of testing and any issues fixed. You MUST explicitly state if you applied any fixes in your final message, and explicitly report if any tests were skipped due to infrastructure absence. FORMAT THIS STRING EXACTLY AS **`Y Prompt Fixes / Z Code Fixes / W Infrastructure Absent`** in bold at the very top of your final result summary. Also include the explicit status line `STATUS: SUCCESS`.
