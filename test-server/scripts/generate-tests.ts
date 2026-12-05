@@ -11,17 +11,10 @@ const TEST_DIR = path.resolve('./test-server');
 const DIRECTORY_CONFIGS: Record<TestDirectory, DirectoryConfig> = {
   "test-tool-groups": {
     titleType: "Tool Group Testing",
-    executionMode: "Please conduct an exhaustive test of the tool group specified in the checklist below using live MCP server tool calls directly — not scripts/terminal.",
+    executionMode: "Please conduct an exhaustive, deterministic test of the tool group specified in the checklist below using live direct MCP tool calls — not scripts/terminal or usability fuzzing.",
     coverageMatrixHeaders: ["Tool", "Direct Call (Happy Path)", "Domain Error", "Zod Empty Param", "Alias Acceptance"],
     commitScope: "tool-groups",
     useCodeModeNamespace: false,
-  },
-  "test-codemode": {
-    titleType: "Code Mode Testing",
-    executionMode: "Execute all tool group checks via `mysql_execute_code` (`mysql.<group>.*`) against the test server.",
-    coverageMatrixHeaders: ["Tool", "Code Mode (Happy Path)", "Code Mode (Error Handling)"],
-    commitScope: "codemode",
-    useCodeModeNamespace: true,
   },
   "test-advanced": {
     titleType: "Advanced Stress Testing",
@@ -48,20 +41,34 @@ const DIRECTORY_CONFIGS: Record<TestDirectory, DirectoryConfig> = {
 
 function validateSSoT() {
   const allValidTools = new Set(Object.values(TOOL_GROUPS).flat());
-  const manifestTools = new Set<string>();
+  const nonCodemodeTools = [...allValidTools].filter((t) => t !== 'mysql_execute_code');
+  const toolsByDir = new Map<TestDirectory, Set<string>>();
 
   for (const entry of TEST_FILES) {
+    let dirSet = toolsByDir.get(entry.directory);
+    if (!dirSet) {
+      dirSet = new Set<string>();
+      toolsByDir.set(entry.directory, dirSet);
+    }
     for (const tool of entry.tools) {
       if (!allValidTools.has(tool)) {
         throw new Error(`SSoT Validation Failed: Tool '${tool}' in file '${entry.filename}' does not exist in TOOL_GROUPS.`);
       }
-      manifestTools.add(tool);
+      dirSet.add(tool);
     }
   }
 
-  const missingTools = [...allValidTools].filter((t) => !manifestTools.has(t));
-  if (missingTools.length > 0) {
-    throw new Error(`SSoT Validation Failed: TOOL_GROUPS tools missing from manifest: ${missingTools.join(', ')}`);
+  for (const dir of ['test-tool-groups', 'test-usability', 'test-usability-direct'] as const) {
+    const dirTools = toolsByDir.get(dir) ?? new Set<string>();
+    const missing = nonCodemodeTools.filter((t) => !dirTools.has(t));
+    if (missing.length > 0) {
+      throw new Error(`SSoT Validation Failed: ${dir} is missing TOOL_GROUPS tools: ${missing.join(', ')}`);
+    }
+  }
+
+  const advancedTools = toolsByDir.get('test-advanced') ?? new Set<string>();
+  if (!advancedTools.has('mysql_execute_code')) {
+    throw new Error(`SSoT Validation Failed: test-advanced must cover mysql_execute_code.`);
   }
 }
 
@@ -93,12 +100,16 @@ function generateFiles() {
       testContent = ``;
     }
 
-    // Add tasks
+    // Add tasks without duplicating an existing ## Tasks heading
     const tasks = toolNames.map(t => `- [ ] Ensure full coverage for ${t}`).join('\n');
     if (testContent) {
+      if (/^## Tasks\b/m.test(testContent)) {
+        testContent += `\n\n### Verification Checklist\n\n${tasks}\n`;
+      } else {
         testContent += `\n\n## Tasks\n\n${tasks}\n`;
+      }
     } else {
-        testContent = `## Tasks\n\n${tasks}\n`;
+      testContent = `## Tasks\n\n${tasks}\n`;
     }
 
     // Explicit Tools List
@@ -108,13 +119,8 @@ function generateFiles() {
     }
 
     // Execution Mode
-    let executionMode = dirConfig.executionMode;
-    let coverageMatrixHeaders = dirConfig.coverageMatrixHeaders;
-    
-    if (entry.executionModeOverride === 'sessions') {
-      executionMode = "Execute the tool checklist using pure terminal HTTP endpoints (`curl` or `Invoke-RestMethod`). Do NOT use `mysql_execute_code`. Ensure the session ID works for multiple requests.";
-      coverageMatrixHeaders = ["Tool", "HTTP Endpoint (Happy Path)", "HTTP Endpoint (Error)"];
-    }
+    const executionMode = dirConfig.executionMode;
+    const coverageMatrixHeaders = dirConfig.coverageMatrixHeaders;
 
     // Coverage Matrix
     const emptyCols = Array(coverageMatrixHeaders.length - 1).fill("   ").join("|");

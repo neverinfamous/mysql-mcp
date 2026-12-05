@@ -1,4 +1,4 @@
-export type TestDirectory = 'test-tool-groups' | 'test-codemode' | 'test-advanced' | 'test-usability' | 'test-usability-direct';
+export type TestDirectory = 'test-tool-groups' | 'test-advanced' | 'test-usability' | 'test-usability-direct';
 
 export interface DirectoryConfig {
   titleType: string;
@@ -14,5 +14,4 @@ export interface TestFileEntry {
   group: string;
   tools: string[];
   contentPartial?: string;
-  executionModeOverride?: string;
 }

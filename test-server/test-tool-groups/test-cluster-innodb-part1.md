@@ -15,7 +15,7 @@
 
 **Step 1:** Read the server help content in `src/constants/instructions/markdown/gotchas.md` AND `src/constants/instructions/markdown/cluster.md`. Use `view_file`. This helps you understand behaviors, edge cases, and response structures.
 
-**Step 2:** Please conduct an exhaustive test of the tool group specified in the checklist below using live MCP server tool calls directly — not scripts/terminal.
+**Step 2:** Please conduct an exhaustive, deterministic test of the tool group specified in the checklist below using live direct MCP tool calls — not scripts/terminal or usability fuzzing.
 
 **Step 3:** Update `test-server/code-map.md` if appropriate. Create a `memory-journal-mcp` entry summarizing the changes.
 
@@ -43,8 +43,8 @@
 
 > [!IMPORTANT]
 > **Environment Constraints**:
-> - **Sandbox I/O**: If tests write or read temporary files (e.g., export/import operations), the path must be permitted by `ALLOWED_IO_ROOTS`. We recommend using a path within the workspace root, such as `.agents/scratch`.
-> - **DDL Operations**: If a tool requires DDL (e.g., `CREATE TABLE`, `CREATE INDEX`), explicitly disable the global read-only lock before execution by running `SET GLOBAL super_read_only = 0;`. **DO NOT** re-enable `super_read_only` after your test is complete.
+> - **Sandbox I/O**: If tests write or read temporary files (e.g., export/import operations), the path must be an absolute path inside the configured `ALLOWED_IO_ROOTS` test temp directory (e.g., under `os.tmpdir()` when allowed). Never create temporary artifacts inside the repository or `.agents/scratch`.
+> - **DDL Operations**: If a tool requires DDL (e.g., `CREATE TABLE`, `CREATE INDEX`), toggle the global read-only lock using `node test-server/infrastructure/scripts/toggle-super-read.mjs OFF` before execution and `node test-server/infrastructure/scripts/toggle-super-read.mjs ON` after your test is complete.
 > - **Primary Keys Required**: Our test infrastructure uses InnoDB Cluster Group Replication. Every table created during tests MUST have an explicit `PRIMARY KEY`. Tables without a primary key will cause replication errors (MY-011542) and the DDL/DML will be rejected.
 
 ### Reference the Test Schema & Tool Definitions
@@ -83,15 +83,15 @@
 - `mysql_cluster_instances`
 
 
-## Group Focus
+## Group Focus (Ecosystem Server Target)
 
-> **Instructions**: The subagent MUST autonomously generate and execute exhaustive, adversarial tests for the explicitly required tools below. 
-> 
+> **Instructions**: The subagent MUST autonomously generate and execute exhaustive, deterministic tests for the explicitly required ecosystem tools below using live direct MCP tool calls (**zero usability fuzzing**).
+>
 > **CRITICAL EXECUTION REQUIREMENTS**:
-> 1. **Live Execution**: You MUST execute live direct MCP tool calls. Do NOT simulate or mock responses.
-> 2. **Realistic Data**: You MUST use realistic database schemas, queries, and scenarios relevant to this domain. Do NOT use lazy placeholders like `foo` or `bar`.
-> 3. **Error Paths & Graceful Degradation**: You MUST test negative scenarios (e.g. invalid permissions, non-existent tables) and ensure the tool returns a properly formatted MCP error, not an unhandled stack trace.
-> 4. **No Hallucination**: You MUST strictly adhere to the defined tool schema in `tool-reference.md`. Do NOT invent parameters.
+> 1. **Target `mysql-ecosystem` Server**: You MUST call all `cluster`, `proxysql`, `router`, and `shell` tools against `ServerName: "mysql-ecosystem"` (never against the standard `mysql` server).
+> 2. **Live + Graceful Degradation Parity**: Assert live happy paths against the running ecosystem containers (`mysql://help/{group}`), AND assert graceful degradation when optional endpoints/binaries are unavailable or misconfigured (`EXTENSION_MISSING` / `EXTENSION_NOT_AVAILABLE` for Group Replication/Cluster, `source: "group_replication"` fallback for `mysql_cluster_instances`, structured `{ success: false, error, code, category }` for unreachable Router/404 pool, and structured `{ success: false, error }` for ProxySQL/Shell version mismatch or missing binary).
+> 3. **Sandbox I/O Boundaries**: For Shell dump/export/import tools (`mysqlsh_*`), assert that paths outside `ALLOWED_IO_ROOTS` or traversal paths (`../../etc/passwd`) fail with `SECURITY_ERROR` rather than executing or leaking raw exceptions.
+> 4. **Strict Schema Adherence**: Adhere strictly to defined tool schemas in `tool-reference.md` and verify structured `{ success: false, error, code, category, suggestion, recoverable }` errors on invalid/empty inputs.
 
 ## Tasks
 
@@ -122,5 +122,5 @@
 
 4. **Validate**: Run `pnpm run lint` and `pnpm run typecheck` to validate your changes. Do NOT run `pnpm run test`, `pnpm run check`, or `pnpm run build` as this takes too long. The main coordinator agent will run the test suite at the end.
 5. **Document**: Update `code-map.md` (if appropriate), and create a `memory-journal-mcp` entry detailing the changes and improvements made.
-6. **Commit**: Commit all changes locally using `bun ./.agents/scripts/commit.ts --msg "test(tool-groups): ..." --impact 0.1 --confidence 1.0 --validation passed --journal --add .`. Do NOT push.
+6. **Commit**: Commit all verified changes locally with explicit repeatable `--add <path>` flags (never `--add .`) and `--session-id <conversation-id>` (e.g., `commit.ts --cwd <repo_root> --msg "test(tool-groups): ..." --impact 0.1 --confidence 1.0 --validation passed --journal --journal-project 9 --session-id <conversation-id> --add <file1>`). Do NOT push.
 7. **Final summary**: Provide the final summary of testing and any issues fixed. You MUST explicitly state if you applied any fixes in your final message, and explicitly report if any tests were skipped due to infrastructure absence. FORMAT THIS STRING EXACTLY AS **`Y Prompt Fixes / Z Code Fixes / W Infrastructure Absent`** in bold at the very top of your final result summary. Also include the explicit status line `STATUS: SUCCESS`.

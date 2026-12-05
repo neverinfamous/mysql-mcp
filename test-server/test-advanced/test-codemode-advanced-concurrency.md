@@ -43,8 +43,8 @@
 
 > [!IMPORTANT]
 > **Environment Constraints**:
-> - **Sandbox I/O**: If tests write or read temporary files (e.g., export/import operations), the path must be permitted by `ALLOWED_IO_ROOTS`. We recommend using a path within the workspace root, such as `.agents/scratch`.
-> - **DDL Operations**: If a tool requires DDL (e.g., `CREATE TABLE`, `CREATE INDEX`), explicitly disable the global read-only lock before execution by running `SET GLOBAL super_read_only = 0;`. **DO NOT** re-enable `super_read_only` after your test is complete.
+> - **Sandbox I/O**: If tests write or read temporary files (e.g., export/import operations), the path must be an absolute path inside the configured `ALLOWED_IO_ROOTS` test temp directory (e.g., under `os.tmpdir()` when allowed). Never create temporary artifacts inside the repository or `.agents/scratch`.
+> - **DDL Operations**: If a tool requires DDL (e.g., `CREATE TABLE`, `CREATE INDEX`), toggle the global read-only lock using `node test-server/infrastructure/scripts/toggle-super-read.mjs OFF` before execution and `node test-server/infrastructure/scripts/toggle-super-read.mjs ON` after your test is complete.
 > - **Primary Keys Required**: Our test infrastructure uses InnoDB Cluster Group Replication. Every table created during tests MUST have an explicit `PRIMARY KEY`. Tables without a primary key will cause replication errors (MY-011542) and the DDL/DML will be rejected.
 
 ### Reference the Test Schema & Tool Definitions
@@ -70,7 +70,7 @@
 
 | Tool | Code Mode (Happy Path) | Code Mode (Domain Error/Zod Error) |
 |---|---|---|
-| `mysql.codemode.executeCode` |   |   |
+| `mysql_execute_code` |   |   |
 
 ---
 
@@ -78,7 +78,7 @@
 
 **CRITICAL**: You MUST rigorously test every single tool listed below in this test pass. Ensure that realistic data scenarios, edge cases, and all error paths are validated for each tool:
 
-- `mysql.codemode.executeCode`
+- `mysql_execute_code`
 
 
 ## Group Focus: concurrency
@@ -101,9 +101,9 @@ This document provides testing instructions to validate the server's connection 
 - Deliberately execute a code snippet that throws an error midway through a transaction or concurrent batch.
 - **CRITICAL**: When the code throws an error, the `mysql_execute_code` tool will legitimately return an `ERROR` status (`EXECUTION_ERROR`). This is EXPECTED behavior. Acknowledge the error, ensure your agent loop doesn't get stuck, and proceed to run a subsequent query to ensure the pool hasn't been exhausted.
 
-## Tasks
+### Verification Checklist
 
-- [ ] Ensure full coverage for mysql.codemode.executeCode
+- [ ] Ensure full coverage for mysql_execute_code
 
 
 ---
@@ -129,5 +129,5 @@ This document provides testing instructions to validate the server's connection 
 
 4. **Validate**: Run `pnpm run lint` and `pnpm run typecheck` to validate your changes. Do NOT run `pnpm run test`, `pnpm run check`, or `pnpm run build` as this takes too long. The main coordinator agent will run the test suite at the end.
 5. **Document**: Update `code-map.md` (if appropriate), and create a `memory-journal-mcp` entry detailing the changes and improvements made.
-6. **Commit**: Commit all changes locally using `bun ./.agents/scripts/commit.ts --msg "test(advanced): ..." --impact 0.1 --confidence 1.0 --validation passed --journal --add .`. Do NOT push.
+6. **Commit**: Commit all verified changes locally with explicit repeatable `--add <path>` flags (never `--add .`) and `--session-id <conversation-id>` (e.g., `commit.ts --cwd <repo_root> --msg "test(advanced): ..." --impact 0.1 --confidence 1.0 --validation passed --journal --journal-project 9 --session-id <conversation-id> --add <file1>`). Do NOT push.
 7. **Final summary**: Provide the final summary of testing and any issues fixed. You MUST explicitly state if you applied any fixes in your final message, and explicitly report if any tests were skipped due to infrastructure absence. FORMAT THIS STRING EXACTLY AS **`Y Prompt Fixes / Z Code Fixes / W Infrastructure Absent`** in bold at the very top of your final result summary. Also include the explicit status line `STATUS: SUCCESS`.

@@ -16,6 +16,7 @@ for (const tools of Object.values(TOOL_GROUPS)) {
 allToolsInGroups.add('mysql_execute_code');
 
 const toolsInManifest = new Set<string>();
+const toolsByDir: Record<string, Set<string>> = {};
 const testFileMapping: Record<string, string[]> = {};
 
 for (const entry of TEST_FILES) {
@@ -23,22 +24,55 @@ for (const entry of TEST_FILES) {
     testFileMapping[entry.directory] = [];
   }
   testFileMapping[entry.directory].push(entry.filename);
-  
+  const dirSet = (toolsByDir[entry.directory] ??= new Set<string>());
+
   for (const tool of entry.tools) {
     toolsInManifest.add(tool);
+    dirSet.add(tool);
   }
 }
 
 const missingTools = [...allToolsInGroups].filter(t => !toolsInManifest.has(t));
 const extraTools = [...toolsInManifest].filter(t => !allToolsInGroups.has(t));
+const nonCodemodeTools = [...allToolsInGroups].filter(t => t !== 'mysql_execute_code');
+
+const perDirMissing: Record<string, string[]> = {};
+for (const dir of ['test-tool-groups', 'test-usability', 'test-usability-direct']) {
+  const dirSet = toolsByDir[dir] ?? new Set<string>();
+  const missing = nonCodemodeTools.filter(t => !dirSet.has(t));
+  if (missing.length > 0) {
+    perDirMissing[dir] = missing;
+  }
+}
+
+const orphanFiles: string[] = [];
+const TEST_DIR = path.resolve('./test-server');
+for (const [dir, expectedFiles] of Object.entries(testFileMapping)) {
+  const expectedSet = new Set(expectedFiles);
+  const fullDir = path.join(TEST_DIR, dir);
+  if (fs.existsSync(fullDir)) {
+    for (const file of fs.readdirSync(fullDir)) {
+      if (file.startsWith('test-') && file.endsWith('.md') && !expectedSet.has(file)) {
+        orphanFiles.push(`${dir}/${file}`);
+      }
+    }
+  }
+}
 
 console.log("--- PARITY CHECK ---");
 console.log(`Tools in TOOL_GROUPS: ${allToolsInGroups.size}`);
 console.log(`Tools tested in TEST_FILES: ${toolsInManifest.size}`);
 console.log(`Missing Tools (in constants, not in manifest):`, missingTools);
 console.log(`Extra Tools (in manifest, not in constants):`, extraTools);
+console.log(`Per-Dir Missing Non-Codemode Tools:`, perDirMissing);
+console.log(`Orphan Test Files on Disk:`, orphanFiles);
 
-if (missingTools.length > 0 || extraTools.length > 0) {
+if (
+  missingTools.length > 0 ||
+  extraTools.length > 0 ||
+  Object.keys(perDirMissing).length > 0 ||
+  orphanFiles.length > 0
+) {
   process.exitCode = 1;
 }
 
