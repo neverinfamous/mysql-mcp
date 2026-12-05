@@ -84,6 +84,12 @@ const configs: {
     expect: { CORE: true, CODE_MODE: true, HELP_POINTERS: true },
     expectedGroups: ALL_GROUPS,
   },
+  {
+    label: "Codemode with Admin Excluded (--tool-filter codemode,-admin)",
+    filter: "codemode,-admin",
+    expect: { CORE: true, CODE_MODE: true, HELP_POINTERS: true },
+    expectedGroups: ALL_GROUPS.filter((g) => g !== "admin"),
+  },
 ];
 
 describe("filter-aware instructions", () => {
@@ -101,6 +107,15 @@ describe("filter-aware instructions", () => {
     expect(text).toBeDefined();
     const payload = HelpDirectorySchema.parse(JSON.parse(text ?? ""));
     const names = payload.groups.map((group) => group.name).sort();
-    expect(names).toEqual([...config.expectedGroups].sort());
+    if (config.filter === "codemode,-admin") {
+      // Without explicit excludedTools, codemode exposes all groups; with excludedTools, admin is omitted
+      expect(names).toEqual([...ALL_GROUPS].sort());
+      const excluded = new Set(TOOL_GROUPS.admin);
+      const filteredDir = buildHelpDirectory(parsed.enabledTools, allTools, excluded);
+      const filteredPayload = HelpDirectorySchema.parse(JSON.parse(filteredDir.contents[0]?.text ?? ""));
+      expect(filteredPayload.groups.map((g) => g.name).sort()).toEqual([...config.expectedGroups].sort());
+    } else {
+      expect(names).toEqual([...config.expectedGroups].sort());
+    }
   });
 });

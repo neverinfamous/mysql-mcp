@@ -13,7 +13,6 @@ This directory contains pre-configured Datadog dashboard templates. You can impo
 - `datadog-mysql.json`: The **MySQL Cluster Telemetry** dashboard. Provides deep insights into InnoDB Cluster replication, ProxySQL routing, and raw MySQL performance.
 - `datadog-redis.json`: The **Redis Telemetry** dashboard. Tracks Redis rate-limiting, cache hits, memory usage, and command rates.
 - `datadog-logs.json`: The **Logs** dashboard. Aggregates live MySQL-MCP audit logs and general container streams.
-- `lib-agent-exec.json`: Observability for Antigravity's agent execution wrapper (`lib-agent-exec`).
 - `datadog-dashboard.json`: General or proxy dashboard metrics.
 
 ## Import in Seconds

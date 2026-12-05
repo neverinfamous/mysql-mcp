@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { booleanCoerce } from "./base.js";
+import { booleanCoerce, booleanSchemaParam } from "./base.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 
 export const ShellLoadDumpInputSchemaBase = z
@@ -23,7 +23,7 @@ export const ShellLoadDumpInputSchemaBase = z
       .optional()
       .default(4)
       .describe("Number of parallel threads"),
-    dryRun: booleanCoerce
+    dryRun: booleanSchemaParam
       .optional()
       .default(false)
       .describe("Simulate load without executing"),
@@ -47,19 +47,19 @@ export const ShellLoadDumpInputSchemaBase = z
     includeTable: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for includeTables"),
     excludeTables: z.array(z.string().max(129)).max(1000).optional().describe("Tables to exclude"),
     excludeTable: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for excludeTables"),
-    ignoreExistingObjects: booleanCoerce
+    ignoreExistingObjects: booleanSchemaParam
       .optional()
       .default(false)
       .describe("Ignore existing objects instead of failing"),
-    ignoreVersion: booleanCoerce
+    ignoreVersion: booleanSchemaParam
       .optional()
       .default(false)
       .describe("Ignore version mismatch between dump and server"),
-    resetProgress: booleanCoerce
+    resetProgress: booleanSchemaParam
       .optional()
       .default(false)
       .describe("Reset progress tracking and reload from start"),
-    updateServerSettings: booleanCoerce
+    updateServerSettings: booleanSchemaParam
       .optional()
       .default(false)
       .describe(
@@ -123,7 +123,13 @@ export const ShellLoadDumpInputSchema = z
         excludeSchemas: excludeSchemasArray,
       };
     },
-    ShellLoadDumpInputSchemaBase,
+    ShellLoadDumpInputSchemaBase.extend({
+      dryRun: booleanCoerce.optional().default(false),
+      ignoreExistingObjects: booleanCoerce.optional().default(false),
+      ignoreVersion: booleanCoerce.optional().default(false),
+      resetProgress: booleanCoerce.optional().default(false),
+      updateServerSettings: booleanCoerce.optional().default(false),
+    }).strict(),
   )
   .refine(
     (data) => typeof data.inputDir === "string" && data.inputDir.trim().length > 0,

@@ -52,12 +52,19 @@ export const LimitSchemaBase = z.object({
 }).strict();
 
 export const SummarySchemaBase = z.object({
+  summary: z
+    .union([z.boolean(), z.enum(["true", "false"])])
+    .optional()
+    .describe("If true, return condensed output without configuration blobs"),
+}).strict();
+
+export const SummarySchema = z.object({
   summary: z.preprocess((val) => {
-    if (typeof val === 'boolean') return val;
-    if (val === 'true') return true;
-    if (val === 'false') return false;
+    if (typeof val === "boolean") return val;
+    if (val === "true") return true;
+    if (val === "false") return false;
     return val;
-  }, z.boolean().optional()).describe("If true, return condensed output without configuration blobs"),
+  }, z.boolean().optional()),
 }).strict();
 
 // =============================================================================

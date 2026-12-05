@@ -15,9 +15,15 @@ export function createInsightsResource(): ResourceDefinition {
   return {
     uri: "mysql://insights",
     name: "Business Insights Memo",
+    title: "MySQL Business Insights Memo",
     description:
       "Synthesized memo of business insights discovered during database analysis. Populated via mysql_append_insight tool.",
     mimeType: "text/plain",
+    cacheScope: "private",
+    annotations: {
+      audience: ["user", "assistant"],
+      priority: 0.7,
+    },
     handler: async (_uri: string, _context: RequestContext) => {
       const memo = await Promise.resolve(insightsManager.synthesizeMemo());
       return memo;

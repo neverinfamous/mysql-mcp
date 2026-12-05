@@ -5,7 +5,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { z } from "zod";
 import { DatabaseAdapter } from "../database-adapter/index.js";
+import { buildToolOptions } from "../database-adapter/tool-formatting.js";
 import type {
   DatabaseConfig,
   QueryResult,
@@ -563,12 +565,24 @@ describe("DatabaseAdapter", () => {
         adapter.registerPrompts(mockServer as never);
 
         // argsSchema must be a Zod raw shape so the SDK can:
-        // 1. Advertise arguments in prompts/list
-        // 2. Validate arguments in prompts/get
+        // 1. Advertise arguments in prompts/list (with required/optional preserved)
+        // 2. Validate arguments in prompts/get (-32602 on missing required args)
         const calledConfig = mockServer.registerPrompt.mock.calls[0][1];
         expect(calledConfig.argsSchema).toBeDefined();
         expect(calledConfig.argsSchema.shape).toHaveProperty("required_arg");
         expect(calledConfig.argsSchema.shape).toHaveProperty("optional_arg");
+        expect(
+          calledConfig.argsSchema.shape.required_arg.safeParse(undefined).success,
+        ).toBe(false);
+        expect(
+          calledConfig.argsSchema.shape.required_arg.safeParse("").success,
+        ).toBe(false);
+        expect(
+          calledConfig.argsSchema.shape.required_arg.safeParse("ok").success,
+        ).toBe(true);
+        expect(
+          calledConfig.argsSchema.shape.optional_arg.safeParse(undefined).success,
+        ).toBe(true);
       });
 
       it("should not pass argsSchema for prompts without arguments", () => {
@@ -647,6 +661,37 @@ describe("DatabaseAdapter", () => {
       });
     });
 
+    describe("buildToolOptions unknown-key preservation (B1)", () => {
+      it("preserves unknown keys for plain z.object() while keeping .strict() strict", () => {
+        const plainOpts = buildToolOptions({
+          name: "plain_tool",
+          description: "plain",
+          group: "core",
+          inputSchema: z.object({ a: z.string().optional() }),
+          requiredScopes: ["read"],
+          handler: async () => ({}),
+        });
+        const plainSchema = plainOpts["inputSchema"] as z.ZodType;
+        expect(plainSchema.parse({ a: "ok", extraKey: 123 })).toEqual({
+          a: "ok",
+          extraKey: 123,
+        });
+
+        const strictOpts = buildToolOptions({
+          name: "strict_tool",
+          description: "strict",
+          group: "core",
+          inputSchema: z.object({ a: z.string().optional() }).strict(),
+          requiredScopes: ["read"],
+          handler: async () => ({}),
+        });
+        const strictSchema = strictOpts["inputSchema"] as z.ZodType;
+        expect(
+          strictSchema.safeParse({ a: "ok", extraKey: 123 }).success,
+        ).toBe(false);
+      });
+    });
+
     describe("handler execution", () => {
       it("should execute tool handler when called", async () => {
         adapter.registerTools(mockServer as never, new Set(["test_tool"]));
@@ -685,6 +730,7 @@ describe("DatabaseAdapter", () => {
               text: JSON.stringify({ data: "test" }, null, 2),
             },
           ],
+          cacheScope: "private",
         });
       });
 

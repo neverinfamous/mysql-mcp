@@ -115,6 +115,34 @@ describe("Prompt Handler Execution", () => {
       expect(typeof result).toBe("string");
       expect(result).toContain("tool");
     });
+
+    it("should filter tool index when getEnabledTools is set without codemode", async () => {
+      const filteredAdapter = createMockMySQLAdapter();
+      vi.spyOn(filteredAdapter, "getToolDefinitions").mockReturnValue([
+        {
+          name: "mysql_read_query",
+          description: "Execute read query",
+          group: "core",
+          requiredScopes: ["read"],
+          handler: async () => ({}),
+        },
+        {
+          name: "mysql_admin_tool",
+          description: "Admin tool",
+          group: "admin",
+          requiredScopes: ["admin"],
+          handler: async () => ({}),
+        },
+      ]);
+      (filteredAdapter as unknown as { getEnabledTools: () => ReadonlySet<string> }).getEnabledTools = () =>
+        new Set(["mysql_read_query"]);
+      const filteredPrompts = getMySQLPrompts(filteredAdapter);
+      const indexPrompt = filteredPrompts.find((p) => p.name === "mysql_tool_index");
+      const result = String(await indexPrompt!.handler({}, mockContext));
+      expect(result).toContain("1 MySQL tools");
+      expect(result).toContain("mysql_read_query");
+      expect(result).not.toContain("mysql_admin_tool");
+    });
   });
 
   describe("mysql_quick_query", () => {

@@ -74,7 +74,7 @@ export default defineConfig({
           isolate: false,
           pool: "threads",
           setupFiles: ["./src/__tests__/vitest-setup.ts"],
-          include: ["src/**/*.test.ts"],
+          include: ["src/**/*.test.ts", "test-server/scripts/**/*.test.ts"],
           exclude: isolatedExcludes,
           benchmark: {
             include: [],

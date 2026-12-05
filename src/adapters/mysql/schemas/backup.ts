@@ -17,10 +17,6 @@ export const ExportTableSchemaBase = z.object({
   path: z.string().max(512).optional().describe("FORBIDDEN: Do not pass a path. Tool returns data directly."),
   format: z
     .enum(["SQL", "CSV", "JSON", "sql", "csv", "json"])
-    .transform((val) => {
-      const u = val.toUpperCase();
-      return u === "CSV" ? "CSV" : u === "JSON" ? "JSON" : "SQL";
-    })
     .optional()
     .default("SQL")
     .describe("Export format"),

@@ -1,5 +1,9 @@
 import { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
 import { ErrorCategory } from "../../types/modules/error-types.js";
+import {
+  escapeSinglePercent,
+  sanitizeLogText,
+} from "../../utils/log-sanitizer.js";
 
 let isPatched = false;
 
@@ -46,14 +50,17 @@ export function applySdkPatch(): void {
 
           // The SDK error in v2 is already a nice string: "Invalid arguments for tool ...: [message] at path [path]"
           // Or just "Input validation error: [message] at path [path]"
-          // We can just keep the raw cleanError.
-          
-          cleanError = "Validation error: " + cleanError;
+          // Redact inline secrets, strip control chars, and escape single % before returning.
+          cleanError = escapeSinglePercent(
+            sanitizeLogText("Validation error: " + cleanError),
+          );
           const finalObj = {
             success: false,
             error: cleanError,
             code: "VALIDATION_ERROR",
             category: ErrorCategory.VALIDATION,
+            suggestion:
+              "Check parameter names, types, and required fields against the tool schema.",
             recoverable: false,
             metrics: { tokenEstimate: 0 },
             _meta: { tokenEstimate: 0 },

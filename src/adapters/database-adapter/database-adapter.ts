@@ -175,6 +175,7 @@ export abstract class DatabaseAdapter extends EventEmitter {
   protected backupManager: BackupManager | null = null;
   protected allowedIoRoots: string[] = [];
   protected excludedTools: ReadonlySet<string> = new Set();
+  protected enabledTools: ReadonlySet<string> | null = null;
 
   /**
    * Inject explicitly excluded tool names from `--tool-filter` rules so Code Mode
@@ -189,6 +190,21 @@ export abstract class DatabaseAdapter extends EventEmitter {
    */
   getExcludedTools(): ReadonlySet<string> {
     return this.excludedTools;
+  }
+
+  /**
+   * Inject the enabled tool set from `--tool-filter` so prompt indexes and
+   * helpers reflect the active filter configuration.
+   */
+  setEnabledTools(tools: ReadonlySet<string> | null): void {
+    this.enabledTools = tools !== null ? new Set(tools) : null;
+  }
+
+  /**
+   * Get the enabled tool set from `--tool-filter`, or null if unrestricted.
+   */
+  getEnabledTools(): ReadonlySet<string> | null {
+    return this.enabledTools;
   }
 
   /**

@@ -12,6 +12,7 @@ import {
 } from "../../core/error-helpers.js";
 import {
   ClusterRouterStatusOutputSchema,
+  SummarySchema,
   SummarySchemaBase,
 } from "../../../schemas/cluster.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
@@ -60,7 +61,7 @@ async function executeClusterRouterStatus(
 ): Promise<unknown> {
   let summary: boolean | undefined;
   try {
-    ({ summary } = SummarySchemaBase.parse(params ?? {}));
+    ({ summary } = SummarySchema.parse(params ?? {}));
   } catch (error) {
     return formatHandlerErrorResponse(error);
   }

@@ -68,7 +68,11 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
   test("should get mysql_query_builder prompt", async () => {
     const response = await client.getPrompt({
       name: "mysql_query_builder",
-      arguments: { operation: "SELECT", table: "users" },
+      arguments: {
+        operation: "SELECT",
+        table: "users",
+        description: "Fetch active user records",
+      },
     });
 
     expect(response.messages).toBeDefined();
@@ -312,15 +316,15 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
       client.getPrompt({ name: "nonexistent-prompt", arguments: {} }),
     ).rejects.toThrow();
 
-    // Missing optional/required args should be handled cleanly without crashing the server
-    try {
-      const fallback = await client.getPrompt({
+    // Missing required args should reject with JSON-RPC -32602 and advertise required: true in prompts/list
+    const listRes = await client.listPrompts();
+    const qbPrompt = listRes.prompts.find((p) => p.name === "mysql_query_builder");
+    expect(qbPrompt?.arguments?.find((a) => a.name === "operation")?.required).toBe(true);
+    await expect(
+      client.getPrompt({
         name: "mysql_query_builder",
         arguments: {},
-      });
-      expect(Array.isArray(fallback.messages)).toBe(true);
-    } catch (err) {
-      expect(err).toBeInstanceOf(Error);
-    }
+      }),
+    ).rejects.toThrow();
   });
 });

@@ -211,6 +211,9 @@ export class McpServer {
     if (typeof adapter.setExcludedTools === "function") {
       adapter.setExcludedTools(getExplicitlyExcludedTools(this.toolFilter));
     }
+    if (typeof adapter.setEnabledTools === "function") {
+      adapter.setEnabledTools(this.toolFilter.enabledTools);
+    }
 
     adapter.registerTools(this.server, this.toolFilter.enabledTools);
     adapter.registerResources(this.server);

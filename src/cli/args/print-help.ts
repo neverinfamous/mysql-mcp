@@ -46,7 +46,6 @@ const EXTRA_ENV_VARS: readonly (readonly [string, string])[] = [
   ["CODEMODE_ISOLATION", "Code mode isolation level"],
   ["CODEMODE_MAX_RESULT_SIZE", "Max Code Mode result payload in bytes"],
   ["METADATA_CACHE_TTL_MS", "Cache TTL for schema metadata"],
-  ["MYSQLMCP_PORT", "Port for mysql-mcp"],
 ];
 
 // ── Alignment constant ────────────────────────────────────────

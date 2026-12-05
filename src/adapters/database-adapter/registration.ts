@@ -12,6 +12,7 @@ import type { DatabaseAdapter } from "./database-adapter.js";
 import { metrics } from "../../observability/metrics/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeResourceScope } from "../../auth/scope-enforcement.js";
+import { hasScope, SCOPES } from "../../auth/scopes.js";
 import {
   buildToolOptions,
   checkRuntimeScope,
@@ -193,7 +194,7 @@ export function registerResource(
           },
         ],
         ...(resource.ttlMs !== undefined ? { ttlMs: resource.ttlMs } : {}),
-        ...(resource.cacheScope !== undefined ? { cacheScope: resource.cacheScope } : {}),
+        cacheScope: resource.cacheScope ?? "private",
       };
     },
   );
@@ -226,6 +227,14 @@ async function runPromptHandler(
     content: { type: "text"; text: string };
   }[];
 }> {
+  const authCtx = getAuthContext();
+  if (authCtx !== undefined && !hasScope(authCtx.scopes, SCOPES.READ)) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidRequest,
+      "Forbidden: Reading prompts requires read scope",
+    );
+  }
+
   const context = adapter.createContext();
   const args: Record<string, string> = {};
   if (typeof providedArgs === "object" && providedArgs !== null) {
@@ -282,9 +291,11 @@ async function runPromptHandler(
  */
 export function registerPrompt(adapter: DatabaseAdapter, server: McpServer, prompt: PromptDefinition): void {
   if (prompt.arguments && prompt.arguments.length > 0) {
-    const shape: Record<string, z.ZodOptional<z.ZodString>> = {};
+    const shape: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
     for (const arg of prompt.arguments) {
-      shape[arg.name] = z.string().optional().describe(arg.description);
+      shape[arg.name] = arg.required
+        ? z.string().min(1).describe(arg.description)
+        : z.string().optional().describe(arg.description);
     }
     const argsSchema = z.object(shape);
     server.registerPrompt(

@@ -11,10 +11,8 @@ export const ShellCheckUpgradeInputSchemaBase = z
       .describe(
         'Target MySQL version to check compatibility for (e.g., "8.0.40", "8.4.0")',
       ),
-    outputFormat: z.preprocess(
-      (val) => (typeof val === "string" ? val.toUpperCase() : val),
-      z.enum(["TEXT", "JSON"])
-    )
+    outputFormat: z
+      .enum(["TEXT", "JSON", "text", "json"])
       .optional()
       .default("JSON")
       .describe("Output format"),
@@ -28,11 +26,15 @@ export const ShellCheckUpgradeInputSchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") return val;
     const obj = toRecord(val);
     const tv = obj["targetVersion"];
+    const of = obj["outputFormat"];
     return {
       ...obj,
       targetVersion:
         typeof tv === "string" || typeof tv === "number" ? String(tv) : tv,
+      outputFormat: typeof of === "string" ? of.toUpperCase() : of,
     };
   },
-  ShellCheckUpgradeInputSchemaBase
+  ShellCheckUpgradeInputSchemaBase.extend({
+    outputFormat: z.enum(["TEXT", "JSON"]).optional().default("JSON"),
+  }).strict(),
 );

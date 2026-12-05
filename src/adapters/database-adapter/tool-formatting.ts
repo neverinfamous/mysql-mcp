@@ -102,6 +102,20 @@ export function patchSchemaForMcp<T extends z.ZodType>(schema: T): T {
   });
 }
 
+/**
+ * Convert plain default-strip `z.object()` input schemas to `.loose()` at MCP
+ * registration time so the SDK does not silently strip unknown/hallucinated
+ * keys before the handler's `.strict()` parser can reject them (matching Code
+ * Mode validation parity). Existing `.strict()` and `.loose()` schemas are
+ * preserved as-is; JSON Schema output remains clean via `patchSchemaForMcp`.
+ */
+function preserveUnknownKeysIfStripMode(schema: z.ZodType): z.ZodType {
+  if (schema instanceof z.ZodObject && schema.def.catchall === undefined) {
+    return schema.loose();
+  }
+  return schema;
+}
+
 /** Build MCP registration options for a tool definition */
 export function buildToolOptions(
   tool: ToolDefinition,
@@ -116,11 +130,13 @@ export function buildToolOptions(
     toolOptions["annotations"] = tool.annotations;
   }
   if (tool.inputSchema !== undefined) {
-    const schema =
+    const rawSchema =
       tool.inputSchema instanceof z.ZodType
         ? tool.inputSchema
         : z.object(tool.inputSchema);
-    toolOptions["inputSchema"] = patchSchemaForMcp(schema);
+    toolOptions["inputSchema"] = patchSchemaForMcp(
+      preserveUnknownKeysIfStripMode(rawSchema),
+    );
   }
   if (tool.outputSchema !== undefined) {
     toolOptions["outputSchema"] = patchSchemaForMcp(tool.outputSchema);

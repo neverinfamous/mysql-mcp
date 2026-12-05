@@ -476,7 +476,7 @@ INSERT INTO temp_write_test (name, description) VALUES
 -- return meaningful data. Run AFTER test-seed.sql.
 --
 -- Target: testdb database on mysql-node1 Docker container
--- Usage: Get-Content test-resources.sql -Raw | docker exec -i mysql-node1 mysql -uroot -proot testdb
+-- Usage: Get-Content test-server/test-seed.sql -Raw | docker exec -i mysql-node1 mysql -uroot -proot testdb
 -- =============================================================================
 
 -- =============================================================================

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { booleanCoerce } from "./base.js";
+import { booleanCoerce, booleanSchemaParam } from "./base.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 
@@ -20,9 +20,14 @@ export const ShellImportTableInputSchemaBase = z
     name: z.string().max(129).optional().describe("Alias for table"),
     tbl: z.string().max(129).optional().describe("Alias for table"),
     table_name: z.string().max(129).optional().describe("Alias for table"),
-    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
+    threads: z
+      .union([z.number().int().min(1).max(128), z.string().max(16)])
+      .optional()
+      .default(4)
       .describe("Number of parallel threads"),
-    skipRows: z.preprocess(coerceStrictInt, z.number().int().min(0).max(100_000_000).optional())
+    skipRows: z
+      .union([z.number().int().min(0).max(100_000_000), z.string().max(16)])
+      .optional()
       .describe("Number of header rows to skip"),
     columns: z
       .array(z.string().max(64))
@@ -44,7 +49,7 @@ export const ShellImportTableInputSchemaBase = z
       .optional()
       .describe('Character used to enclose fields, e.g. \'"\' for standard CSV'),
     linesTerminatedBy: z.string().max(32).optional().describe("Line delimiter"),
-    updateServerSettings: booleanCoerce
+    updateServerSettings: booleanSchemaParam
       .optional()
       .default(false)
       .describe(
@@ -84,7 +89,11 @@ export const ShellImportTableInputSchema = z.preprocess(
         obj["url"],
     };
   },
-  ShellImportTableInputSchemaBase
+  ShellImportTableInputSchemaBase.extend({
+    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4)),
+    skipRows: z.preprocess(coerceStrictInt, z.number().int().min(0).max(100_000_000).optional()),
+    updateServerSettings: booleanCoerce.optional().default(false),
+  }).strict(),
 ).refine((data) => data.table != null && data.table !== "", { message: "table is required" })
  .refine((data) => data.inputPath != null && data.inputPath !== "", { message: "inputPath is required" });
 
@@ -113,7 +122,7 @@ export const ShellImportJSONInputSchemaBase = z
       .max(64)
       .optional()
       .describe("Column name for JSON data when importing to table"),
-    convertBsonTypes: booleanCoerce
+    convertBsonTypes: booleanSchemaParam
       .optional()
       .default(false)
       .describe("Convert BSON types from MongoDB exports"),
@@ -154,6 +163,8 @@ export const ShellImportJSONInputSchema = z.preprocess(
         obj["url"],
     };
   },
-  ShellImportJSONInputSchemaBase
+  ShellImportJSONInputSchemaBase.extend({
+    convertBsonTypes: booleanCoerce.optional().default(false),
+  }).strict(),
 ).refine((data) => data.collection != null && data.collection !== "", { message: "collection is required" })
  .refine((data) => data.inputPath != null && data.inputPath !== "", { message: "inputPath is required" });

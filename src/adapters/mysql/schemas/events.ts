@@ -146,14 +146,19 @@ export const EventListSchemaBase = z.object({
     .enum(["ENABLED", "DISABLED", "SLAVESIDE_DISABLED", "REPLICA_SIDE_DISABLED"])
     .optional()
     .describe("Filter by status"),
-  limit: z.preprocess(
-    coerceStrictInt,
-    z.number().int().min(1).max(1000).default(50),
-  ).describe("Maximum number of results to return"),
-  offset: z.preprocess(
-    coerceStrictInt,
-    z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-  ).describe("Number of results to skip"),
+  limit: z
+    .union([z.number().int().min(1).max(1000), z.string().max(16)])
+    .optional()
+    .default(50)
+    .describe("Maximum number of results to return"),
+  offset: z
+    .union([
+      z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+      z.string().max(32),
+    ])
+    .optional()
+    .default(0)
+    .describe("Number of results to skip"),
 }).strict();
 
 export const EventListSchema = z.object({

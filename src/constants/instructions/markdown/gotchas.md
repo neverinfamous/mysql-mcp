@@ -5,7 +5,7 @@
 - **Primary vs. Ecosystem Tools**: Use `--tool-filter` to expose the database toolsets you need (for example `starter` for core SQL/schema operations or adding `cluster`, `proxysql`, `router`, `shell` for ecosystem administration).
 - **Resources**:
   - Resources use the `mysql://` URI scheme (e.g., `mysql://capabilities`, `mysql://schema`, `mysql://help`).
-  - Read `mysql://help` for critical gotchas or `mysql://help/{group}` for per-group tool guidance.
+  - Read `mysql://help/gotchas` for critical gotchas, `mysql://help` for the tool-group directory, or `mysql://help/{group}` for per-group tool guidance.
 
 ## Code Mode
 

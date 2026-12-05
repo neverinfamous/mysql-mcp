@@ -56,7 +56,6 @@ The repository contains these testing environments:
 - **E2E & Unit**: `src/__tests__/`, `src/audit/*.test.ts`, and `tests/e2e/`. Run via `pnpm run test` and `pnpm run test:e2e`.
 - **Advanced Agent Testing**:
   - `test-server/test-advanced/`: Deterministic second-pass Code Mode stress testing and connection saturation.
-  - `test-server/test-codemode/`: Deterministic JSON-RPC validation via `mysql_execute_code`.
   - `test-server/test-tool-groups/`: Direct JSON-RPC tool group functionality.
   - `test-server/test-usability/`: Code Mode fuzzing, prompt tuning, hallucination reduction.
   - `test-server/test-usability-direct/`: Direct tool invocation usability and schema fuzzing.
@@ -97,7 +96,7 @@ mysql-mcp/
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
 │   ├── __tests__/ (33 files)               # Co-located adapter, CLI, and core unit tests
-│   ├── adapters/ (448 files)               # MySQL adapter, 24 tool groups, AdminAPI, Router, and ProxySQL
+│   ├── adapters/ (448 files)               # MySQL adapter, 28 tool groups, AdminAPI, Router, and ProxySQL
 │   ├── audit/ (16 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
 │   ├── auth/ (27 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
 │   ├── cli/ (11 files)                     # CLI option parsing and server configuration helpers

@@ -10,6 +10,7 @@ import {
   withTokenEstimate,
 } from "../../core/error-helpers.js";
 import {
+  SummarySchema,
   SummarySchemaBase,
   ClusterStatusOutputSchema,
 } from "../../../schemas/cluster.js";
@@ -59,7 +60,7 @@ async function executeClusterStatus(
   params: unknown,
 ): Promise<unknown> {
   try {
-    const { summary } = SummarySchemaBase.parse(params ?? {});
+    const { summary } = SummarySchema.parse(params ?? {});
     const schemaCheck = await adapter.executeReadQuery(`/* readonly */
                 (SELECT SCHEMA_NAME
                 FROM information_schema.SCHEMATA

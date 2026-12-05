@@ -92,12 +92,7 @@ export const ListTablesSchemaBase = z.object({
   limit: z
     .union([
       z.number().int().positive("limit must be a positive integer").max(1000, "limit cannot exceed 1000"),
-      z
-        .string()
-        .max(16)
-        .regex(/^[1-9]\d*$/)
-        .transform(Number)
-        .refine((n) => n <= 1000, { message: "limit cannot exceed 1000" }),
+      z.string().max(16).regex(/^[1-9]\d*$/),
     ])
     .optional()
     .describe(
@@ -117,9 +112,11 @@ export const ListTablesSchema = z
   .transform((data) => {
     const database = data.database ?? data.db ?? data.schema;
     const table = data.table ?? data.tableName;
+    const limit =
+      typeof data.limit === "string" ? Number(data.limit) : data.limit;
     return {
       ...(database !== undefined ? { database } : {}),
-      limit: data.limit ?? 50,
+      limit: limit ?? 50,
       ...(table !== undefined ? { table } : {}),
     };
   })
@@ -132,8 +129,9 @@ export const ListTablesSchema = z
       data.limit === undefined ||
       (!Number.isNaN(data.limit) &&
         Number.isInteger(data.limit) &&
-        data.limit > 0),
-    { message: "limit must be a positive integer" },
+        data.limit > 0 &&
+        data.limit <= 1000),
+    { message: "limit must be a positive integer and cannot exceed 1000" },
   );
 
 export const ListTablesOutputSchema = BaseOutputSchema.extend({

@@ -197,9 +197,7 @@ See the [OAuth Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/OAuth) for 
 
 ### Install Agent Skills
 
-For optimal AI performance, `mysql-mcp` includes specialized agent instructions in the [`skills/`](https://github.com/neverinfamous/mysql-mcp/tree/main/skills) directory. These skills teach AI coding assistants (like Cline, Antigravity, or Copilot) how to effectively use the server's capabilities, tool filters, and Code Mode.
-
-To install: Copy the `.md` files from the `skills/` directory into your AI assistant's designated skills or custom instructions folder (e.g., `.cursor/rules/`, `.agents/skills/`, etc.). This enables your agent to autonomously navigate the `mysql-mcp` ecosystem without hallucinating usage patterns.
+For optimal AI performance, `mysql-mcp` ships SEP-2640 skills in [`skills/`](https://github.com/neverinfamous/mysql-mcp/tree/main/skills) and serves them dynamically over MCP (`skills/list`, `skills/get`, and `skill://<name>/SKILL.md`). You can also copy the skill folders from `skills/` into your AI assistant's skills directory (e.g., `.cursor/skills/`, `.agents/skills/`) to guide tool filters and Code Mode usage.
 
 ### Configure IDE Settings
 

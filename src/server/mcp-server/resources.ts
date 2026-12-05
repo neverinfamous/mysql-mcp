@@ -1,4 +1,8 @@
-import { ResourceTemplate } from "@modelcontextprotocol/server";
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  ResourceTemplate,
+} from "@modelcontextprotocol/server";
 import type {
   McpServer as SdkMcpServer,
   Variables,
@@ -6,11 +10,15 @@ import type {
 import type { McpServer } from "./mcp-server.js";
 import { HELP_CONTENT } from "../../constants/server-instructions.js";
 import { TOOL_GROUPS } from "../../filtering/tool-constants.js";
-import { getEnabledGroups, getToolGroup } from "../../filtering/tool-filter.js";
+import {
+  getEnabledGroups,
+  getExplicitlyExcludedTools,
+  getToolGroup,
+} from "../../filtering/tool-filter.js";
 import { metrics } from "../../observability/metrics/index.js";
 import { logger } from "../../utils/logger.js";
 import { isRecord } from "../../utils/type-guards.js";
-import type { ToolDefinition, ToolGroup } from "../../types/index.js";
+import type { ToolDefinition } from "../../types/index.js";
 import {
   extractJsonSchema,
   extractParameterSummary,
@@ -18,7 +26,6 @@ import {
 import { toolNameToMethodName } from "../../codemode/api/generator.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeResourceScope } from "../../auth/scope-enforcement.js";
-import { InsufficientScopeError } from "../../auth/errors.js";
 
 function stringifyWithTokenEstimate(payload: Record<string, unknown>): string {
   const initial = JSON.stringify({ ...payload, _meta: { tokenEstimate: 0 } }, null, 2);
@@ -32,10 +39,6 @@ function stringifyWithTokenEstimate(payload: Record<string, unknown>): string {
 const TOOL_GROUP_SETS = new Map<string, ReadonlySet<string>>(
   Object.entries(TOOL_GROUPS).map(([k, list]) => [k, new Set<string>(list)]),
 );
-
-function isKnownToolGroup(name: string): name is ToolGroup {
-  return Object.hasOwn(TOOL_GROUPS, name);
-}
 
 const GROUP_DESCRIPTIONS: Record<string, string> = {
   core: "Basic CRUD, schema operations, and query execution",
@@ -86,38 +89,38 @@ const helpDirectoryCache = new WeakMap<
   WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>
 >();
 
-export function buildHelpDirectory(
+function collectHelpDirectoryGroups(
   enabledTools: Set<string>,
   allTools: readonly HelpToolSummary[],
-): CachedHelpDirectory {
-  let byTools = helpDirectoryCache.get(enabledTools);
-  const existing = byTools?.get(allTools);
-  if (existing !== undefined) {
-    return existing;
-  }
-
-  let enabledGroups = getEnabledGroups(enabledTools);
-
-  if (enabledGroups.has("codemode")) {
-    const allGroups = new Set<ToolGroup>();
-    for (const group of Object.keys(TOOL_GROUPS)) {
-      if (isKnownToolGroup(group)) {
-        allGroups.add(group);
-      }
-    }
-    enabledGroups = allGroups;
-  }
-
+  codemodeEnabled: boolean,
+  excludedTools?: ReadonlySet<string>,
+): {
+  includedToolCount: number;
+  formattedGroups: {
+    name: string;
+    description: string;
+    toolCount: number;
+    readOnly: boolean;
+    tools: string[];
+    helpUri: string;
+  }[];
+} {
   const groups: Record<string, { tools: string[]; allReadOnly: boolean }> = {};
+  let includedToolCount = 0;
 
   for (const tool of allTools) {
-    if (!enabledTools.has(tool.name) && !enabledGroups.has("codemode")) continue;
+    if (codemodeEnabled) {
+      if (excludedTools?.has(tool.name)) continue;
+    } else if (!enabledTools.has(tool.name)) {
+      continue;
+    }
 
     const toolGroup = getToolGroup(tool.name) ?? "core";
     if (toolGroup === "codemode") continue;
 
     const entry = (groups[toolGroup] ??= { tools: [], allReadOnly: true });
     entry.tools.push(tool.name);
+    includedToolCount++;
     if (tool.annotations?.readOnlyHint !== true) {
       entry.allReadOnly = false;
     }
@@ -142,13 +145,36 @@ export function buildHelpDirectory(
     };
   });
 
+  return { includedToolCount, formattedGroups };
+}
+
+export function buildHelpDirectory(
+  enabledTools: Set<string>,
+  allTools: readonly HelpToolSummary[],
+  excludedTools?: ReadonlySet<string>,
+): CachedHelpDirectory {
+  const hasExclusions = excludedTools !== undefined && excludedTools.size > 0;
+  let byTools = hasExclusions ? undefined : helpDirectoryCache.get(enabledTools);
+  const existing = byTools?.get(allTools);
+  if (existing !== undefined) {
+    return existing;
+  }
+
+  const codemodeEnabled = getEnabledGroups(enabledTools).has("codemode");
+  const { includedToolCount, formattedGroups } = collectHelpDirectoryGroups(
+    enabledTools,
+    allTools,
+    codemodeEnabled,
+    excludedTools,
+  );
+
   const built: CachedHelpDirectory = {
     contents: [
       {
         uri: "mysql://help",
         mimeType: "application/json",
         text: stringifyWithTokenEstimate({
-          totalTools: allTools.length,
+          totalTools: includedToolCount,
           totalGroups: formattedGroups.length,
           groups: formattedGroups,
           hint: "Read mysql://help/{group} for detailed parameter info on each tool.",
@@ -158,11 +184,13 @@ export function buildHelpDirectory(
     ttlMs: 3600000,
     cacheScope: "public",
   };
-  if (!byTools) {
-    byTools = new WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>();
-    helpDirectoryCache.set(enabledTools, byTools);
+  if (!hasExclusions) {
+    if (!byTools) {
+      byTools = new WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>();
+      helpDirectoryCache.set(enabledTools, byTools);
+    }
+    byTools.set(allTools, built);
   }
-  byTools.set(allTools, built);
   return built;
 }
 
@@ -270,7 +298,10 @@ function buildHelpGroupResponse(
   const content = HELP_CONTENT.get(group);
 
   if (!content) {
-    throw new Error(`Help group '${group}' not found`);
+    throw new ProtocolError(
+      ProtocolErrorCode.ResourceNotFound,
+      `Help group '${group}' not found`,
+    );
   }
 
   metrics.recordResourceRead(`mysql://help/${group}`);
@@ -351,13 +382,22 @@ export function registerHelpResources(
       if (authCtx !== undefined) {
         const authResult = authorizeResourceScope(authCtx.scopes, "mysql://help");
         if (!authResult.allowed) {
-          throw new InsufficientScopeError([authResult.requiredScope], authResult.reason);
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidRequest,
+            authResult.reason ?? "Insufficient scope for help resource",
+          );
         }
       }
       metrics.recordResourceRead("mysql://help");
       const toolFilter = server.getToolFilter();
       const allTools = getCachedAllTools(server);
-      return buildHelpDirectory(toolFilter.enabledTools, allTools);
+      return buildHelpDirectory(
+        toolFilter.enabledTools,
+        allTools,
+        Array.isArray(toolFilter.rules)
+          ? getExplicitlyExcludedTools(toolFilter)
+          : undefined,
+      );
     },
   );
 
@@ -376,7 +416,10 @@ export function registerHelpResources(
       if (authCtx !== undefined) {
         const authResult = authorizeResourceScope(authCtx.scopes, uri.href);
         if (!authResult.allowed) {
-          throw new InsufficientScopeError([authResult.requiredScope], authResult.reason);
+          throw new ProtocolError(
+            ProtocolErrorCode.InvalidRequest,
+            authResult.reason ?? "Insufficient scope for help group resource",
+          );
         }
       }
       return buildHelpGroupResponse(server, uri, variables);

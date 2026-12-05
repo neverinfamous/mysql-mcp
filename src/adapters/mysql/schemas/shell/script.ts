@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { booleanCoerce } from "./base.js";
+import { booleanCoerce, booleanSchemaParam } from "./base.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 
 export const ShellRunScriptInputSchemaBase = z
@@ -18,7 +18,7 @@ export const ShellRunScriptInputSchemaBase = z
       .optional()
       .default("js")
       .describe("Script language (JavaScript, Python, or SQL)"),
-    dryRun: booleanCoerce.optional().describe("If true, perform a dry run without executing"),
+    dryRun: booleanSchemaParam.optional().describe("If true, perform a dry run without executing"),
     timeout: z
       .union([z.number(), z.string()])
       .optional()

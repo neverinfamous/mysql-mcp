@@ -115,6 +115,16 @@ function checkSingleRpcMessage(
   ) {
     return checkResourceReadScope(msg, authContext, res, defaultDatabase);
   } else if (
+    msg.method === "prompts/get" &&
+    !hasScope(authContext.scopes, SCOPES.READ)
+  ) {
+    const error = new InsufficientScopeError(
+      [SCOPES.READ],
+      "Reading prompts requires read scope",
+    );
+    writeForbiddenResponse(res, error);
+    return false;
+  } else if (
     typeof msg.method === "string" &&
     msg.method.startsWith("skills/") &&
     !hasScope(authContext.scopes, SCOPES.READ)

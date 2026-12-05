@@ -11,9 +11,9 @@
 
 ## Help Resources
 
-Read `mysql://help` for gotchas and critical usage patterns.
+Read `mysql://help` for the enabled tool-group directory, or `mysql://help/gotchas` for critical usage patterns.
 Read `mysql://help/{group}` for group-specific tool reference.
-Only help resources for your enabled tool groups are registered.
+Only help resources for your enabled tool groups are listed in `mysql://help`.
 If available in your workspace, refer to the `/mysql-mcp` agent skill for ecosystem orchestration, infrastructure setup, and routing to companion skills (`mysql`, `mysql-router`, `proxysql`, `mysqlsh`, `datadog`, `opentelemetry`).
 
 ## Structured Errors

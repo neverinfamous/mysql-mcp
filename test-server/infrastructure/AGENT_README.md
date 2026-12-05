@@ -154,9 +154,8 @@ All containers are configured with `restart: unless-stopped`. This ensures that 
 | Datadog MySQL Custom | `../../examples/dashboards/datadog-mysql.json` (InnoDB Cluster, Group Replication queue lag, connections, and host memory treemap) |
 | Datadog Redis | `../../examples/dashboards/datadog-redis.json` (Redis cache hit rate, keyspace hits/misses, latency, and memory usage) |
 | Datadog ProxySQL | `../../examples/dashboards/datadog-dashboard.json` (ProxySQL hostgroup/backend health checks, connection pools, and query latency) |
-| Datadog Agent Exec | `../../examples/dashboards/lib-agent-exec.json` (Host command execution and interceptor telemetry) |
 | Datadog MySQL Overview | `https://app.datadoghq.com/dash/integration/12/mysql---overview` |
-| Datadog Local Backups | `../../examples/dashboards/datadog-*.json` and `../../examples/dashboards/lib-agent-exec.json` |
+| Datadog Local Backups | `../../examples/dashboards/datadog-*.json` |
 | Datadog Host Map | `https://app.datadoghq.com/infrastructure/map` (filter by your configured `DD_HOSTNAME`) |
 | Datadog Containers | `https://app.datadoghq.com/containers` |
 | Datadog Live Processes | `https://app.datadoghq.com/process` |

@@ -69,7 +69,7 @@ export function getMySQLPrompts(adapter: MySQLAdapter): PromptDefinition[] {
 
   return [
     // Lazy hydration prompts
-    createToolIndexPrompt(toolDefs),
+    createToolIndexPrompt(adapter, toolDefs),
     createQuickQueryPrompt(),
     createQuickSchemaPrompt(),
     // Original prompts
@@ -152,21 +152,42 @@ ${getSkillDirective()}`);
 }
 
 /**
- * Tool index prompt - shows all available tools in a compact format
+ * Tool index prompt - shows available tools (honoring --tool-filter) in a compact format
  */
-function createToolIndexPrompt(toolDefs: ToolDefinition[]): PromptDefinition {
-  const compactIndex = generateCompactIndex(toolDefs);
-  const discovery = generateDiscoveryPrompt(toolDefs);
-
+function createToolIndexPrompt(
+  adapter: MySQLAdapter,
+  toolDefs: ToolDefinition[],
+): PromptDefinition {
   return {
     name: "mysql_tool_index",
     description: "Show all available MySQL tools organized by category",
     arguments: [],
     handler: (_args: Record<string, string>, _context: RequestContext) => {
+      const enabled =
+        typeof adapter.getEnabledTools === "function"
+          ? adapter.getEnabledTools()
+          : null;
+      const excluded =
+        typeof adapter.getExcludedTools === "function"
+          ? adapter.getExcludedTools()
+          : new Set<string>();
+
+      let filteredDefs = toolDefs;
+      if (enabled !== null) {
+        if (enabled.has("mysql_execute_code")) {
+          filteredDefs = toolDefs.filter((t) => !excluded.has(t.name));
+        } else {
+          filteredDefs = toolDefs.filter((t) => enabled.has(t.name));
+        }
+      }
+
+      const compactIndex = generateCompactIndex(filteredDefs);
+      const discovery = generateDiscoveryPrompt(filteredDefs);
+
       return Promise.resolve(`
 # MySQL MCP Tool Index
 
-This server provides ${String(toolDefs.length)} MySQL tools for database operations.
+This server provides ${String(filteredDefs.length)} MySQL tools for database operations.
 
 ${discovery}
 ## Complete Tool List

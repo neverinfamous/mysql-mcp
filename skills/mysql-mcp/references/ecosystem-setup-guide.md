@@ -120,7 +120,7 @@ Same structure — file location: `%USERPROFILE%\.gemini\antigravity\mcp_config.
 
 - `MYSQL_HOST` → RDS endpoint (e.g., `mydb.xxxx.us-east-1.rds.amazonaws.com`)
 - `MYSQL_PORT` → `3306`
-- `MYSQL_SSL` → `true` (RDS requires SSL by default; the `mysql2` driver handles certificate validation via `ssl: { rejectUnauthorized: true }`)
+- Append `?ssl=true` to `--mysql` / `MYSQL_URI` (or configure TLS via `--ssl-ca` / connection-string parameters; RDS requires SSL by default)
 
 ### GCP Cloud SQL
 
@@ -131,7 +131,7 @@ Same structure — file location: `%USERPROFILE%\.gemini\antigravity\mcp_config.
 
 - `MYSQL_HOST` → `<server>.mysql.database.azure.com`
 - `MYSQL_USER` → `<user>@<server>`
-- `MYSQL_SSL` → `true`
+- Append `?ssl=true` to `--mysql` / `MYSQL_URI` (Azure requires TLS by default)
 
 > [!IMPORTANT]
 > Managed databases do NOT support InnoDB Cluster / Group Replication tools. ProxySQL and Router ecosystem tools are not applicable. Use `--tool-filter starter` to load only single-instance tools.

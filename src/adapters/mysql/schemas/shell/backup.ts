@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { booleanCoerce } from "./base.js";
+import { booleanCoerce, booleanSchemaParam } from "./base.js";
 import { toRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 
@@ -14,14 +14,17 @@ export const ShellDumpInstanceInputSchemaBase = z
     filepath: z.string().max(1024).optional().describe("Alias for outputDir"),
     dir: z.string().max(1024).optional().describe("Alias for outputDir"),
     directory: z.string().max(1024).optional().describe("Alias for outputDir"),
-    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
+    threads: z
+      .union([z.number().int().min(1).max(128), z.string().max(16)])
+      .optional()
+      .default(4)
       .describe("Number of parallel threads"),
     compression: z
       .enum(["none", "zstd", "gzip"])
       .optional()
       .default("zstd")
       .describe("Compression method"),
-    dryRun: booleanCoerce
+    dryRun: booleanSchemaParam
       .optional()
       .default(false)
       .describe("Simulate dump without writing files"),
@@ -37,11 +40,11 @@ export const ShellDumpInstanceInputSchemaBase = z
       .optional()
       .describe("Schemas to exclude"),
     excludeSchema: z.union([z.string().max(64), z.array(z.string().max(64)).max(1000)]).optional().describe("Alias for excludeSchemas"),
-    consistent: booleanCoerce
+    consistent: booleanSchemaParam
       .optional()
       .default(true)
       .describe("Use consistent snapshot"),
-    users: booleanCoerce
+    users: booleanSchemaParam
       .optional()
       .default(true)
       .describe("Include user accounts and grants"),
@@ -82,7 +85,12 @@ export const ShellDumpInstanceInputSchema = z.preprocess(
       excludeSchemas: excludeSchemasArray,
     };
   },
-  ShellDumpInstanceInputSchemaBase
+  ShellDumpInstanceInputSchemaBase.extend({
+    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4)),
+    dryRun: booleanCoerce.optional().default(false),
+    consistent: booleanCoerce.optional().default(true),
+    users: booleanCoerce.optional().default(true),
+  }).strict(),
 ).refine((data) => data.outputDir != null && data.outputDir !== "", { message: "outputDir or outputUrl is required" });
 
 export const ShellDumpSchemasInputSchemaBase = z
@@ -98,14 +106,17 @@ export const ShellDumpSchemasInputSchemaBase = z
     url: z.string().max(1024).optional().describe("Alias for outputDir"),
     path: z.string().max(1024).optional().describe("Alias for outputDir"),
     filepath: z.string().max(1024).optional().describe("Alias for outputDir"),
-    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
+    threads: z
+      .union([z.number().int().min(1).max(128), z.string().max(16)])
+      .optional()
+      .default(4)
       .describe("Number of parallel threads"),
     compression: z
       .enum(["none", "zstd", "gzip"])
       .optional()
       .default("zstd")
       .describe("Compression method"),
-    dryRun: booleanCoerce
+    dryRun: booleanSchemaParam
       .optional()
       .default(false)
       .describe("Simulate dump without writing files"),
@@ -121,7 +132,7 @@ export const ShellDumpSchemasInputSchemaBase = z
       .optional()
       .describe("Tables to exclude (schema.table format)"),
     excludeTable: z.union([z.string().max(129), z.array(z.string().max(129)).max(1000)]).optional().describe("Alias for excludeTables"),
-    ddlOnly: booleanCoerce
+    ddlOnly: booleanSchemaParam
       .optional()
       .default(false)
       .describe(
@@ -175,7 +186,11 @@ export const ShellDumpSchemasInputSchema = z.preprocess(
       excludeTables: excludeTablesArray,
     };
   },
-  ShellDumpSchemasInputSchemaBase
+  ShellDumpSchemasInputSchemaBase.extend({
+    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4)),
+    dryRun: booleanCoerce.optional().default(false),
+    ddlOnly: booleanCoerce.optional().default(false),
+  }).strict(),
 )
   .transform((data) => ({ ...data, schemas: data.schemas ?? [] }))
   .refine((data) => data.schemas.length > 0, {
@@ -198,7 +213,10 @@ export const ShellDumpTablesInputSchemaBase = z
     url: z.string().max(1024).optional().describe("Alias for outputDir"),
     path: z.string().max(1024).optional().describe("Alias for outputDir"),
     filepath: z.string().max(1024).optional().describe("Alias for outputDir"),
-    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4))
+    threads: z
+      .union([z.number().int().min(1).max(128), z.string().max(16)])
+      .optional()
+      .default(4)
       .describe("Number of parallel threads"),
     compression: z
       .enum(["none", "zstd", "gzip"])
@@ -213,11 +231,11 @@ export const ShellDumpTablesInputSchemaBase = z
       .union([z.string().max(10_000), z.record(z.string().max(129), z.string().max(10_000))])
       .optional()
       .describe("Alias for where"),
-    dryRun: booleanCoerce
+    dryRun: booleanSchemaParam
       .optional()
       .default(false)
       .describe("Simulate dump without writing files"),
-    all: booleanCoerce
+    all: booleanSchemaParam
       .optional()
       .default(false)
       .describe(
@@ -272,7 +290,11 @@ export const ShellDumpTablesInputSchema = z.preprocess(
       where: whereClause,
     };
   },
-  ShellDumpTablesInputSchemaBase
+  ShellDumpTablesInputSchemaBase.extend({
+    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4)),
+    dryRun: booleanCoerce.optional().default(false),
+    all: booleanCoerce.optional().default(false),
+  }).strict(),
 )
   .transform((data) => ({ ...data, tables: data.tables ?? [] }))
   .refine((data) => data.schema != null && data.schema !== "", { message: "schema must not be empty" })

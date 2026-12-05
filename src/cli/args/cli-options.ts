@@ -177,7 +177,7 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
   },
   "log-level": {
     long: "log-level", type: "string",
-    description: "Log level: debug, info, warn, error", defaultValue: "info", envVar: "LOG_LEVEL",
+    description: "Log level: debug, info, notice, warning (warn), error, critical, alert, emergency", defaultValue: "info", envVar: "LOG_LEVEL",
     group: "security",
   },
   "metrics-export": {

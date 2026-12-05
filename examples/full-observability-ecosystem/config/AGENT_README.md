@@ -17,7 +17,6 @@ This directory contains the configuration files and JSON backups for the local t
 - `datadog-mysql.json`: MySQL cluster health, queries, and replication status.
 - `datadog-redis.json`: Redis rate-limiting, cache hits, memory usage, and command rates.
 - `datadog-logs.json`: Aggregates live MySQL-MCP audit/error logs (`source:mysql_mcp log_type:mcp_audit`) and container log streams.
-- `lib-agent-exec.json`: Observability for Antigravity's agent execution wrapper (lib-agent-exec).
 - `datadog-dashboard.json`: ProxySQL overview dashboard metrics.
 
 ### Grafana (`config/grafana/dashboards/`)
