@@ -166,7 +166,7 @@ const QueryRewriteSchema = z
   )
   .transform((data) => ({
     query: data.query ?? data.sql ?? "",
-    table: data.table,
+    ...(data.table !== undefined ? { table: data.table } : {}),
   }))
   .refine((data) => !data.table, {
     message:

@@ -204,10 +204,14 @@ export const EventStatusSchema = z.object({
   schema: z.string().max(64).optional(),
   schemaName: z.string().max(64).optional(),
   database: z.string().max(64).optional(),
-}).strict().transform(data => ({
-  name: data.name ?? data.eventName ?? data.event ?? "",
-  schema: (data.schema ?? data.schemaName ?? data.database) === "" ? undefined : (data.schema ?? data.schemaName ?? data.database),
-})).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
+}).strict().transform(data => {
+  const rawSchema = data.schema ?? data.schemaName ?? data.database;
+  const schema = rawSchema === "" ? undefined : rawSchema;
+  return {
+    name: data.name ?? data.eventName ?? data.event ?? "",
+    ...(schema !== undefined ? { schema } : {}),
+  };
+}).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
 
 
 export const SchedulerStatusSchemaBase = z.object({}).strict();

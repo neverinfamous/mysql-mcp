@@ -18,6 +18,7 @@ import { JsonExtractSchema, JsonGetSchema, JsonKeysSchema } from "../adapters/my
 import { JsonArrayAppendSchema } from "../adapters/mysql/schemas/json/modify-array.js";
 import { AuditSearchSchema, ServerConfigSchema } from "../adapters/mysql/schemas/admin/audit.js";
 import { hasValidWgs84WktCoords } from "../adapters/mysql/schemas/spatial/setup.js";
+import { RoleListSchema } from "../adapters/mysql/tools/roles/list.js";
 import { createQueryRewriteTool } from "../adapters/mysql/tools/performance/optimization.js";
 import { getSnapshotInDir } from "../audit/backup-manager/snapshot-store.js";
 import { registerObservabilityResource } from "../server/mcp-server/system-resources.js";
@@ -515,6 +516,27 @@ describe("Pass 6 audit regression guards", () => {
 
       const searchParsed = AuditSearchSchema.parse({ search: "DROP" });
       expect("action" in searchParsed).toBe(false);
+    });
+  });
+
+  describe("Pass 10 Low regression guards", () => {
+    it("rejects malformed/null JSON-array strings in PolygonSchema without throwing", () => {
+      expect(PolygonSchema.safeParse({ coordinates: "[null]" }).success).toBe(false);
+      expect(
+        PolygonSchema.safeParse({
+          coordinates: "[[[null, 0], [1, 0], [1, 1], [null, 0]]]",
+        }).success,
+      ).toBe(false);
+    });
+
+    it("strips alias keys and omits undefined pattern in RoleListSchema", () => {
+      const aliased = RoleListSchema.parse({ name: "app_%" });
+      expect(aliased).toEqual({ limit: 50, pattern: "app_%" });
+      expect("name" in aliased).toBe(false);
+
+      const defaulted = RoleListSchema.parse({});
+      expect(defaulted).toEqual({ limit: 50 });
+      expect("pattern" in defaulted).toBe(false);
     });
   });
 });

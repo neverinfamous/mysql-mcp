@@ -159,6 +159,18 @@ export const PolygonSchema = z
         coords = data["table"];
       }
 
+      if (typeof coords === "string") {
+        const trimmed = coords.trim();
+        if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+          try {
+            const parsed: unknown = JSON.parse(trimmed);
+            if (Array.isArray(parsed)) coords = parsed;
+          } catch {
+            // Keep raw string for WKT / Zod string validation
+          }
+        }
+      }
+
       if (
         Array.isArray(coords) &&
         coords.length > 0 &&
@@ -214,24 +226,13 @@ export const PolygonSchema = z
     let polygonWkt = data.polygon;
     let coords = data.coordinates;
     if (!polygonWkt && typeof coords === "string") {
-      const t = coords.trim();
-      if (t.startsWith("[") && t.endsWith("]")) {
-        try {
-          const parsed: unknown = JSON.parse(t);
-          if (Array.isArray(parsed)) coords = parsed;
-        } catch {
-          // Keep raw string for WKT validation below
-        }
-      }
-      if (typeof coords === "string") {
-        polygonWkt = coords;
-        coords = undefined;
-      }
+      polygonWkt = coords;
+      coords = undefined;
     }
     return {
-      ...data,
-      coordinates: Array.isArray(coords) ? coords : undefined,
-      polygon: polygonWkt,
+      ...(Array.isArray(coords) ? { coordinates: coords } : {}),
+      ...(polygonWkt !== undefined ? { polygon: polygonWkt } : {}),
+      srid: data.srid,
     };
   })
   .refine((data) => data.coordinates ?? data.polygon, {

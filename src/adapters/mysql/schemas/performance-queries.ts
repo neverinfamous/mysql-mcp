@@ -32,12 +32,13 @@ export const ExplainSchema = z
     (data: unknown) => {
       const processed = preprocessQueryOnlyParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = toRecord(processed);
-      return {
-        ...record,
-        table: record["table"] ?? record["tableName"],
-        format: typeof record["format"] === "string" ? record["format"].toUpperCase() : record["format"],
-      };
+      const record = { ...toRecord(processed) };
+      const tableVal = record["table"] ?? record["tableName"];
+      if (tableVal !== undefined) record["table"] = tableVal;
+      if (typeof record["format"] === "string") {
+        record["format"] = record["format"].toUpperCase();
+      }
+      return record;
     },
     z.object({
       query: z.string().max(100_000).optional(),
@@ -88,12 +89,13 @@ export const ExplainAnalyzeSchema = z
     (data: unknown) => {
       const processed = preprocessQueryOnlyParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = toRecord(processed);
-      return {
-        ...record,
-        table: record["table"] ?? record["tableName"],
-        format: typeof record["format"] === "string" ? record["format"].toUpperCase() : record["format"],
-      };
+      const record = { ...toRecord(processed) };
+      const tableVal = record["table"] ?? record["tableName"];
+      if (tableVal !== undefined) record["table"] = tableVal;
+      if (typeof record["format"] === "string") {
+        record["format"] = record["format"].toUpperCase();
+      }
+      return record;
     },
     z.object({
       query: z.string().max(100_000).optional(),
@@ -297,11 +299,10 @@ export const ThreadStatsSchema = z
   .preprocess(
     (data: unknown) => {
       if (typeof data !== "object" || data === null) return data;
-      const record = toRecord(data);
-      return {
-        ...record,
-        limit: record["limit"] ?? record["maxThreads"] ?? record["threads"],
-      };
+      const record = { ...toRecord(data) };
+      const limitVal = record["limit"] ?? record["maxThreads"] ?? record["threads"];
+      if (limitVal !== undefined) record["limit"] = limitVal;
+      return record;
     },
     z.object({
       limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(100)).optional().default(5),

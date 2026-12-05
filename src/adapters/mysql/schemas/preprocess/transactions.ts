@@ -23,8 +23,14 @@ export function preprocessQueryParams(input: unknown): unknown {
   if (result["query"] === undefined && result["sql"] !== undefined) {
     result["query"] = result["sql"];
   }
-  result["transactionId"] ??= result["txId"] ?? result["tx"] ?? result["transaction_id"];
-  result["params"] ??= result["parameters"] ?? result["values"];
+  if (result["transactionId"] === undefined) {
+    const txAlias = result["txId"] ?? result["tx"] ?? result["transaction_id"];
+    if (txAlias !== undefined) result["transactionId"] = txAlias;
+  }
+  if (result["params"] === undefined) {
+    const pAlias = result["parameters"] ?? result["values"];
+    if (pAlias !== undefined) result["params"] = pAlias;
+  }
   if (result["params"] !== undefined && !Array.isArray(result["params"])) {
     result["params"] = [result["params"]];
   }
@@ -36,15 +42,17 @@ export function preprocessTransactionIdParams(input: unknown): unknown {
     typeof input === "object" && input !== null && !Array.isArray(input)
       ? { ...toRecord(input) }
       : {};
-  normalized["transactionId"] ??=
-    normalized["txId"] ?? normalized["tx"] ?? normalized["transaction_id"];
+  const rawTx =
+    normalized["transactionId"] ?? normalized["txId"] ?? normalized["tx"] ?? normalized["transaction_id"];
 
-  normalized["transactionId"] = coerceTxField(normalized["transactionId"], [
+  const coercedTx = coerceTxField(rawTx, [
     "transactionId",
     "txId",
     "tx",
     "transaction_id",
   ]);
+  if (coercedTx !== undefined) normalized["transactionId"] = coercedTx;
+  else Reflect.deleteProperty(normalized, "transactionId");
 
   delete normalized["txId"];
   delete normalized["tx"];
@@ -55,23 +63,32 @@ export function preprocessTransactionIdParams(input: unknown): unknown {
 export function preprocessSavepointParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
   const result = { ...toRecord(input) };
-  result["transactionId"] ??= result["txId"] ?? result["tx"] ?? result["transaction_id"];
-  result["savepoint"] ??=
-    result["name"] ?? result["savepointName"] ?? result["id"] ?? result["savepoint_name"];
+  const rawTx = result["transactionId"] ?? result["txId"] ?? result["tx"] ?? result["transaction_id"];
+  const rawSp =
+    result["savepoint"] ??
+    result["name"] ??
+    result["savepointName"] ??
+    result["id"] ??
+    result["savepoint_name"];
 
-  result["transactionId"] = coerceTxField(result["transactionId"], [
+  const coercedTx = coerceTxField(rawTx, [
     "transactionId",
     "txId",
     "tx",
     "transaction_id",
   ]);
-  result["savepoint"] = coerceTxField(result["savepoint"], [
+  if (coercedTx !== undefined) result["transactionId"] = coercedTx;
+  else Reflect.deleteProperty(result, "transactionId");
+
+  const coercedSp = coerceTxField(rawSp, [
     "savepoint",
     "name",
     "savepointName",
     "id",
     "savepoint_name",
   ]);
+  if (coercedSp !== undefined) result["savepoint"] = coercedSp;
+  else Reflect.deleteProperty(result, "savepoint");
 
   for (const k of ["txId", "tx", "transaction_id", "name", "savepointName", "id", "savepoint_name"]) {
     Reflect.deleteProperty(result, k);

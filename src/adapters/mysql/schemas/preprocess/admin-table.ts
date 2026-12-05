@@ -76,7 +76,9 @@ export function preprocessAdminTableParams(val: unknown): unknown {
   const v = { ...toRecord(val) };
 
   for (const key of ["tables", "table", "tableName", "name"] as const) {
-    v[key] = unwrapAdminTableValue(v[key]);
+    if (v[key] !== undefined) {
+      v[key] = unwrapAdminTableValue(v[key]);
+    }
   }
 
   if (typeof v["tables"] === "string") {

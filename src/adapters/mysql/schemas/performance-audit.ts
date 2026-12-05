@@ -33,12 +33,12 @@ export const IndexRecommendationSchema = z
     (data: unknown) => {
       const processed = preprocessTableParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = toRecord(processed);
-      return {
-        ...record,
-        schema: record["schema"] ?? record["database"] ?? record["db"],
-        query: record["query"] ?? record["sql"],
-      };
+      const record = { ...toRecord(processed) };
+      const schemaVal = record["schema"] ?? record["database"] ?? record["db"];
+      const queryVal = record["query"] ?? record["sql"];
+      if (schemaVal !== undefined) record["schema"] = schemaVal;
+      if (queryVal !== undefined) record["query"] = queryVal;
+      return record;
     },
     z.object({
       table: z.string().max(130).optional(),
@@ -63,8 +63,12 @@ export const IndexRecommendationSchema = z
     return {
       ...(table !== undefined ? { table } : {}),
       ...(data.queries !== undefined ? { queries: data.queries } : {}),
-      includeRedundant: data.includeRedundant,
-      includeUnindexed: data.includeUnindexed,
+      ...(data.includeRedundant !== undefined
+        ? { includeRedundant: data.includeRedundant }
+        : {}),
+      ...(data.includeUnindexed !== undefined
+        ? { includeUnindexed: data.includeUnindexed }
+        : {}),
     };
   })
   .refine(
@@ -232,12 +236,12 @@ export const DetectBloatRiskSchema = z
     (data: unknown) => {
       const processed = preprocessTableParams(data);
       if (typeof processed !== "object" || processed === null) return processed;
-      const record = toRecord(processed);
-      return {
-        ...record,
-        schema: record["schema"] ?? record["database"] ?? record["db"],
-        minSizeMb: record["minSizeMb"] ?? record["minSize"],
-      };
+      const record = { ...toRecord(processed) };
+      const schemaVal = record["schema"] ?? record["database"] ?? record["db"];
+      const minSizeVal = record["minSizeMb"] ?? record["minSize"];
+      if (schemaVal !== undefined) record["schema"] = schemaVal;
+      if (minSizeVal !== undefined) record["minSizeMb"] = minSizeVal;
+      return record;
     },
     z.object({
       schema: z.string().max(64).optional(),
@@ -307,12 +311,25 @@ export const DetectConnectionSpikeSchema = z
   .preprocess(
     (data: unknown) => {
       if (typeof data !== "object" || data === null) return data;
-      const record = toRecord(data);
-      return {
-        ...record,
-        warningPercent: record["warningPercent"] ?? record["warning_percent"] ?? record["thresholdPercent"] ?? record["threshold"],
-        windowMinutes: record["windowMinutes"] ?? record["window_minutes"] ?? record["window"] ?? record["time"] ?? record["duration"],
-      };
+      const record = { ...toRecord(data) };
+      const warningPercentVal =
+        record["warningPercent"] ??
+        record["warning_percent"] ??
+        record["thresholdPercent"] ??
+        record["threshold"];
+      const windowMinutesVal =
+        record["windowMinutes"] ??
+        record["window_minutes"] ??
+        record["window"] ??
+        record["time"] ??
+        record["duration"];
+      if (warningPercentVal !== undefined) {
+        record["warningPercent"] = warningPercentVal;
+      }
+      if (windowMinutesVal !== undefined) {
+        record["windowMinutes"] = windowMinutesVal;
+      }
+      return record;
     },
     z.object({
       warningPercent: z.preprocess(coerceStrictNumber, z.number().min(0).max(100)).optional().default(70),

@@ -198,13 +198,16 @@ export const FlushTablesSchema = z
       forExport: z.boolean().optional(),
     }).strict(),
   )
-  .transform((data) => ({
-    tables: data.tables
+  .transform((data) => {
+    const tables = data.tables
       ? data.tables.filter((t) => t.trim().length > 0)
-      : undefined,
-    withReadLock: data.withReadLock ?? false,
-    forExport: data.forExport ?? false,
-  }))
+      : undefined;
+    return {
+      ...(tables !== undefined ? { tables } : {}),
+      withReadLock: data.withReadLock ?? false,
+      forExport: data.forExport ?? false,
+    };
+  })
   .refine((data) => !(data.withReadLock && data.forExport), {
     message: "Cannot specify both withReadLock and forExport",
   })

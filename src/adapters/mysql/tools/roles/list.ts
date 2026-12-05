@@ -33,7 +33,10 @@ export const RoleListSchema = z.object({
     nonEmptyOrUndef(val.name) ??
     nonEmptyOrUndef(val.role) ??
     nonEmptyOrUndef(val.roleName);
-  return { ...val, pattern };
+  return {
+    limit: val.limit,
+    ...(pattern !== undefined ? { pattern } : {}),
+  };
 });
 
 export function getRoleListTool(adapter: MySQLAdapter): ToolDefinition {

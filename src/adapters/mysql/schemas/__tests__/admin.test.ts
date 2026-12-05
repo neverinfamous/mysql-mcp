@@ -66,7 +66,8 @@ describe("Admin Schemas", () => {
       expect(FlushTablesSchema.parse({ tables: ["t1"] })).toMatchObject({ tables: ["t1"] });
     });
     it("should handle missing tables", () => {
-      expect(FlushTablesSchema.parse({})).toMatchObject({ tables: undefined });
+      const parsed = FlushTablesSchema.parse({});
+      expect("tables" in parsed).toBe(false);
     });
   });
 

@@ -67,6 +67,7 @@ function preprocessCreateDumpInput(input: unknown): unknown {
     res["singleTransaction"] = coerceStrictBoolean(res["singleTransaction"], true);
   }
   for (const alias of [
+    "db", "dbName", "schema", "schemaName",
     "table", "tableName", "name",
     "no_data", "schemaOnly", "schema_only", "single_transaction",
   ]) {
@@ -97,6 +98,12 @@ function preprocessRestoreDumpInput(input: unknown): unknown {
   if (res["filename"] !== undefined && typeof res["filename"] !== "string") {
     res["filename"] = coerceScalarToString(res["filename"]);
   }
+  for (const alias of [
+    "db", "dbName", "schema", "schemaName",
+    "file", "path", "filepath", "dumpFile", "dump_file",
+  ]) {
+    Reflect.deleteProperty(res, alias);
+  }
   return res;
 }
 
@@ -126,15 +133,15 @@ const CreateDumpSchemaBase = z.object({
     .union([z.boolean(), z.string().max(16), z.number()])
     .optional()
     .describe("Schema only, no data"),
-  no_data: z.unknown().optional().describe("Alias for noData"),
-  schemaOnly: z.unknown().optional().describe("Alias for noData"),
-  schema_only: z.unknown().optional().describe("Alias for noData"),
+  no_data: z.union([z.boolean(), z.string().max(16), z.number()]).optional().describe("Alias for noData"),
+  schemaOnly: z.union([z.boolean(), z.string().max(16), z.number()]).optional().describe("Alias for noData"),
+  schema_only: z.union([z.boolean(), z.string().max(16), z.number()]).optional().describe("Alias for noData"),
   singleTransaction: z
     .union([z.boolean(), z.string().max(16), z.number()])
     .optional()
     .describe("Use single transaction for dump (no locking)"),
   single_transaction: z
-    .unknown()
+    .union([z.boolean(), z.string().max(16), z.number()])
     .optional()
     .describe("Alias for singleTransaction"),
 }).strict();
@@ -144,10 +151,6 @@ const CreateDumpSchema = z
     preprocessCreateDumpInput,
     z.object({
       database: z.string().max(64).optional(),
-      db: z.string().max(64).optional(),
-      dbName: z.string().max(64).optional(),
-      schema: z.string().max(64).optional(),
-      schemaName: z.string().max(64).optional(),
       tables: z
         .array(z.string().max(130))
         .max(500)
@@ -186,16 +189,7 @@ const RestoreDumpSchema = z
     preprocessRestoreDumpInput,
     z.object({
       database: z.string().max(64).optional(),
-      db: z.string().max(64).optional(),
-      dbName: z.string().max(64).optional(),
-      schema: z.string().max(64).optional(),
-      schemaName: z.string().max(64).optional(),
       filename: z.string().max(512).optional(),
-      file: z.string().max(512).optional(),
-      path: z.string().max(512).optional(),
-      filepath: z.string().max(512).optional(),
-      dumpFile: z.string().max(512).optional(),
-      dump_file: z.string().max(512).optional(),
     }).strict(),
   )
   .transform((data) => ({

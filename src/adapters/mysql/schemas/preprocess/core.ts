@@ -56,7 +56,7 @@ export function preprocessExecuteCodeParams(input: unknown): unknown {
   const raw = toRecord(input);
   const result: Record<string, unknown> = { ...raw };
   if (result["code"] === undefined) {
-    result["code"] =
+    const codeAlias =
       result["script"] ??
       result["query"] ??
       result["sql"] ??
@@ -65,6 +65,7 @@ export function preprocessExecuteCodeParams(input: unknown): unknown {
       result["command"] ??
       result["execute"] ??
       result["eval"];
+    if (codeAlias !== undefined) result["code"] = codeAlias;
   }
 
   let hasTrue = false;
@@ -169,16 +170,18 @@ export function preprocessBinlogEventsParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input ?? {};
   const result = { ...toRecord(input) };
   if (result["logFile"] === undefined) {
-    result["logFile"] =
+    const logFileAlias =
       result["file"] ??
       result["filename"] ??
       result["fileName"] ??
       result["binlog"] ??
       result["log_file"] ??
       result["name"];
+    if (logFileAlias !== undefined) result["logFile"] = logFileAlias;
   }
   if (result["position"] === undefined) {
-    result["position"] = result["pos"] ?? result["start"];
+    const posAlias = result["pos"] ?? result["start"];
+    if (posAlias !== undefined) result["position"] = posAlias;
   }
   for (const alias of ["file", "filename", "fileName", "binlog", "log_file", "name", "pos", "start"]) {
     Reflect.deleteProperty(result, alias);
@@ -190,7 +193,8 @@ export function preprocessCreateTableParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
   const result = { ...toRecord(input) };
   if (result["name"] === undefined) {
-    result["name"] = result["table"] ?? result["tableName"];
+    const nameAlias = result["table"] ?? result["tableName"];
+    if (nameAlias !== undefined) result["name"] = nameAlias;
   }
   if (result["columns"] !== undefined && !Array.isArray(result["columns"])) {
     if (typeof result["columns"] === "string") {
@@ -215,20 +219,30 @@ export function preprocessCreateTableParams(input: unknown): unknown {
 export function preprocessIndexParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
   const result = { ...toRecord(input) };
-  result["table"] ??= result["tableName"] ?? result["tbl"] ?? result["table_name"];
+  if (result["table"] === undefined) {
+    const tableAlias = result["tableName"] ?? result["tbl"] ?? result["table_name"];
+    if (tableAlias !== undefined) result["table"] = tableAlias;
+  }
   if (typeof result["table"] === "object" && result["table"] !== null) {
     const nested = toRecord(result["table"]);
     result["table"] = nested["name"] ?? nested["tableName"] ?? nested["table"] ?? result["table"];
   }
-  result["name"] ??= result["indexName"] ?? result["index_name"];
+  if (result["name"] === undefined) {
+    const nameAlias = result["indexName"] ?? result["index_name"];
+    if (nameAlias !== undefined) result["name"] = nameAlias;
+  }
   if (typeof result["name"] === "object" && result["name"] !== null) {
     const nested = toRecord(result["name"]);
     result["name"] = nested["name"] ?? nested["indexName"] ?? result["name"];
   }
-  result["type"] ??= result["indexType"];
+  if (result["type"] === undefined && result["indexType"] !== undefined) {
+    result["type"] = result["indexType"];
+  }
   if (typeof result["type"] === "string") result["type"] = result["type"].toUpperCase();
   if (typeof result["indexType"] === "string") result["indexType"] = result["indexType"].toUpperCase();
-  result["columns"] ??= result["column"];
+  if (result["columns"] === undefined && result["column"] !== undefined) {
+    result["columns"] = result["column"];
+  }
   if (typeof result["columns"] === "object" && result["columns"] !== null && !Array.isArray(result["columns"])) {
     const obj = toRecord(result["columns"]);
     result["columns"] = [obj["name"] ?? obj["column"] ?? obj["columnName"] ?? obj["field"] ?? obj];
