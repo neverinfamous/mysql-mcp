@@ -58,12 +58,15 @@ export const IndexRecommendationSchema = z
       message: "Anti-Hallucination Hint: mysql_index_recommendation expects an array of queries in the `queries` field. It does NOT accept a single query or sql string.",
     })
   )
-  .transform((data) => ({
-    table: data.table ?? data.tableName ?? data.name,
-    queries: data.queries,
-    includeRedundant: data.includeRedundant,
-    includeUnindexed: data.includeUnindexed,
-  }))
+  .transform((data) => {
+    const table = data.table ?? data.tableName ?? data.name;
+    return {
+      ...(table !== undefined ? { table } : {}),
+      ...(data.queries !== undefined ? { queries: data.queries } : {}),
+      includeRedundant: data.includeRedundant,
+      includeUnindexed: data.includeUnindexed,
+    };
+  })
   .refine(
     (data) => {
       if (data.queries) {
@@ -255,11 +258,14 @@ export const DetectBloatRiskSchema = z
       message: "Anti-Hallucination Hint: mysql_detect_bloat_risk analyzes tables, not queries. Do NOT pass a query, sql, limit, orderBy, sort, or sortBy.",
     }),
   )
-  .transform((data) => ({
-    schema: data.schema,
-    table: data.table ?? data.tableName ?? data.name,
-    minSizeMb: data.minSizeMb,
-  }));
+  .transform((data) => {
+    const table = data.table ?? data.tableName ?? data.name;
+    return {
+      ...(data.schema !== undefined ? { schema: data.schema } : {}),
+      ...(table !== undefined ? { table } : {}),
+      minSizeMb: data.minSizeMb,
+    };
+  });
 
 export const DetectConnectionSpikeSchemaBase = z.object({
   warningPercent: z

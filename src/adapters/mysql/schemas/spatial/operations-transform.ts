@@ -10,15 +10,29 @@ import { isRecord, toRecord } from "../../../../utils/type-guards.js";
 
 const MAX_GEOJSON_COORD_DEPTH = 32;
 
+function hasOnlyFiniteGeoJsonValues(node: unknown, depth = 0): boolean {
+  if (depth > MAX_GEOJSON_COORD_DEPTH) return false;
+  if (typeof node === "number") return Number.isFinite(node);
+  if (Array.isArray(node)) {
+    return node.every((item) => hasOnlyFiniteGeoJsonValues(item, depth + 1));
+  }
+  if (isRecord(node)) {
+    return Object.values(node).every((v) => hasOnlyFiniteGeoJsonValues(v, depth + 1));
+  }
+  return true;
+}
+
 function hasValidWgs84GeoJsonCoords(node: unknown, depth = 0): boolean {
   if (depth > MAX_GEOJSON_COORD_DEPTH) return false;
   if (Array.isArray(node)) {
     if (node.length === 0) return true;
-    const first: unknown = node[0];
-    if (typeof first === "number") {
-      const lon = first;
+    const isCoordTuple = node.some((item) => !Array.isArray(item) && !isRecord(item));
+    if (isCoordTuple) {
+      if (node.length < 2) return false;
+      const lon: unknown = node[0];
       const lat: unknown = node[1];
       return (
+        typeof lon === "number" &&
         typeof lat === "number" &&
         Number.isFinite(lon) &&
         Number.isFinite(lat) &&
@@ -202,7 +216,14 @@ export const GeoJSONSchemaStrict = z
       .object({
         geometry: z.string().max(100_000).optional(),
         geoJson: z
-          .union([z.string().max(100_000), z.record(z.string(), z.unknown())])
+          .union([
+            z.string().max(100_000),
+            z
+              .record(z.string(), z.unknown())
+              .refine((obj) => hasOnlyFiniteGeoJsonValues(obj), {
+                message: "GeoJSON object must not contain non-finite numbers",
+              }),
+          ])
           .optional(),
         srid: z.unknown().optional(),
       })

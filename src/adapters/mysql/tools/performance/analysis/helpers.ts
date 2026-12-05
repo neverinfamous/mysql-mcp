@@ -1,3 +1,5 @@
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
+
 /**
  * Maximum reasonable timer value in milliseconds (24 hours).
  * Values exceeding this threshold are timer overflow artifacts from
@@ -18,17 +20,11 @@ export function sanitizeTimerRows(
     let hasOverflow = false;
     const sanitized = { ...row };
     for (const field of timerFields) {
-      const value = sanitized[field];
-      const numValue =
-        typeof value === "number"
-          ? value
-          : typeof value === "string"
-            ? parseFloat(value)
-            : NaN;
-      if (!isNaN(numValue) && numValue > MAX_TIMER_MS) {
+      const numValue = toFiniteNumber(sanitized[field]);
+      if (numValue !== null && numValue > MAX_TIMER_MS) {
         sanitized[field] = -1;
         hasOverflow = true;
-      } else if (!isNaN(numValue)) {
+      } else if (numValue !== null) {
         sanitized[field] = numValue;
       }
     }

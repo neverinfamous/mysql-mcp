@@ -40,10 +40,13 @@ export const OptimizeTableSchema = z
       no_write_to_binlog: z.boolean().optional(),
     }).strict(),
   )
-  .transform((data) => ({
-    tables: (data.tables ?? []).filter((t) => t.trim().length > 0),
-    local: data.local ?? data.no_write_to_binlog,
-  }))
+  .transform((data) => {
+    const local = data.local ?? data.no_write_to_binlog;
+    return {
+      tables: (data.tables ?? []).filter((t) => t.trim().length > 0),
+      ...(local !== undefined ? { local } : {}),
+    };
+  })
   .refine((data) => data.tables.length > 0, {
     message: "tables (or table/tableName/name alias) is required",
   });
@@ -80,11 +83,16 @@ export const AnalyzeTableSchema = z
       update_histograms: z.boolean().optional(),
     }).strict(),
   )
-  .transform((data) => ({
-    tables: (data.tables ?? []).filter((t) => t.trim().length > 0),
-    local: data.local ?? data.no_write_to_binlog,
-    update_histograms: data.update_histograms,
-  }))
+  .transform((data) => {
+    const local = data.local ?? data.no_write_to_binlog;
+    return {
+      tables: (data.tables ?? []).filter((t) => t.trim().length > 0),
+      ...(local !== undefined ? { local } : {}),
+      ...(data.update_histograms !== undefined
+        ? { update_histograms: data.update_histograms }
+        : {}),
+    };
+  })
   .refine((data) => data.tables.length > 0, {
     message: "tables (or table/tableName/name alias) is required",
   });
@@ -125,7 +133,7 @@ export const CheckTableSchema = z
   )
   .transform((data) => ({
     tables: (data.tables ?? []).filter((t) => t.trim().length > 0),
-    option: data.option,
+    ...(data.option !== undefined ? { option: data.option } : {}),
   }))
   .refine((data) => data.tables.length > 0, {
     message: "tables (or table/tableName/name alias) is required",
@@ -223,6 +231,14 @@ export const KillQuerySchema = z
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
       const data = { ...toRecord(obj) };
+      const pid = data["processId"] ?? data["id"] ?? data["connectionId"];
+      Reflect.deleteProperty(data, "id");
+      Reflect.deleteProperty(data, "connectionId");
+      if (pid !== undefined) {
+        data["processId"] = pid;
+      } else {
+        Reflect.deleteProperty(data, "processId");
+      }
       if (data["connection"] !== undefined) {
         data["connection"] = coerceStrictBoolean(data["connection"], true);
       }
@@ -230,13 +246,11 @@ export const KillQuerySchema = z
     },
     z.object({
       processId: z.unknown().optional(),
-      id: z.unknown().optional(),
-      connectionId: z.unknown().optional(),
       connection: z.boolean().optional().default(false),
     }).strict(),
   )
   .transform((data) => ({
-    processId: data.processId ?? data.id ?? data.connectionId,
+    processId: data.processId,
     connection: data.connection,
   }))
   .refine(

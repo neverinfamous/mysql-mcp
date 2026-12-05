@@ -57,14 +57,17 @@ export const ReadQuerySchema = z
     }
     return res;
   }, ReadQuerySchemaBase)
-  .transform((data) => ({
-    query: data.query ?? data.sql ?? "",
-    params: data.params,
-    cursor: data.cursor,
-    transactionId: data.transactionId ?? data.txId ?? data.tx,
-    stream: data.stream,
-    chunkSize: data.chunkSize,
-  }))
+  .transform((data) => {
+    const transactionId = data.transactionId ?? data.txId ?? data.tx;
+    return {
+      query: data.query ?? data.sql ?? "",
+      ...(data.params !== undefined ? { params: data.params } : {}),
+      ...(data.cursor !== undefined ? { cursor: data.cursor } : {}),
+      ...(transactionId !== undefined ? { transactionId } : {}),
+      ...(data.stream !== undefined ? { stream: data.stream } : {}),
+      ...(data.chunkSize !== undefined ? { chunkSize: data.chunkSize } : {}),
+    };
+  })
   .refine((data) => data.query !== "", {
     message: "query (or sql alias) is required",
   });
@@ -113,11 +116,14 @@ export const WriteQuerySchema = z
     }
     return res;
   }, WriteQuerySchemaBase)
-  .transform((data) => ({
-    query: data.query ?? data.sql ?? "",
-    params: data.params,
-    transactionId: data.transactionId ?? data.txId ?? data.tx,
-  }))
+  .transform((data) => {
+    const transactionId = data.transactionId ?? data.txId ?? data.tx;
+    return {
+      query: data.query ?? data.sql ?? "",
+      ...(data.params !== undefined ? { params: data.params } : {}),
+      ...(transactionId !== undefined ? { transactionId } : {}),
+    };
+  })
   .refine((data) => data.query !== "", {
     message: "query (or sql alias) is required",
   });

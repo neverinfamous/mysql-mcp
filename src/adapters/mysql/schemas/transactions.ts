@@ -236,7 +236,9 @@ export const TransactionExecuteSchema = z
   })
   .transform((data) => ({
     statements: validateAndNormalizeStatements(data.statements ?? data.queries),
-    isolationLevel: data.isolationLevel,
+    ...(data.isolationLevel !== undefined
+      ? { isolationLevel: data.isolationLevel }
+      : {}),
   }));
 
 export const TransactionExecuteOutputSchema = BaseOutputSchema.extend({

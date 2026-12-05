@@ -46,15 +46,19 @@ const LimitSchema = z.preprocess(
     if (!isRecord(val)) {
       return val;
     }
-    return {
-      ...val,
-      limit: val["limit"] ?? val["max"] ?? val["count"],
-    };
+    const v = { ...val };
+    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
+    Reflect.deleteProperty(v, "max");
+    Reflect.deleteProperty(v, "count");
+    if (resolvedLimit !== undefined) {
+      v["limit"] = resolvedLimit;
+    } else {
+      Reflect.deleteProperty(v, "limit");
+    }
+    return v;
   },
   z.object({
     limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
-    max: z.unknown().optional(),
-    count: z.unknown().optional(),
   }).strict()
 );
 
@@ -77,21 +81,27 @@ const SchemaStatsSchema = z.preprocess(
     if (!isRecord(val)) {
       return val;
     }
-    const resolvedSchema = val["schema"] ?? val["database"] ?? val["db"] ?? val["schemaName"];
-    return {
-      ...val,
-      schema: resolvedSchema === "" ? undefined : resolvedSchema,
-      limit: val["limit"] ?? val["max"] ?? val["count"],
-    };
+    const v = { ...val };
+    const resolvedSchema = v["schema"] ?? v["database"] ?? v["db"] ?? v["schemaName"];
+    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
+    for (const alias of ["database", "db", "schemaName", "max", "count"]) {
+      Reflect.deleteProperty(v, alias);
+    }
+    if (resolvedSchema !== undefined && resolvedSchema !== "") {
+      v["schema"] = resolvedSchema;
+    } else {
+      Reflect.deleteProperty(v, "schema");
+    }
+    if (resolvedLimit !== undefined) {
+      v["limit"] = resolvedLimit;
+    } else {
+      Reflect.deleteProperty(v, "limit");
+    }
+    return v;
   },
   z.object({
     schema: z.string().max(64).optional(),
     limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
-    database: z.unknown().optional(),
-    db: z.unknown().optional(),
-    schemaName: z.unknown().optional(),
-    max: z.unknown().optional(),
-    count: z.unknown().optional(),
   }).strict()
 );
 

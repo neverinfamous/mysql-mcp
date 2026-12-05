@@ -36,7 +36,9 @@ function isPointGeometry(geom: unknown): boolean {
 
 function validateWktLonLat(geom: unknown): string | null {
   if (typeof geom !== "string") return null;
-  const matches = geom.match(/[-+]?\d*\.?\d+\s+[-+]?\d*\.?\d+/g);
+  const matches = geom.match(
+    /(?<![\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])/g,
+  );
   if (!matches) return null;
   for (const match of matches) {
     const [lonStr, latStr] = match.split(/\s+/);

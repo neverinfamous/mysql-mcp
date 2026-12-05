@@ -60,7 +60,7 @@ export const ServerConfigSchema = z
       if (obj === null || obj === undefined || typeof obj !== "object") {
         return { action: "get" };
       }
-      const result = toRecord(obj);
+      const result = { ...toRecord(obj) };
       const configVal = result["config"];
       let actionVal = result["action"];
       let settingVal =
@@ -255,7 +255,7 @@ export const AppendInsightSchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
-      const data = toRecord(obj);
+      const data = { ...toRecord(obj) };
       let insightVal =
         data["insight"] ??
         data["text"] ??
@@ -300,7 +300,7 @@ export const AuditListBackupsSchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
-      const data = toRecord(obj);
+      const data = { ...toRecord(obj) };
       const rawLimit = data["limit"];
       const parsedLimit: unknown = coerceStrictInt(rawLimit);
       let target =
@@ -322,7 +322,10 @@ export const AuditListBackupsSchema = z
       target: z.string().max(130).optional(),
     }).strict(),
   )
-  .transform((data) => ({ limit: data.limit, target: data.target }));
+  .transform((data) => ({
+    limit: data.limit,
+    ...(data.target !== undefined ? { target: data.target } : {}),
+  }));
 
 // --- AuditRestoreBackup ---
 export const AuditRestoreBackupSchemaBase = z.object({
@@ -357,7 +360,7 @@ export const AuditRestoreBackupSchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
-      const data = toRecord(obj);
+      const data = { ...toRecord(obj) };
       const rawIncludeData =
         data["includeData"] ?? data["withData"] ?? data["data"];
       const rawDryRun = data["dryRun"];
@@ -440,7 +443,7 @@ export const AuditDiffBackupSchema = z
   .preprocess(
     (obj: unknown) => {
       if (typeof obj !== "object" || obj === null) return obj;
-      const data = toRecord(obj);
+      const data = { ...toRecord(obj) };
       let filename =
         data["filename"] ??
         data["file"] ??

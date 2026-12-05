@@ -22,6 +22,7 @@ import type {
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { ExtensionNotAvailableError } from "../../../../types/modules/errors.js";
 import { logger } from "../../../../utils/logger.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 
 // =============================================================================
 // Helpers
@@ -169,7 +170,8 @@ async function handleEncryptionStatus(
               FROM information_schema.INNODB_TABLESPACES
               WHERE ENCRYPTION = 'Y'
           `);
-      encryptedTablespaceCount = Number(countResult.rows?.[0]?.["cnt"] ?? encryptedTablespaces.length);
+      encryptedTablespaceCount =
+        toFiniteNumber(countResult.rows?.[0]?.["cnt"]) ?? encryptedTablespaces.length;
     } catch (tablespaceErr: unknown) {
       logger.warn("Encrypted tablespace lookup failed; omitting tablespace encryption details", {
         error: tablespaceErr instanceof Error ? tablespaceErr.message : String(tablespaceErr),

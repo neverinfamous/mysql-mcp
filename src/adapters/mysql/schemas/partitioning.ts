@@ -41,7 +41,7 @@ export const PartitionInfoSchema = z
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
-    database: data.database,
+    ...(data.database !== undefined ? { database: data.database } : {}),
     summary: data.summary,
   }))
   .refine((data) => data.table !== "", {
@@ -123,9 +123,9 @@ export const AddPartitionSchema = z
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
-    database: data.database,
+    ...(data.database !== undefined ? { database: data.database } : {}),
     partitionName: data.partitionName ?? "",
-    partitionType: data.partitionType,
+    ...(data.partitionType !== undefined ? { partitionType: data.partitionType } : {}),
     value: data.value ?? "",
   }))
   .refine((data) => data.table !== "", {
@@ -193,7 +193,7 @@ export const DropPartitionSchema = z
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
-    database: data.database,
+    ...(data.database !== undefined ? { database: data.database } : {}),
     partitionName: data.partitionName ?? [],
   }))
   .refine((data) => data.table !== "", {
@@ -345,9 +345,9 @@ export const ReorganizePartitionSchema = z
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
-    database: data.database,
+    ...(data.database !== undefined ? { database: data.database } : {}),
     fromPartitions: data.fromPartitions ?? [],
-    partitionType: data.partitionType,
+    ...(data.partitionType !== undefined ? { partitionType: data.partitionType } : {}),
     toPartitions: data.toPartitions ?? [],
   }))
   .refine((data) => data.table !== "", {

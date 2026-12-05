@@ -16,7 +16,8 @@ import { VectorSearchSchema } from "../adapters/mysql/schemas/vector.js";
 import { ContainsSchema, DistanceSchema } from "../adapters/mysql/schemas/spatial/queries.js";
 import { JsonExtractSchema, JsonGetSchema, JsonKeysSchema } from "../adapters/mysql/schemas/json/extract.js";
 import { JsonArrayAppendSchema } from "../adapters/mysql/schemas/json/modify-array.js";
-import { AuditSearchSchema } from "../adapters/mysql/schemas/admin/audit.js";
+import { AuditSearchSchema, ServerConfigSchema } from "../adapters/mysql/schemas/admin/audit.js";
+import { hasValidWgs84WktCoords } from "../adapters/mysql/schemas/spatial/setup.js";
 import { createQueryRewriteTool } from "../adapters/mysql/tools/performance/optimization.js";
 import { getSnapshotInDir } from "../audit/backup-manager/snapshot-store.js";
 import { registerObservabilityResource } from "../server/mcp-server/system-resources.js";
@@ -469,6 +470,51 @@ describe("Pass 6 audit regression guards", () => {
         "mysql://user:pass@localhost:3306/my%20app%2Fdb",
       );
       expect(parsed.database).toBe("my app/db");
+    });
+  });
+
+  describe("Pass 9 Low regression guards", () => {
+    it("rejects non-finite and non-numeric GeoJSON coordinates and scientific-notation out-of-range WKT", () => {
+      expect(
+        GeoJSONSchema.safeParse({
+          geoJson: { type: "Point", coordinates: [Number.NaN, 10] },
+          srid: 4326,
+        }).success,
+      ).toBe(false);
+      expect(
+        GeoJSONSchema.safeParse({
+          geoJson: '{"type":"Point","coordinates":[null,10]}',
+          srid: 4326,
+        }).success,
+      ).toBe(false);
+      expect(
+        GeoJSONSchema.safeParse({
+          geoJson: '{"type":"Point","coordinates":["200","95"]}',
+          srid: 4326,
+        }).success,
+      ).toBe(false);
+      expect(
+        hasValidWgs84WktCoords("POLYGON((0 0, 1e5 0, 1e5 10, 0 10, 0 0))"),
+      ).toBe(false);
+    });
+
+    it("does not mutate caller input objects in admin audit preprocessors and omits explicit undefined keys", () => {
+      const serverConfigInput: Record<string, unknown> = {
+        action: "SET",
+        key: "logLevel",
+        val: "debug",
+      };
+      const serverConfigSnapshot = { ...serverConfigInput };
+      const parsedConfig = ServerConfigSchema.parse(serverConfigInput);
+      expect(parsedConfig).toEqual({
+        action: "set",
+        setting: "logLevel",
+        value: "debug",
+      });
+      expect(serverConfigInput).toEqual(serverConfigSnapshot);
+
+      const searchParsed = AuditSearchSchema.parse({ search: "DROP" });
+      expect("action" in searchParsed).toBe(false);
     });
   });
 });

@@ -2,6 +2,7 @@
  * MySQL Resource - sys Schema
  */
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
+import { toFiniteNumber } from "../../../utils/type-guards.js";
 import type {
   ResourceDefinition,
   RequestContext,
@@ -50,7 +51,7 @@ export function createSysSchemaResource(
           available: true,
           topUsers: usersResult.rows ?? [],
           slowStatements: statementsResult.rows ?? [],
-          currentLockWaits: Number(lockRow?.["lock_wait_count"] ?? 0),
+          currentLockWaits: toFiniteNumber(lockRow?.["lock_wait_count"]) ?? 0,
         };
       } catch (error: unknown) {
         const msg = error instanceof Error ? error.message : String(error);

@@ -37,8 +37,8 @@ export const ListTriggersSchemaBase = z.object({
     .describe("Schema name to list triggers for (defaults to current database)"),
   database: z.string().max(64).optional().describe("Alias for schema"),
   dbName: z.string().max(64).optional().describe("Alias for schema"),
-  limit: z.number().default(50).describe("Maximum number of results to return"),
-  offset: z.number().default(0).describe("Number of results to skip"),
+  limit: z.number().int().min(1).max(1000).default(50).describe("Maximum number of results to return"),
+  offset: z.number().int().min(0).max(1_000_000).default(0).describe("Number of results to skip"),
 }).strict();
 
 export const ListTriggersSchema = z.preprocess(

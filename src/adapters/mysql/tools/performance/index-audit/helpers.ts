@@ -1,6 +1,7 @@
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import { ValidationError } from "../../../../../types/modules/errors.js";
 import { logger } from "../../../../../utils/logger.js";
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 import {
   escapeIdentifier,
   escapeLikeParam,
@@ -220,9 +221,7 @@ export async function detectUnindexedTables(
 
       const table = typeof tableVal === "string" ? tableVal : "";
       const engine = typeof engineVal === "string" ? engineVal : "";
-      const rowCount = typeof rowsVal === "number" || typeof rowsVal === "bigint" || typeof rowsVal === "string" 
-        ? Number(rowsVal) 
-        : 0;
+      const rowCount = toFiniteNumber(rowsVal) ?? 0;
 
       // Skip views and system tables
       if (!table || !engine || rowCount < 1000) continue;

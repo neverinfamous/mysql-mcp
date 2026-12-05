@@ -102,11 +102,12 @@ export function preprocessTableParams(input: unknown): unknown {
   const result = { ...toRecord(input) };
 
   if (result["table"] === undefined) {
-    result["table"] =
+    const tableAlias =
       result["tableName"] ??
       result["name"] ??
       result["tbl"] ??
       result["table_name"];
+    if (tableAlias !== undefined) result["table"] = tableAlias;
   }
 
   if (
@@ -149,11 +150,10 @@ export function preprocessCheckVersionParams(input: unknown): unknown {
 
 export function preprocessQueryOnlyParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  const v = toRecord(val);
-  return {
-    ...v,
-    query: v["query"] ?? v["sql"],
-  };
+  const v = { ...toRecord(val) };
+  const resolved = v["query"] ?? v["sql"];
+  if (resolved !== undefined) v["query"] = resolved;
+  return v;
 }
 
 export function preprocessEventParams(input: unknown): unknown {

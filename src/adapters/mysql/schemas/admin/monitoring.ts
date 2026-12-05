@@ -74,10 +74,13 @@ export const ShowProcesslistSchema = z.preprocess((obj: unknown) => {
   if (typeof obj !== "object" || obj === null) return obj;
   const { all, verbose, complete, full, ...rest } = toRecord(obj);
   const rawLimit = rest["limit"];
+  const normFull = normalizeFlagValue(full ?? all ?? verbose ?? complete);
+  const normSummary = normalizeFlagValue(rest["summary"]);
+  Reflect.deleteProperty(rest, "summary");
   return {
     ...rest,
-    full: normalizeFlagValue(full ?? all ?? verbose ?? complete),
-    summary: normalizeFlagValue(rest["summary"]),
+    ...(normFull !== undefined ? { full: normFull } : {}),
+    ...(normSummary !== undefined ? { summary: normSummary } : {}),
     ...(rawLimit !== undefined ? { limit: coerceStrictInt(rawLimit) } : {}),
   };
 }, ShowProcesslistSchemaBase)
@@ -129,21 +132,26 @@ export const ShowStatusSchema = z.preprocess((obj: unknown) => {
   if (typeof obj !== "object" || obj === null) return obj;
   const rec = { ...toRecord(obj) };
   let likeVal = rec["like"];
+  Reflect.deleteProperty(rec, "like");
   for (const key of SHOW_LIKE_ALIASES) {
     if (likeVal === undefined && rec[key] !== undefined) likeVal = rec[key];
     Reflect.deleteProperty(rec, key);
   }
   const rawLimit = rec["limit"];
+  const normGlobal = normalizeFlagValue(rec["global"]);
+  const normSummary = normalizeFlagValue(rec["summary"]);
+  Reflect.deleteProperty(rec, "global");
+  Reflect.deleteProperty(rec, "summary");
   return {
     ...rec,
-    like: likeVal,
-    global: normalizeFlagValue(rec["global"]),
-    summary: normalizeFlagValue(rec["summary"]),
+    ...(likeVal !== undefined ? { like: likeVal } : {}),
+    ...(normGlobal !== undefined ? { global: normGlobal } : {}),
+    ...(normSummary !== undefined ? { summary: normSummary } : {}),
     ...(rawLimit !== undefined ? { limit: coerceStrictInt(rawLimit) } : {}),
   };
 }, ShowStatusSchemaBase)
   .transform((data) => ({
-    like: data.like,
+    ...(data.like !== undefined ? { like: data.like } : {}),
     global: data.global,
     limit: data.limit ?? 10,
     summary: data.summary ?? false,
@@ -192,6 +200,7 @@ export const ShowVariablesSchema = z
     if (typeof obj !== "object" || obj === null) return obj;
     const rec = { ...toRecord(obj) };
     let likeVal = rec["like"];
+    Reflect.deleteProperty(rec, "like");
     for (const key of SHOW_LIKE_ALIASES) {
       if (likeVal === undefined && rec[key] !== undefined) likeVal = rec[key];
       Reflect.deleteProperty(rec, key);
@@ -199,16 +208,20 @@ export const ShowVariablesSchema = z
     const rawLimit = rec["limit"];
     const coercedLimit =
       rawLimit !== undefined ? coerceStrictInt(rawLimit) : undefined;
+    const normGlobal = normalizeFlagValue(rec["global"]);
+    const normSummary = normalizeFlagValue(rec["summary"]);
+    Reflect.deleteProperty(rec, "global");
+    Reflect.deleteProperty(rec, "summary");
     return {
       ...rec,
-      like: likeVal,
-      global: normalizeFlagValue(rec["global"]),
-      summary: normalizeFlagValue(rec["summary"]),
+      ...(likeVal !== undefined ? { like: likeVal } : {}),
+      ...(normGlobal !== undefined ? { global: normGlobal } : {}),
+      ...(normSummary !== undefined ? { summary: normSummary } : {}),
       ...(rawLimit !== undefined ? { limit: coercedLimit } : {}),
     };
   }, ShowVariablesSchemaBase)
   .transform((data) => ({
-    like: data.like,
+    ...(data.like !== undefined ? { like: data.like } : {}),
     global: data.global,
     limit: data.limit ?? 10,
     summary: data.summary ?? false,

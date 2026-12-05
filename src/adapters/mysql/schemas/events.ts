@@ -48,7 +48,7 @@ export const EventCreateSchema = z.object({
   body: data.body ?? data.sql ?? data.query ?? "",
   onCompletion: data.onCompletion,
   status: data.status,
-  comment: data.comment,
+  ...(data.comment !== undefined ? { comment: data.comment } : {}),
   ifNotExists: data.ifNotExists,
 })).refine(data => data.name !== "", { message: "name (or eventName alias) is required" })
   .refine(data => data.schedule !== "", { message: "schedule is required" })
@@ -86,15 +86,19 @@ export const EventAlterSchema = z.object({
   onCompletion: z.enum(["PRESERVE", "NOT PRESERVE"]).optional(),
   status: z.enum(["ENABLE", "DISABLE", "DISABLE ON SLAVE"]).optional(),
   comment: z.string().max(2048).optional(),
-}).strict().transform(data => ({
-  name: data.name ?? data.eventName ?? data.event ?? "",
-  newName: data.newName,
-  schedule: data.schedule ?? data.interval,
-  body: data.body ?? data.sql ?? data.query,
-  onCompletion: data.onCompletion,
-  status: data.status,
-  comment: data.comment,
-})).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
+}).strict().transform(data => {
+  const schedule = data.schedule ?? data.interval;
+  const body = data.body ?? data.sql ?? data.query;
+  return {
+    name: data.name ?? data.eventName ?? data.event ?? "",
+    ...(data.newName !== undefined ? { newName: data.newName } : {}),
+    ...(schedule !== undefined ? { schedule } : {}),
+    ...(body !== undefined ? { body } : {}),
+    ...(data.onCompletion !== undefined ? { onCompletion: data.onCompletion } : {}),
+    ...(data.status !== undefined ? { status: data.status } : {}),
+    ...(data.comment !== undefined ? { comment: data.comment } : {}),
+  };
+}).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
 
 
 export const EventDropSchemaBase = z.object({
@@ -115,11 +119,15 @@ export const EventDropSchema = z.object({
   schemaName: z.string().max(64).optional(),
   database: z.string().max(64).optional(),
   ifExists: z.boolean().default(false),
-}).strict().transform(data => ({
-  name: data.name ?? data.eventName ?? data.event ?? "",
-  schema: (data.schema ?? data.schemaName ?? data.database) === "" ? undefined : (data.schema ?? data.schemaName ?? data.database),
-  ifExists: data.ifExists,
-})).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
+}).strict().transform(data => {
+  const rawSchema = data.schema ?? data.schemaName ?? data.database;
+  const schema = rawSchema === "" ? undefined : rawSchema;
+  return {
+    name: data.name ?? data.eventName ?? data.event ?? "",
+    ...(schema !== undefined ? { schema } : {}),
+    ifExists: data.ifExists,
+  };
+}).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
 
 
 export const EventListSchemaBase = z.object({
@@ -162,13 +170,18 @@ export const EventListSchema = z.object({
     coerceStrictInt,
     z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   ),
-}).strict().transform(data => ({
-  schema: (data.schema ?? data.schemaName ?? data.database) === "" ? undefined : (data.schema ?? data.schemaName ?? data.database),
-  pattern: data.pattern ?? data.name ?? data.eventName ?? data.event,
-  status: data.status,
-  limit: data.limit,
-  offset: data.offset,
-}));
+}).strict().transform(data => {
+  const rawSchema = data.schema ?? data.schemaName ?? data.database;
+  const schema = rawSchema === "" ? undefined : rawSchema;
+  const pattern = data.pattern ?? data.name ?? data.eventName ?? data.event;
+  return {
+    ...(schema !== undefined ? { schema } : {}),
+    ...(pattern !== undefined ? { pattern } : {}),
+    ...(data.status !== undefined ? { status: data.status } : {}),
+    limit: data.limit,
+    offset: data.offset,
+  };
+});
 
 
 export const EventStatusSchemaBase = z.object({

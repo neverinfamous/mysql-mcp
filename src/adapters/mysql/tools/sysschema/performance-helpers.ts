@@ -2,6 +2,8 @@
  * MySQL sys Schema Tools - Performance Formatting & Query Helpers
  */
 
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
+
 /** [INTENT] Coerce an arbitrary row value into a formatter input without assertions. */
 function toFormatInput(value: unknown): string | number | null {
   if (value === null || value === undefined) return null;
@@ -15,8 +17,8 @@ export function formatTime(
   picoseconds: number | string | null | undefined,
 ): string | null {
   if (picoseconds == null) return null;
-  const p = Number(picoseconds);
-  if (isNaN(p)) return String(picoseconds);
+  const p = toFiniteNumber(picoseconds);
+  if (p === null) return String(picoseconds);
   if (p === 0) return "0 ps";
   if (p < 1000) return `${p.toFixed(2)} ps`;
   if (p < 1000000) return `${(p / 1000).toFixed(2)} ns`;
@@ -32,8 +34,8 @@ export function formatBytes(
   bytes: number | string | null | undefined,
 ): string | null {
   if (bytes == null) return null;
-  const b = Number(bytes);
-  if (isNaN(b)) return String(bytes);
+  const b = toFiniteNumber(bytes);
+  if (b === null) return String(bytes);
   if (b === 0) return "0 bytes";
   if (b < 1024) return `${b.toFixed(2)} bytes`;
   if (b < 1048576) return `${(b / 1024).toFixed(2)} KiB`;

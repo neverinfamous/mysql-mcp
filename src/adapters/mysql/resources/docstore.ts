@@ -3,6 +3,7 @@
  */
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import { logger } from "../../../utils/logger.js";
+import { toFiniteNumber } from "../../../utils/type-guards.js";
 import type {
   ResourceDefinition,
   RequestContext,
@@ -50,10 +51,10 @@ async function fetchDocstoreOverview(
     if (cols?.has("doc") && cols.has("_id")) {
       collectionsResultRows.push({
         collection_name: tableName,
-        row_count: Number(row["Rows"] ?? 0),
+        row_count: toFiniteNumber(row["Rows"]) ?? 0,
         size_bytes:
-          Number(row["Data_length"] ?? 0) +
-          Number(row["Index_length"] ?? 0),
+          (toFiniteNumber(row["Data_length"]) ?? 0) +
+          (toFiniteNumber(row["Index_length"]) ?? 0),
       });
     }
   }

@@ -93,25 +93,28 @@ export const CreateIndexSchema = z
   .transform((data) => {
     const unique = coerceStrictBoolean(data.unique, true);
     const ifNotExists = coerceStrictBoolean(data.ifNotExists, true);
+    const name =
+      toOptionalString(data.name) ??
+      toOptionalString(data.indexName) ??
+      toOptionalString(data.index_name);
+    const columns = isStringArray(data.columns)
+      ? data.columns
+      : typeof data.columns === "string"
+        ? [data.columns]
+        : undefined;
+    const type = data.type ?? data.indexType;
     return {
-      name:
-        toOptionalString(data.name) ??
-        toOptionalString(data.indexName) ??
-        toOptionalString(data.index_name),
+      ...(name !== undefined ? { name } : {}),
       table:
         toOptionalString(data.table) ??
         toOptionalString(data.tableName) ??
         toOptionalString(data.tbl) ??
         toOptionalString(data.table_name) ??
         "",
-      columns: isStringArray(data.columns)
-        ? data.columns
-        : typeof data.columns === "string"
-          ? [data.columns]
-          : undefined,
-      unique: typeof unique === "boolean" ? unique : undefined,
-      type: data.type ?? data.indexType,
-      ifNotExists: typeof ifNotExists === "boolean" ? ifNotExists : undefined,
+      ...(columns !== undefined ? { columns } : {}),
+      ...(typeof unique === "boolean" ? { unique } : {}),
+      ...(type !== undefined ? { type } : {}),
+      ...(typeof ifNotExists === "boolean" ? { ifNotExists } : {}),
     };
   })
   .refine((data) => data.name !== undefined && data.name !== "", {

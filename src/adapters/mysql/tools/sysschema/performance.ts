@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod";
-import { isRecord } from "../../../../utils/type-guards.js";
+import { toRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 import {
   formatHandlerErrorResponse,
@@ -60,23 +60,27 @@ const StatementSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v: Record<string, unknown> = isRecord(val) ? val : {};
-    return {
-      ...v,
-      orderBy: v["orderBy"] ?? v["order_by"] ?? v["sortBy"] ?? v["sort_by"] ?? v["order"] ?? v["sort"],
-      limit: v["limit"] ?? v["max"] ?? v["count"],
-    };
+    const v = { ...toRecord(val) };
+    const resolvedOrderBy = v["orderBy"] ?? v["order_by"] ?? v["sortBy"] ?? v["sort_by"] ?? v["order"] ?? v["sort"];
+    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
+    for (const alias of ["order_by", "sortBy", "sort_by", "order", "sort", "max", "count"]) {
+      Reflect.deleteProperty(v, alias);
+    }
+    if (resolvedOrderBy !== undefined) {
+      v["orderBy"] = resolvedOrderBy;
+    } else {
+      Reflect.deleteProperty(v, "orderBy");
+    }
+    if (resolvedLimit !== undefined) {
+      v["limit"] = resolvedLimit;
+    } else {
+      Reflect.deleteProperty(v, "limit");
+    }
+    return v;
   },
   z.object({
     orderBy: z.string().max(64).toLowerCase().default("total_latency"),
     limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
-    order: z.unknown().optional(),
-    sort: z.unknown().optional(),
-    sortBy: z.unknown().optional(),
-    sort_by: z.unknown().optional(),
-    order_by: z.unknown().optional(),
-    max: z.unknown().optional(),
-    count: z.unknown().optional(),
   }).strict()
 );
 
@@ -101,20 +105,27 @@ const WaitSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v: Record<string, unknown> = isRecord(val) ? val : {};
-    return {
-      ...v,
-      type: v["type"] ?? v["waitType"] ?? v["wait_type"],
-      limit: v["limit"] ?? v["max"] ?? v["count"],
-    };
+    const v = { ...toRecord(val) };
+    const resolvedType = v["type"] ?? v["waitType"] ?? v["wait_type"];
+    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
+    for (const alias of ["waitType", "wait_type", "max", "count"]) {
+      Reflect.deleteProperty(v, alias);
+    }
+    if (resolvedType !== undefined) {
+      v["type"] = resolvedType;
+    } else {
+      Reflect.deleteProperty(v, "type");
+    }
+    if (resolvedLimit !== undefined) {
+      v["limit"] = resolvedLimit;
+    } else {
+      Reflect.deleteProperty(v, "limit");
+    }
+    return v;
   },
   z.object({
     type: z.string().max(64).toLowerCase().default("global"),
     limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
-    waitType: z.unknown().optional(),
-    wait_type: z.unknown().optional(),
-    max: z.unknown().optional(),
-    count: z.unknown().optional(),
   }).strict()
 );
 
@@ -134,20 +145,27 @@ const IOSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v: Record<string, unknown> = isRecord(val) ? val : {};
-    return {
-      ...v,
-      type: v["type"] ?? v["ioType"] ?? v["io_type"],
-      limit: v["limit"] ?? v["max"] ?? v["count"],
-    };
+    const v = { ...toRecord(val) };
+    const resolvedType = v["type"] ?? v["ioType"] ?? v["io_type"];
+    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
+    for (const alias of ["ioType", "io_type", "max", "count"]) {
+      Reflect.deleteProperty(v, alias);
+    }
+    if (resolvedType !== undefined) {
+      v["type"] = resolvedType;
+    } else {
+      Reflect.deleteProperty(v, "type");
+    }
+    if (resolvedLimit !== undefined) {
+      v["limit"] = resolvedLimit;
+    } else {
+      Reflect.deleteProperty(v, "limit");
+    }
+    return v;
   },
   z.object({
     type: z.string().max(64).toLowerCase().default("table"),
     limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
-    ioType: z.unknown().optional(),
-    io_type: z.unknown().optional(),
-    max: z.unknown().optional(),
-    count: z.unknown().optional(),
   }).strict()
 );
 

@@ -4,6 +4,7 @@ import { MySQLMcpError, ConflictError } from "../../../../types/modules/errors.j
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { DESTRUCTIVE, READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 import { logger } from "../../../../utils/logger.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import { escapeIdentifier, validateIdentifier } from "../../../../utils/validators.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "./error-helpers.js";
 import {
@@ -272,7 +273,7 @@ async function executeConditionalUpdate(
           new MySQLMcpError(`Table '${table}' does not appear to have versioning enabled (missing _version column)`, "INVALID_STATE", ErrorCategory.RESOURCE),
         );
       }
-      const currentVersion = Number(currentVersionRaw);
+      const currentVersion = toFiniteNumber(currentVersionRaw) ?? 0;
       return formatHandlerErrorResponse(
         new ConflictError(`Version conflict: expected version ${String(expectedVersion)} but row has version ${currentVersion}. Re-read the row and retry.`, {
           conflictType: "version_mismatch",

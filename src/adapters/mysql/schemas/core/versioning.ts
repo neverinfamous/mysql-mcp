@@ -116,11 +116,14 @@ export const CheckVersionSchemaBase = z.object({
 
 export const CheckVersionSchema = z
   .preprocess(preprocessCheckVersionParams, CheckVersionSchemaBase)
-  .transform((data) => ({
-    table: data.table ?? data.tableName ?? data.name ?? "",
-    idColumn: data.idColumn,
-    rowId: data.rowId ?? data.id,
-  }))
+  .transform((data) => {
+    const rowId = data.rowId ?? data.id;
+    return {
+      table: data.table ?? data.tableName ?? data.name ?? "",
+      ...(data.idColumn !== undefined ? { idColumn: data.idColumn } : {}),
+      ...(rowId !== undefined ? { rowId } : {}),
+    };
+  })
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",
   })
@@ -206,16 +209,19 @@ export const ConditionalUpdateSchemaBase = z.object({
 
 export const ConditionalUpdateSchema = z
   .preprocess(preprocessConditionalUpdateParams, ConditionalUpdateSchemaBase)
-  .transform((data) => ({
-    table: data.table ?? data.tableName ?? data.name ?? "",
-    data: data.data ?? {},
-    conditions: Array.isArray(data.conditions)
-      ? data.conditions
-      : data.conditions
-        ? [data.conditions]
-        : [],
-    expectedVersion: data.expectedVersion ?? data.version,
-  }))
+  .transform((data) => {
+    const expectedVersion = data.expectedVersion ?? data.version;
+    return {
+      table: data.table ?? data.tableName ?? data.name ?? "",
+      data: data.data ?? {},
+      conditions: Array.isArray(data.conditions)
+        ? data.conditions
+        : data.conditions
+          ? [data.conditions]
+          : [],
+      ...(expectedVersion !== undefined ? { expectedVersion } : {}),
+    };
+  })
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",
   })

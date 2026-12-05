@@ -107,7 +107,9 @@ describe("Admin Schemas", () => {
 
   describe("ShowStatusSchema", () => {
     it("should default correctly", () => {
-      expect(ShowStatusSchema.parse({})).toMatchObject({ like: undefined, global: true, limit: 10 });
+      const parsed = ShowStatusSchema.parse({});
+      expect(parsed).toMatchObject({ global: true, limit: 10 });
+      expect("like" in parsed).toBe(false);
     });
     it("should handle aliases for like", () => {
       expect(ShowStatusSchema.parse({ pattern: "abc%" })).toMatchObject({ like: "abc%", global: true, limit: 10 });
@@ -119,7 +121,9 @@ describe("Admin Schemas", () => {
 
   describe("ShowVariablesSchema", () => {
     it("should default correctly", () => {
-      expect(ShowVariablesSchema.parse({})).toMatchObject({ like: undefined, global: true, limit: 10 });
+      const parsed = ShowVariablesSchema.parse({});
+      expect(parsed).toMatchObject({ global: true, limit: 10 });
+      expect("like" in parsed).toBe(false);
     });
     it("should handle aliases for like", () => {
       expect(ShowVariablesSchema.parse({ pattern: "abc%" })).toMatchObject({ like: "abc%", global: true, limit: 10 });

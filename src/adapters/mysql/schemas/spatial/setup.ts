@@ -92,10 +92,14 @@ export function isValidWKT(wkt: string): boolean {
   if (!/^[-\d.,\s()A-Za-z]*$/.test(content)) return false;
 
   if (type === "POINT") {
-    return /^[-+]?\d*\.?\d+\s+[-+]?\d*\.?\d+$/.test(content.trim());
+    return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(
+      content.trim(),
+    );
   }
 
-  const pairs = content.match(/[-+]?\d*\.?\d+\s+[-+]?\d*\.?\d+/g);
+  const pairs = content.match(
+    /(?<![\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])/g,
+  );
   if (!pairs || pairs.length === 0) return false;
   if (type === "LINESTRING" && pairs.length < 2) return false;
 
@@ -116,7 +120,9 @@ export function isValidWKT(wkt: string): boolean {
 }
 
 export function hasValidWgs84WktCoords(wkt: string): boolean {
-  const matches = wkt.match(/[-+]?\d*\.?\d+\s+[-+]?\d*\.?\d+/g);
+  const matches = wkt.match(
+    /(?<![\w.])[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s+[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?![\w.])/g,
+  );
   if (!matches) return true;
   for (const match of matches) {
     const [lonStr, latStr] = match.split(/\s+/);

@@ -82,14 +82,16 @@ export function preprocessSavepointParams(input: unknown): unknown {
 export function preprocessTransactionBeginParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input ?? {};
   const result = { ...toRecord(input) };
-  result["isolationLevel"] ??= result["isolation_level"] ?? result["level"];
+  const rawIso = result["isolationLevel"] ?? result["isolation_level"] ?? result["level"];
 
-  const coerced = coerceTxField(result["isolationLevel"], [
+  const coerced = coerceTxField(rawIso, [
     "isolationLevel",
     "isolation_level",
     "level",
   ]);
-  result["isolationLevel"] = typeof coerced === "string" ? coerced.toUpperCase() : coerced;
+  const normalizedIso = typeof coerced === "string" ? coerced.toUpperCase() : coerced;
+  if (normalizedIso !== undefined) result["isolationLevel"] = normalizedIso;
+  else Reflect.deleteProperty(result, "isolationLevel");
 
   delete result["isolation_level"];
   delete result["level"];
@@ -118,15 +120,19 @@ export function preprocessTransactionExecuteParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
   const result = { ...toRecord(input) };
 
-  result["isolationLevel"] ??= result["isolation_level"] ?? result["level"];
-  const coercedIso = coerceTxField(result["isolationLevel"], [
+  const rawIso = result["isolationLevel"] ?? result["isolation_level"] ?? result["level"];
+  const coercedIso = coerceTxField(rawIso, [
     "isolationLevel",
     "isolation_level",
     "level",
   ]);
-  result["isolationLevel"] = typeof coercedIso === "string" ? coercedIso.toUpperCase() : coercedIso;
+  const normalizedIso = typeof coercedIso === "string" ? coercedIso.toUpperCase() : coercedIso;
+  if (normalizedIso !== undefined) result["isolationLevel"] = normalizedIso;
+  else Reflect.deleteProperty(result, "isolationLevel");
 
-  result["statements"] ??= result["queries"] ?? result["sqls"] ?? result["query"] ?? result["sql"];
+  const rawStmts =
+    result["statements"] ?? result["queries"] ?? result["sqls"] ?? result["query"] ?? result["sql"];
+  if (rawStmts !== undefined) result["statements"] = rawStmts;
 
   if (typeof result["statements"] === "string") {
     if (result["statements"].trim().startsWith("[")) {

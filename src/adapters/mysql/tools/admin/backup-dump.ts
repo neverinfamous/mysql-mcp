@@ -32,10 +32,10 @@ function coerceScalarToString(value: unknown): unknown {
 
 function preprocessCreateDumpInput(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const res = toRecord(input);
+  const res = { ...toRecord(input) };
   if (res["database"] === undefined) {
-    res["database"] =
-      res["db"] ?? res["dbName"] ?? res["schema"] ?? res["schemaName"];
+    const dbAlias = res["db"] ?? res["dbName"] ?? res["schema"] ?? res["schemaName"];
+    if (dbAlias !== undefined) res["database"] = dbAlias;
   }
   if (res["database"] !== undefined && typeof res["database"] !== "string") {
     res["database"] = coerceScalarToString(res["database"]);
@@ -54,14 +54,22 @@ function preprocessCreateDumpInput(input: unknown): unknown {
     res["tables"] = res["tables"].map(String);
   }
   if (res["noData"] === undefined) {
-    res["noData"] = res["no_data"] ?? res["schemaOnly"] ?? res["schema_only"];
+    const ndAlias = res["no_data"] ?? res["schemaOnly"] ?? res["schema_only"];
+    if (ndAlias !== undefined) res["noData"] = ndAlias;
   }
-  if (res["singleTransaction"] === undefined) {
+  if (res["singleTransaction"] === undefined && res["single_transaction"] !== undefined) {
     res["singleTransaction"] = res["single_transaction"];
   }
-  res["noData"] = coerceStrictBoolean(res["noData"], true);
-  res["singleTransaction"] = coerceStrictBoolean(res["singleTransaction"], true);
-  for (const alias of ["no_data", "schemaOnly", "schema_only", "single_transaction"]) {
+  if (res["noData"] !== undefined) {
+    res["noData"] = coerceStrictBoolean(res["noData"], true);
+  }
+  if (res["singleTransaction"] !== undefined) {
+    res["singleTransaction"] = coerceStrictBoolean(res["singleTransaction"], true);
+  }
+  for (const alias of [
+    "table", "tableName", "name",
+    "no_data", "schemaOnly", "schema_only", "single_transaction",
+  ]) {
     Reflect.deleteProperty(res, alias);
   }
   return res;
@@ -69,21 +77,22 @@ function preprocessCreateDumpInput(input: unknown): unknown {
 
 function preprocessRestoreDumpInput(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const res = toRecord(input);
+  const res = { ...toRecord(input) };
   if (res["database"] === undefined) {
-    res["database"] =
-      res["db"] ?? res["dbName"] ?? res["schema"] ?? res["schemaName"];
+    const dbAlias = res["db"] ?? res["dbName"] ?? res["schema"] ?? res["schemaName"];
+    if (dbAlias !== undefined) res["database"] = dbAlias;
   }
   if (res["database"] !== undefined && typeof res["database"] !== "string") {
     res["database"] = coerceScalarToString(res["database"]);
   }
   if (res["filename"] === undefined) {
-    res["filename"] =
+    const fnAlias =
       res["file"] ??
       res["path"] ??
       res["filepath"] ??
       res["dumpFile"] ??
       res["dump_file"];
+    if (fnAlias !== undefined) res["filename"] = fnAlias;
   }
   if (res["filename"] !== undefined && typeof res["filename"] !== "string") {
     res["filename"] = coerceScalarToString(res["filename"]);
@@ -144,16 +153,13 @@ const CreateDumpSchema = z
         .max(500)
         .min(1, "Tables array cannot be empty if provided")
         .optional(),
-      table: z.unknown().optional(),
-      tableName: z.unknown().optional(),
-      name: z.unknown().optional(),
       noData: z.boolean().optional().default(false),
       singleTransaction: z.boolean().optional().default(false),
     }).strict(),
   )
   .transform((data) => ({
     database: data.database ?? "",
-    tables: data.tables,
+    ...(data.tables !== undefined ? { tables: data.tables } : {}),
     noData: data.noData,
     singleTransaction: data.singleTransaction,
   }))

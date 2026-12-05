@@ -50,8 +50,8 @@ function buildInnodbResponse(
 
   return {
     buffer_pool: {
-      size_bytes: parseInt(config["innodb_buffer_pool_size"] ?? "0", 10),
-      instances: parseInt(config["innodb_buffer_pool_instances"] ?? "1", 10),
+      size_bytes: toFiniteNumber(config["innodb_buffer_pool_size"]) ?? 0,
+      instances: toFiniteNumber(config["innodb_buffer_pool_instances"]) ?? 1,
       hit_ratio_percent: hitRatio,
       pages: {
         total: pagesTotal,

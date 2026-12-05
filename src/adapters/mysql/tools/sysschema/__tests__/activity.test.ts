@@ -33,7 +33,7 @@ describe("Sys Schema Activity Tools", () => {
     });
 
     it("should query user summary", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             user: "root",
@@ -48,21 +48,21 @@ describe("Sys Schema Activity Tools", () => {
         data: { rows: unknown[] };
       };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result.data.rows).toHaveLength(1);
     });
 
     it("should filter by user", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysUserSummaryTool(
         mockAdapter,
       );
       await tool.handler({ user: "specific_user" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("WHERE user = ?");
-      const args = mockAdapter.executeQuery.mock.calls[0][1];
+      const args = mockAdapter.executeReadQuery.mock.calls[0][1];
       expect(args).toContain("specific_user");
     });
   });
@@ -76,7 +76,7 @@ describe("Sys Schema Activity Tools", () => {
     });
 
     it("should query host summary", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             host: "localhost",
@@ -91,21 +91,21 @@ describe("Sys Schema Activity Tools", () => {
         data: { rows: unknown[] };
       };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result.data.rows).toHaveLength(1);
     });
 
     it("should filter by host", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysHostSummaryTool(
         mockAdapter,
       );
       await tool.handler({ host: "127.0.0.1" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("WHERE host = ?");
-      const args = mockAdapter.executeQuery.mock.calls[0][1];
+      const args = mockAdapter.executeReadQuery.mock.calls[0][1];
       expect(args).toContain("127.0.0.1");
     });
   });

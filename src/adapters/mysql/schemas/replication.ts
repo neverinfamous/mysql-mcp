@@ -15,11 +15,11 @@ export const BinlogEventsSchemaBase = z.object({
   binlog: z.string().max(255).optional().describe("Alias for logFile"),
   log_file: z.string().max(255).optional().describe("Alias for logFile"),
   name: z.string().max(255).optional().describe("Alias for logFile"),
-  position: z.unknown().optional().describe("Starting position"),
-  pos: z.unknown().optional().describe("Alias for position"),
-  start: z.unknown().optional().describe("Alias for position"),
+  position: z.union([z.number(), z.string().max(32)]).optional().describe("Starting position"),
+  pos: z.union([z.number(), z.string().max(32)]).optional().describe("Alias for position"),
+  start: z.union([z.number(), z.string().max(32)]).optional().describe("Alias for position"),
   limit: z
-    .unknown()
+    .union([z.number(), z.string().max(32)])
     .optional()
     .describe(
       "Maximum events to return (default: 5). Set higher for more events.",

@@ -114,11 +114,15 @@ export const ListTablesSchemaBase = z.object({
 
 export const ListTablesSchema = z
   .preprocess(preprocessDatabaseParams, ListTablesSchemaBase)
-  .transform((data) => ({
-    database: data.database ?? data.db ?? data.schema,
-    limit: data.limit ?? 50,
-    table: data.table ?? data.tableName,
-  }))
+  .transform((data) => {
+    const database = data.database ?? data.db ?? data.schema;
+    const table = data.table ?? data.tableName;
+    return {
+      ...(database !== undefined ? { database } : {}),
+      limit: data.limit ?? 50,
+      ...(table !== undefined ? { table } : {}),
+    };
+  })
   .refine((data) => data.table === undefined, {
     message:
       "🛠️ AUTONOMOUS HEALING: Do not pass 'table' to mysql_list_tables. To get details for a specific table, use mysql_describe_table instead.",
@@ -200,9 +204,10 @@ export const DescribeTableSchema = z
         rawTable["name"] ?? rawTable["tableName"] ?? rawTable["table"];
       tableStr = typeof nameVal === "string" ? nameVal : "";
     }
+    const database = data.database ?? data.db ?? data.schema;
     return {
       table: tableStr,
-      database: data.database ?? data.db ?? data.schema,
+      ...(database !== undefined ? { database } : {}),
     };
   })
   .refine((data) => data.database === undefined, {
@@ -340,9 +345,8 @@ export const CreateTableSchema = z
       checkBool(c.unique, ["columns", idx, "unique"]);
     });
   })
-  .transform((data) => ({
-    name: data.name ?? data.table ?? data.tableName ?? "",
-    columns: data.columns?.map((c) => {
+  .transform((data) => {
+    const columns = data.columns?.map((c) => {
       const nullable = coerceStrictBoolean(c.nullable, true);
       const primaryKey = coerceStrictBoolean(c.primaryKey, true);
       const autoIncrement = coerceStrictBoolean(c.autoIncrement, true);
@@ -350,23 +354,25 @@ export const CreateTableSchema = z
       return {
         name: c.name,
         type: c.type,
-        default: c.default,
-        comment: c.comment,
+        ...(c.default !== undefined ? { default: c.default } : {}),
+        ...(c.comment !== undefined ? { comment: c.comment } : {}),
         nullable: typeof nullable === "boolean" ? nullable : true,
         primaryKey: typeof primaryKey === "boolean" ? primaryKey : false,
         autoIncrement: typeof autoIncrement === "boolean" ? autoIncrement : false,
         unique: typeof unique === "boolean" ? unique : false,
       };
-    }),
-    engine: data.engine,
-    charset: data.charset,
-    collate: data.collate,
-    comment: data.comment,
-    ifNotExists:
-      typeof coerceStrictBoolean(data.ifNotExists, true) === "boolean"
-        ? coerceStrictBoolean(data.ifNotExists, true) === true
-        : undefined,
-  }))
+    });
+    const ifNotExistsRaw = coerceStrictBoolean(data.ifNotExists, true);
+    return {
+      name: data.name ?? data.table ?? data.tableName ?? "",
+      ...(columns !== undefined ? { columns } : {}),
+      ...(data.engine !== undefined ? { engine: data.engine } : {}),
+      ...(data.charset !== undefined ? { charset: data.charset } : {}),
+      ...(data.collate !== undefined ? { collate: data.collate } : {}),
+      ...(data.comment !== undefined ? { comment: data.comment } : {}),
+      ...(typeof ifNotExistsRaw === "boolean" ? { ifNotExists: ifNotExistsRaw } : {}),
+    };
+  })
   .refine((data) => data.name !== "", {
     message: "name (or table/tableName alias) is required",
   })

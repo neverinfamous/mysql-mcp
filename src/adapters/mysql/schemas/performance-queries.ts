@@ -58,7 +58,7 @@ export const ExplainSchema = z
   .transform((data) => ({
     query: data.query ?? data.sql ?? "",
     format: data.format,
-    table: data.table,
+    ...(data.table !== undefined ? { table: data.table } : {}),
   }))
   .refine((data) => !data.table, {
     message: "Anti-Hallucination Hint: mysql_explain expects a query, not a table name.",
@@ -111,7 +111,7 @@ export const ExplainAnalyzeSchema = z
   .transform((data) => ({
     query: data.query ?? data.sql ?? "",
     format: data.format,
-    table: data.table,
+    ...(data.table !== undefined ? { table: data.table } : {}),
   }))
   .refine((data) => !data.table, {
     message: "Anti-Hallucination Hint: mysql_explain_analyze expects a query, not a table name.",

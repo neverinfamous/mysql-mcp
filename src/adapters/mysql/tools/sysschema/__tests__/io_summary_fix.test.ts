@@ -10,12 +10,12 @@ describe("Sys Schema I/O Summary Compatibility Fix", () => {
     const mockAdapter = createMockMySQLAdapter();
     const mockContext = createMockRequestContext();
 
-    mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
     const tool = createSysIOSummaryTool(mockAdapter);
     await tool.handler({ type: "global", limit: 1 }, mockContext);
 
-    const executedQuery = mockAdapter.executeQuery.mock.calls[0][0];
+    const executedQuery = mockAdapter.executeReadQuery.mock.calls[0][0];
 
     // STRICTLY verify the column presence
     expect(executedQuery).toContain("event_name");

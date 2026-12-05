@@ -79,13 +79,16 @@ export const ExportTableSchema = z
     (data) => data.filepath === undefined && data.file === undefined && data.path === undefined,
     { message: "Do not pass filepath, file, or path. This tool returns data directly in the response payload and does not write to a file." }
   )
-  .transform((data) => ({
-    table: data.table ?? data.tableName ?? data.name ?? "",
-    format: data.format,
-    where: data.where ?? data.filter ?? data.query ?? data.condition,
-    limit: data.limit,
-    batch: data.batch,
-  }))
+  .transform((data) => {
+    const where = data.where ?? data.filter ?? data.query ?? data.condition;
+    return {
+      table: data.table ?? data.tableName ?? data.name ?? "",
+      format: data.format,
+      ...(where !== undefined ? { where } : {}),
+      limit: data.limit,
+      batch: data.batch,
+    };
+  })
   .refine((data) => data.table !== "", {
     message: "table (or tableName/name alias) is required",
   });
