@@ -1,6 +1,6 @@
 # MySQL MCP Direct Usability Testing Coordinator Workflow
 
-> 🚀 **Core Features Tested:** Validates the agent interaction experience with **OAuth 2.1**, **Code Mode**, and **Connection Pooling**.
+> 🚀 **Core Features Tested:** Validates the agent interaction experience with **OAuth 2.1**, **Direct Tool Calls**, and **Connection Pooling**.
 
 > **This document is optimized for an autonomous agent acting as a Coordinator.**
 
@@ -21,11 +21,11 @@ Execute usability tests in `test-server/test-usability-direct/`. Fuzz tools to t
    - **Quality Gates**: Pay strict attention to ESLint and TypeScript compiler outputs. You MUST fix all lint and typecheck validation issues prior to committing. Do NOT ignore warnings or errors. Follow strict TypeScript guidelines: NEVER use `any` (use `unknown` with type guards), avoid unsafe typecasts, and ensure explicit return types.
    - **WARNING**: Do NOT commit your code and then attempt to use `git commit --amend` to fix a lingering lint or test issue later. Amending a commit rewrites the commit SHA, which will permanently break the changelog tracking workflow.
    - DO NOT perform live server verification unless required after a code fix. If you must verify a fix, you MUST pause and ask the user to manually click the "Refresh" button in the IDE UI to restart the server. DO NOT attempt to run any restart scripts (e.g. `restart-mcp.ts`) as they will not work.
-   - If a subagent edits any `server-instructions/*.md` files, they MUST run `pnpm run generate:instructions` before building.
+   - If a subagent edits any `src/constants/instructions/markdown/*.md` files, they MUST run `pnpm run generate:instructions` before building.
 4. **Commit**:
    - The subagent MUST delete any temporary test artifacts (like data exports or scratch files) they generated when done.
    - **CRITICAL PRIORITY**: NEVER delete a testing prompt or workflow file after success.
-   - Once all local tests pass, the subagent will commit their changes (`bun .\.agents\scripts\commit.ts --msg "test(usability): Optimize [group] tool usage" --impact 0.1 --confidence 1.0 --validation passed --journal --add .`) and create a session summary journal entry using the `/mcp:memory-journal-mcp:session-summary` prompt ONLY if they made modifications (code or prompt), summarize findings, and exit. If no modifications were needed, no commit or journal entry is required.
+   - Once all local tests pass, the subagent will commit their verified changes locally with explicit repeatable `--add <path>` flags (never `--add .`) and `--session-id <conversation-id>` via `commit.ts`, and create a session summary journal entry using the `/mcp:memory-journal-mcp:session-summary` prompt ONLY if they made modifications (code or prompt), summarize findings, and exit. If no modifications were needed, no commit or journal entry is required.
    - The subagent MUST explicitly state if they applied any fixes in their final message to you, and explicitly report if any tests triggered infrastructure absence.
    - **CRITICAL**: Our setup provides everything for all testing to be successful. There should never be any infrastructure absences. If the subagent thinks it is only testing infrastructure absence due to a temporary problem in a tool, group of tools, or the entire ecosystem setup, it MUST explicitly inform the user and log it as a infrastructure absence. **NOTE: "Infrastructure Absent" refers ONLY to tests that could NOT be completed due to a temporary system problem or tool limitation. It does NOT refer to successful negative tests (e.g., intentionally triggering a validation error to ensure it is handled gracefully). SUCCESSFUL NEGATIVE TESTS MUST NEVER BE COUNTED AS INFRASTRUCTURE ABSENT.**
    - **CRITICAL**: The subagent MUST include an explicit status line in their final message: `STATUS: SUCCESS` if the test ran and passed, or `STATUS: FAILED_FILE_NOT_FOUND` if the file does not exist.
@@ -36,7 +36,7 @@ Execute usability tests in `test-server/test-usability-direct/`. Fuzz tools to t
    - If any tools are unavailable during testing for any reason, the subagent MUST immediately warn the user.
    - **CRITICAL ECOSYSTEM REQUIREMENT**: The ecosystem tools (cluster, proxysql, router) run on a different MCP config (`mysql-ecosystem`). When testing any ecosystem tools, the subagent MUST explicitly target the `mysql-ecosystem` server. (Note: MySQL Shell tools MUST target the standard `mysql` server due to X Protocol port mapping restrictions). If the subagent targets the standard `mysql` server, it will improperly test infrastructure absence instead of actively testing the live cluster, which is a FAILURE of the test.
 7. **Coordinator Progress Reporting**:
-   - The Coordinator MUST respond to the user with ONLY this exact format as each test proceeds: "Test X (<test name>) out of Y: A Prompt Fixes / B Code Fixes / C Infrastructure Absent" (e.g., "Test 32 (Spatial queries part 1) out of 77: 1 Prompt Fixes / 0 Code Fixes / 0 Infrastructure Absent")
+   - The Coordinator MUST respond to the user with ONLY this exact format as each test proceeds: "Test X (<test name>) out of Y: A Prompt Fixes / B Code Fixes / C Infrastructure Absent" (e.g., "Test 32 (Spatial queries part 1) out of 127: 1 Prompt Fixes / 0 Code Fixes / 0 Infrastructure Absent")
    - The Coordinator MUST explicitly tell the user after each test exactly how many prompt fixes were made, code fixes were made, and infrastructure absences were experienced (there should not be any).
    - Do NOT output any other text to the user during the test sequence. Do not wrap the message in quotes or add preamble.
 8. **Strict Verification and Anti-Hallucination**:
