@@ -70,6 +70,9 @@ export default tseslint.config(
       "@typescript-eslint/await-thenable": "error",
       "@typescript-eslint/require-await": "error",
       "@typescript-eslint/no-unnecessary-condition": "off",
+      // Repo bans TSEnumDeclaration and consumes zero third-party enums (~5.78s saved)
+      "@typescript-eslint/no-unsafe-enum-assignment": "off",
+      "@typescript-eslint/no-unsafe-enum-comparison": "off",
       "@typescript-eslint/prefer-nullish-coalescing": [
         "error",
         {

@@ -9,8 +9,8 @@ import {
 } from "node:path";
 import { realpathSync, existsSync, lstatSync } from "node:fs";
 import { realpath as realpathAsync, lstat as lstatAsync } from "node:fs/promises";
-import { ValidationError, MySQLMcpError } from "../types/index.js";
-import { ErrorCategory } from "../types/index.js";
+import { ValidationError, MySQLMcpError } from "../types/modules/errors.js";
+import { ErrorCategory } from "../types/modules/error-types.js";
 
 const WINDOWS_RESERVED_NAME_RE =
   /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;

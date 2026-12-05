@@ -77,7 +77,7 @@ export {
   AuthorizationError,
   ValidationError,
   TransactionError,
-} from "./types/index.js";
+} from "./types/modules/errors.js";
 
 // Logger
 export { logger } from "./utils/logger.js";

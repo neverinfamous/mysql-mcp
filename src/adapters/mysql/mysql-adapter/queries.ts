@@ -1,7 +1,7 @@
 import type { MySQLAdapter } from "./mysql-adapter.js";
 import type { PoolConnection, FieldPacket } from "mysql2/promise";
 import type { QueryResult } from "../../../types/index.js";
-import { ConnectionError, QueryError, TransactionError } from "../../../types/index.js";
+import { ConnectionError, QueryError, TransactionError } from "../../../types/modules/errors.js";
 import { toExecuteParams } from "../../../pool/connection-pool.js";
 import { getErrorCode, isRecord, toError } from "../../../utils/type-guards.js";
 import {

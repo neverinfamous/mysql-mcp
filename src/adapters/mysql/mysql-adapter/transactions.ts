@@ -1,6 +1,6 @@
 import type { PoolConnection } from "mysql2/promise";
 import type { MySQLAdapter } from "./mysql-adapter.js";
-import { ConnectionError, TransactionError } from "../../../types/index.js";
+import { ConnectionError, TransactionError } from "../../../types/modules/errors.js";
 import { assertWriteAllowedInContext } from "../../../codemode/readonly-context.js";
 
 const VALID_ISOLATION_LEVEL_LIST = [

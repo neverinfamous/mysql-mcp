@@ -283,10 +283,8 @@ function runFullSuiteFollowupChecks(): { codeMapOk: boolean } {
 function runLintGate(noCache: boolean): boolean {
   console.log("Running lint...");
   const eslintArgs = noCache
-    ? ["--concurrency", "auto", "--no-cache", "src/", "scripts/", "test-server/scripts/"]
+    ? ["--no-cache", "src/", "scripts/", "test-server/scripts/"]
     : [
-        "--concurrency",
-        "auto",
         "--cache",
         "--cache-location",
         "node_modules/.cache/eslintcache",
@@ -305,7 +303,10 @@ function runLintGate(noCache: boolean): boolean {
 
 function runTypecheckGate(): boolean {
   console.log("Running typecheck...");
-  return runNodeBin(["node_modules", "typescript", "bin", "tsc"], ["--noEmit"]);
+  return runNodeBin(
+    ["node_modules", "@typescript", "native-preview", "bin", "tsgo"],
+    ["--noEmit"],
+  );
 }
 
 export function main(argv: readonly string[] = process.argv.slice(2)): number {

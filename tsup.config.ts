@@ -8,7 +8,7 @@ export default defineConfig({
   format: ["esm"],
   dts: false,
   clean: true,
-  treeshake: true,
+  treeshake: false,
   splitting: true,
   sourcemap: false,
   minify: false,

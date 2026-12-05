@@ -1,5 +1,5 @@
 import { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
-import { ErrorCategory } from "../../types/index.js";
+import { ErrorCategory } from "../../types/modules/error-types.js";
 
 let isPatched = false;
 

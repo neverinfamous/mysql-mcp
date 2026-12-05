@@ -3,6 +3,7 @@
   "version": "5.1.2",
   "description": "Enterprise-grade MySQL MCP Server with OAuth 2.1 authentication, connection pooling & tool filtering",
   "type": "module",
+  "sideEffects": ["./src/cli.ts", "./dist/cli.js"],
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
@@ -11,7 +12,7 @@
   "scripts": {
     "build": "pnpm run build:js && pnpm run build:types",
     "build:js": "tsup",
-    "build:types": "tsc --project tsconfig.json --emitDeclarationOnly",
+    "build:types": "tsgo --project tsconfig.build.json --emitDeclarationOnly",
     "dev": "tsx watch src/index.ts",
     "lint": "tsx scripts/run-checks.ts lint",
     "lint:fix": "eslint src/ --fix && tsx scripts/run-checks.ts lint",
@@ -92,6 +93,7 @@
     "@playwright/test": "1.64.1",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.6",
+    "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "@vitest/coverage-v8": "^5.1.1",
     "dotenv": "^18.0.10",
     "esbuild": "0.28.2",

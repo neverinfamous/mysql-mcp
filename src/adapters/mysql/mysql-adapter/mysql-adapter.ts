@@ -21,7 +21,7 @@ import type {
   PromptDefinition,
   ToolGroup,
 } from "../../../types/index.js";
-import { ConnectionError } from "../../../types/index.js";
+import { ConnectionError } from "../../../types/modules/errors.js";
 import { logger } from "../../../utils/logger.js";
 import { VERSION } from "../../../version.js";
 import { metrics } from "../../../observability/metrics/index.js";
