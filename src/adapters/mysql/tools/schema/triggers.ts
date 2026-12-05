@@ -17,6 +17,7 @@ import {
 } from "../../../../utils/validators.js";
 import { READ_ONLY, WRITE, DESTRUCTIVE } from "../../../../utils/annotations.js";
 import { validateSqlSafety } from "../../../database-adapter/validation.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 import {
   ListTriggersSchemaBase,
   ListTriggersSchema,
@@ -126,7 +127,7 @@ export function createListTriggersTool(adapter: MySQLAdapter): ToolDefinition {
         ]);
         return withTokenEstimate({
           success: true,
-          data: { triggers: result.rows ?? [], count: result.rows?.length ?? 0 },
+          data: { triggers: sanitizeLogValue(result.rows ?? []), count: result.rows?.length ?? 0 },
         });
       } catch (err) {
         return formatHandlerErrorResponse(err);

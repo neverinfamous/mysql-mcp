@@ -61,12 +61,12 @@ export function verifyBearerToken(
   authHeader: string | undefined,
   expectedToken: string,
 ): boolean {
-  if (authHeader === undefined || expectedToken === "") {
+  if (authHeader === undefined || expectedToken.trim() === "") {
     return false;
   }
   const match = /^Bearer\s+(.+)$/i.exec(authHeader);
   const provided = match?.[1];
-  if (provided === undefined || provided === "") {
+  if (provided === undefined || provided.trim() === "") {
     return false;
   }
   const providedHash = createHash("sha256").update(provided, "utf8").digest();

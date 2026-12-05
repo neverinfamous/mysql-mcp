@@ -11,6 +11,7 @@ import {
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { escapeLikePattern } from "../../../../../utils/validators.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 
 async function handleShowStatus(
   adapter: MySQLAdapter,
@@ -34,14 +35,14 @@ async function handleShowStatus(
     const status: Record<string, string> = {};
     for (const row of result.rows ?? []) {
       const rawName = row["Variable_name"] ?? row["VARIABLE_NAME"] ?? row["variable_name"];
-      const name = typeof rawName === "string" || typeof rawName === "number" || typeof rawName === "boolean" ? String(rawName) : "";
+      const name = typeof rawName === "string" || typeof rawName === "number" || typeof rawName === "boolean" ? sanitizeLogText(String(rawName)) : "";
       const rawValue = row["Value"] ?? row["VALUE"] ?? row["value"];
       const value = typeof rawValue === "string" || typeof rawValue === "number" || typeof rawValue === "boolean" ? String(rawValue) : "";
       if (name) {
         // Redact RSA public key blobs (multi-line PEM certificates)
         status[name] = value?.includes("-----BEGIN PUBLIC KEY-----")
           ? "[REDACTED]"
-          : value;
+          : sanitizeLogText(value);
       }
     }
 

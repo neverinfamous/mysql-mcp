@@ -25,6 +25,11 @@ import {
   AuthorizationError,
   ExtensionNotAvailableError,
 } from "../../../../types/modules/errors.js";
+import {
+  sanitizeLogText,
+  sanitizeLogValue,
+  redactSensitiveVariableMap,
+} from "../../../../utils/log-sanitizer.js";
 
 const FirewallRulesSchemaBase = z
   .object({
@@ -172,21 +177,28 @@ export function createSecurityFirewallStatusTool(
         const varsResult = await adapter.executeReadQuery(
           "SHOW VARIABLES LIKE 'mysql_firewall%'",
         );
-        const variables: Record<string, unknown> = Object.fromEntries(
-          (varsResult.rows ?? []).map((row) => [
-            typeof row["Variable_name"] === "string"
-              ? row["Variable_name"]
-              : "",
-            row["Value"],
-          ]),
+        const variables: Record<string, string> = Object.fromEntries(
+          (varsResult.rows ?? []).map((row) => {
+            const rawVal = row["Value"];
+            const valStr =
+              typeof rawVal === "string" || typeof rawVal === "number" || typeof rawVal === "boolean"
+                ? sanitizeLogText(String(rawVal))
+                : "";
+            return [
+              typeof row["Variable_name"] === "string"
+                ? sanitizeLogText(row["Variable_name"])
+                : "",
+              valStr,
+            ];
+          }),
         );
 
         return withTokenEstimate({
           success: true,
           data: {
             installed: true,
-            plugins: rawRows,
-            configuration: variables,
+            plugins: sanitizeLogValue(rawRows),
+            configuration: redactSensitiveVariableMap(variables),
           },
         });
       } catch (error) {
@@ -267,8 +279,8 @@ export function createSecurityFirewallRulesTool(
         return withTokenEstimate({
           success: true,
           data: {
-            users: usersResult.rows ?? [],
-            rules: rulesResult.rows ?? [],
+            users: sanitizeLogValue(usersResult.rows ?? []),
+            rules: sanitizeLogValue(rulesResult.rows ?? []),
             userCount: usersResult.rows?.length ?? 0,
             ruleCount: rulesResult.rows?.length ?? 0,
           },

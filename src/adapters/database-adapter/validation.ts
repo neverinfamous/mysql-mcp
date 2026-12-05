@@ -432,6 +432,23 @@ export function validateSqlSafety(sql: string, isReadOnly: boolean): void {
     }
   }
 
+  const firstKeyword = extractFirstKeyword(sanitized);
+  if (firstKeyword === "USE") {
+    throw new ValidationError(
+      "USE statements are not allowed on shared pooled connections; use database-qualified table names instead.",
+    );
+  }
+  if (sanitized.includes(";")) {
+    const topTokens = extractTopLevelTokens(sanitized);
+    for (let idx = 0; idx < topTokens.length - 1; idx++) {
+      if (topTokens[idx] === ";" && topTokens[idx + 1] === "USE") {
+        throw new ValidationError(
+          "USE statements are not allowed on shared pooled connections; use database-qualified table names instead.",
+        );
+      }
+    }
+  }
+
   if (isReadOnly) {
     enforceReadOnlyQuery(sanitized);
   }

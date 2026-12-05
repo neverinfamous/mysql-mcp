@@ -13,6 +13,7 @@ import type {
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 const ListObjectsSchemaBase = z.object({
   schema: z
@@ -164,7 +165,7 @@ async function handleListStoredProcedures(
     return withTokenEstimate({
       success: true,
       data: {
-        procedures: result.rows ?? [],
+        procedures: sanitizeLogValue(result.rows ?? []),
         count: result.rows?.length ?? 0,
       },
     });
@@ -275,7 +276,7 @@ async function handleListFunctions(
     return withTokenEstimate({
       success: true,
       data: {
-        functions: result.rows ?? [],
+        functions: sanitizeLogValue(result.rows ?? []),
         count: result.rows?.length ?? 0,
       },
     });

@@ -6,6 +6,7 @@
 
 import { isRecord } from "../../../../utils/type-guards.js";
 import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 const MAX_TRACE_DEPTH = 20;
 const MAX_TRACE_BYTES = 256 * 1024;
@@ -285,6 +286,7 @@ export function deepCleanTrace(obj: unknown, depth = 0): unknown {
       .filter((v) => v !== undefined);
     return arr.length > 0 ? arr : undefined;
   }
+  if (typeof obj === "string") return sanitizeLogText(obj);
   if (typeof obj !== "object" || obj === null) return obj;
 
   const res: Record<string, unknown> = {};
@@ -331,13 +333,13 @@ function parseTraceRowsInternal(rows: unknown[]): {
         ) {
           continue;
         } else {
-          newRow[k] = v;
+          newRow[k] = sanitizeLogValue(v);
         }
       }
       return newRow;
     } catch (err) {
       logger.debug("Failed to parse optimizer trace JSON row", { error: String(err) });
-      return r;
+      return sanitizeLogValue(r);
     }
   });
   return { cleanedRows, hasFirstParsed, firstParsed };
@@ -355,6 +357,7 @@ export function buildTraceResponse(
   query: string,
   summary: boolean,
 ): Record<string, unknown> {
+  const safeQuery = sanitizeLogText(query);
   if (summary) {
     const traceRows: Record<string, unknown>[] = Array.isArray(rows)
       ? rows.filter(
@@ -362,7 +365,9 @@ export function buildTraceResponse(
             typeof r === "object" && r !== null && !Array.isArray(r),
         )
       : [];
-    const response = extractTraceSummary(traceRows, query);
+    const rawResponse = extractTraceSummary(traceRows, safeQuery);
+    const sanitized = sanitizeLogValue(rawResponse);
+    const response = isRecord(sanitized) ? sanitized : rawResponse;
     const tokenEstimate = Math.ceil(
       Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
     );
@@ -375,14 +380,15 @@ export function buildTraceResponse(
     parsedInfo = parseTraceRowsInternal(rows);
     trace = parsedInfo.cleanedRows;
   } else {
-    trace = rows;
+    trace = sanitizeLogValue(rows);
   }
-  const serializedTrace = JSON.stringify(trace ?? null);
+  const sanitizedTrace = sanitizeLogValue(trace);
+  const serializedTrace = JSON.stringify(sanitizedTrace ?? null);
   const traceBytes = Buffer.byteLength(serializedTrace, "utf8");
   if (traceBytes > MAX_TRACE_BYTES) {
     let summaryFallback: TraceSummaryResult;
     if (parsedInfo?.hasFirstParsed) {
-      summaryFallback = extractTraceSummaryFromParsed(parsedInfo.firstParsed, query);
+      summaryFallback = extractTraceSummaryFromParsed(parsedInfo.firstParsed, safeQuery);
     } else {
       const traceRows = Array.isArray(rows)
         ? rows.filter(
@@ -390,31 +396,31 @@ export function buildTraceResponse(
               typeof r === "object" && r !== null && !Array.isArray(r),
           )
         : undefined;
-      summaryFallback = extractTraceSummary(traceRows, query);
+      summaryFallback = extractTraceSummary(traceRows, safeQuery);
     }
     const truncatedTrace = {
       _truncated: true,
       maxBytes: MAX_TRACE_BYTES,
-      summary: summaryFallback.data?.decisions ?? [],
+      summary: sanitizeLogValue(summaryFallback.data?.decisions ?? []),
     };
     const response = {
       success: true,
-      data: { query, trace: truncatedTrace, _truncated: true },
+      data: { query: safeQuery, trace: truncatedTrace, _truncated: true },
     };
     const tokenEstimate = Math.ceil(
       Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
     );
     return { ...response, metrics: { tokenEstimate } };
   }
-  const envelopePrefixBytes = 28 + Buffer.byteLength(JSON.stringify(query), "utf8") + 9;
+  const envelopePrefixBytes = 28 + Buffer.byteLength(JSON.stringify(safeQuery), "utf8") + 9;
   const responseBytes =
-    trace === undefined
-      ? Buffer.byteLength(JSON.stringify({ success: true, data: { query } }), "utf8")
+    sanitizedTrace === undefined
+      ? Buffer.byteLength(JSON.stringify({ success: true, data: { query: safeQuery } }), "utf8")
       : envelopePrefixBytes + traceBytes + 2;
   const tokenEstimate = Math.ceil(responseBytes / 4);
   return {
     success: true,
-    data: { query, trace },
+    data: { query: safeQuery, trace: sanitizedTrace },
     metrics: { tokenEstimate },
   };
 }

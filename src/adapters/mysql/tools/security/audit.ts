@@ -136,7 +136,7 @@ async function queryPerformanceSchemaFallback(
     source: "performance_schema",
     message:
       "Using performance_schema as fallback because audit_log is not available",
-    events: result.rows ?? [],
+    events: sanitizeLogValue(result.rows ?? []),
     count: result.rows?.length ?? 0,
   };
   if (filtersIgnored.length > 0) {

@@ -20,6 +20,7 @@ import type {
 import { ValidationError } from "../../../../types/modules/errors.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { format } from "mysql2";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 const SensitiveTablesSchemaBase = z.object({
   schema: z
@@ -138,9 +139,10 @@ async function scanSensitiveColumns(
   const result = await adapter.rawQuery(format(query, [schema, ...patternParams]));
   const tableMap = new Map<string, Record<string, unknown>[]>();
   for (const row of result.rows ?? []) {
-    const tableName = String(row["tableName"]);
+    const tableName = sanitizeLogText(String(row["tableName"]));
     const list = tableMap.get(tableName) ?? [];
-    list.push(row);
+    const sanitizedRow = sanitizeLogValue(row);
+    list.push(isRecord(sanitizedRow) ? sanitizedRow : row);
     tableMap.set(tableName, list);
   }
 

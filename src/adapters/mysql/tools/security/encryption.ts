@@ -23,7 +23,7 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 import { ExtensionNotAvailableError } from "../../../../types/modules/errors.js";
 import { logger } from "../../../../utils/logger.js";
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { sanitizeLogText, sanitizeLogValue, redactSensitiveVariableMap } from "../../../../utils/log-sanitizer.js";
 
 // =============================================================================
 // Helpers
@@ -191,25 +191,30 @@ async function handleEncryptionStatus(
       adapter.executeReadQuery("SHOW VARIABLES LIKE '%encrypt%'"),
     ]);
 
-    const variables: Record<string, unknown> = Object.fromEntries(
+    const variables: Record<string, string> = Object.fromEntries(
       (varsResult.rows ?? []).map((r) => {
         const record = r;
         const varName =
           typeof record["Variable_name"] === "string"
-            ? record["Variable_name"]
+            ? sanitizeLogText(record["Variable_name"])
             : "";
-        return [varName, record["Value"]];
+        const rawVal = record["Value"];
+        const varVal =
+          typeof rawVal === "string" || typeof rawVal === "number" || typeof rawVal === "boolean"
+            ? sanitizeLogText(String(rawVal))
+            : "";
+        return [varName, varVal];
       }),
     );
 
     return withTokenEstimate({
       success: true,
       data: {
-        keyringPlugins: keyringResult.rows ?? [],
+        keyringPlugins: sanitizeLogValue(keyringResult.rows ?? []),
         keyringInstalled: (keyringResult.rows?.length ?? 0) > 0,
-        encryptedTablespaces: tablespaceSummary.encryptedTablespaces,
+        encryptedTablespaces: sanitizeLogValue(tablespaceSummary.encryptedTablespaces),
         encryptedTablespaceCount: tablespaceSummary.encryptedTablespaceCount,
-        encryptionSettings: variables,
+        encryptionSettings: redactSensitiveVariableMap(variables),
         tdeAvailable: (keyringResult.rows?.length ?? 0) > 0,
       },
     });

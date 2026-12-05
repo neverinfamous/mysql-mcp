@@ -5,6 +5,7 @@
  */
 
 import { getString, getNumber, getOptionalString } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { createHash } from "node:crypto";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
@@ -350,10 +351,12 @@ export function formatRecord(row: Record<string, unknown>): FormattedRecord {
     appliedAt instanceof Date
       ? appliedAt.toISOString()
       : ((typeof appliedAt === "string" ? appliedAt : null) ?? "");
+  const rawDescription = getOptionalString(row, "description");
+  const rawErrorInfo = getOptionalString(row, "error_information");
   return {
     id: getNumber(row, "id"),
-    version: getString(row, "version"),
-    description: getOptionalString(row, "description") ?? null,
+    version: sanitizeLogText(getString(row, "version")),
+    description: rawDescription !== undefined ? sanitizeLogText(rawDescription) : null,
     appliedAt: appliedAtStr,
     appliedBy: getOptionalString(row, "applied_by") ?? null,
     migrationHash: getString(row, "migration_hash"),
@@ -361,7 +364,7 @@ export function formatRecord(row: Record<string, unknown>): FormattedRecord {
     status: getString(row, "status"),
     ...(row["error_information"] !== undefined
       ? {
-          errorInformation: getOptionalString(row, "error_information") ?? null,
+          errorInformation: rawErrorInfo !== undefined ? sanitizeLogText(rawErrorInfo) : null,
         }
       : {}),
     ...(row["out_of_order"] !== undefined

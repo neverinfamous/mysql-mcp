@@ -101,8 +101,20 @@ export class HttpTransport {
     config: HttpTransportConfig,
     onConnect?: (transport: Transport) => void | Promise<void>,
   ) {
+    let normalizedAuthToken: string | undefined;
+    if (config.authToken !== undefined) {
+      normalizedAuthToken = config.authToken.trim();
+      if (normalizedAuthToken === "") {
+        throw new Error(
+          "HttpTransport authToken must not be blank or whitespace-only",
+        );
+      }
+    }
     this.config = {
       ...config,
+      ...(normalizedAuthToken !== undefined
+        ? { authToken: normalizedAuthToken }
+        : {}),
       host: config.host ?? "localhost",
       publicPaths: config.publicPaths ?? ["/", "/health", "/.well-known/*"],
       enableRateLimit: config.enableRateLimit ?? true,

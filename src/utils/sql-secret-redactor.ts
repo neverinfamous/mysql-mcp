@@ -224,38 +224,59 @@ function tryRedactIdentified(str: string, wordEnd: number, spans: [number, numbe
   return redactOptionalReplace(str, first.resumePos, spans);
 }
 
-function tryRedactSetPassword(str: string, wordEnd: number, spans: [number, number][]): number | null {
+function scanSetPasswordForTarget(
+  str: string,
+  startCur: number,
+  limit: number,
+): { ok: true; pos: number } | { ok: false; scannedTo: number } {
+  let cur = startCur;
+  while (cur < limit) {
+    const ch = str.charAt(cur);
+    if (ch === "=" || ch === ";" || ch === "\r" || ch === "\n") break;
+    if (ch !== QUOTE_CHAR_SINGLE && ch !== QUOTE_CHAR_DOUBLE && ch !== QUOTE_CHAR_BACKTICK) {
+      cur++;
+      continue;
+    }
+    const end = skipPluginIdentifier(str, cur, limit - cur);
+    if (end === null) {
+      let failEnd = cur + 1;
+      while (failEnd < limit && str.charAt(failEnd) !== "\r" && str.charAt(failEnd) !== "\n") {
+        failEnd++;
+      }
+      return { ok: false, scannedTo: failEnd };
+    }
+    cur = end;
+  }
+  return { ok: true, pos: cur };
+}
+
+function tryRedactSetPassword(
+  str: string,
+  wordEnd: number,
+  spans: [number, number][],
+): { nextPos: number | null; scannedTo: number } {
   const g1 = skipSqlGap(str, wordEnd);
-  if (g1 === wordEnd) return null;
+  if (g1 === wordEnd) return { nextPos: null, scannedTo: wordEnd };
   const pwKw = readWord(str, g1);
-  if (pwKw?.upper !== "PASSWORD") return null;
+  if (pwKw?.upper !== "PASSWORD") return { nextPos: null, scannedTo: wordEnd };
 
   let pos = skipSqlGap(str, pwKw.end);
   const forKw = readWord(str, pos);
   if (forKw?.upper === "FOR" && pos > pwKw.end) {
-    let cur = skipSqlGap(str, forKw.end);
-    const limit = Math.min(str.length, cur + 512);
-    while (cur < limit) {
-      const ch = str.charAt(cur);
-      if (ch === "=" || ch === ";" || ch === "\r" || ch === "\n") break;
-      if (ch === QUOTE_CHAR_SINGLE || ch === QUOTE_CHAR_DOUBLE || ch === QUOTE_CHAR_BACKTICK) {
-        const end = skipPluginIdentifier(str, cur, limit - cur);
-        if (end === null) return str.length;
-        cur = end;
-        continue;
-      }
-      cur++;
-    }
-    pos = cur;
+    const cur = skipSqlGap(str, forKw.end);
+    const scanned = scanSetPasswordForTarget(str, cur, Math.min(str.length, cur + 2048));
+    if (!scanned.ok) return { nextPos: null, scannedTo: scanned.scannedTo };
+    pos = scanned.pos;
   }
 
   pos = skipSqlGap(str, pos);
-  if (str.charAt(pos) !== "=") return null;
+  if (str.charAt(pos) !== "=") return { nextPos: null, scannedTo: pos };
   const valPos = skipSqlGap(str, pos + 1);
   const target = findPasswordClauseLiteral(str, valPos, false);
-  if (target === null || target.redactStart < 0) return null;
+  if (target === null || target.redactStart < 0) return { nextPos: null, scannedTo: valPos };
   spans.push([target.redactStart, target.redactEnd]);
-  return redactOptionalReplace(str, target.resumePos, spans);
+  const finalPos = redactOptionalReplace(str, target.resumePos, spans);
+  return { nextPos: finalPos, scannedTo: finalPos };
 }
 
 function tryRedactAssignPassword(str: string, wordEnd: number, spans: [number, number][]): number | null {
@@ -275,6 +296,7 @@ export function redactSqlCredentials(input: string): string {
   const spans: [number, number][] = [];
   const len = input.length;
   let i = 0;
+  let setForHorizon = 0;
 
   while (i < len) {
     if (!isWordChar(input.charAt(i)) || (i > 0 && isIdentBoundChar(input.charAt(i - 1)))) {
@@ -289,8 +311,12 @@ export function redactSqlCredentials(input: string): string {
     let nextPos: number | null = null;
     if (tok.upper === "IDENTIFIED") {
       nextPos = tryRedactIdentified(input, tok.end, spans);
-    } else if (tok.upper === "SET") {
-      nextPos = tryRedactSetPassword(input, tok.end, spans);
+    } else if (tok.upper === "SET" && i >= setForHorizon) {
+      const setRes = tryRedactSetPassword(input, tok.end, spans);
+      nextPos = setRes.nextPos;
+      if (setRes.scannedTo > setForHorizon) {
+        setForHorizon = setRes.scannedTo;
+      }
     } else if (tok.upper === "SOURCE_PASSWORD" || tok.upper === "MASTER_PASSWORD") {
       nextPos = tryRedactAssignPassword(input, tok.end, spans);
     }

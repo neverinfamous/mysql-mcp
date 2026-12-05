@@ -66,10 +66,11 @@ export function loadEnvConfig(
 
   const authToken = process.env["MCP_AUTH_TOKEN"];
   if (authToken !== undefined) {
-    if (authToken.trim() === "") {
+    const trimmedAuthToken = authToken.trim();
+    if (trimmedAuthToken === "") {
       throw new Error("MCP_AUTH_TOKEN must not be blank or whitespace-only");
     }
-    config.authToken = authToken;
+    config.authToken = trimmedAuthToken;
   }
 
   const metricsExportRaw = process.env["MCP_METRICS_EXPORT"];

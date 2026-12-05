@@ -22,6 +22,7 @@ import {
   SchemaSnapshotOutputSchema,
 } from "../../schemas/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 // =============================================================================
 // mysql_schema_snapshot
@@ -181,7 +182,7 @@ function assembleSnapshotData(
 
   for (const [key, res] of sectionPairs) {
     if (res !== null) {
-      if (res.rows && res.rows.length > 0) snapshot[key] = stripNulls(res.rows);
+      if (res.rows && res.rows.length > 0) snapshot[key] = sanitizeLogValue(stripNulls(res.rows));
       stats[key] = res.rows?.length ?? 0;
     }
   }

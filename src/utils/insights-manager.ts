@@ -21,10 +21,14 @@ class InsightsManager {
   private getPartitionKey(): string {
     const authCtx = getAuthContext();
     if (!authCtx?.authenticated) return "global";
-    const sub = typeof authCtx.claims?.sub === "string" ? authCtx.claims.sub : "";
+    const sub = typeof authCtx.claims?.sub === "string" ? authCtx.claims.sub.trim() : "";
+    const clientId =
+      typeof authCtx.claims?.client_id === "string"
+        ? authCtx.claims.client_id.trim()
+        : "";
     const hasScoped = authCtx.scopes.some((s) => s.startsWith("db:") || s.startsWith("table:"));
-    if (!hasScoped && sub === "") return "global";
-    return `${sub}|${[...authCtx.scopes].sort().join(",")}`;
+    if (!hasScoped && sub === "" && clientId === "") return "global";
+    return JSON.stringify([sub, clientId, [...authCtx.scopes].sort()]);
   }
 
   private getOrCreateList(): string[] {

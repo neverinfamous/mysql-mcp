@@ -22,6 +22,7 @@ import {
   resolveMigrationTargetAndExists,
 } from "./helpers.js";
 import { DESTRUCTIVE } from "../../../../utils/annotations.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
 interface RollbackParsedInput {
   id?: number | undefined;
@@ -129,7 +130,11 @@ async function executeRollbackStatements(
     );
     return makeMigrationResponse({
       success: true as const,
-      data: { dryRun: false, rollbackSql, record: { ...formatRecord(row), status: "rolled_back" } },
+      data: {
+        dryRun: false,
+        rollbackSql: sanitizeLogText(rollbackSql),
+        record: { ...formatRecord(row), status: "rolled_back" },
+      },
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -182,7 +187,11 @@ export function createMigrationRollbackTool(
         if (parsed.dryRun === true) {
           return makeMigrationResponse({
             success: true as const,
-            data: { dryRun: true, rollbackSql: lookup.rollbackSql, record: formatRecord(lookup.row) },
+            data: {
+              dryRun: true,
+              rollbackSql: sanitizeLogText(lookup.rollbackSql),
+              record: formatRecord(lookup.row),
+            },
           });
         }
         return await executeRollbackStatements(adapter, qualifiedTable, lookup);

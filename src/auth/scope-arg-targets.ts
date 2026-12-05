@@ -28,14 +28,23 @@ const NESTED_TABLE_KEYS = [
   "view",
   "viewName",
 ] as const;
-const NESTED_SQL_KEYS = ["sql", "query", "statement", "statements", "queries", "sqls", "ddlQuery"] as const;
+const NESTED_SQL_KEYS = ["sql", "query", "statement", "statements", "queries", "sqls", "ddlQuery", "body", "definition"] as const;
+const TRIGGER_NAME_NESTED_KEYS = ["name", "triggerName", ...NESTED_TABLE_KEYS] as const;
 const EXTRA_DB_KEYS = ["schemas", "includeSchemas", "includeSchema"] as const;
 const SENSITIVE_DB_ALIASES = ["table", "tableName"] as const;
 const BASE_SQL_ARG_KEYS = ["query", "sql", "statement", "statements", "queries", "sqls", "ddlQuery"] as const;
 const VIEW_SQL_ARG_KEYS = [...BASE_SQL_ARG_KEYS, "definition"] as const;
 const TRIGGER_SQL_ARG_KEYS = [...BASE_SQL_ARG_KEYS, "definition", "body"] as const;
 const SPATIAL_SWAP_TOOLS = new Set(["mysql_spatial_contains", "mysql_spatial_within"]);
-const SPATIAL_SWAP_KEYS = ["spatialColumn", "geometryColumn", "column", "col"] as const;
+const SPATIAL_SWAP_KEYS = ["spatialColumn", "geometryColumn", "column", "columnName", "geomColumn", "col", "columns"] as const;
+const SPATIAL_SWAP_NESTED_KEYS = [
+  ...NESTED_TABLE_KEYS,
+  "column",
+  "columnName",
+  "geomColumn",
+  "geometryColumn",
+  "spatialColumn",
+] as const;
 const WKT_PREFIX_RE =
   /^\s*(?:SRID\s*=\s*\d+\s*;\s*)?(?:MULTI)?(?:POINT|LINESTRING|POLYGON|GEOMETRYCOLLECTION)\b/i;
 
@@ -250,7 +259,7 @@ function collectArgTableTargets(args: Record<string, unknown>, toolName?: string
   if (toolName === "mysql_create_trigger" || toolName === "mysql_drop_trigger") {
     for (const k of ["name", "triggerName", "otherTrigger"] as const) {
       if (args[k] === undefined) continue;
-      for (const tName of extractNestedStrings(args[k], NESTED_TABLE_KEYS, false)) {
+      for (const tName of extractNestedStrings(args[k], TRIGGER_NAME_NESTED_KEYS, false)) {
         const parsed = parseQualifiedName(tName);
         if (parsed?.database !== undefined) targets.push({ database: parsed.database });
       }
@@ -264,7 +273,7 @@ function collectArgTableTargets(args: Record<string, unknown>, toolName?: string
   }
   if (toolName !== undefined && SPATIAL_SWAP_TOOLS.has(toolName)) {
     const tableSlotValues: string[] = [];
-    for (const k of ["table", "tableName", "name"] as const) {
+    for (const k of ["table", "tableName", "name", "tbl", "table_name"] as const) {
       if (args[k] !== undefined) {
         tableSlotValues.push(...extractNestedStrings(args[k], NESTED_TABLE_KEYS, false));
       }
@@ -272,7 +281,7 @@ function collectArgTableTargets(args: Record<string, unknown>, toolName?: string
     if (tableSlotValues.some((v) => WKT_PREFIX_RE.test(v))) {
       for (const colKey of SPATIAL_SWAP_KEYS) {
         if (args[colKey] !== undefined) {
-          extractNestedStrings(args[colKey], NESTED_TABLE_KEYS, false).forEach(pushTableTarget);
+          extractNestedStrings(args[colKey], SPATIAL_SWAP_NESTED_KEYS, false).forEach(pushTableTarget);
         }
       }
     }

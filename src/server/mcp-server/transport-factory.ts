@@ -101,6 +101,13 @@ function buildHttpTransportOptions(
     firstDefaultDb = adapter.getDefaultDatabase();
     if (firstDefaultDb !== undefined) break;
   }
+  let normalizedAuthToken: string | undefined;
+  if (config.authToken !== undefined) {
+    normalizedAuthToken = config.authToken.trim();
+    if (normalizedAuthToken === "") {
+      throw new Error("authToken must not be blank or whitespace-only");
+    }
+  }
   return {
     port: config.port ?? 3000,
     host: config.host ?? "localhost",
@@ -108,7 +115,7 @@ function buildHttpTransportOptions(
     ...(config.corsAllowCredentials !== undefined ? { corsAllowCredentials: config.corsAllowCredentials } : {}),
     ...(config.publicPaths !== undefined ? { publicPaths: config.publicPaths } : {}),
     ...(config.allowedHosts !== undefined ? { allowedHosts: config.allowedHosts } : {}),
-    ...(config.authToken ? { authToken: config.authToken } : {}),
+    ...(normalizedAuthToken !== undefined ? { authToken: normalizedAuthToken } : {}),
     stateless: config.stateless ?? false,
     ...(config.enableHSTS !== undefined ? { enableHSTS: config.enableHSTS } : {}),
     ...(config.trustProxy !== undefined ? { trustProxy: config.trustProxy } : {}),

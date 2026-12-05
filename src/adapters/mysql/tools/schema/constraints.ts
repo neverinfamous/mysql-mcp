@@ -27,12 +27,20 @@ const ListConstraintsSchemaBase = z.object({
   type: z.string().max(32).optional().describe("Filter by constraint type"),
 }).strict();
 
-const extractNestedString = (v: unknown): string | undefined => {
+const CONSTRAINT_TABLE_KEYS = ["table", "tableName", "name"] as const;
+const CONSTRAINT_SCHEMA_KEYS = ["schema", "database"] as const;
+
+const extractNestedString = (
+  v: unknown,
+  allowedKeys: readonly string[],
+): string | undefined => {
   if (typeof v === "string") return v === "" ? undefined : v;
   if (typeof v === "object" && v !== null) {
-    const inner = (isRecord(v) ? v : {});
-    const extracted = inner['name'] ?? inner['tableName'] ?? inner['table'] ?? inner['schema'] ?? inner['database'];
-    if (typeof extracted === "string" && extracted !== "") return extracted;
+    const inner = isRecord(v) ? v : {};
+    for (const key of allowedKeys) {
+      const extracted = inner[key];
+      if (typeof extracted === "string" && extracted !== "") return extracted;
+    }
   }
   return undefined;
 };
@@ -41,8 +49,13 @@ const ListConstraintsSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
       const obj = { ...(isRecord(val) ? val : {}) };
-      const table = extractNestedString(obj['table']) ?? extractNestedString(obj['tableName']) ?? extractNestedString(obj['name']);
-      const schema = extractNestedString(obj['schema']) ?? extractNestedString(obj['database']);
+      const table =
+        extractNestedString(obj["table"], CONSTRAINT_TABLE_KEYS) ??
+        extractNestedString(obj["tableName"], CONSTRAINT_TABLE_KEYS) ??
+        extractNestedString(obj["name"], CONSTRAINT_TABLE_KEYS);
+      const schema =
+        extractNestedString(obj["schema"], CONSTRAINT_SCHEMA_KEYS) ??
+        extractNestedString(obj["database"], CONSTRAINT_SCHEMA_KEYS);
       for (const alias of ['tableName', 'name', 'database']) {
         Reflect.deleteProperty(obj, alias);
       }

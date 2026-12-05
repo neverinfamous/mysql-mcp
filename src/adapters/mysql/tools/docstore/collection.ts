@@ -1,4 +1,5 @@
 import { getString, toFiniteNumber } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { escapeLikeLiteral } from "../../../../utils/validators.js";
 import {
   formatHandlerErrorResponse,
@@ -93,9 +94,10 @@ async function handleListCollections(
       const tableName = getString(row, "Name");
       if (!tableName) continue;
       if (validCollections.has(tableName)) {
+        const rawComment = row["Comment"];
         collections.push({
-          name: tableName,
-          comment: row["Comment"] ?? "",
+          name: sanitizeLogText(tableName),
+          comment: typeof rawComment === "string" ? sanitizeLogText(rawComment) : "",
           rowCount: toFiniteNumber(row["Rows"]) ?? 0,
         });
       }

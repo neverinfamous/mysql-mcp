@@ -15,7 +15,7 @@ import {
   ProxySQLProcessListOutputSchema,
 } from "../../schemas/proxysql.js";
 import { proxySQLQuery, redactSensitiveVariables } from "./utils.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 
 export function createProxySQLUsersTool(): ToolDefinition {
   return {
@@ -47,7 +47,7 @@ export function createProxySQLUsersTool(): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            users: rows,
+            users: sanitizeLogValue(rows),
             count: rows.length,
           },
         });

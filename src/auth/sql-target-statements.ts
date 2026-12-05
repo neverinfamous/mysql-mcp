@@ -298,6 +298,38 @@ function isConditionOrTriggerFollower(tokens: SqlToken[], i: number): boolean {
   );
 }
 
+function checkGlobalDdlStmt(
+  tokens: SqlToken[],
+  i: number,
+  nextTok: SqlToken | undefined,
+  state: { hasDynamicOrGlobal: boolean },
+): number | undefined {
+  if (
+    !isKw(tokens[i], "CREATE") &&
+    !isKw(tokens[i], "ALTER") &&
+    !isKw(tokens[i], "DROP") &&
+    !isKw(tokens[i], "RENAME")
+  ) {
+    return undefined;
+  }
+  const objIdx =
+    isKw(tokens[i], "CREATE") && isKw(nextTok, "OR") && isKw(tokens[i + 2], "REPLACE")
+      ? i + 3
+      : i + 1;
+  const objTok = tokens[objIdx];
+  if (
+    (objTok?.kind === "word" && GLOBAL_DDL_OBJECT_KEYWORDS.has(objTok.upper)) ||
+    (isKw(tokens[i], "ALTER") && isKw(objTok, "INSTANCE")) ||
+    (isKw(objTok, "RESOURCE") && isKw(tokens[objIdx + 1], "GROUP")) ||
+    (isKw(objTok, "UNDO") && isKw(tokens[objIdx + 1], "TABLESPACE")) ||
+    (isKw(objTok, "SPATIAL") && isKw(tokens[objIdx + 1], "REFERENCE"))
+  ) {
+    state.hasDynamicOrGlobal = true;
+    return objIdx + 1;
+  }
+  return undefined;
+}
+
 function checkGlobalOrPrivilegeStmt(
   tokens: SqlToken[],
   i: number,
@@ -336,17 +368,8 @@ function checkGlobalOrPrivilegeStmt(
     state.hasDynamicOrGlobal = true;
     return i + 2;
   }
-  if (
-    (isKw(tokens[i], "CREATE") || isKw(tokens[i], "ALTER") || isKw(tokens[i], "DROP") || isKw(tokens[i], "RENAME")) &&
-    ((nextTok?.kind === "word" && GLOBAL_DDL_OBJECT_KEYWORDS.has(nextTok.upper)) ||
-      (isKw(tokens[i], "ALTER") && isKw(nextTok, "INSTANCE")) ||
-      (isKw(nextTok, "RESOURCE") && isKw(tokens[i + 2], "GROUP")) ||
-      (isKw(nextTok, "UNDO") && isKw(tokens[i + 2], "TABLESPACE")) ||
-      (isKw(nextTok, "SPATIAL") && isKw(tokens[i + 2], "REFERENCE")))
-  ) {
-    state.hasDynamicOrGlobal = true;
-    return i + 2;
-  }
+  const ddlNext = checkGlobalDdlStmt(tokens, i, nextTok, state);
+  if (ddlNext !== undefined) return ddlNext;
   if (atStmtStart && isKw(tokens[i], "SET")) {
     if (
       isKw(nextTok, "PASSWORD") ||
@@ -403,6 +426,7 @@ export function handleStatementKeyword(
       isTargetIdent(next)
     ) {
       targets.push({ database: next.value });
+      state.hasDynamicOrGlobal = true;
       return i + 2;
     }
     return undefined;

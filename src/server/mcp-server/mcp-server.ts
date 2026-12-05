@@ -85,7 +85,18 @@ export class McpServer {
   private stopPromise: Promise<void> | null = null;
 
   constructor(config: Partial<McpServerConfig> = {}) {
-    this.config = { ...DEFAULT_CONFIG, ...config };
+    let normalizedAuthToken: string | undefined;
+    if (config.authToken !== undefined) {
+      normalizedAuthToken = config.authToken.trim();
+      if (normalizedAuthToken === "") {
+        throw new Error("authToken must not be blank or whitespace-only");
+      }
+    }
+    this.config = {
+      ...DEFAULT_CONFIG,
+      ...config,
+      ...(normalizedAuthToken !== undefined ? { authToken: normalizedAuthToken } : {}),
+    };
     this.toolFilter = parseToolFilter(this.config.toolFilter);
     this.instructions = buildServerInstructions(this.toolFilter.enabledTools);
 

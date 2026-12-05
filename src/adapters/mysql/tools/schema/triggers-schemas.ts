@@ -7,22 +7,22 @@ import { coerceStrictInt } from "../../../../utils/validators.js";
 import { z } from "zod";
 import { BaseOutputSchema } from "../../schemas/output-schemas.js";
 
-const extractNestedString = (v: unknown): string | undefined => {
+const TRIGGER_NAME_KEYS = ["name", "triggerName"] as const;
+const TRIGGER_TABLE_KEYS = ["table", "tableName", "name"] as const;
+const TRIGGER_SCHEMA_KEYS = ["schema", "database", "dbName"] as const;
+const TRIGGER_BODY_KEYS = ["body", "statement", "definition"] as const;
+
+const extractNestedString = (
+  v: unknown,
+  allowedKeys: readonly string[],
+): string | undefined => {
   if (typeof v === "string") return v === "" ? undefined : v;
   if (typeof v === "object" && v !== null) {
-    const inner = (isRecord(v) ? v : {});
-    const extracted =
-      inner["name"] ??
-      inner["triggerName"] ??
-      inner["tableName"] ??
-      inner["table"] ??
-      inner["schema"] ??
-      inner["database"] ??
-      inner["dbName"] ??
-      inner["body"] ??
-      inner["statement"] ??
-      inner["definition"];
-    if (typeof extracted === "string" && extracted !== "") return extracted;
+    const inner = isRecord(v) ? v : {};
+    for (const key of allowedKeys) {
+      const extracted = inner[key];
+      if (typeof extracted === "string" && extracted !== "") return extracted;
+    }
   }
   return undefined;
 };
@@ -46,12 +46,12 @@ export const ListTriggersSchema = z.preprocess(
     if (typeof val === "object" && val !== null) {
       const obj = { ...(isRecord(val) ? val : {}) };
       const table =
-        extractNestedString(obj["table"]) ??
-        extractNestedString(obj["tableName"]);
+        extractNestedString(obj["table"], TRIGGER_TABLE_KEYS) ??
+        extractNestedString(obj["tableName"], TRIGGER_TABLE_KEYS);
       const schema =
-        extractNestedString(obj["schema"]) ??
-        extractNestedString(obj["database"]) ??
-        extractNestedString(obj["dbName"]);
+        extractNestedString(obj["schema"], TRIGGER_SCHEMA_KEYS) ??
+        extractNestedString(obj["database"], TRIGGER_SCHEMA_KEYS) ??
+        extractNestedString(obj["dbName"], TRIGGER_SCHEMA_KEYS);
       for (const alias of ["tableName", "database", "dbName"]) {
         Reflect.deleteProperty(obj, alias);
       }
@@ -135,18 +135,18 @@ export const CreateTriggerSchema = z.preprocess(
     if (typeof val === "object" && val !== null) {
       const obj = { ...(isRecord(val) ? val : {}) };
       const name =
-        extractNestedString(obj["name"]) ??
-        extractNestedString(obj["triggerName"]);
+        extractNestedString(obj["name"], TRIGGER_NAME_KEYS) ??
+        extractNestedString(obj["triggerName"], TRIGGER_NAME_KEYS);
       const schema =
-        extractNestedString(obj["schema"]) ??
-        extractNestedString(obj["database"]);
+        extractNestedString(obj["schema"], TRIGGER_SCHEMA_KEYS) ??
+        extractNestedString(obj["database"], TRIGGER_SCHEMA_KEYS);
       const table =
-        extractNestedString(obj["table"]) ??
-        extractNestedString(obj["tableName"]);
+        extractNestedString(obj["table"], TRIGGER_TABLE_KEYS) ??
+        extractNestedString(obj["tableName"], TRIGGER_TABLE_KEYS);
       const body =
-        extractNestedString(obj["body"]) ??
-        extractNestedString(obj["statement"]) ??
-        extractNestedString(obj["definition"]);
+        extractNestedString(obj["body"], TRIGGER_BODY_KEYS) ??
+        extractNestedString(obj["statement"], TRIGGER_BODY_KEYS) ??
+        extractNestedString(obj["definition"], TRIGGER_BODY_KEYS);
       for (const alias of ["triggerName", "database", "tableName", "statement", "definition"]) {
         Reflect.deleteProperty(obj, alias);
       }
@@ -221,11 +221,11 @@ export const DropTriggerSchema = z.preprocess(
     if (typeof val === "object" && val !== null) {
       const obj = { ...(isRecord(val) ? val : {}) };
       const name =
-        extractNestedString(obj["name"]) ??
-        extractNestedString(obj["triggerName"]);
+        extractNestedString(obj["name"], TRIGGER_NAME_KEYS) ??
+        extractNestedString(obj["triggerName"], TRIGGER_NAME_KEYS);
       const schema =
-        extractNestedString(obj["schema"]) ??
-        extractNestedString(obj["database"]);
+        extractNestedString(obj["schema"], TRIGGER_SCHEMA_KEYS) ??
+        extractNestedString(obj["database"], TRIGGER_SCHEMA_KEYS);
       for (const alias of ["triggerName", "database"]) {
         Reflect.deleteProperty(obj, alias);
       }
