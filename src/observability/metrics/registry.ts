@@ -27,7 +27,7 @@ import {
   formatPrometheusPrefix,
   formatPrometheusRuntimeBlocks,
 } from "./prometheus.js";
-import { createOtelInstruments } from "./otel-instruments.js";
+import { createOtelInstruments, recordToolOtelMetrics } from "./otel-instruments.js";
 
 // ---------------------------------------------------------------------------
 // MetricsRegistry
@@ -138,14 +138,15 @@ export class MetricsRegistry {
       clearTimeout(this.syncDelayTimer);
       this.syncDelayTimer = null;
     }
+    if (systemDb.isMemoryDb) {
+      return;
+    }
     // Defer the historical sync to ensure the MCP handshake completes first
     // without blocking the event loop during startup.
     this.syncDelayTimer = setTimeout(() => {
       this.syncDelayTimer = null;
       this.startHistoricalSync();
-      if (!systemDb.isMemoryDb) {
-        this.startFlushTimer();
-      }
+      this.startFlushTimer();
     }, 2000);
     this.syncDelayTimer.unref();
   }
@@ -326,12 +327,13 @@ export class MetricsRegistry {
     this.localActivityVersion++;
     this.promPrefixCache = null;
 
-    const attributes = { tool: toolName, success: String(success) };
-    this.otelToolDuration?.record(durationMs / 1000, attributes);
-    this.otelToolCalls?.add(1, attributes);
-    if (tokens > 0) {
-      this.otelTokenUsage?.add(tokens, { tool: toolName });
-    }
+    recordToolOtelMetrics(
+      { toolDuration: this.otelToolDuration, toolCalls: this.otelToolCalls, tokenUsage: this.otelTokenUsage },
+      toolName,
+      durationMs,
+      success,
+      tokens,
+    );
   }
 
   recordResourceRead(uri: string, bytes = 0): void {

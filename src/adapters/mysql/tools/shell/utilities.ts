@@ -27,6 +27,42 @@ interface UpgradeCheckPayload {
   serverVersion?: string;
 }
 
+function parseTrailingJsonObject(stdout: string): unknown {
+  let end = stdout.length;
+  while (end > 0 && stdout.charCodeAt(end - 1) <= 32) end--;
+  if (end === 0) return undefined;
+
+  const indentedStarts: number[] = [];
+  let lineEnd = end;
+  while (lineEnd > 0) {
+    const nl = stdout.lastIndexOf("\n", lineEnd - 1);
+    const lineStart = nl + 1;
+    if (stdout.charCodeAt(lineStart) === 123) {
+      try {
+        return JSON.parse(stdout.slice(lineStart, end)) as unknown;
+      } catch {
+        // Keep scanning backward for JSON object start line
+      }
+    } else {
+      let ws = lineStart;
+      while (ws < lineEnd && stdout.charCodeAt(ws) <= 32) ws++;
+      if (ws < lineEnd && stdout.charCodeAt(ws) === 123) {
+        indentedStarts.push(ws);
+      }
+    }
+    lineEnd = nl;
+  }
+
+  for (const start of indentedStarts) {
+    try {
+      return JSON.parse(stdout.slice(start, end)) as unknown;
+    } catch {
+      // Continue checking fallback indented candidate lines
+    }
+  }
+  return undefined;
+}
+
 function parseUpgradeCheckResult(rawResult: {
   stdout: string;
   stderr: string;
@@ -45,20 +81,9 @@ function parseUpgradeCheckResult(rawResult: {
     throw new Error(errorMsg);
   }
 
-  let checkResult: unknown;
-  if (rawResult.stdout) {
-    const lines = rawResult.stdout.trim().split(/\r?\n/);
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const candidate = lines.slice(i).join("\n").trim();
-      if (!candidate.startsWith("{")) continue;
-      try {
-        checkResult = JSON.parse(candidate) as unknown;
-        break;
-      } catch {
-        // Keep scanning backward for JSON start line
-      }
-    }
-  }
+  const checkResult: unknown = rawResult.stdout
+    ? parseTrailingJsonObject(rawResult.stdout)
+    : undefined;
 
   if (checkResult === undefined || typeof checkResult !== "object" || checkResult === null) {
     throw new MySQLMcpError(

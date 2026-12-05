@@ -104,16 +104,18 @@ function formatForCSV(val: unknown): string {
   return "";
 }
 
+const ISO_UTC_TIMESTAMP_RE = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?Z$/;
+
 function normalizeImportValue(raw: unknown): unknown {
   const val = raw ?? null;
   if (val !== null && typeof val === "object" && !(val instanceof Date)) {
     return JSON.stringify(val);
   }
-  if (
-    typeof val === "string" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(val)
-  ) {
-    return val.replace("T", " ").replace("Z", "").split(".")[0] ?? val;
+  if (typeof val === "string") {
+    const match = ISO_UTC_TIMESTAMP_RE.exec(val);
+    if (match?.[1] !== undefined && match[2] !== undefined) {
+      return `${match[1]} ${match[2]}`;
+    }
   }
   return val;
 }

@@ -302,6 +302,7 @@ export function loadSqliteSnapshotsAndLive(
   baselines: SnapshotBaselines;
   since: string;
   changed: boolean;
+  isIncrementalAudit: boolean;
   watermarks: DbWatermarkSnapshot | null;
 } {
   let baselines = createEmptyBaselines();
@@ -309,6 +310,7 @@ export function loadSqliteSnapshotsAndLive(
   let parsedLiveCategoryRows: LiveCategoryRow[] = [];
   let since = "1970-01-01T00:00:00.000Z";
   let changed = true;
+  let isIncrementalAudit = false;
   let watermarks: DbWatermarkSnapshot | null = null;
 
   try {
@@ -328,11 +330,13 @@ export function loadSqliteSnapshotsAndLive(
         baselines: prev.baselines,
         since: prev.since,
         changed: false,
+        isIncrementalAudit: false,
         watermarks,
       };
     }
 
     if (watermarks !== null && prev?.snapshotId === watermarks.snapshotId) {
+      isIncrementalAudit = true;
       baselines = prev.baselines;
       ({ since, parsedLiveRows, parsedLiveCategoryRows } = queryLiveAuditDeltas(
         db,
@@ -357,26 +361,38 @@ export function loadSqliteSnapshotsAndLive(
     });
   }
 
-  return { parsedLiveRows, parsedLiveCategoryRows, baselines, since, changed, watermarks };
+  return { parsedLiveRows, parsedLiveCategoryRows, baselines, since, changed, isIncrementalAudit, watermarks };
+}
+
+function hasToolNeedingPercentiles(
+  tools: Map<string, ToolMetric>,
+  liveToolNames: ReadonlySet<string> | null,
+): boolean {
+  if (liveToolNames !== null) {
+    for (const toolName of liveToolNames) {
+      const metric = tools.get(toolName);
+      if (metric && !metric.hasLocalActivity() && metric.calls > 0) return true;
+    }
+    return false;
+  }
+  for (const metric of tools.values()) {
+    if (!metric.hasLocalActivity() && metric.calls > 0) return true;
+  }
+  return false;
 }
 
 function refreshSqlitePercentiles(
   db: SqliteDbHandle,
   tools: Map<string, ToolMetric>,
   lastPercentileUpdate: { value: number },
-): void {
+  liveToolNames: ReadonlySet<string> | null,
+): boolean {
   const now = Date.now();
-  if (now - lastPercentileUpdate.value <= 15_000) return;
-  lastPercentileUpdate.value = now;
-
-  let needsPercentiles = false;
-  for (const metric of tools.values()) {
-    if (!metric.hasLocalActivity() && metric.calls > 0) {
-      needsPercentiles = true;
-      break;
-    }
+  if (now - lastPercentileUpdate.value <= 15_000) return false;
+  if (!hasToolNeedingPercentiles(tools, lastPercentileUpdate.value > 0 ? liveToolNames : null)) {
+    return false;
   }
-  if (!needsPercentiles) return;
+  lastPercentileUpdate.value = now;
 
   const percentileRows = getLoaderStatements(db).percentiles.all();
 
@@ -387,6 +403,7 @@ function refreshSqlitePercentiles(
     metric.loaded_p95 = row.p95 ?? 0;
     metric.loaded_p99 = row.p99 ?? 0;
   }
+  return true;
 }
 
 function loadSqliteAssetSnapshots(
@@ -427,6 +444,7 @@ export function loadSqlitePercentilesAndAssets(
   liveCount: number,
   since: string,
   preloadedWatermarks?: DbWatermarkSnapshot | null,
+  liveToolNames: ReadonlySet<string> | null = null,
 ): boolean {
   let assetOrPercentileChanged = false;
   try {
@@ -442,12 +460,8 @@ export function loadSqlitePercentilesAndAssets(
       prev?.cacheId !== wm.cacheId ||
       prev?.resourceId !== wm.resourceId;
 
-    if (auditChanged) {
-      const prevUpdate = lastPercentileUpdate.value;
-      refreshSqlitePercentiles(db, tools, lastPercentileUpdate);
-      if (lastPercentileUpdate.value !== prevUpdate) {
-        assetOrPercentileChanged = true;
-      }
+    if (auditChanged && refreshSqlitePercentiles(db, tools, lastPercentileUpdate, liveToolNames)) {
+      assetOrPercentileChanged = true;
     }
     if (logger.isLevelEnabled("debug") && (auditChanged || assetsChanged)) {
       logger.debug(

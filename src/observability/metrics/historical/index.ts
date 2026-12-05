@@ -59,6 +59,9 @@ export async function loadHistoricalAsync(
       applyCategoryDeltas(sqliteData.parsedLiveCategoryRows, tools, baselines);
       changed = true;
     }
+    const liveToolNames = sqliteData.isIncrementalAudit
+      ? new Set(parsedLiveRows.map((row) => row.tool))
+      : null;
     if (
       loadSqlitePercentilesAndAssets(
         db,
@@ -70,6 +73,7 @@ export async function loadHistoricalAsync(
         parsedLiveRows.length,
         since,
         sqliteData.watermarks,
+        liveToolNames,
       )
     ) {
       changed = true;

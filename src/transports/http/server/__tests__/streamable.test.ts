@@ -122,9 +122,7 @@ describe("streamable", () => {
     it("should reject expired sessions", async () => {
       req.method = "POST";
       req.headers = { "mcp-session-id": "test-session" };
-      
-      vi.mocked(security.readBody).mockResolvedValueOnce({ method: "ping" });
-      
+
       const transport = new NodeStreamableHTTPServerTransport({});
       sessionManager.get = vi.fn().mockReturnValue({ 
         transport,
@@ -133,6 +131,7 @@ describe("streamable", () => {
       
       await handleStreamableRequest(req as IncomingMessage, res as ServerResponse, sessionManager);
       
+      expect(security.readBody).not.toHaveBeenCalled();
       expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
       expect(res.end).toHaveBeenCalledWith(expect.stringContaining("TTL expired"));
     });
@@ -232,12 +231,12 @@ describe("streamable", () => {
     it("should reject POST with invalid session id (not found)", async () => {
       req.method = "POST";
       req.headers = { "mcp-session-id": "test-session" };
-      
-      vi.mocked(security.readBody).mockResolvedValueOnce({ method: "ping" });
+
       sessionManager.get = vi.fn().mockReturnValue(undefined);
       
       await handleStreamableRequest(req as IncomingMessage, res as ServerResponse, sessionManager);
       
+      expect(security.readBody).not.toHaveBeenCalled();
       expect(res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
       expect(res.end).toHaveBeenCalledWith(expect.stringContaining("Session not found"));
     });

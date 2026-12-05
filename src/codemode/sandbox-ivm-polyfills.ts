@@ -304,8 +304,23 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
     };
     const makeMethod = (groupName, methodName) => (...args) => {
       let argsJson = "[]";
-      if (args.length === 1 && typeof args[0] === "string") {
-        argsJson = "[" + nativeJsonStringify(args[0]) + "]";
+      if (args.length === 1) {
+        const a0 = args[0];
+        if (typeof a0 === "string") {
+          argsJson = "[" + nativeJsonStringify(a0) + "]";
+        } else if (typeof a0 === "number") {
+          argsJson = Number.isFinite(a0) ? "[" + nativeString(a0) + "]" : "[null]";
+        } else if (a0 === null || typeof a0 === "boolean") {
+          argsJson = a0 === null ? "[null]" : (a0 ? "[true]" : "[false]");
+        } else {
+          let safeStr;
+          try {
+            safeStr = nativeJsonStringify(args, fastRpcArgReplacer);
+          } catch {
+            safeStr = globalThis.__safe_stringify(args, false);
+          }
+          argsJson = safeStr === undefined ? "[]" : safeStr;
+        }
       } else if (args.length > 0) {
         let safeStr;
         try {

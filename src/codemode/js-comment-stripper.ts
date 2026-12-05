@@ -255,12 +255,12 @@ function skipJsBlockComment(source: string, start: number): { text: string; next
   if (nlIdx === -1 || nlIdx >= end) {
     return { text: " ", nextPos };
   }
-  let out = "";
+  let count = 0;
   while (nlIdx !== -1 && nlIdx < end) {
-    out += "\n";
+    count++;
     nlIdx = source.indexOf("\n", nlIdx + 1);
   }
-  return { text: out + " ", nextPos };
+  return { text: "\n".repeat(count) + " ", nextPos };
 }
 
 function findNextJsLineBreak(source: string, start: number): number {
@@ -273,12 +273,14 @@ function findNextJsLineBreak(source: string, start: number): number {
   return source.length;
 }
 
+const VALIDATION_UNICODE_ESCAPE_RE = /\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}|\\x[0-9a-fA-F]{2}/i;
+
 interface JsScanState {
   source: string;
   emitPreserve: boolean;
   emitStrip: boolean;
-  trackBackslash: boolean;
-  hasNonLiteralBackslash: boolean;
+  trackUnicodeEscape: boolean;
+  hasUnicodeEscape: boolean;
   preserveParts: string[];
   stripParts: string[];
   chunkStart: number;
@@ -288,9 +290,11 @@ interface JsScanState {
 
 function flushJsPlain(state: JsScanState, endIdx: number): void {
   if (endIdx <= state.chunkStart) return;
-  if (state.trackBackslash && !state.hasNonLiteralBackslash) {
+  if (state.trackUnicodeEscape && !state.hasUnicodeEscape) {
     const bsIdx = state.source.indexOf("\\", state.chunkStart);
-    if (bsIdx !== -1 && bsIdx < endIdx) state.hasNonLiteralBackslash = true;
+    if (bsIdx !== -1 && bsIdx < endIdx && VALIDATION_UNICODE_ESCAPE_RE.test(state.source.slice(bsIdx, endIdx))) {
+      state.hasUnicodeEscape = true;
+    }
   }
   if (state.emitPreserve || state.emitStrip) {
     const chunk = state.source.slice(state.chunkStart, endIdx);
@@ -312,13 +316,14 @@ function emitJsToken(
   if (state.emitPreserve) state.preserveParts.push(preserveText);
   if (state.emitStrip && stripText !== "") state.stripParts.push(stripText);
   if (
-    state.trackBackslash &&
-    !state.hasNonLiteralBackslash &&
+    state.trackUnicodeEscape &&
+    !state.hasUnicodeEscape &&
     stripText !== "" &&
     stripText !== " " &&
-    stripText.includes("\\")
+    stripText.includes("\\") &&
+    VALIDATION_UNICODE_ESCAPE_RE.test(stripText)
   ) {
-    state.hasNonLiteralBackslash = true;
+    state.hasUnicodeEscape = true;
   }
   if (tokenKind !== null) trackJsToken(state.tracker, tokenKind);
   state.chunkStart = nextPos;
@@ -329,14 +334,14 @@ function scanJsSourcePass(
   source: string,
   emitPreserve: boolean,
   emitStrip: boolean,
-  trackBackslash = false,
-): { preserveStrings: string; nonLiteral: string; hasNonLiteralBackslash: boolean } {
+  trackUnicodeEscape = false,
+): { preserveStrings: string; nonLiteral: string; hasUnicodeEscape: boolean } {
   const state: JsScanState = {
     source,
     emitPreserve,
     emitStrip,
-    trackBackslash,
-    hasNonLiteralBackslash: false,
+    trackUnicodeEscape,
+    hasUnicodeEscape: false,
     preserveParts: [],
     stripParts: [],
     chunkStart: 0,
@@ -392,7 +397,7 @@ function scanJsSourcePass(
     : state.chunkStart === 0 && state.stripParts.length <= 1
       ? (state.stripParts[0] ?? "")
       : state.stripParts.join("");
-  return { preserveStrings, nonLiteral, hasNonLiteralBackslash: state.hasNonLiteralBackslash };
+  return { preserveStrings, nonLiteral, hasUnicodeEscape: state.hasUnicodeEscape };
 }
 
 /**
@@ -423,11 +428,11 @@ export function stripJsCommentsBoth(source: string): {
 
 /**
  * Single-pass validation helper returning `preserveStrings` plus whether any
- * non-literal token (or block comment) contains a backslash before running Unicode escape regex.
+ * non-literal token contains a Unicode/hex escape sequence (`\u...` / `\x...`).
  */
 export function stripJsCommentsForValidation(source: string): {
   preserveStrings: string;
-  hasNonLiteralBackslash: boolean;
+  hasUnicodeEscape: boolean;
 } {
   return scanJsSourcePass(source, true, false, true);
 }

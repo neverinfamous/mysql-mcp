@@ -14,6 +14,50 @@ export interface OtelInstruments {
   tokenUsage: Counter;
 }
 
+interface CachedToolOtelAttrs {
+  ok: { tool: string; success: "true" };
+  fail: { tool: string; success: "false" };
+  token: { tool: string };
+}
+
+const toolOtelAttrsCache = new Map<string, CachedToolOtelAttrs>();
+
+/** Record OTel tool call duration, count, and token metrics with cached per-tool attribute objects. */
+export function recordToolOtelMetrics(
+  instruments: {
+    toolDuration?: Histogram | null;
+    toolCalls?: Counter | null;
+    tokenUsage?: Counter | null;
+  },
+  toolName: string,
+  durationMs: number,
+  success: boolean,
+  tokens: number,
+): void {
+  const { toolDuration, toolCalls, tokenUsage } = instruments;
+  const hasDuration = toolDuration !== undefined && toolDuration !== null;
+  const hasCalls = toolCalls !== undefined && toolCalls !== null;
+  const hasTokenUsage = tokens > 0 && tokenUsage !== undefined && tokenUsage !== null;
+  if (!hasDuration && !hasCalls && !hasTokenUsage) {
+    return;
+  }
+  let cached = toolOtelAttrsCache.get(toolName);
+  if (cached === undefined) {
+    cached = {
+      ok: { tool: toolName, success: "true" },
+      fail: { tool: toolName, success: "false" },
+      token: { tool: toolName },
+    };
+    toolOtelAttrsCache.set(toolName, cached);
+  }
+  const attrs = success ? cached.ok : cached.fail;
+  toolDuration?.record(durationMs / 1000, attrs);
+  toolCalls?.add(1, attrs);
+  if (tokens > 0) {
+    tokenUsage?.add(tokens, cached.token);
+  }
+}
+
 /**
  * Initialize OTel instruments lazily (no-ops when no MeterProvider is registered).
  */

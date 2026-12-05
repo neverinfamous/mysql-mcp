@@ -18,13 +18,8 @@ import {
 } from "./types.js";
 import { createClient, type RedisClientType } from "redis";
 
-import {
-  stripJsCommentsAndLiterals,
-  stripJsCommentsForValidation,
-} from "./js-comment-stripper.js";
+import { stripJsCommentsForValidation } from "./js-comment-stripper.js";
 import { validateAstOrError } from "./ast-validator.js";
-
-const UNICODE_ESCAPE_RE = /\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}|\\x[0-9a-fA-F]{2}/i;
 
 const REDIS_RL_LUA_SCRIPT = `
 local current = redis.call('INCR', KEYS[1])
@@ -126,12 +121,9 @@ export class CodeModeSecurityManager {
     }
 
     const normalizedCode = code.normalize("NFKC");
-    const { preserveStrings: strippedCode, hasNonLiteralBackslash } =
+    const { preserveStrings: strippedCode, hasUnicodeEscape } =
       stripJsCommentsForValidation(normalizedCode);
-    const hasUnicodeEscapes =
-      hasNonLiteralBackslash &&
-      UNICODE_ESCAPE_RE.test(stripJsCommentsAndLiterals(normalizedCode));
-    if (hasUnicodeEscapes) {
+    if (hasUnicodeEscape) {
       errors.push("Unicode escape sequences in identifiers are not allowed");
       return { valid: false, errors };
     }

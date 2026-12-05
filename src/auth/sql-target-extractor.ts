@@ -274,13 +274,16 @@ function scanTokenRange(
   }
 }
 
-/**
- * Extract table and database targets from a SQL query string using token parsing.
- */
-export function extractSqlTargets(sql: string): {
-  targets: ResourceTarget[];
-  hasDynamicOrGlobal: boolean;
-} {
+interface SqlTargetExtractionResult {
+  readonly targets: readonly ResourceTarget[];
+  readonly hasDynamicOrGlobal: boolean;
+}
+
+const MAX_TARGET_EXTRACT_CACHE = 256;
+const MAX_CACHED_SQL_LEN = 4096;
+const sqlTargetCache = new Map<string, SqlTargetExtractionResult>();
+
+function computeSqlTargets(sql: string): SqlTargetExtractionResult {
   const tokens = tokenizeSql(sql);
   const { hasDynamicSql, nonTableFromMask, parenClose } = analyzeTokens(tokens);
   if (hasDynamicSql) {
@@ -301,4 +304,26 @@ export function extractSqlTargets(sql: string): {
     }
   }
   return { targets: deduped, hasDynamicOrGlobal: state.hasDynamicOrGlobal };
+}
+
+/**
+ * Extract table and database targets from a SQL query string using token parsing.
+ */
+export function extractSqlTargets(sql: string): SqlTargetExtractionResult {
+  if (sql.length > MAX_CACHED_SQL_LEN) {
+    return computeSqlTargets(sql);
+  }
+  const cached = sqlTargetCache.get(sql);
+  if (cached !== undefined) {
+    sqlTargetCache.delete(sql);
+    sqlTargetCache.set(sql, cached);
+    return cached;
+  }
+  const computed = computeSqlTargets(sql);
+  if (sqlTargetCache.size >= MAX_TARGET_EXTRACT_CACHE) {
+    const oldest = sqlTargetCache.keys().next().value;
+    if (oldest !== undefined) sqlTargetCache.delete(oldest);
+  }
+  sqlTargetCache.set(sql, computed);
+  return computed;
 }

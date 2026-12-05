@@ -100,14 +100,11 @@ function handleStreamableDelete(
   );
 }
 
-async function dispatchToSessionTransport(
-  req: IncomingMessage,
+function validatePostSession(
   res: ServerResponse,
   sessionManager: SessionManager,
   sessionId: string,
-  authContext?: AuthenticatedContext,
-  body?: unknown,
-): Promise<void> {
+): boolean {
   const session = sessionManager.get(sessionId);
   if (!session) {
     writeJsonRpcError(
@@ -116,7 +113,7 @@ async function dispatchToSessionTransport(
       -32000,
       "Bad Request: Session not found or invalid session ID",
     );
-    return;
+    return false;
   }
   if (!(session.transport instanceof NodeStreamableHTTPServerTransport)) {
     writeJsonRpcError(
@@ -125,7 +122,7 @@ async function dispatchToSessionTransport(
       -32000,
       "Bad Request: Session exists but uses a different transport protocol",
     );
-    return;
+    return false;
   }
   if (Date.now() - session.createdAt > SESSION_ABSOLUTE_TTL_MS) {
     writeJsonRpcError(
@@ -134,6 +131,24 @@ async function dispatchToSessionTransport(
       -32000,
       "Unauthorized: Session absolute TTL expired",
     );
+    return false;
+  }
+  return true;
+}
+
+async function dispatchToSessionTransport(
+  req: IncomingMessage,
+  res: ServerResponse,
+  sessionManager: SessionManager,
+  sessionId: string,
+  authContext?: AuthenticatedContext,
+  body?: unknown,
+): Promise<void> {
+  if (!validatePostSession(res, sessionManager, sessionId)) {
+    return;
+  }
+  const session = sessionManager.get(sessionId);
+  if (!session || !(session.transport instanceof NodeStreamableHTTPServerTransport)) {
     return;
   }
   sessionManager.touch(sessionId);
@@ -209,6 +224,11 @@ async function handleStreamablePost(
   onConnect: ((transport: Transport) => void | Promise<void>) | undefined,
   options: StreamableRequestOptions | undefined,
 ): Promise<void> {
+  const hasSessionId = sessionId !== undefined && sessionId !== "";
+  if (hasSessionId && !validatePostSession(res, sessionManager, sessionId)) {
+    return;
+  }
+
   const parsed = await parseJsonBodyOrRespond(req, res, options?.maxBodySize);
   if (!parsed.ok) return;
   const body = parsed.body;
@@ -220,7 +240,7 @@ async function handleStreamablePost(
     return;
   }
 
-  if (sessionId !== undefined && sessionId !== "") {
+  if (hasSessionId) {
     await dispatchToSessionTransport(req, res, sessionManager, sessionId, authContext, body);
     return;
   }
