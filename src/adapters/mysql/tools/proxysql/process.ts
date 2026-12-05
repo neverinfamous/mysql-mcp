@@ -15,6 +15,7 @@ import {
   ProxySQLProcessListOutputSchema,
 } from "../../schemas/proxysql.js";
 import { proxySQLQuery, redactSensitiveVariables } from "./utils.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
 export function createProxySQLUsersTool(): ToolDefinition {
   return {
@@ -179,11 +180,14 @@ export function createProxySQLProcessListTool(): ToolDefinition {
           undefined,
           [maxRows],
         );
+        const sanitizedRows = rows.map((r) =>
+          typeof r["info"] === "string" ? { ...r, info: sanitizeLogText(r["info"]) } : r,
+        );
         return withTokenEstimate({
           success: true,
           data: {
-            processes: rows,
-            count: rows.length,
+            processes: sanitizedRows,
+            count: sanitizedRows.length,
           },
         });
       } catch (err) {

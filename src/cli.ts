@@ -55,7 +55,7 @@ async function canSkipMySQLConnection(toolFilter: string | undefined): Promise<b
 
 function redactSslFields(ssl: Record<string, unknown>): void {
   for (const field of ["key", "passphrase", "cert", "ca", "pfx"] as const) {
-    if (typeof ssl[field] === "string") ssl[field] = "***REDACTED***";
+    if (ssl[field] !== undefined) ssl[field] = "***REDACTED***";
   }
 }
 
@@ -67,13 +67,15 @@ function redactDatabaseConfig(db: Record<string, unknown>): void {
   const ssl = db["ssl"];
   if (isRecord(ssl)) {
     redactSslFields(ssl);
+  } else if (typeof ssl === "string" && ssl !== "true" && ssl !== "false") {
+    db["ssl"] = "***REDACTED***";
   }
   const options = db["options"];
   if (isRecord(options)) {
     if (typeof options["password"] === "string") options["password"] = "***REDACTED***";
     if (isRecord(options["ssl"])) {
       redactSslFields(options["ssl"]);
-    } else if (typeof options["ssl"] === "string") {
+    } else if (typeof options["ssl"] === "string" && options["ssl"] !== "true" && options["ssl"] !== "false") {
       options["ssl"] = "***REDACTED***";
     }
   }

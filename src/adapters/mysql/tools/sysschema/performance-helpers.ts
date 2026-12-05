@@ -3,6 +3,7 @@
  */
 
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
 /** [INTENT] Coerce an arbitrary row value into a formatter input without assertions. */
 function toFormatInput(value: unknown): string | number | null {
@@ -68,11 +69,15 @@ export function cleanSysMetricRow(
 export function cleanLatencyRow(
   row: Record<string, unknown>,
 ): Record<string, unknown> {
-  return cleanSysMetricRow(row, (key, value) =>
-    key === "total_latency" || key === "avg_latency"
-      ? formatTime(toFormatInput(value))
-      : value,
-  );
+  return cleanSysMetricRow(row, (key, value) => {
+    if (key === "total_latency" || key === "avg_latency") {
+      return formatTime(toFormatInput(value));
+    }
+    if (key === "query" && typeof value === "string") {
+      return sanitizeLogText(value);
+    }
+    return value;
+  });
 }
 
 /** Format latency and byte columns in I/O summary rows. */

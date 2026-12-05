@@ -15,6 +15,7 @@ import {
   ProxySQLCommandsOutputSchema,
 } from "../../schemas/proxysql.js";
 import { proxySQLQuery } from "./utils.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
 export function createProxySQLQueryRulesTool(): ToolDefinition {
   return {
@@ -83,7 +84,12 @@ export function createProxySQLQueryDigestTool(): ToolDefinition {
           undefined,
           [maxRows],
         );
-        const parsedRows = rows.map(r => ProxySQLQueryDigestSchema.parse(r));
+        const parsedRows = rows.map((r) => {
+          const parsed = ProxySQLQueryDigestSchema.parse(r);
+          return typeof parsed.digest_text === "string"
+            ? { ...parsed, digest_text: sanitizeLogText(parsed.digest_text) }
+            : parsed;
+        });
         return withTokenEstimate({
           success: true,
           data: {

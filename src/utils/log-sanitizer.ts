@@ -6,47 +6,26 @@
  */
 
 import { isRecord } from "./type-guards.js";
+import { redactSqlCredentials } from "./sql-secret-redactor.js";
 
 const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
 
 const SENSITIVE_KEY_SUBSTRING_RE =
-  /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i;
+  /password|passwd|pwd|secret|token|authorization|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|auth[_-]?token|credential|issuer|audience|jwks[_-]?uri|dsn|connection[_-]?string|ssl[_-]?key|passphrase/i;
 
 const JSON_QUOTED_SECRET_RE =
   /"([a-zA-Z0-9_-]{1,64})"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/g;
 
 const KV_SECRET_RE =
-  /(^|[\s,{;(])([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret|token|api_?key|access_?key|private_?key|credential|dsn|connection_?string|passphrase))\s*([=:])\s*(?:"(?:""|\\[^\r\n]|[^"\\\r\n])*"|'(?:''|\\[^\r\n]|[^'\\\r\n])*'|[^\s,;'"\r\n]{1,300})/gi;
+  /(^|[\s,{;(?&['])('?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|dsn|connection[_-]?string|passphrase))\2\s*([=:])\s*(?:"(?:""|\\[^\r\n]|[^"\\\r\n])*"|'(?:''|\\[^\r\n]|[^'\\\r\n])*'|[^\s,;'"\r\n&]{1,10000})/gi;
 
 const AUTH_HEADER_SECRET_RE =
-  /\b(authorization)\s*:\s*(bearer|basic)\s+\S{1,500}/gi;
+  /\b(authorization)\s*:\s*(bearer|basic)\s+\S{1,10000}/gi;
 
 const URL_CREDENTIALS_RE =
-  /(\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\/\/[^:\s/@"']{0,64}:)([^\s/"']{1,256})(@[^\s/"'@]{1,256}|\.\.\.$|$)/gi;
+  /(\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\/\/[^:\s/@"']{0,64}:)([^\s/"'@]{1,10000})(@[^\s/"'@]{1,256}|\.\.\.$|$)/gi;
 
 const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
-
-const SQL_GAP = "(?:\\s+|/\\*(?:[^*]|\\*(?!/)){0,200}\\*/){1,8}";
-const SQL_OPT_GAP = "(?:\\s+|/\\*(?:[^*]|\\*(?!/)){0,200}\\*/){0,8}";
-const SQL_PLUGIN_IDENT =
-  "(?:`[^`\\r\\n]{1,64}`|'[A-Za-z0-9_.-]{1,64}'|\"[A-Za-z0-9_.-]{1,64}\"|[A-Za-z0-9_.-]{1,64})";
-const SQL_QUOTED_LIT =
-  "(?:'(?:''|\\\\[^\\r\\n]|[^'\\\\\\r\\n]){0,2048}'|\"(?:\"\"|\\\\[^\\r\\n]|[^\"\\\\\\r\\n]){0,2048}\")";
-
-const SQL_IDENTIFIED_RE = new RegExp(
-  `\\b(IDENTIFIED(?:${SQL_GAP}WITH${SQL_GAP}${SQL_PLUGIN_IDENT})?${SQL_GAP}(?:BY|AS)${SQL_GAP})(?:(RANDOM${SQL_GAP}PASSWORD)|${SQL_QUOTED_LIT})(?:(${SQL_GAP}REPLACE${SQL_GAP})${SQL_QUOTED_LIT})?`,
-  "gi",
-);
-
-const SQL_SET_PASSWORD_RE = new RegExp(
-  `(\\bSET${SQL_GAP}PASSWORD(?:${SQL_GAP}FOR${SQL_GAP}[^=\\r\\n;]{1,128})?${SQL_OPT_GAP}=${SQL_OPT_GAP})${SQL_QUOTED_LIT}`,
-  "gi",
-);
-
-const SQL_SOURCE_PASSWORD_RE = new RegExp(
-  `(\\b(?:SOURCE|MASTER)_PASSWORD${SQL_OPT_GAP}=${SQL_OPT_GAP})${SQL_QUOTED_LIT}`,
-  "gi",
-);
 
 const ESC_CHAR = String.fromCharCode(0x1b);
 const ANSI_ESCAPE_RE = new RegExp(`${ESC_CHAR}\\[[0-9;?]*[ -/]*[@-~]`, "g");
@@ -80,7 +59,7 @@ const CONTROL_OR_NEWLINE_RE = new RegExp(
   "g",
 );
 const KV_SECRET_TEST_RE =
-  /password|passwd|pwd|secret|token|api_?key|access_?key|private_?key|credential|dsn|connection_?string|passphrase/i;
+  /password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|dsn|connection[_-]?string|passphrase/i;
 const HAS_BEARER_OR_AUTH_RE = /bearer|basic|authorization/i;
 const PORT_NUM_RE = /^\d{1,5}$/;
 
@@ -124,36 +103,18 @@ export function redactInlineSecrets(input: string): string {
     });
   }
 
-  if (/identified/i.test(result)) {
-    result = result.replace(
-      SQL_IDENTIFIED_RE,
-      (
-        _m,
-        prefix: string,
-        randomPwd: string | undefined,
-        replaceKw: string | undefined,
-      ) => {
-        const authPart = randomPwd ?? "'[REDACTED]'";
-        return replaceKw !== undefined
-          ? `${prefix}${authPart}${replaceKw}'[REDACTED]'`
-          : `${prefix}${authPart}`;
-      },
-    );
-  }
-  if (/password/i.test(result)) {
-    result = result
-      .replace(SQL_SET_PASSWORD_RE, "$1'[REDACTED]'")
-      .replace(SQL_SOURCE_PASSWORD_RE, "$1'[REDACTED]'");
+  if (/identified|password/i.test(result)) {
+    result = redactSqlCredentials(result);
   }
 
   if ((result.includes("=") || result.includes(":")) && KV_SECRET_TEST_RE.test(result)) {
     result = result.replace(
       KV_SECRET_RE,
-      (full, lead: string, key: string, sep: string) => {
+      (full, lead: string, quote: string, key: string, sep: string) => {
         if (SAFE_TOKEN_KEYS_RE.test(key)) {
           return full;
         }
-        return `${lead}${key}${sep}[REDACTED]`;
+        return `${lead}${quote}${key}${quote}${sep}[REDACTED]`;
       },
     );
   }
@@ -168,16 +129,29 @@ export function sanitizeLogText(input: string): string {
   const withoutAnsi = input.includes(ESC_CHAR)
     ? input.replace(ANSI_ESCAPE_RE, "")
     : input;
-  const normalized = hasControlOrNewlineExceptTab(withoutAnsi)
-    ? withoutAnsi.replace(CONTROL_OR_NEWLINE_RE, (ch) =>
-        ch === "\n" || ch === "\r" || ch === "\u2028" || ch === "\u2029"
-          ? " "
-          : ch === "\t"
-            ? "\t"
-            : "",
-      )
+  const withoutControls = hasControlOrNewlineExceptTab(withoutAnsi)
+    ? withoutAnsi.replace(STRIP_CONTROL_RE, "")
     : withoutAnsi;
-  return redactInlineSecrets(normalized);
+  const redacted = redactInlineSecrets(withoutControls);
+  return hasControlOrNewlineExceptTab(redacted)
+    ? redacted.replace(CONTROL_OR_NEWLINE_RE, (ch) => (ch === "\t" ? "\t" : " "))
+    : redacted;
+}
+
+/**
+ * Strip ANSI escapes and non-newline C0/C1 control characters and redact inline secrets,
+ * preserving newlines for multi-line diagnostic reports (e.g. InnoDB status).
+ */
+export function sanitizeMultilineLogText(input: string): string {
+  const withoutAnsi = input.includes(ESC_CHAR)
+    ? input.replace(ANSI_ESCAPE_RE, "")
+    : input;
+  const withoutControls = hasControlOrNewlineExceptTab(withoutAnsi)
+    ? withoutAnsi
+        .replace(/[\u2028\u2029]/g, "\n")
+        .replace(STRIP_CONTROL_RE, "")
+    : withoutAnsi;
+  return redactInlineSecrets(withoutControls);
 }
 
 /**
@@ -328,7 +302,7 @@ export function sanitizeLogValue(
  * cycles or BigInt values.
  */
 const SENSITIVE_VAR_NAME_RE =
-  /password|passwd|pwd|credential|secret|token|passphrase|private_key|api_key|secret_key|signing_key|master_key|_key$/i;
+  /password|passwd|pwd|credential|secret|token|passphrase|private[_-]?key|api[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|_key$/i;
 
 /**
  * Redact sensitive MySQL global/session configuration variable values.

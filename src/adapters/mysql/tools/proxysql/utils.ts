@@ -4,6 +4,7 @@ import { logger } from "../../../../utils/logger.js";
 import mysql from "mysql2/promise";
 import type { ProxySQLConfig } from "../../schemas/proxysql.js";
 import { invalidateWslHostIpCache, resolveWslHostIp } from "../../../../utils/wsl-host.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
 const NETWORK_ERROR_CODES = new Set([
   "ECONNREFUSED",
@@ -203,10 +204,17 @@ export async function proxySQLQuery(
 
 const SENSITIVE_VARIABLE_PATTERNS = [
   /password/i,
-  /credentials/i,
+  /passwd/i,
+  /pwd/i,
+  /credential/i,
   /secret/i,
   /token/i,
   /passphrase/i,
+  /private[_-]?key/i,
+  /api[_-]?key/i,
+  /secret[_-]?key/i,
+  /signing[_-]?key/i,
+  /master[_-]?key/i,
   /_key$/i,
 ];
 
@@ -214,14 +222,20 @@ export function redactSensitiveVariables(
   rows: Record<string, unknown>[],
 ): Record<string, unknown>[] {
   return rows.map((row) => {
-    const varName =
+    const rawName =
       typeof row["variable_name"] === "string" ? row["variable_name"] : "";
+    const safeName = sanitizeLogText(rawName);
     const isSensitive = SENSITIVE_VARIABLE_PATTERNS.some((p) =>
-      p.test(varName),
+      p.test(rawName),
     );
     if (isSensitive) {
-      return { ...row, variable_value: "********" };
+      return { ...row, variable_name: safeName, variable_value: "********" };
     }
-    return row;
+    const rawVal = row["variable_value"];
+    return {
+      ...row,
+      ...(typeof row["variable_name"] === "string" ? { variable_name: safeName } : {}),
+      ...(typeof rawVal === "string" ? { variable_value: sanitizeLogText(rawVal) } : {}),
+    };
   });
 }

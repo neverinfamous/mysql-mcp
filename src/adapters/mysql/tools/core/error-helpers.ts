@@ -156,6 +156,9 @@ export function formatHandlerErrorResponse(
   }
 
   response.error = sanitizeLogText(response.error);
+  if (response.suggestion !== undefined) {
+    response.suggestion = sanitizeLogText(response.suggestion);
+  }
   if (response.details !== undefined) {
     const sanitizedDetails = sanitizeLogValue(response.details);
     if (isRecord(sanitizedDetails)) {
@@ -181,11 +184,22 @@ export function formatHandlerErrorResponse(
 export function withTokenEstimate(
   response: Record<string, unknown>,
 ): Record<string, unknown> {
+  let normalized = response;
+  if (response["success"] === false) {
+    const clean: Record<string, unknown> = { ...response };
+    if (typeof clean["error"] === "string") clean["error"] = sanitizeLogText(clean["error"]);
+    if (typeof clean["suggestion"] === "string") clean["suggestion"] = sanitizeLogText(clean["suggestion"]);
+    if (clean["details"] !== undefined) {
+      const safeDetails = sanitizeLogValue(clean["details"]);
+      if (isRecord(safeDetails)) clean["details"] = safeDetails;
+    }
+    normalized = clean;
+  }
   const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
+    Buffer.byteLength(JSON.stringify(normalized), "utf8") / 4,
   );
   return {
-    ...response,
+    ...normalized,
     metrics: { tokenEstimate },
   };
 }

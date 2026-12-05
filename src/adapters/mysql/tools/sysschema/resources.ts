@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -118,7 +119,11 @@ export function cleanSysRow(row: Record<string, unknown>): Record<string, unknow
       value !== "" &&
       value !== null
     ) {
-      cleaned[key] = value;
+      cleaned[key] =
+        (key === "waiting_query" || key === "blocking_query" || key === "query") &&
+        typeof value === "string"
+          ? sanitizeLogText(value)
+          : value;
     }
   }
   return cleaned;

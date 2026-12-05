@@ -239,6 +239,7 @@ function skipCreateModifiers(tokens: SqlToken[], startIdx: number, isCreate: boo
   while (i < tokens.length) {
     if (
       isKw(tokens[i], "TEMPORARY") ||
+      isKw(tokens[i], "AGGREGATE") ||
       isKw(tokens[i], "ONLINE") ||
       isKw(tokens[i], "OFFLINE") ||
       isKw(tokens[i], "UNIQUE") ||

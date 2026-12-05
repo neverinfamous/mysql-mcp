@@ -116,6 +116,7 @@ function handleRenameLikeExplain(
   tokens: SqlToken[],
   i: number,
   targets: ResourceTarget[],
+  state: { hasDynamicOrGlobal: boolean },
 ): number | undefined {
   const prev = i > 0 ? tokens[i - 1] : undefined;
 
@@ -178,6 +179,10 @@ function handleRenameLikeExplain(
     let k = i + 1;
     while (isKw(tokens[k], "ANALYZE") || isKw(tokens[k], "EXTENDED") || isKw(tokens[k], "PARTITIONS")) k++;
     if (isKw(tokens[k], "FORMAT")) k += tokens[k + 1]?.value === "=" ? 3 : 2;
+    if (isKw(tokens[k], "FOR") && isKw(tokens[k + 1], "CONNECTION")) {
+      state.hasDynamicOrGlobal = true;
+      return k + 2;
+    }
     if (isKw(tokens[k], "TABLE")) k++;
     const nextTok = tokens[k];
     if (nextTok?.kind === "word" && NON_TABLE_EXPLAIN_TARGETS.has(nextTok.upper)) return undefined;
@@ -214,7 +219,16 @@ function handleLockOrCallKeyword(
       if (parsed === undefined) break;
       targets.push(parsed.target);
       k = parsed.nextIdx;
-      if (isKw(tokens[k], "AS") && isIdentToken(tokens[k + 1])) k += 2;
+      if (isKw(tokens[k], "AS")) {
+        if (isIdentToken(tokens[k + 1])) k += 2;
+      } else if (
+        isIdentToken(tokens[k]) &&
+        !isKw(tokens[k], "READ") &&
+        !isKw(tokens[k], "WRITE") &&
+        !isKw(tokens[k], "LOW_PRIORITY")
+      ) {
+        k++;
+      }
       if (isKw(tokens[k], "LOW_PRIORITY")) k++;
       if (isKw(tokens[k], "READ") || isKw(tokens[k], "WRITE")) k++;
       if (isKw(tokens[k], "LOCAL")) k++;
@@ -260,7 +274,21 @@ const GLOBAL_DDL_OBJECT_KEYWORDS = new Set([
 
 const STMT_START_PREV_KEYWORDS = new Set([
   "BEGIN", "DO", "THEN", "ELSE", "LOOP", "REPEAT", "ROW", "CASE",
+  "DETERMINISTIC", "SQL", "DATA", "DEFINER", "INVOKER",
+  "SQLEXCEPTION", "SQLWARNING", "FOUND",
 ]);
+
+function isConditionOrTriggerFollower(tokens: SqlToken[], i: number): boolean {
+  if (i < 2) return false;
+  const twoBack = tokens[i - 2];
+  return (
+    isKw(twoBack, "FOLLOWS") ||
+    isKw(twoBack, "PRECEDES") ||
+    isKw(twoBack, "FOR") ||
+    isKw(twoBack, "VALUE") ||
+    isKw(twoBack, "HANDLER")
+  );
+}
 
 function checkGlobalOrPrivilegeStmt(
   tokens: SqlToken[],
@@ -272,8 +300,14 @@ function checkGlobalOrPrivilegeStmt(
     prev === undefined ||
     prev.kind === "semi" ||
     prev.kind === "rparen" ||
+    prev.kind === "string" ||
     prev.value === ":" ||
-    (prev.kind === "word" && STMT_START_PREV_KEYWORDS.has(prev.upper));
+    (prev.kind === "word" && STMT_START_PREV_KEYWORDS.has(prev.upper)) ||
+    isConditionOrTriggerFollower(tokens, i);
+  if (isKw(tokens[i], "SONAME") || (isKw(tokens[i], "AGGREGATE") && isKw(tokens[i + 1], "FUNCTION"))) {
+    state.hasDynamicOrGlobal = true;
+    return i + 1;
+  }
   if (atStmtStart && tokens[i]?.kind === "word" && GLOBAL_STMT_START_KEYWORDS.has(tokens[i].upper)) {
     state.hasDynamicOrGlobal = true;
     return i + 1;
@@ -380,5 +414,5 @@ export function handleStatementKeyword(
   }
   const lockOrCallNext = handleLockOrCallKeyword(tokens, i, endIdx, parenClose, targets, scanNested, state);
   if (lockOrCallNext !== undefined) return lockOrCallNext;
-  return handleRenameLikeExplain(tokens, i, targets);
+  return handleRenameLikeExplain(tokens, i, targets, state);
 }

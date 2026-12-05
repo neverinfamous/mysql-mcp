@@ -236,7 +236,7 @@ function createQuickSchemaPrompt(): PromptDefinition {
     handler: (args: Record<string, string>, _context: RequestContext) => {
       if (args["table"]) {
         const safeTable = sanitizeLogText(args["table"]).trim();
-        const serializedArgs = JSON.stringify({ table: safeTable });
+        const serializedArgs = JSON.stringify({ table: safeTable }).replace(/`/g, "\\u0060");
         return Promise.resolve(`
 Describe the structure of table **${safeTable}** using the \`mysql_describe_table\` tool:
 

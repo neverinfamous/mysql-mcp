@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
 import { parseQualifiedTable, coerceStrictBoolean, coerceStrictInt } from "../../../../utils/validators.js";
+import { safePreprocessCsvSplit } from "../preprocess-utils.js";
 
 /**
  * mysql_schema_snapshot input
@@ -56,7 +57,7 @@ export const SchemaSnapshotSchema = z
     includeSystem: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional()),
     sections: z.preprocess(
       (val) => {
-        if (typeof val === "string") return val.split(",").map((s) => s.trim());
+        if (typeof val === "string") return safePreprocessCsvSplit(val);
         return val;
       },
       z

@@ -19,7 +19,7 @@ import { isRecord } from "../../../../utils/type-guards.js";
 import { logger } from "../../../../utils/logger.js";
 import { getAuthContext } from "../../../../auth/auth-context.js";
 import { hasResourceScopeRestrictions } from "../../../../auth/scope-enforcement.js";
-import { hasTableScope } from "../../../../auth/scopes.js";
+import { hasDatabaseScope, hasTableScope } from "../../../../auth/scopes.js";
 import { InsufficientScopeError } from "../../../../auth/errors.js";
 import { escapeIdentifier, parseQualifiedTable } from "../../../../utils/validators.js";
 import { progressFactory } from "../../../../progress/index.js";
@@ -125,6 +125,7 @@ function isSnapshotAuthorized(
   adapter: MySQLAdapter,
   target: string,
   schemaName?: string,
+  toolName?: string,
 ): { allowed: boolean; requiredScope?: string } {
   const authCtx = getAuthContext();
   if (!authCtx?.authenticated || !hasResourceScopeRestrictions(authCtx.scopes)) {
@@ -133,6 +134,12 @@ function isSnapshotAuthorized(
   const { db, table } = resolveSnapshotTargetScope(adapter, target, schemaName);
   if (db === undefined) {
     return { allowed: false, requiredScope: `table:*:${table}` };
+  }
+  if (toolName === "mysql_drop_schema") {
+    if (!hasDatabaseScope(authCtx.scopes, db)) {
+      return { allowed: false, requiredScope: `db:${db}` };
+    }
+    return { allowed: true };
   }
   if (!hasTableScope(authCtx.scopes, db, table)) {
     return { allowed: false, requiredScope: `table:${db}:${table}` };
@@ -171,7 +178,7 @@ export function createAuditListBackupsTool(
         const snapshots = await backupManager.listSnapshots();
 
         let filtered = snapshots.filter(
-          (s) => isSnapshotAuthorized(adapter, s.target, s.schema).allowed,
+          (s) => isSnapshotAuthorized(adapter, s.target, s.schema, s.tool).allowed,
         );
         if (target) {
           filtered = filtered.filter((s) => s.target === target);
@@ -407,7 +414,12 @@ export function createAuditDiffBackupTool(
           });
         }
 
-        const scopeCheck = isSnapshotAuthorized(adapter, target, metadata?.schema);
+        const scopeCheck = isSnapshotAuthorized(
+          adapter,
+          target,
+          metadata?.schema,
+          metadata?.tool,
+        );
         if (!scopeCheck.allowed) {
           throw new InsufficientScopeError([scopeCheck.requiredScope ?? "admin"]);
         }

@@ -10,6 +10,7 @@ import {
 } from "../../../schemas/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 
 export function createShowProcesslistTool(
   adapter: MySQLAdapter,
@@ -56,7 +57,16 @@ export function createShowProcesslistTool(
           };
         } else {
           const limited = totalAvailable > limit;
-          const processes = limited ? allRows.slice(0, limit) : allRows;
+          const rawProcesses = limited ? allRows.slice(0, limit) : allRows;
+          const processes = rawProcesses.map((row) => {
+            const copy: Record<string, unknown> = { ...row };
+            for (const infoKey of ["Info", "info", "INFO"] as const) {
+              if (typeof copy[infoKey] === "string") {
+                copy[infoKey] = sanitizeLogText(copy[infoKey]);
+              }
+            }
+            return copy;
+          });
           data = {
             processes,
             count: processes.length,

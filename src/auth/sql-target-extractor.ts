@@ -20,7 +20,7 @@ import {
 } from "./sql-target-ddl.js";
 import { handleStatementKeyword } from "./sql-target-statements.js";
 
-export { type ResourceTarget, unquoteIdent, parseQualifiedName };
+export { type ResourceTarget, type SqlToken, tokenizeSql, unquoteIdent, parseQualifiedName };
 
 const DYNAMIC_SQL_KEYWORDS = new Set(["PREPARE", "EXECUTE", "DEALLOCATE"]);
 
@@ -139,6 +139,9 @@ function handleInsertOrIntoKeyword(
   }
 
   if (isKw(tokens[i], "INTO") && !isKw(prev, "INSERT") && !isKw(prev, "REPLACE")) {
+    if (isKw(prev, "INDEX") && isKw(tokens[i + 1], "CACHE")) {
+      return undefined;
+    }
     let k = i + 1;
     const hasTableKw = isKw(tokens[k], "TABLE");
     if (hasTableKw) k++;
@@ -153,6 +156,52 @@ function handleInsertOrIntoKeyword(
       targets.push(parsed.target);
       return parsed.nextIdx;
     }
+  }
+  return undefined;
+}
+
+function handleTableMaintenanceKeyword(
+  tokens: SqlToken[],
+  i: number,
+  prev: SqlToken | undefined,
+  endIdx: number,
+  parenClose: Int32Array,
+  targets: ResourceTarget[],
+  scanNested: ScanNestedFn,
+): number | undefined {
+  if (
+    isKw(tokens[i], "TABLE") &&
+    prev?.kind !== "dot" &&
+    !isKw(prev, "FROM") &&
+    !isKw(prev, "JOIN") &&
+    !isKw(prev, "AS") &&
+    !isKw(prev, "FOR") &&
+    !isKw(prev, "SHOW") &&
+    !isKw(prev, "COLUMN")
+  ) {
+    const parsed = parseQualifiedIdent(tokens, i + 1);
+    if (parsed !== undefined) {
+      targets.push(parsed.target);
+      return parsed.nextIdx;
+    }
+  }
+  if (
+    isKw(tokens[i], "LOAD") &&
+    isKw(tokens[i + 1], "INDEX") &&
+    isKw(tokens[i + 2], "INTO") &&
+    isKw(tokens[i + 3], "CACHE")
+  ) {
+    return scanTableCommaList(tokens, i + 4, endIdx, parenClose, targets, scanNested);
+  }
+  if (
+    (isKw(tokens[i], "OPTIMIZE") ||
+      isKw(tokens[i], "ANALYZE") ||
+      isKw(tokens[i], "REPAIR") ||
+      isKw(tokens[i], "CHECK") ||
+      isKw(tokens[i], "CHECKSUM")) &&
+    isKw(tokens[i + 1], "TABLE")
+  ) {
+    return scanTableCommaList(tokens, i + 2, endIdx, parenClose, targets, scanNested);
   }
   return undefined;
 }
@@ -211,33 +260,7 @@ function handleQueryDmlKeyword(
     }
     return scanTableCommaList(tokens, k, endIdx, parenClose, targets, scanNested);
   }
-  if (
-    isKw(tokens[i], "TABLE") &&
-    prev?.kind !== "dot" &&
-    !isKw(prev, "FROM") &&
-    !isKw(prev, "JOIN") &&
-    !isKw(prev, "AS") &&
-    !isKw(prev, "FOR") &&
-    !isKw(prev, "SHOW") &&
-    !isKw(prev, "COLUMN")
-  ) {
-    const parsed = parseQualifiedIdent(tokens, i + 1);
-    if (parsed !== undefined) {
-      targets.push(parsed.target);
-      return parsed.nextIdx;
-    }
-  }
-  if (
-    (isKw(tokens[i], "OPTIMIZE") ||
-      isKw(tokens[i], "ANALYZE") ||
-      isKw(tokens[i], "REPAIR") ||
-      isKw(tokens[i], "CHECK") ||
-      isKw(tokens[i], "CHECKSUM")) &&
-    isKw(tokens[i + 1], "TABLE")
-  ) {
-    return scanTableCommaList(tokens, i + 2, endIdx, parenClose, targets, scanNested);
-  }
-  return undefined;
+  return handleTableMaintenanceKeyword(tokens, i, prev, endIdx, parenClose, targets, scanNested);
 }
 
 function scanTokenRange(

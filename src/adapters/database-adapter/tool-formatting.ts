@@ -12,7 +12,7 @@ import { metrics } from "../../observability/metrics/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeToolCallScope } from "../../auth/scope-enforcement.js";
 import { isRecord } from "../../utils/type-guards.js";
-import { sanitizeLogText } from "../../utils/log-sanitizer.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../utils/log-sanitizer.js";
 import type { ToolDefinition } from "../../types/index.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
 
@@ -166,14 +166,29 @@ export function formatSuccessToolResult(
   hasOutputSchema: boolean,
 ): CallToolResult {
   if (isRecord(result)) {
+    const isError = result["success"] === false;
+    let payload: Record<string, unknown> = result;
+    if (isError) {
+      const sanitized: Record<string, unknown> = { ...result };
+      if (typeof sanitized["error"] === "string") {
+        sanitized["error"] = sanitizeLogText(sanitized["error"]);
+      }
+      if (typeof sanitized["suggestion"] === "string") {
+        sanitized["suggestion"] = sanitizeLogText(sanitized["suggestion"]);
+      }
+      if (sanitized["details"] !== undefined) {
+        const safeDetails = sanitizeLogValue(sanitized["details"]);
+        if (isRecord(safeDetails)) sanitized["details"] = safeDetails;
+      }
+      payload = sanitized;
+    }
     const { text: finalText, tokenEstimate } = serializeWithTokenEstimate(
-      result,
+      payload,
       true,
     );
-    const isError = result["success"] === false;
     const formatted: CallToolResult = {
       content: [{ type: "text", text: finalText }],
-      ...(hasOutputSchema ? { structuredContent: result } : {}),
+      ...(hasOutputSchema ? { structuredContent: payload } : {}),
       ...(isError ? { isError: true } : {}),
     };
     resultTokenEstimateCache.set(formatted, tokenEstimate);

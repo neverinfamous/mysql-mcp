@@ -1,4 +1,5 @@
 import { toFiniteNumber } from "../../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 
 /**
  * Maximum reasonable timer value in milliseconds (24 hours).
@@ -19,6 +20,11 @@ export function sanitizeTimerRows(
   return rows.map((row) => {
     let hasOverflow = false;
     const sanitized = { ...row };
+    for (const sqlField of ["query", "query_text"] as const) {
+      if (typeof sanitized[sqlField] === "string") {
+        sanitized[sqlField] = sanitizeLogText(sanitized[sqlField]);
+      }
+    }
     for (const field of timerFields) {
       const numValue = toFiniteNumber(sanitized[field]);
       if (numValue !== null && numValue > MAX_TIMER_MS) {

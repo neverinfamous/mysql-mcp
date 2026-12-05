@@ -20,6 +20,8 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeStrCharCodeAt = String.prototype.charCodeAt;
   const nativeStrReplace = String.prototype.replace;
   const nativeRegexTest = RegExp.prototype.test;
+  const nativeRegexExec = RegExp.prototype.exec;
+  const nativeSymbolReplace = RegExp.prototype[Symbol.replace];
   const nativeArrayIsArray = Array.isArray;
   const nativeArrayFrom = Array.from;
   const nativeArrayIncludes = Array.prototype.includes;
@@ -35,21 +37,28 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeString = String;
   const nativeNumber = Number;
   const nativeNumToString = Number.prototype.toString;
-  const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
-  const SENSITIVE_KEY_RE =
-    /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i;
+  const pinRegex = (re) => {
+    nativeDefineProperty(re, "exec", { value: nativeRegexExec, writable: false, configurable: false });
+    nativeDefineProperty(re, Symbol.replace, { value: nativeSymbolReplace, writable: false, configurable: false });
+    return re;
+  };
+  const SAFE_TOKEN_KEYS_RE = pinRegex(/^(?:token_?estimate|tokens|tokenizer)$/i);
+  const SENSITIVE_KEY_RE = pinRegex(
+    /password|passwd|pwd|secret|token|authorization|apikey|api_key|accesstoken|access_token|refreshtoken|refresh_token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private_key|dsn|connectionstring|connection_string|ssl_key|passphrase/i,
+  );
 
   const strSlice = (s, start, end) => nativeApply(nativeStrSlice, s, [start, end]);
-  const strReplace = (s, pat, rep) => nativeApply(nativeStrReplace, s, [pat, rep]);
-  const regexTest = (re, s) => nativeApply(nativeRegexTest, re, [s]);
+  const strReplace = (s, pat, rep) => nativeApply(nativeSymbolReplace, pat, [s, rep]);
+  const regexTest = (re, s) => nativeApply(nativeRegexExec, re, [s]) !== null;
   const callCharCodeAt = nativeFnCall.bind(nativeStrCharCodeAt);
   const callArrayPop = nativeFnCall.bind(nativeArrayPop);
   const callArrayPush = nativeFnCall.bind(nativeArrayPush);
-  const CRED_URI_RE =
-    /(\\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{0,64}:)([^\\s/"']{1,256})(@[^\\s/"'@]{1,256}|\\.\\.\\.$|$)/gi;
-  const CRED_PORT_RE = /^\\d{1,5}$/;
-  const AUTH_HDR_RE = /\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi;
-  const JSON_KEY_RE = /"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g;
+  const CRED_URI_RE = pinRegex(
+    /(\\b(?:mysql|mysqlx|postgresql|postgres|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{0,64}:)([^\\s/"']{1,256})(@[^\\s/"'@]{1,256}|\\.\\.\\.$|$)/gi,
+  );
+  const CRED_PORT_RE = pinRegex(/^\\d{1,5}$/);
+  const AUTH_HDR_RE = pinRegex(/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi);
+  const JSON_KEY_RE = pinRegex(/"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g);
   const credUriReplacer = (full, p, cred, suf) =>
     suf && suf[0] === "@" ? p + "[REDACTED]" + suf : (regexTest(CRED_PORT_RE, cred) ? full : p + "[REDACTED]" + suf);
   const jsonKeyReplacer = (full, key) =>

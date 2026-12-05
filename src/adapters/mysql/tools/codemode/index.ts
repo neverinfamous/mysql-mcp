@@ -22,7 +22,7 @@ import type { AuditInterceptor } from "../../../../audit/interceptor.js";
 import { createMysqlApi } from "../../../../codemode/api/index.js";
 import { createReportProgressBinding } from "../../../../codemode/api/mysql-api/bindings.js";
 import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
-import { redactInlineSecrets } from "../../../../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { logger } from "../../../../utils/logger.js";
 
 import { getAuthContext } from "../../../../auth/auth-context.js";
@@ -295,10 +295,10 @@ function finalizeCodemodeResult(
   }
   if (!result.success) {
     if (result.error !== undefined) {
-      result.error = redactInlineSecrets(result.error);
+      result.error = sanitizeLogText(result.error);
     }
     if (result.stack !== undefined) {
-      result.stack = redactInlineSecrets(result.stack);
+      result.stack = sanitizeLogText(result.stack);
     }
   }
   const record = security.createExecutionRecord(code, result, readonly ?? false, clientId);

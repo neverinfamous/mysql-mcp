@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { preprocessTableParams } from "./preprocess-utils.js";
+import {
+  preprocessTableParams,
+  safePreprocessCsvSplit,
+  safePreprocessJsonParse,
+} from "./preprocess-utils.js";
 import { BaseOutputSchema } from "./output-schemas.js";
 import { toRecord } from "../../../utils/type-guards.js";
 
@@ -166,14 +170,12 @@ export const DropPartitionSchema = z
         if (typeof obj["partitionName"] === "string") {
           const partStr = obj["partitionName"];
           try {
-            const parsed: unknown = JSON.parse(partStr);
+            const parsed: unknown = safePreprocessJsonParse(partStr);
             obj["partitionName"] = Array.isArray(parsed)
               ? Array.from<unknown>(parsed)
               : [parsed];
           } catch {
-            obj["partitionName"] = partStr
-              .split(",")
-              .map((s) => s.trim())
+            obj["partitionName"] = safePreprocessCsvSplit(partStr)
               .filter((s) => s !== "");
           }
         }
@@ -276,28 +278,25 @@ export const ReorganizePartitionSchema = z
         } else if (typeof obj["toPartitions"] === "string") {
           const toStr = obj["toPartitions"];
           try {
-            const parsed: unknown = JSON.parse(toStr);
+            const parsed: unknown = safePreprocessJsonParse(toStr);
             obj["toPartitions"] = Array.isArray(parsed)
               ? Array.from<unknown>(parsed)
               : [parsed];
           } catch {
-            obj["toPartitions"] = toStr
-              .split(",")
-              .map((s) => ({ name: s.trim(), value: "" }));
+            obj["toPartitions"] = safePreprocessCsvSplit(toStr)
+              .map((s) => ({ name: s, value: "" }));
           }
         }
         
         if (typeof obj["fromPartitions"] === "string") {
           const fromStr = obj["fromPartitions"];
           try {
-            const parsed: unknown = JSON.parse(fromStr);
+            const parsed: unknown = safePreprocessJsonParse(fromStr);
             obj["fromPartitions"] = Array.isArray(parsed)
               ? Array.from<unknown>(parsed)
               : [parsed];
           } catch {
-            obj["fromPartitions"] = fromStr
-              .split(",")
-              .map((s) => s.trim());
+            obj["fromPartitions"] = safePreprocessCsvSplit(fromStr);
           }
         }
         
