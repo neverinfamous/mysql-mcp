@@ -114,6 +114,32 @@ export function formatMaintenanceResult(
   });
 }
 
+function buildHistogramColumnsQuery(
+  hasSchema: boolean,
+  placeholders: string,
+): string {
+  const schemaExpr = hasSchema ? "?" : "DATABASE()";
+  return `SELECT c.TABLE_NAME AS tableName, c.COLUMN_NAME AS columnName
+     FROM information_schema.COLUMNS c
+     WHERE c.TABLE_SCHEMA = ${schemaExpr} AND c.TABLE_NAME IN (${placeholders})
+       AND NOT EXISTS (
+         SELECT 1 FROM information_schema.STATISTICS s
+         WHERE s.TABLE_SCHEMA = c.TABLE_SCHEMA
+           AND s.TABLE_NAME = c.TABLE_NAME
+           AND s.COLUMN_NAME = c.COLUMN_NAME
+           AND s.NON_UNIQUE = 0
+           AND s.SEQ_IN_INDEX = 1
+           AND NOT EXISTS (
+             SELECT 1 FROM information_schema.STATISTICS s2
+             WHERE s2.TABLE_SCHEMA = s.TABLE_SCHEMA
+               AND s2.TABLE_NAME = s.TABLE_NAME
+               AND s2.INDEX_NAME = s.INDEX_NAME
+               AND s2.SEQ_IN_INDEX > 1
+           )
+       )
+     ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION`;
+}
+
 /**
  * Resolve backtick-escaped column list for ANALYZE TABLE ... UPDATE HISTOGRAM ON <cols>.
  */
@@ -138,16 +164,7 @@ export async function getTableColumnLists(
     Array.from(bySchema.entries()).map(async ([schemaKey, group]) => {
       const bareNames = group.map((g) => g.bareName);
       const placeholders = bareNames.map(() => "?").join(", ");
-      const query =
-        schemaKey !== ""
-          ? `SELECT TABLE_NAME AS tableName, COLUMN_NAME AS columnName
-             FROM information_schema.COLUMNS
-             WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (${placeholders})
-             ORDER BY TABLE_NAME, ORDINAL_POSITION`
-          : `SELECT TABLE_NAME AS tableName, COLUMN_NAME AS columnName
-             FROM information_schema.COLUMNS
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (${placeholders})
-             ORDER BY TABLE_NAME, ORDINAL_POSITION`;
+      const query = buildHistogramColumnsQuery(schemaKey !== "", placeholders);
       const args = schemaKey !== "" ? [schemaKey, ...bareNames] : bareNames;
       const res = await adapter.executeReadQuery(query, args);
       const colsByTable = new Map<string, string[]>();

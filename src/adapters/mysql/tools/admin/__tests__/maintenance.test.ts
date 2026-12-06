@@ -161,6 +161,43 @@ describe("Admin Maintenance Tools", () => {
         "ANALYZE TABLE `products`",
       );
     });
+
+    it("should exclude single-part unique index columns when updating histograms", async () => {
+      mockAdapter.executeReadQuery
+        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "products" }]))
+        .mockResolvedValueOnce(
+          createMockQueryResult([
+            { tableName: "products", columnName: "price" },
+            { tableName: "products", columnName: "category" },
+          ]),
+        );
+      mockAdapter.rawQuery.mockResolvedValue(
+        createMockQueryResult([
+          {
+            Table: "testdb.products",
+            Op: "histogram",
+            Msg_type: "status",
+            Msg_text: "Histogram statistics created for column 'price'.",
+          },
+        ]),
+      );
+
+      const tool = createAnalyzeTableTool(mockAdapter);
+      const result = (await tool.handler(
+        { tables: ["products"], update_histograms: true },
+        mockContext,
+      )) as Record<string, unknown>;
+
+      expect(mockAdapter.executeReadQuery).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining("information_schema.STATISTICS"),
+        ["products"],
+      );
+      expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
+        "ANALYZE TABLE `products` UPDATE HISTOGRAM ON `price`, `category`",
+      );
+      expect(result.success).toBe(true);
+    });
   });
 
   describe("createCheckTableTool", () => {
