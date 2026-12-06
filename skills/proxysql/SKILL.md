@@ -2,15 +2,21 @@
 name: proxysql
 compatibility: "ProxySQL >= 3.0.13 (Stable GA); MySQL/MariaDB and PostgreSQL Admin clients (mysql, psql)"
 metadata:
-  version: "2.1.0"
+  version: "2.2.0"
   tags: "agent-skill"
 description: >-
-  Production standards for ProxySQL (v3.0.13 Stable), a high-performance MySQL, MariaDB, and PostgreSQL proxy for connection multiplexing, query routing, caching, causal reads, and firewalling. Use when configuring, troubleshooting, or tuning ProxySQL hostgroups, admin tables (`mysql_*`/`pgsql_*`), or query rules. Triggers on: "ProxySQL", "proxysql", "connection multiplexing", "query routing", "pgsql_servers". Do NOT use for MySQL Router, PgBouncer, or generic MySQL or PostgreSQL queries, schema design, or ORM migrations without ProxySQL context (use `mysql`, `mysql-router`, or `postgres` skills).
+  Production standards for ProxySQL (v3.0.13 Stable), a high-performance MySQL, MariaDB, and PostgreSQL proxy for connection multiplexing, query routing, caching, causal reads, and firewalling. Use when configuring, troubleshooting, or tuning ProxySQL hostgroups, admin tables (`mysql_*`/`pgsql_*`), or query rules. Triggers on: "ProxySQL", "proxysql", "connection multiplexing", "query routing", "mysql_query_rules", "hostgroup", "pgsql_servers". Do NOT use for MySQL Router, PgBouncer, or generic MySQL or PostgreSQL queries, schema design, or ORM migrations without ProxySQL context (use `mysql`, `mysql-router`, or `postgres` skills).
 ---
 
 # ProxySQL Production Standards (v3.0.13 Stable)
 
-ProxySQL is a high-performance SQL proxy providing connection multiplexing, query routing, caching, causal-read awareness, and firewalling across **MySQL/MariaDB** and **PostgreSQL** (native in **3.0+**). Target **v3.0.13 Stable (GA)** for production deployments (`3.1.x` is the **Innovative** short-term feature track and `4.0.x` is prerelease; note that `mysql-passthrough_auth_enabled` is gated to `3.1.x`/`4.0.x` and rejected on `3.0.x` Stable).
+ProxySQL is a high-performance SQL proxy providing connection multiplexing, query routing, caching, causal-read awareness, and firewalling across **MySQL/MariaDB** and **PostgreSQL** (native in **3.0+**). Target **v3.0.13 Stable (GA)** for production deployments (`3.1.x` is the **Innovative** short-term feature track and `4.0.x` is prerelease; options like `mysql-passthrough_auth_enabled`, PostgreSQL `sslnegotiation=direct` with `pgsql-have_ssl=true`, and `*-monitor_unshun_on_ping_success` are `3.1.x`-gated and rejected on `3.0.13` Stable).
+
+## When to Load
+
+- Configuring or troubleshooting `mysql_*` / `pgsql_*` Admin tables (`LOAD ... TO RUNTIME` / `SAVE ... TO DISK`)
+- Tuning connection multiplexing, session tracking, causal reads, or query cache rules
+- Debugging ProxySQL Admin (`6032`/`6132`), REST/Prometheus HTTPS, or `mysql-mcp` ProxySQL tools
 
 ## 1. Architecture & Three-Layer Configuration
 
@@ -82,6 +88,7 @@ ProxySQL 3.0+ natively proxies PostgreSQL alongside MySQL on dedicated ports and
 - **Admin Tables:** `pgsql_servers`, `pgsql_users`, `pgsql_query_rules`, `pgsql_variables`, `pgsql_hostgroup_attributes`, and `pgsql_servers_ssl_params`. Supports `psql` meta-commands (`\d`, `\dt`, `\l`) in Admin (3.0.6+).
 - **Unix Sockets (3.0.10+):** `pgsql_servers` rows with `port=0` connect to the Unix-domain socket path specified in `hostname`.
 - **Authentication & TLS:** Supports cleartext, MD5, and `SCRAM-SHA-256` (default `pgsql-authentication_method=3` requires SCRAM; 3.0.12+ accepts stored `SCRAM-SHA-256` verifiers and PostgreSQL `md5` secrets), plus per-server backend SSL parameters (`pgsql_servers_ssl_params`).
+- **Protocol & Session Enhancements (`3.0.13`):** Supports `set_config()` session-state persistence (with ParserSQL SET parser), queued query cancellation, interrupted `COPY` recovery, and selective protocol-stack disable flags (`mysql-workers`/`mysql-admin`/`mysql-monitor` and `pgsql-*` equivalents) for single-engine deployments.
 
 ```sql
 INSERT INTO pgsql_servers (hostgroup_id, hostname, port, status)
@@ -137,8 +144,8 @@ ORDER BY avg_time_us DESC LIMIT 20;
 
 ## 10. Security & Destructive Operations (HITL Gate)
 
-- **Upgrade Baseline (`v3.0.13+`):** Includes OpenSSL 3.5.7 and patches eight published security advisories (4 High, 4 Medium) covering auth packets, PROXY protocol v1, compressed packets, and malformed client frames.
-- **Admin Isolation:** Restrict ports `6032` (MySQL Admin) and `6132` (PgSQL Admin) to management networks only; rotate **both** default `admin:admin` and `radmin:radmin` credentials in `admin-admin_credentials` immediately; enforce TLS on both frontend and backend legs.
+- **Upgrade Baseline (`v3.0.13+`):** Ships OpenSSL `3.5.9` (with curl `8.23.0` and SQLite `3.54.1`) and patches three `3.0.13` advisories (`GHSA-w9p8-gf9c-hffr` malformed MySQL packet, `GHSA-5xv5-24pg-gmq8` PostgreSQL login read-beyond-bounds, `GHSA-qhxc-2rc8-r6hh` PostgreSQL SCRAM incomplete login crash) on top of `v3.0.12`'s eight advisories (auth packets, PROXY protocol v1, compressed packets, malformed client frames).
+- **Admin & REST/Prometheus TLS (`3.0.13+`):** Restrict ports `6032` (MySQL Admin) and `6132` (PgSQL Admin) to management networks, rotate **both** default `admin:admin` and `radmin:radmin` credentials in `admin-admin_credentials`, enforce TLS on frontend/backend legs, and enable HTTPS/mTLS on the REST/Prometheus endpoint (`admin-restapi_use_ssl=true`, `admin-restapi_ssl_verify_client`, `admin-restapi_interface`).
 - **Firewall Whitelist:** Build rules in `DETECTING` mode before switching to `PROTECTING`.
 
 > [!CAUTION]
@@ -149,7 +156,7 @@ ORDER BY avg_time_us DESC LIMIT 20;
 ```bash
 PROXYSQL_HOST=localhost
 PROXYSQL_PORT=6032
-PROXYSQL_USER=<admin-or-radmin-user>   # use radmin for remote Admin when admin is localhost-only
+PROXYSQL_USER=<admin-or-radmin-user>   # mysql-mcp connects on MySQL Admin (6032) and falls back to admin/admin if unset — always set explicitly
 PROXYSQL_PASSWORD=<your-admin-password>
 ```
 

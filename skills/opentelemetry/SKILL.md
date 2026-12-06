@@ -1,9 +1,9 @@
 ---
 name: opentelemetry
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   tags: "agent-skill"
-compatibility: "Node >=22.15 (OTel SDK) / runtime-agnostic (@opentelemetry/api)"
+compatibility: "Node >=22.15 (OTel JS SDK 3.0 / @opentelemetry/sdk-node 0.302+) / runtime-agnostic (@opentelemetry/api 1.10+)"
 description: |
   Observability standards using OpenTelemetry. Use when instrumenting applications for distributed tracing, metrics, and structured logging, including GenAI/MCP `gen_ai.*` conventions and Prometheus `/metrics` hygiene. Do NOT use for Datadog-specific `pup`, dashboard, or Agent configs (use `datadog`), Prometheus/Grafana/Loki/Datadog stack or dashboard audits, Docker Compose monitoring topology (use `mysql-mcp-infrastructure`), or SQL query authoring.
   Triggers on: "OpenTelemetry", "OTel", "distributed tracing", "metrics", "structured logging", "OTLP", "telemetry".
@@ -28,8 +28,8 @@ Production standards for instrumenting applications to achieve high-fidelity obs
   - Database queries
   - GenAI Observability (tracking LLM calls, token exchanges, tool invocations)
   - Background task executions
-- **Semantic Conventions**: Use standardized span attributes (e.g., `http.request.method`, `http.response.status_code`, `db.system.name`, `db.query.text`). Do not invent custom attribute names when standard ones exist.
-- **GenAI & MCP Semantic Conventions**: When tracing LLM interactions, agent orchestration, or Model Context Protocol (MCP) tool calls, use official `gen_ai.*` and `mcp.*` semantic conventions (prefer `gen_ai.provider.name`, replacing deprecated `gen_ai.system`, alongside `gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, and `gen_ai.usage.output_tokens`). This ensures observability backends (like Datadog and Grafana) map AI token usage and latency accurately.
+- **Semantic Conventions**: Use standardized span attributes (e.g., `http.request.method`, `http.response.status_code`, `db.system.name`, `db.query.text` — DB conventions are **Stable**, and `db.query.text` requires parameterized/sanitized SQL). Do not invent custom attribute names when standard ones exist.
+- **GenAI & MCP Semantic Conventions**: When tracing LLM interactions, agent orchestration, or Model Context Protocol (MCP) tool calls, use official `gen_ai.*` and `mcp.*` conventions (maintained in `open-telemetry/semantic-conventions-genai`; currently **Development** stability — pin instrumentation versions). Prefer `gen_ai.provider.name` (replacing `gen_ai.system`), `gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `mcp.method.name`, `mcp.protocol.version`, `mcp.session.id`, and `mcp.resource.uri`, and propagate W3C `traceparent`/`tracestate` through MCP `params._meta`.
 
 ## 2. Span Implementation Guidelines
 
@@ -66,25 +66,25 @@ tracer.startActiveSpan('database.query', (span) => {
 ## 4. Exporters and Infrastructure
 
 - **OTLP Exporters**: Always export telemetry using the OpenTelemetry Protocol (OTLP) via gRPC or HTTP to an OpenTelemetry Collector, rather than exporting directly to backend vendors (Datadog, Honeycomb) from the application.
-- **Data Transport**: The ecosystem is adopting the OpenTelemetry Arrow Protocol (OTAP) for highly performant, columnar data transport.
+- **Data Transport**: Standardize on OTLP (`gRPC`/`HTTP`); note that the OpenTelemetry Arrow Protocol (OTAP Phase 2 Rust Dataflow Engine) is currently **Incubating** and not yet a GA replacement for OTLP.
 - **Batching**: Use batch span processors (`BatchSpanProcessor`) in production to minimize performance overhead. Only use `SimpleSpanProcessor` for local debugging.
 - **WSL2 Collector & Host Scrape Reachability**: For Windows host-to-WSL2 OTLP exports (e.g., `:4318`), use `localhost` forwarding and remove stale Windows `netsh interface portproxy` rules if localhost stops forwarding. Conversely, use `WINDOWS_HOST_IP` (derived dynamically from the WSL default gateway) so **WSL2 Docker containers** (`host.docker.internal:${WINDOWS_HOST_IP}`) can scrape or reach listeners running on the Windows host.
 
 ## 5. Cloudflare Workers Integration
 
-- **Trace Exporters**: When running on Cloudflare Workers, standard OTLP exporters may fail due to runtime constraints. Use `@microlabs/otel-cf-workers` or specifically tailored fetch-based HTTP exporters for compatibility.
-- **Context Preservation**: Always wrap the Worker's `fetch` handler or Scheduled handler using the telemetry wrapper to ensure trace context flows correctly through the V8 isolate.
+- **Native Platform OTel First**: Prefer Cloudflare's native Workers OpenTelemetry export (`observability.traces.destinations` in `wrangler.jsonc`) for platform-managed trace/log OTLP shipping.
+- **In-Isolate SDK Spans**: Use `@microlabs/otel-cf-workers` (with `nodejs_compat`) only when custom in-isolate spans are needed, wrapping the Worker's `fetch` or `scheduled` handler so trace context propagates cleanly.
 
 ## 6. Structured Logging
 
-- **Native OTel Logs SDK**: The OpenTelemetry Logs signal is now stable. Prefer using the native OTel Logs SDK (or an OTel-native appender) to emit logs directly as OTLP rather than wrapping legacy, unstructured loggers.
+- **Native OTel Logs SDK (`JS SDK 3.0+`)**: The OpenTelemetry Logs signal is stable, with `@opentelemetry/api-logs` folded into `@opentelemetry/api` (`1.10.0+`). Prefer `startNodeSdk()` with `customizeConfig` or declarative config (`@opentelemetry/sdk-config`, `file_format: "1.2"`) and emit logs natively via OTel rather than wrapping unstructured loggers.
 - **Correlated Logs**: Ensure all log lines emit the current `trace_id` and `span_id`. This allows bridging between logs and traces. (The native OTel Logs SDK handles this automatically via Context).
 - **JSON Format & Stdio Framing**: Output logs in JSON format in production (avoid unstructured string logging). For MCP stdio servers, always route structured JSON logs with `requestId` correlation to `stderr` so `stdout` JSON-RPC framing stays intact.
 
 ## 7. Security Gates
 
 - **PII / Secrets Scrubbing**: Ensure sensitive PII, API keys, and secrets are scrubbed before logging attributes to spans or metrics. Never include passwords or tokens in trace attributes.
-- **Audit Logging**: Configure each server's explicit audit log variable cleanly when separating live audit writes from metrics read-back (e.g., `AUDIT_LOG_PATH` + `--audit-log` in `mysql-mcp-exporter`, or `AUDIT_LOG` / `--audit-log` in `db-mcp`).
+- **Audit Logging**: Configure each server's explicit audit log variable cleanly when separating live audit writes from metrics read-back (e.g., `AUDIT_LOG_PATH` + `--audit-log` in `mysql-mcp-exporter`, or `AUDIT_LOG` / `--audit-log` in MCP servers).
 
 ## 8. Related Skills
 
