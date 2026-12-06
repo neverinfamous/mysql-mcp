@@ -29,10 +29,6 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 
 const EmptyArgsSchema = z.object({}).strict().describe("Takes no arguments.");
 
-// =============================================================================
-// Tool Creation Functions
-// =============================================================================
-
 export async function isGroupReplicationActive(adapter: MySQLAdapter): Promise<boolean> {
   const pluginResult = await adapter.executeReadQuery("/* readonly */ SHOW PLUGINS");
   const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");

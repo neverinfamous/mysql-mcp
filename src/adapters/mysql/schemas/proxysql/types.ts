@@ -2,9 +2,7 @@ import { z } from "zod";
 
 const PortNumberSchema = z.number().int().min(1).max(65535);
 
-// =============================================================================
 // ProxySQL Configuration
-// =============================================================================
 
 export const ProxySQLConfigSchema = z.object({
   host: z.string().default("localhost"),
@@ -15,9 +13,7 @@ export const ProxySQLConfigSchema = z.object({
 
 export type ProxySQLConfig = z.infer<typeof ProxySQLConfigSchema>;
 
-// =============================================================================
 // Stats Response Types
-// =============================================================================
 
 export const ProxySQLServerSchema = z
   .object({

@@ -1,9 +1,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
 
-// =============================================================================
-// Performance Output Schemas
-// =============================================================================
 
 // --- analysis.ts ---
 export const ExplainOutputSchema = BaseOutputSchema.extend({

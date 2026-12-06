@@ -2,9 +2,7 @@ import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
 import { coerceStrictInt } from "../../../utils/validators.js";
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 export const EventCreateSchemaBase = z.object({
   name: z.string().max(64).optional().describe("Event name. Note: Do not use eventName."),
@@ -223,9 +221,7 @@ export const SchedulerStatusSchemaBase = z.object({}).strict();
 
 export const SchedulerStatusSchema = z.object({}).strict().transform(() => ({}));
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 export const EventCreateOutputSchema = BaseOutputSchema.extend({
   data: z.object({

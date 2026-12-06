@@ -7,9 +7,6 @@ import { validateSqlSafety } from "../../database-adapter/validation.js";
 import { toRecord } from "../../../utils/type-guards.js";
 import { coerceStrictInt, coerceStrictNumber } from "../../../utils/validators.js";
 
-// =============================================================================
-// Performance Query & Stats Schemas
-// =============================================================================
 
 // --- Explain ---
 export const ExplainSchemaBase = z.object({

@@ -1,9 +1,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
 
-// =============================================================================
-// Output Schemas
-// =============================================================================
 
 export const JsonExtractOutputSchema = BaseOutputSchema.extend({
   data: z.object({

@@ -4,7 +4,6 @@ import { toRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 
 // Migration Tracking Input Schemas
-// =============================================================================
 
 /**
  * mysql_migration_init input
@@ -350,7 +349,6 @@ export const MigrationStatusSchema = z.preprocess((input: unknown) => {
 }).strict().default({}));
 
 // Output Schemas
-// =============================================================================
 
 export const MigrationInitOutputSchema = BaseOutputSchema.extend({
   data: z.object({

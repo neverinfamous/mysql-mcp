@@ -3,9 +3,6 @@ import { preprocessTableParams } from "./preprocess-utils.js";
 import { toRecord } from "../../../utils/type-guards.js";
 import { coerceStrictInt, coerceStrictNumber } from "../../../utils/validators.js";
 
-// =============================================================================
-// Performance Audit & Anomaly Schemas
-// =============================================================================
 
 // --- IndexRecommendation ---
 

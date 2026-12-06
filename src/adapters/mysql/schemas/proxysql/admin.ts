@@ -95,9 +95,7 @@ export type ProxySQLCommand = z.infer<
   typeof ProxySQLCommandInputSchema
 >["command"];
 
-// =============================================================================
 // Tool Output Schemas
-// =============================================================================
 
 export const ProxySQLStatusOutputSchema = BaseOutputSchema.extend({
   data: z

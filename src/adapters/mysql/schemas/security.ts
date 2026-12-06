@@ -5,9 +5,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
 
-// =============================================================================
-// Output Schemas
-// =============================================================================
 
 export const SecurityAuditOutputSchema = BaseOutputSchema.extend({
   data: z.object({

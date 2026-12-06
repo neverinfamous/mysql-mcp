@@ -1,9 +1,7 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
 
-// =============================================================================
 // Descriptive Stats Output Schemas
-// =============================================================================
 
 export const DescriptiveStatsOutputSchema = BaseOutputSchema.extend({
   data: z.object({
@@ -74,9 +72,7 @@ export const SampleOutputSchema = BaseOutputSchema.extend({
   }).loose().optional(),
 });
 
-// =============================================================================
 // Comparative Stats Output Schemas
-// =============================================================================
 
 export const CorrelationOutputSchema = BaseOutputSchema.extend({
   data: z.object({
@@ -128,9 +124,7 @@ export const HistogramOutputSchema = BaseOutputSchema.extend({
   }).loose().optional(),
 });
 
-// =============================================================================
 // Window Functions Output Schemas
-// =============================================================================
 
 export const WindowFunctionOutputSchema = BaseOutputSchema.extend({
   data: z.object({
@@ -138,9 +132,7 @@ export const WindowFunctionOutputSchema = BaseOutputSchema.extend({
   }).loose().optional(),
 });
 
-// =============================================================================
 // Hypothesis Testing Output Schemas
-// =============================================================================
 
 export const TTestOutputSchema = BaseOutputSchema.extend({
   data: z.object({
@@ -162,9 +154,7 @@ export const TTestOutputSchema = BaseOutputSchema.extend({
   }).loose().optional(),
 });
 
-// =============================================================================
 // Outliers Output Schemas
-// =============================================================================
 
 export const OutliersOutputSchema = BaseOutputSchema.extend({
   data: z.object({
@@ -179,9 +169,7 @@ export const OutliersOutputSchema = BaseOutputSchema.extend({
   }).loose().optional(),
 });
 
-// =============================================================================
 // Advanced Stats Output Schemas
-// =============================================================================
 
 export const TopNOutputSchema = BaseOutputSchema.extend({
   data: z.object({

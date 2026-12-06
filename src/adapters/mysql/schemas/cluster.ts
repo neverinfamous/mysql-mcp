@@ -6,9 +6,7 @@ import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
 import { toRecord } from "../../../utils/type-guards.js";
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 export const MemberSchemaBase = z.object({
   memberId: z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, "Invalid UUID format").optional().describe("Filter by specific member UUID"),
@@ -67,9 +65,7 @@ export const SummarySchema = z.object({
   }, z.boolean().optional()),
 }).strict();
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 export const GRStatusOutputSchema = BaseOutputSchema.extend({
   data: z.object({

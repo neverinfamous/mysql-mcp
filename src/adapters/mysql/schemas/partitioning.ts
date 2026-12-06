@@ -7,9 +7,6 @@ import {
 import { BaseOutputSchema } from "./output-schemas.js";
 import { toRecord } from "../../../utils/type-guards.js";
 
-// =============================================================================
-// Partitioning Schemas
-// =============================================================================
 
 // --- PartitionInfo ---
 export const PartitionInfoSchemaBase = z.object({

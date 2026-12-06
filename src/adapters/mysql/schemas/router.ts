@@ -9,9 +9,7 @@ import { BaseOutputSchema } from "./output-schemas.js";
 import { toRecord, toOptionalString } from "../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../utils/validators.js";
 
-// =============================================================================
 // Router Status Types
-// =============================================================================
 
 export const RouterStatusResponseSchema = z.object({
   processId: z.number().optional(),
@@ -23,9 +21,7 @@ export const RouterStatusResponseSchema = z.object({
 
 export type RouterStatusResponse = z.infer<typeof RouterStatusResponseSchema>;
 
-// =============================================================================
 // Route Types
-// =============================================================================
 
 export const RouteSchema = z.object({
   name: z.string(),
@@ -89,9 +85,7 @@ export const BlockedHostsListSchema = z.object({
 
 export type BlockedHostsList = z.infer<typeof BlockedHostsListSchema>;
 
-// =============================================================================
 // Metadata Types
-// =============================================================================
 
 export const MetadataStatusSchema = z.object({
   refreshFailed: z.number().optional(),
@@ -104,9 +98,7 @@ export const MetadataStatusSchema = z.object({
 
 export type MetadataStatus = z.infer<typeof MetadataStatusSchema>;
 
-// =============================================================================
 // Connection Pool Types
-// =============================================================================
 
 export const ConnectionPoolStatusSchema = z.object({
   stashedServerConnections: z.number().optional(),
@@ -115,9 +107,7 @@ export const ConnectionPoolStatusSchema = z.object({
 
 export type ConnectionPoolStatus = z.infer<typeof ConnectionPoolStatusSchema>;
 
-// =============================================================================
 // Tool Input Schemas
-// =============================================================================
 
 export const RouterBaseInputSchema = z.object({}).strict();
 
@@ -262,9 +252,7 @@ export const ConnectionPoolNameInputSchema = z.preprocess(
   poolName: toOptionalString(data.poolName) ?? "",
 }));
 
-// =============================================================================
 // Tool Output Schemas
-// =============================================================================
 
 export const RouterStatusOutputSchema = BaseOutputSchema.extend({
   data: RouterStatusResponseSchema.optional(),

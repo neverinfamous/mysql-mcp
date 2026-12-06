@@ -3,9 +3,7 @@ import { preprocessTableParams, safePreprocessJsonParse } from "./preprocess-uti
 import { toRecord } from "../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../utils/validators.js";
 
-// =============================================================================
 // Backup Schemas
-// =============================================================================
 
 // --- ExportTable ---
 export const ExportTableSchemaBase = z.object({
@@ -152,9 +150,7 @@ export const ImportDataSchema = z
     message: "table (or tableName/name/tbl alias) is required",
   });
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
 import { BaseOutputSchema } from "./output-schemas.js";
 

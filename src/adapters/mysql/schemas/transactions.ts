@@ -36,9 +36,6 @@ import {
   preprocessTransactionBeginParams,
 } from "./preprocess-utils.js";
 
-// =============================================================================
-// Transaction Schemas
-// =============================================================================
 
 // --- TransactionBegin ---
 

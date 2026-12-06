@@ -3,9 +3,6 @@ import { coerceStrictInt } from "../../../utils/validators.js";
 import { BaseOutputSchema } from "./output-schemas.js";
 import { preprocessBinlogEventsParams } from "./preprocess-utils.js";
 
-// =============================================================================
-// Replication Schemas
-// =============================================================================
 
 export const BinlogEventsSchemaBase = z.object({
   logFile: z.string().max(255).optional().describe("Binlog file name"),
