@@ -10,7 +10,7 @@
  *   - mysql_detect_bloat_risk: multi-factor bloat/fragmentation risk scoring
  *
  * Shared helpers (exported for connection-analysis.ts):
- *   - toNum, toStr, safeNum, riskFromScore, RiskLevel
+ *   - toNum, toStr, riskFromScore, RiskLevel
  */
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";

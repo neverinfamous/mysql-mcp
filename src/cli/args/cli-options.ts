@@ -1,8 +1,8 @@
 /**
  * CLI Option Definitions — Single Source of Truth
  *
- * Every CLI flag is declared once here. Downstream consumers
- * (parseArgs config, help text, Zod schema) all derive from this.
+ * Every CLI flag is declared once here. `PARSE_ARGS_CONFIG` and
+ * `print-help.ts` derive from this (`cli-schema.ts` is maintained separately).
  */
 
 /** A single CLI option definition. */

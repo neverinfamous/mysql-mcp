@@ -22,9 +22,6 @@ import { logger } from "../../../../utils/logger.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { buildTraceResponse } from "./optimizer-trace-helpers.js";
 
-/**
- * Capture and return MySQL optimizer trace for a read-only SELECT/WITH query.
- */
 const OptimizerTraceSchemaBase = z
   .object({
     query: z.string().max(100_000).optional().describe("Query to trace"),
@@ -113,6 +110,7 @@ const OptimizerTraceSchema = z
       "Anti-Hallucination Hint: Optimizer trace actually executes the query and can mutate data. Only SELECT or WITH queries are permitted.",
   });
 
+// [INVARIANT]: Pooled connection must disable optimizer_trace and ROLLBACK, or destroyConnection() on reset failure.
 async function cleanupOptimizerTraceConnection(
   adapter: MySQLAdapter,
   connection: PoolConnection | null,
@@ -145,6 +143,9 @@ async function cleanupOptimizerTraceConnection(
   }
 }
 
+/**
+ * Capture and return MySQL optimizer trace for a read-only SELECT/WITH query.
+ */
 export function createOptimizerTraceTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {

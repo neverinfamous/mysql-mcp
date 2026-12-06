@@ -104,12 +104,7 @@ export async function loadConfigFile(configPath: string): Promise<LoadedConfig> 
     } else {
       parsed = JSON.parse(fileContent);
     }
-    
-    // Validate config at the boundary
     const validated = ConfigFileSchema.parse(parsed);
-    
-    // We can safely return this matching our expected types, 
-    // letting Zod handle the boundary validation
     if (!isLoadedConfig(validated)) {
       throw new Error("Config file must contain an object");
     }

@@ -215,6 +215,7 @@ async function handleInitializePost(
   const newTransport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: () => generatedSessionId,
   });
+  // [INVARIANT]: Register + incrementInFlight before onConnect/handleRequest to prevent sweep races; failed handshakes must evict the slot.
   sessionManager.register(generatedSessionId, newTransport, getSessionOwnerKey(authContext));
 
   newTransport.onclose = () => {

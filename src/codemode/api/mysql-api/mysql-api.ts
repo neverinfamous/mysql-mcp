@@ -69,6 +69,7 @@ export class MysqlApi {
     this.isReadonly = ro;
     this.baseContext = context;
 
+    // [INVARIANT]: Filter adapter.getExcludedTools() before groupTools() so --tool-filter exclusions cannot be bypassed in Code Mode.
     const excludedTools: ReadonlySet<string> =
       typeof adapter.getExcludedTools === "function"
         ? adapter.getExcludedTools()

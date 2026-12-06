@@ -283,7 +283,7 @@ async function handleForceIndex(
 ): Promise<unknown> {
   try {
     const { table, query, indexName } = ForceIndexSchema.parse(params);
-    // P154 negative short-circuit: validate table existence before querying index metadata
+    // Validate table existence before querying index metadata
     const tableInfo = await adapter.describeTable(table);
     if (!tableInfo.columns || tableInfo.columns.length === 0) {
       throw new ValidationError(`Table '${table}' does not exist`);

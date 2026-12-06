@@ -460,7 +460,7 @@ export function getAuditJsonlPath(): string | undefined {
 }
 
 /**
- * Populate live tool/category/resource stats from the JSONL fallback file when SQLite is empty.
+ * Populate live tool/category/resource stats from the JSONL fallback file when SQLite is unavailable or memory-backed.
  */
 export async function loadJsonlFallbackAsync(
   jsonlState: JsonlState,

@@ -412,6 +412,7 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
   );
 
   const mergedAudit = buildMergedAuditConfig(fileConfig.auditConfig, envConfig.auditConfig, cliAudit);
+  // [INVARIANT]: Scalar/audit/OAuth config merges defaults < file < env < CLI, whereas databases uses exclusive fallback (CLI -> env -> file).
   const config = {
     ...DEFAULT_CONFIG,
     ...fileConfig,

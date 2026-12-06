@@ -28,7 +28,7 @@ export function createIndexUsageTool(adapter: MySQLAdapter): ToolDefinition {
       try {
         const { table, limit } = IndexUsageSchema.parse(params);
 
-        // P154: Check table existence when a specific table is requested
+        // Check table existence because performance_schema returns empty rows for nonexistent tables
         if (table) {
           const check = await adapter.executeReadQuery(
             `SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`,

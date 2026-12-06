@@ -161,9 +161,6 @@ export abstract class DatabaseAdapter extends EventEmitter {
     this.excludedTools = new Set(tools);
   }
 
-  /**
-   * Get explicitly excluded tool names.
-   */
   getExcludedTools(): ReadonlySet<string> {
     return this.excludedTools;
   }
@@ -176,58 +173,34 @@ export abstract class DatabaseAdapter extends EventEmitter {
     this.enabledTools = tools !== null ? new Set(tools) : null;
   }
 
-  /**
-   * Get the enabled tool set from `--tool-filter`, or null if unrestricted.
-   */
   getEnabledTools(): ReadonlySet<string> | null {
     return this.enabledTools;
   }
 
-  /**
-   * Inject the allowed IO roots for filesystem boundary sandboxing.
-   */
   setAllowedIoRoots(roots: string[] | undefined): void {
     this.allowedIoRoots = roots ?? [];
   }
 
-  /**
-   * Get the allowed IO roots.
-   */
   getAllowedIoRoots(): string[] {
     return this.allowedIoRoots;
   }
 
-  /**
-   * Inject the audit interceptor.
-   */
   setAuditInterceptor(interceptor: AuditInterceptor): void {
     this.auditInterceptor = interceptor;
   }
 
-  /**
-   * Inject the backup manager for tools to use natively.
-   */
   setBackupManager(manager: BackupManager): void {
     this.backupManager = manager;
   }
 
-  /**
-   * Inject the audit logger for tools to use natively.
-   */
   setAuditLogger(logger: AuditLogger): void {
     this.auditLogger = logger;
   }
 
-  /**
-   * Get the audit logger.
-   */
   getAuditLogger(): AuditLogger | null {
     return this.auditLogger;
   }
 
-  /**
-   * Get the backup manager.
-   */
   getBackupManager(): BackupManager | null {
     return this.backupManager;
   }
@@ -239,30 +212,18 @@ export abstract class DatabaseAdapter extends EventEmitter {
     return this.auditInterceptor;
   }
 
-  /**
-   * Register all enabled tools with the MCP server
-   */
   registerTools(server: McpServer, enabledTools: Set<string>, quiet = false): void {
     registerTools(this, server, enabledTools, quiet);
   }
 
-  /**
-   * Register a single tool with the MCP server
-   */
   protected registerTool(server: McpServer, tool: ToolDefinition): void {
     registerTool(this, server, tool);
   }
 
-  /**
-   * Register resources with the MCP server
-   */
   registerResources(server: McpServer, quiet = false): void {
     registerResources(this, server, quiet);
   }
 
-  /**
-   * Register a single resource with the MCP server
-   */
   protected registerResource(
     server: McpServer,
     resource: ResourceDefinition,
@@ -270,16 +231,10 @@ export abstract class DatabaseAdapter extends EventEmitter {
     registerResource(this, server, resource);
   }
 
-  /**
-   * Register prompts with the MCP server
-   */
   registerPrompts(server: McpServer, quiet = false): void {
     registerPrompts(this, server, quiet);
   }
 
-  /**
-   * Register a single prompt with the MCP server
-   */
   protected registerPrompt(server: McpServer, prompt: PromptDefinition): void {
     registerPrompt(this, server, prompt);
   }

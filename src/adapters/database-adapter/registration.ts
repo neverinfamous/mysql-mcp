@@ -121,6 +121,7 @@ const immutableResourceTextCache = new WeakMap<object, string>();
 
 function serializeResourceResult(result: unknown): string {
   if (typeof result === "string") return result;
+  // [INVARIANT]: Object.isFrozen() is shallow and caches serialized JSON by reference; frozen payloads must not mutate nested objects.
   if (typeof result === "object" && result !== null && Object.isFrozen(result)) {
     const cached = immutableResourceTextCache.get(result);
     if (cached !== undefined) return cached;
@@ -192,6 +193,7 @@ export function registerResource(
           },
         ],
         ...(resource.ttlMs !== undefined ? { ttlMs: resource.ttlMs } : {}),
+        // [BOUNDARY]: Fail-closed "private" default prevents intermediary caching of DB/audit/metrics resources when cacheScope is omitted.
         cacheScope: resource.cacheScope ?? "private",
       };
     },

@@ -73,6 +73,7 @@ export function redactInlineSecrets(input: string): string {
     );
   }
 
+  // [INVARIANT]: Redaction pass order (URL -> JSON -> Auth -> SQL -> KV) is load-bearing for KV_SECRET_RE idempotency.
   let result = input;
   if (result.includes("://")) {
     result = redactUrlCredentials(result);

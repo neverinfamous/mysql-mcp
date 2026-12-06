@@ -196,21 +196,5 @@ class ProgressReporterFactory {
   }
 }
 
-/**
- * Singleton factory instance
- *
- * Usage:
- *   import { progressFactory } from './progress/progress-reporter.js';
- *
- *   // In server startup:
- *   progressFactory.setServer(sdkServer);
- *
- *   // In tool handler:
- *   const reporter = progressFactory.create(context.progressToken);
- *   if (reporter) {
- *     reporter.report(0, totalRows, 'Starting export...');
- *     // ... do work ...
- *     reporter.complete('Export finished');
- *   }
- */
+/** Singleton factory instance. */
 export const progressFactory = new ProgressReporterFactory();

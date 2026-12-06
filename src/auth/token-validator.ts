@@ -252,7 +252,7 @@ export class TokenValidator {
   }
 
   /**
-   * Invalidate JWKS cache (for testing or forced refresh)
+   * Invalidate JWKS, verified-token, and in-flight validation caches (for testing or forced refresh)
    */
   invalidateCache(): void {
     this.jwksCache = null;

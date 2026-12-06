@@ -52,12 +52,10 @@ export class OAuthResourceServer {
    * Verify that a scope is supported by this resource
    */
   isScopeSupported(scope: string): boolean {
-    // Check if in explicit list
     if (this.config.scopesSupported.includes(scope)) {
       return true;
     }
 
-    // Check for database-specific scope patterns
     if (scope.startsWith("db:") || scope.startsWith("table:")) {
       return true;
     }

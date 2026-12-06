@@ -91,20 +91,6 @@ const isMySQLMcpError = (err: unknown): err is MySQLMcpError => {
  * Returns the full harmonized error response with code, category,
  * suggestion, and recoverable fields. Handles MySQLMcpError instances,
  * ZodErrors, raw MySQL errors, and unknown errors.
- *
- * Use as the single catch block for all tool handlers:
- *
- * ```typescript
- * handler: async (params) => {
- *   try {
- *     const parsed = Schema.parse(params);
- *     // ... domain logic ...
- *     return { success: true, ... };
- *   } catch (err) {
- *     return formatHandlerErrorResponse(err);
- *   }
- * }
- * ```
  */
 export function formatHandlerErrorResponse(
   err: unknown,

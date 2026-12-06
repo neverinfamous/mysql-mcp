@@ -51,7 +51,8 @@ function parseJsonObjectFilter(filter: string): {
  * Parse filter string into a WHERE clause.
  * Supports:
  * - JSON path existence: $.name, $.address.city
- * - _id match: direct _id value (32-char hex string)
+ * - _id match: direct _id value (32-char hex string or fallback `$._id` equality)
+ * - Stringified JSON object: {"name":"Alice"}
  * - Field equality: name=Alice, age=30
  */
 export function parseDocFilter(filter: string): {
@@ -105,7 +106,7 @@ export function parseDocFilter(filter: string): {
     };
   }
 
-  // Default: treat as JSON path existence check
+  // Fallback for non-`$` filters: treat as exact `$._id` match (rejecting comparison operators)
   if (!filter.startsWith("$")) {
     if (/[><!]=?|==/.test(filter)) {
       throw new ValidationError(
@@ -117,7 +118,7 @@ export function parseDocFilter(filter: string): {
       params: [`$._id`, filter],
     };
   }
-  // Validate JSON path against allowlist regex to prevent injection
+  // Treat `$`-prefixed filter as JSON path existence check; validate against allowlist regex to prevent injection
   if (!JSON_PATH_RE.test(filter)) {
     throw new ValidationError(
       `Invalid JSON path: "${filter}". Only alphanumeric field names, array indices, and dot notation are allowed.`,

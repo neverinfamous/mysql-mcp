@@ -284,7 +284,7 @@ export class CodeModeSecurityManager {
       memoryUsedMb: result.metrics.memoryUsedMb,
     };
 
-    // codePreview was already redacted in createExecutionRecord when created via it; avoid duplicate work when unchanged
+    // [INVARIANT]: Callers must pass an ExecutionRecord created via createExecutionRecord(), which already redacts codePreview.
     const redactedPreview = codePreview;
 
     if (result.success) {

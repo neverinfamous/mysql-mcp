@@ -135,6 +135,7 @@ export function validateOrderByClause(orderBy: string): void {
   }
 }
 
+// [INVARIANT]: Never reuse validateWhereClause() on ORDER BY/PARTITION BY; enforce strict identifier + ASC/DESC parsing.
 export function validateWindowClauses(
   where: string | undefined,
   orderBy: string,

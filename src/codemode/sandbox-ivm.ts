@@ -253,6 +253,7 @@ function createDispatchReference(
   let inFlightRpcs = 0;
   return new ivmLib.Reference(
     async (groupName: string, methodName: string, argsJson: string): Promise<string> => {
+      // [INVARIANT]: Fail-closed RPC ingress checks (abortSignal, concurrency, bytes, calls) run before JSON.parse/reviveBuffers, with a second abort latch before host fn.
       if (abortSignal.aborted) {
         return JSON.stringify({ __isHostError: true, message: "Execution aborted" });
       }

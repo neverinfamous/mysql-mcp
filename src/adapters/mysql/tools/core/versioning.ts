@@ -81,6 +81,7 @@ export function createEnableVersioningTool(
         try {
           await adapter.executeWriteQuery(triggerSql, []);
         } catch (error) {
+          // [SIDE-EFFECT]: MySQL DDL commits implicitly and cannot roll back; compensation drops _version only when this call added it.
           if (columnAdded) {
             await adapter.executeWriteQuery(`ALTER TABLE ${safeTable} DROP COLUMN _version`, []).catch((rollbackErr: unknown) => {
               logger.warn("Failed to rollback _version column after trigger creation failure", {

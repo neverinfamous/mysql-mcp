@@ -79,10 +79,6 @@ export function verifyBearerToken(
   return timingSafeEqual(providedHash, cachedExpectedHash);
 }
 
-// =============================================================================
-// Rate Limiting
-// =============================================================================
-
 /**
  * Extract client IP, respecting trustProxy configuration.
  * When trustProxy is enabled, reads the rightmost valid IP from X-Forwarded-For
@@ -183,10 +179,6 @@ export async function checkRateLimit(
   return { allowed: true };
 }
 
-// =============================================================================
-// Security Headers
-// =============================================================================
-
 /**
  * Set security headers for all responses.
  *
@@ -224,10 +216,6 @@ export function setSecurityHeaders(
     );
   }
 }
-
-// =============================================================================
-// CORS
-// =============================================================================
 
 /**
  * Match a CORS origin against an allowed pattern, returning the safe origin or undefined.
@@ -303,10 +291,6 @@ export function setCorsHeaders(
     res.setHeader("Access-Control-Allow-Credentials", "true");
   }
 }
-
-// =============================================================================
-// Body Parsing
-// =============================================================================
 
 /**
  * Read and parse JSON body from an incoming request with streaming byte cap.

@@ -84,7 +84,7 @@ function formatForCSV(val: unknown): string {
     return `"${JSON.stringify(val).replace(/"/g, '""')}"`;
   }
 
-  // Handle strings - escape double quotes and neutralize formula triggers
+  // [BOUNDARY]: Escape CSV double quotes and neutralize formula triggers while exempting negative numbers.
   if (typeof val === "string") {
     const safeVal = CSV_FORMULA_PREFIX_RE.test(val) ? `'${val}` : val;
     return `"${safeVal.replace(/"/g, '""')}"`;

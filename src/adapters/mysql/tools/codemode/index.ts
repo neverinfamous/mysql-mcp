@@ -245,6 +245,7 @@ function buildValidatedCodemodeBindings(
   const slotKey = isRo ? "ro" : "rw";
   let cached = adapterCache?.[slotKey];
 
+  // [INVARIANT]: codemodeBindingsCache invalidates by reference identity (toolsRef/auditRef/excludedRef); wrapCachedTxBindings must precede Object.freeze (concurrent-safe via txTrackingStorage).
   if (
     cached?.toolsRef !== toolsRef ||
     cached.auditRef !== auditRef ||

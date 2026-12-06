@@ -80,6 +80,7 @@ function createToolMethodWrapper(
           : await tool.handler(validatedParams, context);
       }
 
+      // [INVARIANT]: Pass tool.name so BackupManager.shouldSnapshot fires for destructive inner calls, with logAs for Code Mode attribution.
       const executeWithAudit = (): Promise<unknown> =>
         auditInterceptor.around(
           tool.name,

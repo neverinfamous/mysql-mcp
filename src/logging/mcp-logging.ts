@@ -161,17 +161,5 @@ class McpLogger {
   }
 }
 
-/**
- * Singleton MCP logger instance
- *
- * Usage:
- *   import { mcpLogger } from './logging/mcp-logging.js';
- *
- *   // In server startup:
- *   mcpLogger.setServer(sdkServer);
- *
- *   // In application code:
- *   mcpLogger.info('Query executed', { rowCount: 100 });
- *   mcpLogger.error('Connection failed', { host: 'localhost' });
- */
+/** Singleton MCP logger instance. */
 export const mcpLogger = new McpLogger();

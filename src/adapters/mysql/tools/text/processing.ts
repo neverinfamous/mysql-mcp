@@ -121,7 +121,7 @@ export function createRegexpMatchTool(adapter: MySQLAdapter): ToolDefinition {
         }
 
 
-        // Return PKs and matched column for minimal payload (unless includeSourceColumn is true)
+        // Return only PKs for minimal payload; include matched column only when includeSourceColumn is true
         const targetCols = includeSourceColumn ? [column] : [];
         const selectCols = await getSelectColumns(adapter, table, targetCols);
         let sql = `SELECT ${selectCols} FROM ${escapeQualifiedTable(table)} WHERE \`${column}\` REGEXP ?`;
@@ -168,7 +168,7 @@ export function createLikeSearchTool(adapter: MySQLAdapter): ToolDefinition {
         validateIdentifier(column, "column");
         validateWhereClause(where);
 
-        // Return PKs and matched column for minimal payload (unless includeSourceColumn is true)
+        // Return only PKs for minimal payload; include matched column only when includeSourceColumn is true
         const targetCols = includeSourceColumn ? [column] : [];
         const selectCols = await getSelectColumns(adapter, table, targetCols);
         let sql = `SELECT ${selectCols} FROM ${escapeQualifiedTable(table)} WHERE \`${column}\` LIKE ?`;
@@ -379,13 +379,9 @@ export function createCollationConvertTool(
         validateIdentifier(column, "column");
         validateIdentifier(alias, "column");
         validateWhereClause(where);
-        // charset and collation are parameters for CONVERT, not identifiers in the query structure per se (but should be safe strings)
-        // They are usually safe to interpolate if we trust them or validate against a list, but here we just put them in.
-        // A safer approach for charset/collation would be to validate against known MySQL charsets/collations,
-        // but for now we assume they are safe or the user has rights.
-        // However, to be strictly safe, let's validate them as identifiers as they usually follow identifier rules.
-        validateIdentifier(charset, "charset"); // charset names follow identifier rules
-        if (collation !== undefined) validateIdentifier(collation, "collation"); // collation names follow identifier rules
+        // Validate charset/collation as identifiers since MySQL CONVERT/COLLATE clauses cannot be parameterized
+        validateIdentifier(charset, "charset");
+        if (collation !== undefined) validateIdentifier(collation, "collation");
 
         let convertExpr = `CONVERT(\`${column}\` USING ${charset})`;
         if (collation !== undefined) {

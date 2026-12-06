@@ -186,7 +186,7 @@ function applyToolFilterPart(
 /**
  * Parse a tool filter string into structured rules
  *
- * @param filterString - The filter string (e.g., "-base,-ecosystem,+starter")
+ * @param filterString - The filter string (e.g., "-base-nosql,-ecosystem,+starter")
  * @returns Parsed filter configuration
  */
 export function parseToolFilter(

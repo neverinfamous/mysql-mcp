@@ -18,6 +18,7 @@ const MAX_INSIGHT_PARTITIONS = 1000;
 class InsightsManager {
   private partitions = new Map<string, string[]>();
 
+  // [BOUNDARY]: Partition by (sub, client_id, sorted scopes) to prevent cross-tenant leakage while keeping "global" for stdio/unauthenticated callers.
   private getPartitionKey(): string {
     const authCtx = getAuthContext();
     if (!authCtx?.authenticated) return "global";

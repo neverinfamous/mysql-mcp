@@ -6,10 +6,6 @@
 
 import type { ToolGroup } from "../types/index.js";
 
-// =============================================================================
-// Scope Definitions
-// =============================================================================
-
 /**
  * Standard OAuth scopes for mysql-mcp
  */
@@ -37,7 +33,6 @@ export const ALL_SCOPES = [
   SCOPES.WRITE,
   SCOPES.ADMIN,
   SCOPES.FULL,
-  // Pattern scopes: db:{name}, table:{db}:{table}
 ] as const;
 
 /**
@@ -59,10 +54,6 @@ export const SCOPE_PATTERNS = {
   /** Matches table:{db}:{table} */
   TABLE: /^table:.+:.+$/,
 } as const;
-
-// =============================================================================
-// Tool Group to Scope Mapping
-// =============================================================================
 
 /**
  * Map tool groups to required minimum scopes
@@ -206,10 +197,6 @@ export const TOOL_SCOPE_OVERRIDES: Record<string, StandardScope> = {
   mysql_vector_hybrid_search: SCOPES.READ,
   mysql_vector_get: SCOPES.READ,
 };
-
-// =============================================================================
-// Scope Utilities
-// =============================================================================
 
 /**
  * Parse scope string into array

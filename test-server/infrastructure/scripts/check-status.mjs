@@ -128,7 +128,7 @@ console.log('=== Ecosystem Status Check ===\n');
 
 // Sections set this to false on any failure; checked at the final summary.
 let allUp = true;
-// Populated by Section 1, consumed by Section 6
+// Populated by Section 1, consumed by Sections 5, 6, 7, and 9
 let runningContainers = {};
 // Populated by Section 6, consumed by Section 7
 let ddStatus = null;
@@ -165,9 +165,6 @@ const runSectionAsync = async (name, fn) => {
     }
 };
 
-// ============================================================
-// Section 1: Container Status
-// ============================================================
 runSection('Container Status', () => {
     console.log(`1. Container Status (${containers.length} services):`);
     console.log(SEPARATOR);
@@ -213,9 +210,6 @@ runSection('Container Status', () => {
     }
 });
 
-// ============================================================
-// Section 2: InnoDB Cluster Status
-// ============================================================
 runSection('InnoDB Cluster Status', () => {
     console.log('\n2. InnoDB Cluster Status:');
     console.log(SEPARATOR);
@@ -260,9 +254,6 @@ runSection('InnoDB Cluster Status', () => {
     }
 });
 
-// ============================================================
-// Section 2.5: Async Replica Status
-// ============================================================
 runSection('Async Replica Status', () => {
     if (containers.includes(asyncReplicaNode)) {
         console.log('\n2.5. Async Replica Status:');
@@ -280,9 +271,6 @@ runSection('Async Replica Status', () => {
     }
 });
 
-// ============================================================
-// Section 3: MySQL Shell Metadata Verification (pre-warmed by preflight promise)
-// ============================================================
 await runSectionAsync('MySQL Shell Metadata Verification', async () => {
     console.log('\n3. MySQL Shell Metadata Verification:');
     console.log(SEPARATOR);
@@ -305,9 +293,6 @@ await runSectionAsync('MySQL Shell Metadata Verification', async () => {
     }
 });
 
-// ============================================================
-// Section 4: Routing & Proxy Data-Plane Validation (Parallel)
-// ============================================================
 await runSectionAsync('Routing & Proxy Validation', async () => {
     const up = await runRoutingValidationSection({
         firstMysqlNode, containers, mysqlRouterNode, dockerExecEnvAsync, dockerExecAsync, settled
@@ -315,9 +300,6 @@ await runSectionAsync('Routing & Proxy Validation', async () => {
     if (!up) allUp = false;
 });
 
-// ============================================================
-// Section 5: Observability Stack (Parallel)
-// ============================================================
 await runSectionAsync('Observability Stack', async () => {
     const up = await runObservabilityStackSection({
         runningContainers, datadogUnifiedNode, prometheusNode, dockerExecAsync, settled, safeParse
@@ -325,9 +307,6 @@ await runSectionAsync('Observability Stack', async () => {
     if (!up) allUp = false;
 });
 
-// ============================================================
-// Section 6: Datadog Integration Status
-// ============================================================
 runSection('Datadog Integration Status', () => {
     const result = runDatadogIntegrationSection({
         runningContainers, datadogUnifiedNode, dockerExec
@@ -336,9 +315,6 @@ runSection('Datadog Integration Status', () => {
     ddStatus = result.ddStatusOut;
 });
 
-// ============================================================
-// Section 7: MCP Server Metrics
-// ============================================================
 runSection('MCP Server Metrics', () => {
     const up = runMcpMetricsSection({
         runningContainers, dockerExec, datadogUnifiedNode, execCommand, dockerCmd, statSync: fs.statSync, ddStatus
@@ -346,9 +322,6 @@ runSection('MCP Server Metrics', () => {
     if (!up) allUp = false;
 });
 
-// ============================================================
-// Section 8: Test Database Integrity (N+1 fix — single SQL query)
-// ============================================================
 runSection('Test Database Integrity', () => {
     const up = runDatabaseIntegritySection({
         dockerExecEnv, firstMysqlNode, mysqlRouterNode
@@ -356,9 +329,6 @@ runSection('Test Database Integrity', () => {
     if (!up) allUp = false;
 });
 
-// ============================================================
-// Section 9: Filesystem Boundaries
-// ============================================================
 await runSectionAsync('Filesystem Boundaries', async () => {
     const up = await runFilesystemBoundariesSection({
         runningContainers, firstMysqlNode, dockerExecAsync
@@ -366,11 +336,6 @@ await runSectionAsync('Filesystem Boundaries', async () => {
     if (!up) allUp = false;
 });
 
-
-
-// ============================================================
-// Final Summary
-// ============================================================
 console.log('\n========================================');
 if (allUp) {
     console.log('🎉 Ecosystem is fully healthy and ready for testing!');

@@ -26,6 +26,7 @@ function isCreateToolErrorFn(val: unknown): val is CreateToolErrorFn {
  * This ensures that SDK-level Zod validation errors match the handler error format
  * expected by clients ({ success: false, error: "..." }).
  */
+// [SIDE-EFFECT]: Idempotently mutates SdkMcpServer.prototype.createToolError globally to rewrite only Zod "Input validation error" payloads.
 export function applySdkPatch(): void {
   if (isPatched) return;
 

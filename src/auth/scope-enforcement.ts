@@ -185,6 +185,7 @@ export function authorizeToolCallScope(
   return { allowed: true, requiredScope };
 }
 
+// [INVARIANT]: Any mysql:// URI omitted from both NON_DB_RESOURCE_URIS and SCHEMA_SCOPED_RESOURCE_URIS fails closed under db:*/table:*:* scopes; never add DB or server-wide URIs here.
 const NON_DB_RESOURCE_URIS = new Set([
   "mysql://capabilities",
   "mysql://pool",
@@ -247,7 +248,7 @@ export function isTableAllowedByAuthScope(
 /**
  * Authorize an MCP resource read or subscription URI against granted OAuth scopes.
  * Enforces `admin` on `mysql://audit`, `read` globally, table/DB checks on `mysql://table/*`,
- * and database-level scope enforcement on all DB-querying `mysql://` resources.
+ * DB-level checks on `SCHEMA_SCOPED_RESOURCE_URIS`, and fail-closed denial on other DB/server-wide `mysql://` resources under `db:*`/`table:*:*`.
  */
 export function authorizeResourceScope(
   grantedScopes: string[],

@@ -66,8 +66,6 @@ function truncateWktPrecision(wkt: unknown, decimals = 5): unknown {
   });
 }
 
-// =============================================================================
-
 async function handleSpatialIntersection(
   adapter: MySQLAdapter,
   params: unknown,

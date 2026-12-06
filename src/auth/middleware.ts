@@ -91,7 +91,6 @@ export async function validateAuth(
 ): Promise<AuthenticatedContext> {
   const token = extractBearerToken(authHeader);
 
-  // Check if token is required
   if (!token) {
     if (config.required !== false) {
       throw new TokenMissingError();
@@ -99,7 +98,6 @@ export async function validateAuth(
     return { authenticated: false, scopes: [] };
   }
 
-  // Validate the token
   const result = await config.tokenValidator.validate(token);
 
   if (!result.valid || !result.claims) {
@@ -112,7 +110,6 @@ export async function validateAuth(
     scopes: result.claims.scopes,
   };
 
-  // Check required scopes
   if (config.requiredScopes && config.requiredScopes.length > 0) {
     if (!hasAnyScope(context.scopes, config.requiredScopes)) {
       throw new InsufficientScopeError(config.requiredScopes);
@@ -228,7 +225,6 @@ export function formatOAuthError(error: unknown): {
     };
   }
 
-  // Generic error
   return {
     status: 500,
     body: {

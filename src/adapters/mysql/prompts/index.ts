@@ -33,36 +33,7 @@ import { createSetupDocstorePrompt } from "./docstore-setup.js";
 import { createMcpHealPrompt } from "./mcp-heal.js";
 import { createSetupObservabilityPrompt } from "./observability-setup.js";
 
-/**
- * Get all MySQL prompts (21 total)
- *
- * Core (7):
- * - mysql_tool_index - Lazy hydration tool index
- * - mysql_quick_query - Quick query shortcut
- * - mysql_quick_schema - Quick schema exploration
- * - mysql_query_builder - Query construction assistance
- * - mysql_schema_design - Schema design guidance
- * - mysql_performance_analysis - Query performance analysis
- * - mysql_migration - Migration script generation
- *
- * Extended (7):
- * - mysql_database_health_check - Comprehensive health assessment
- * - mysql_backup_strategy - Enterprise backup planning
- * - mysql_index_tuning - Index analysis and optimization
- * - mysql_setup_router - MySQL Router configuration
- * - mysql_setup_proxysql - ProxySQL configuration
- * - mysql_setup_replication - Replication setup guide
- * - mysql_setup_shell - MySQL Shell usage guide
- *
- * New (7):
- * - mysql_setup_observability - Observability stack configuration
- * - mysql_setup_events - Event Scheduler setup guide
- * - mysql_sys_schema_guide - sys schema usage and diagnostics
- * - mysql_setup_spatial - Spatial/GIS data setup guide
- * - mysql_setup_cluster - InnoDB Cluster/Group Replication guide
- * - mysql_setup_docstore - Document Store / X DevAPI guide
- * - mysql_mcp_heal - Codebase healing and anti-hallucination guardrails
- */
+/** Get all MySQL prompts. */
 export function getMySQLPrompts(adapter: MySQLAdapter): PromptDefinition[] {
   const toolDefs = adapter.getToolDefinitions();
 
@@ -94,10 +65,6 @@ export function getMySQLPrompts(adapter: MySQLAdapter): PromptDefinition[] {
     createMcpHealPrompt(),
   ];
 }
-
-// =============================================================================
-// Core Prompts (inline for simplicity)
-// =============================================================================
 
 export function getSkillDirective(): string {
   const envPath = process.env["MYSQL_SKILL_PATH"]?.trim();
