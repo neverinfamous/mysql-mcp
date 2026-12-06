@@ -29,6 +29,7 @@ services:
       - mysql-node1-data-v4:/var/lib/mysql
       - ./config/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - ../..:/workspace/mysql-mcp
+      - ${MYSQLSH_SCRATCH_HOST_DIR:-/tmp/mysql-mcp-scratch}:/workspace/scratch
     stop_grace_period: 30s
     mem_limit: 1536m
     logging:
@@ -77,6 +78,7 @@ services:
     volumes:
       - mysql-node2-data-v4:/var/lib/mysql
       - ../..:/workspace/mysql-mcp
+      - ${MYSQLSH_SCRATCH_HOST_DIR:-/tmp/mysql-mcp-scratch}:/workspace/scratch
     stop_grace_period: 30s
     mem_limit: 1536m
     logging:
@@ -125,6 +127,7 @@ services:
     volumes:
       - mysql-node3-data-v4:/var/lib/mysql
       - ../..:/workspace/mysql-mcp
+      - ${MYSQLSH_SCRATCH_HOST_DIR:-/tmp/mysql-mcp-scratch}:/workspace/scratch
     stop_grace_period: 30s
     mem_limit: 1536m
     logging:
