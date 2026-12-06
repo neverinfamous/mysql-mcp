@@ -43,7 +43,7 @@
 > [!IMPORTANT]
 > **Environment Constraints**:
 > - **Sandbox I/O**: If tests write or read temporary files (e.g., export/import operations), the path must be an absolute path inside the configured `ALLOWED_IO_ROOTS` test temp directory (e.g., under `os.tmpdir()` when allowed). Never create temporary artifacts inside the repository or `.agents/scratch`.
-> - **DDL Operations**: If a tool requires DDL (e.g., `CREATE TABLE`, `CREATE INDEX`), toggle the global read-only lock using `node test-server/infrastructure/scripts/toggle-super-read.mjs OFF` before execution and `node test-server/infrastructure/scripts/toggle-super-read.mjs ON` after your test is complete.
+> - **DDL Operations**: If a tool requires DDL (e.g., `CREATE TABLE`, `CREATE INDEX`) and fails due to `super_read_only`, run `node test-server/infrastructure/scripts/toggle-super-read.mjs OFF` and leave it `OFF` (do not toggle back `ON` on primary `mysql-node1`, as `check-status.mjs` and Playwright E2E require `super_read_only = 0`).
 > - **Primary Keys Required**: Our test infrastructure uses InnoDB Cluster Group Replication. Every table created during tests MUST have an explicit `PRIMARY KEY`. Tables without a primary key will cause replication errors (MY-011542) and the DDL/DML will be rejected.
 
 ### Reference the Test Schema & Tool Definitions
