@@ -244,12 +244,14 @@ test('test-tool-groups phase shortcuts cover 100% of queued tools and match clai
       if (m?.[1]) queued.push(m[1]);
     }
 
-    const countMatch = /\b(?:with the|out of)\s+(\d+)\b/i.exec(content);
-    if (countMatch?.[1]) {
-      expect(
-        Number(countMatch[1]),
-        `Claimed test count in ${wf} does not match queue length`,
-      ).toBe(queued.length);
+    const countMatches = [...content.matchAll(/\b(?:with the|out of)\s+(\d+)\b/gi)];
+    for (const countMatch of countMatches) {
+      if (countMatch[1]) {
+        expect(
+          Number(countMatch[1]),
+          `Claimed test count in ${wf} does not match queue length`,
+        ).toBe(queued.length);
+      }
     }
 
     for (const file of queued) {
@@ -261,6 +263,17 @@ test('test-tool-groups phase shortcuts cover 100% of queued tools and match clai
         ).toBe(true);
       }
     }
+  }
+
+  const masterContent = fs.readFileSync(
+    path.join(fullDir, 'coordinator-workflow.md'),
+    'utf8',
+  );
+  for (const wf of phaseFiles) {
+    expect(
+      masterContent.includes(wf),
+      `test-tool-groups/coordinator-workflow.md must index phase file ${wf}`,
+    ).toBe(true);
   }
 });
 

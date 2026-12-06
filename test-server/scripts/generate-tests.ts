@@ -48,7 +48,26 @@ function validateSSoT() {
   const nonCodemodeTools = [...allValidTools].filter((t) => t !== 'mysql_execute_code');
   const toolsByDir = new Map<TestDirectory, Set<string>>();
 
+  const seenFiles = new Set<string>();
+  const ecosystemGroups = new Set(['cluster', 'proxysql', 'router', 'shell']);
+
   for (const entry of TEST_FILES) {
+    const fileKey = `${entry.directory}/${entry.filename}`;
+    if (seenFiles.has(fileKey)) {
+      throw new Error(`SSoT Validation Failed: Duplicate manifest entry '${fileKey}'.`);
+    }
+    seenFiles.add(fileKey);
+
+    if (
+      entry.directory === 'test-tool-groups' &&
+      ecosystemGroups.has(entry.group) &&
+      entry.contentPartial !== 'test-tool-groups-ecosystem.content.md'
+    ) {
+      throw new Error(
+        `SSoT Validation Failed: Ecosystem group '${entry.group}' in '${fileKey}' must use 'test-tool-groups-ecosystem.content.md'.`,
+      );
+    }
+
     const groupSet = groupToolSets.get(entry.group);
     if (!groupSet) {
       throw new Error(`SSoT Validation Failed: Unknown group '${entry.group}' in '${entry.filename}'.`);
@@ -95,7 +114,8 @@ export function renderManifestEntry(entry: TestFileEntry): string {
     ? entry.tools.map((t) => toCodeModeName(t, entry.group))
     : entry.tools;
 
-  const schemaRef = `> See \`test-seed.sql\` in the \`test-server/\` directory for the complete test database schema, and \`code-map.md\` for the categorized 242-tool inventory. For strict tool input schemas, rely on the native MCP tool definitions, \`mysql://help/{group}\`, or \`src/adapters/mysql/schemas/\`.`;
+  const totalToolCount = Object.values(TOOL_GROUPS).flat().length;
+  const schemaRef = `> See \`test-seed.sql\` in the \`test-server/\` directory for the complete test database schema, and \`code-map.md\` for the categorized ${totalToolCount}-tool inventory. For strict tool input schemas, rely on the native MCP tool definitions, \`mysql://help/{group}\`, or \`src/adapters/mysql/schemas/\`.`;
 
   let testContent;
   if (entry.contentPartial) {

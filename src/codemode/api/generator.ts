@@ -7,6 +7,7 @@ import { isReadonlyContextActive, runInReadonlyContext } from "../readonly-conte
 import { formatHandlerErrorResponse } from "../../adapters/mysql/tools/core/error-helpers.js";
 
 import { z } from "zod";
+import { preserveUnknownKeysIfStripMode } from "../../adapters/database-adapter/tool-formatting.js";
 import { isRecord } from "../../utils/type-guards.js";
 
 function isZodType(val: unknown): val is z.ZodType {
@@ -47,11 +48,13 @@ function createToolMethodWrapper(
   isReadonly: boolean,
 ): (...args: unknown[]) => Promise<unknown> {
   const skipOuterValidation = tool.selfValidating === true;
-  const schema: z.ZodType | null = skipOuterValidation
+  const rawSchema: z.ZodType | null = skipOuterValidation
     ? null
     : isZodType(tool.inputSchema)
       ? tool.inputSchema
       : z.object(toRawShape(tool.inputSchema));
+  const schema: z.ZodType | null =
+    rawSchema !== null ? preserveUnknownKeysIfStripMode(rawSchema) : null;
   const paramConfig = resolveParamConfig(methodName, groupName);
 
   return async (...args: unknown[]) => {

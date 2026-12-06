@@ -135,7 +135,8 @@ describe("Bundled SEP-2640 Skills over MCP", () => {
     const dir = await resolveBundledSkillsDir();
     expect(dir).toBeDefined();
     if (dir === undefined) return;
-    const forbidden = /\b(?:agent-exec|lib-agent-exec|lib-git-history)\b|\badamic\b(?!\.tech)/i;
+    const forbidden =
+      /\b(?:agent-exec|lib-agent-exec|lib-git-history|memory-journal-mcp)\b|\badamic\b(?!\.tech)|commit\.ts\b[^\n]*--journal-project/i;
     const offenders: string[] = [];
     const walk = (current: string): void => {
       for (const item of fs.readdirSync(current, { withFileTypes: true })) {
@@ -148,6 +149,15 @@ describe("Bundled SEP-2640 Skills over MCP", () => {
       }
     };
     walk(dir);
+    const templateLibDir = path.resolve(dir, "..", "test-server", "scripts", "lib");
+    if (fs.existsSync(templateLibDir)) {
+      for (const item of fs.readdirSync(templateLibDir, { withFileTypes: true })) {
+        if (item.isFile() && item.name.endsWith(".ts")) {
+          const full = path.join(templateLibDir, item.name);
+          if (forbidden.test(fs.readFileSync(full, "utf8"))) offenders.push(full);
+        }
+      }
+    }
     expect(offenders).toEqual([]);
   });
 

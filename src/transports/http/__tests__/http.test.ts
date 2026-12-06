@@ -9,6 +9,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { HttpTransport, createHttpTransport } from "../server/index.js";
+import { assertHttpBindIsSafe } from "../server/allowed-hosts.js";
 import {
   setSecurityHeaders,
   setCorsHeaders,
@@ -58,8 +59,11 @@ vi.mock("@modelcontextprotocol/node", () => {
 });
 
 // Mock SDK types
-vi.mock("@modelcontextprotocol/server", () => {
+vi.mock("@modelcontextprotocol/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@modelcontextprotocol/server")>();
   return {
+    ...actual,
     isInitializeRequest: vi.fn((body: unknown) => {
       if (body && typeof body === "object" && "method" in body) {
         return (body as { method: string }).method === "initialize";
@@ -929,5 +933,27 @@ describe("createHttpTransport()", () => {
     const onConnect = vi.fn();
     const transport = createHttpTransport({ port: 3000 }, onConnect);
     expect(transport).toBeInstanceOf(HttpTransport);
+  });
+});
+
+describe("assertHttpBindIsSafe()", () => {
+  it("should allow loopback hosts without authentication", () => {
+    expect(() => assertHttpBindIsSafe("127.0.0.1", false, false)).not.toThrow();
+    expect(() => assertHttpBindIsSafe("localhost", false, false)).not.toThrow();
+    expect(() => assertHttpBindIsSafe("::1", false, false)).not.toThrow();
+  });
+
+  it("should reject non-loopback hosts without authentication or opt-in", () => {
+    expect(() => assertHttpBindIsSafe("0.0.0.0", false, false)).toThrow(
+      /Refusing to bind unauthenticated HTTP server/,
+    );
+    expect(() => assertHttpBindIsSafe("10.0.0.5", false, false)).toThrow(
+      /Refusing to bind unauthenticated HTTP server/,
+    );
+  });
+
+  it("should allow non-loopback hosts when auth or explicit opt-in is enabled", () => {
+    expect(() => assertHttpBindIsSafe("0.0.0.0", true, false)).not.toThrow();
+    expect(() => assertHttpBindIsSafe("0.0.0.0", false, true)).not.toThrow();
   });
 });

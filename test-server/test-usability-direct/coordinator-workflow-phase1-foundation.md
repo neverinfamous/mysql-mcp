@@ -27,7 +27,7 @@ Read and execute the usability test: {test_file} (located in `test-server/test-u
 
 Follow the rules in `coordinator-workflow-phase1-foundation.md`, subject to these strict overrides:
 
-1. **Native MCP Testing:** Test tools organically using `call_mcp_tool`. DO NOT use `run_command` to execute bash scripts as a substitute for MCP tools.
+1. **Native MCP Testing:** Test tools organically using `call_mcp_tool`. DO NOT use `mysql_execute_code` or `run_command` to execute bash scripts as a substitute for direct MCP tools.
 
 2. **Environment Immutability:** DO NOT modify `mcp_config.json` manually to change ports or environment variables (e.g., bypassing the router). You must test against the default environment provided.
 

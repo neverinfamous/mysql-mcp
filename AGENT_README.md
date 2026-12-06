@@ -94,16 +94,16 @@ mysql-mcp/
 │   └── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
-│   ├── __tests__/ (33 files)               # Co-located adapter, CLI, and core unit tests
-│   ├── adapters/ (448 files)               # MySQL adapter, 28 tool groups, AdminAPI, Router, and ProxySQL
-│   ├── audit/ (16 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
+│   ├── __tests__/ (35 files)               # Co-located adapter, CLI, and core unit tests
+│   ├── adapters/ (449 files)               # MySQL adapter, 28 tool groups, AdminAPI, Router, and ProxySQL
+│   ├── audit/ (17 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
 │   ├── auth/ (27 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
 │   ├── cli/ (11 files)                     # CLI option parsing and server configuration helpers
-│   ├── codemode/ (38 files)                # Isolated-VM sandboxed Code Mode runtime and bridges
+│   ├── codemode/ (39 files)                # Isolated-VM sandboxed Code Mode runtime and bridges
 │   ├── constants/ (63 files)               # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                # Dynamic tool-group filter parser and registry
 │   ├── logging/ (3 files)                  # Structured stderr/file logging utilities
-│   ├── observability/ (16 files)           # OpenTelemetry tracing, Prometheus metrics, and exporters
+│   ├── observability/ (17 files)           # OpenTelemetry tracing, Prometheus metrics, and exporters
 │   ├── pool/ (2 files)                     # MySQL connection pool management
 │   ├── progress/ (3 files)                 # MCP progress token tracking and notification emitter
 │   ├── server/ (22 files)                  # MCP server initialization and request handlers
@@ -114,7 +114,7 @@ mysql-mcp/
 │   ├── index.ts                            # Programmatic library and server entrypoint
 │   └── version.ts                          # Runtime package.json version loader
 ├── test-server/                            # Deterministic testing matrices, infrastructure, and code maps
-│   ├── infrastructure/ (53 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
+│   ├── infrastructure/ (51 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
 │   ├── scripts/ (18 files)                 # Manifest-driven test generation and DB reset scripts
 │   ├── test-advanced/ (7 files)            # Deterministic second-pass Code Mode stress tests
 │   ├── test-tool-groups/ (151 files)       # Direct tool-group deterministic checklists

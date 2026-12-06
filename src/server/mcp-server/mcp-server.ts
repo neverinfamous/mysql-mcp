@@ -26,6 +26,7 @@ import {
   getExplicitlyExcludedTools,
   getFilterSummary,
 } from "../../filtering/tool-filter.js";
+import { assertHttpBindIsSafe } from "../../transports/http/server/allowed-hosts.js";
 import { logger } from "../../utils/logger.js";
 import { mcpLogger } from "../../logging/mcp-logging.js";
 import { progressFactory } from "../../progress/progress-reporter.js";
@@ -314,9 +315,13 @@ export class McpServer {
         break;
       case "http":
       case "sse": {
+        const hasAuth =
+          this.config.oauth?.enabled === true ||
+          (this.config.authToken !== undefined && this.config.authToken !== "");
+        assertHttpBindIsSafe(this.config.host ?? "127.0.0.1", hasAuth);
         const httpTransport = await createConfiguredHttpTransport(this);
 
-        if (!this.config.oauth?.enabled && !this.config.authToken) {
+        if (!hasAuth) {
           logger.warn(
             "WARNING: HTTP transport started without authentication. " +
               "Use --oauth-enabled or --auth-token for production deployments.",

@@ -737,6 +737,7 @@ The server handles millions of ops/sec across core execution paths. This ensures
 | `--transport`, `-t`       | —                       | Transport type: stdio, http (legacy `sse` alias; default: stdio) |
 | `--port`, `-p`            | `MYSQLMCP_PORT`         | HTTP port for http transport                   |
 | `--server-host`           | `MCP_HOST`              | Host to bind HTTP transport to (default: localhost) |
+| —                         | `MCP_ALLOW_UNAUTHENTICATED_HTTP` | Allow unauthenticated non-loopback HTTP/metrics binds (`1` or `true`) |
 | `--mysql`, `-m`           | —                       | MySQL connection string                             |
 | `--mysql-host`            | `MYSQL_HOST`            | MySQL host                                          |
 | `--mysql-port`            | `MYSQL_PORT`            | MySQL port                                          |

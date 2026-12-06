@@ -115,7 +115,7 @@ export function patchSchemaForMcp<T extends z.ZodType>(schema: T): T {
  * Mode validation parity). Existing `.strict()` and `.loose()` schemas are
  * preserved as-is; JSON Schema output remains clean via `patchSchemaForMcp`.
  */
-function preserveUnknownKeysIfStripMode(schema: z.ZodType): z.ZodType {
+export function preserveUnknownKeysIfStripMode(schema: z.ZodType): z.ZodType {
   if (schema instanceof z.ZodObject && schema.def.catchall === undefined) {
     return schema.loose();
   }

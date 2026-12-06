@@ -30,8 +30,24 @@ const toolsByDir: Record<string, Set<string>> = {};
 const testFileMapping: Record<string, string[]> = {};
 const invalidGroupTools: string[] = [];
 const duplicateToolsByDir: Record<string, string[]> = {};
+const duplicateFiles: string[] = [];
+const invalidEcosystemPartials: string[] = [];
+const seenManifestFiles = new Set<string>();
+const ECOSYSTEM_GROUPS = new Set(['cluster', 'proxysql', 'router', 'shell']);
 
 for (const entry of TEST_FILES) {
+  const fileKey = `${entry.directory}/${entry.filename}`;
+  if (seenManifestFiles.has(fileKey)) {
+    duplicateFiles.push(fileKey);
+  }
+  seenManifestFiles.add(fileKey);
+  if (
+    entry.directory === 'test-tool-groups' &&
+    ECOSYSTEM_GROUPS.has(entry.group) &&
+    entry.contentPartial !== 'test-tool-groups-ecosystem.content.md'
+  ) {
+    invalidEcosystemPartials.push(`${fileKey} (${entry.contentPartial ?? 'none'})`);
+  }
   if (!testFileMapping[entry.directory]) {
     testFileMapping[entry.directory] = [];
   }
@@ -121,6 +137,8 @@ console.log(`Missing Manifest Files on Disk:`, missingFilesOnDisk);
 console.log(`Missing Content Partials on Disk:`, missingContentPartials);
 console.log(`Orphan Content Partials on Disk:`, orphanContentPartials);
 console.log(`Orphan Test Files on Disk:`, orphanFiles);
+console.log(`Duplicate Manifest Files:`, duplicateFiles);
+console.log(`Invalid Ecosystem Partials:`, invalidEcosystemPartials);
 
 if (
   missingTools.length > 0 ||
@@ -131,7 +149,9 @@ if (
   missingFilesOnDisk.length > 0 ||
   missingContentPartials.length > 0 ||
   orphanContentPartials.length > 0 ||
-  orphanFiles.length > 0
+  orphanFiles.length > 0 ||
+  duplicateFiles.length > 0 ||
+  invalidEcosystemPartials.length > 0
 ) {
   process.exitCode = 1;
 }

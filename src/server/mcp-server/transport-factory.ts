@@ -18,7 +18,10 @@ import {
   HTTP_REQUEST_TIMEOUT_MS,
   type HttpTransportConfig,
 } from "../../transports/http/types.js";
-import { buildAllowedHosts } from "../../transports/http/server/allowed-hosts.js";
+import {
+  assertHttpBindIsSafe,
+  buildAllowedHosts,
+} from "../../transports/http/server/allowed-hosts.js";
 import { extractRequestPathname } from "../../transports/http/server/http-transport.js";
 import {
   registerAuditResource,
@@ -251,6 +254,7 @@ function handleStdioMetricsHttpRequest(
 export function startStdioMetricsServer(config: McpServerConfig): http.Server {
   const port = config.port ?? 3000;
   const host = config.host ?? "127.0.0.1";
+  assertHttpBindIsSafe(host, false);
   const allowedHosts = buildAllowedHosts({
     port,
     host,
