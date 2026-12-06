@@ -245,7 +245,7 @@
             ],
             "formulas": [
               {
-                "formula": "(((default_zero(query1)) / 1000000) * 2)"
+                "formula": "(((default_zero(query1)) / 1000000) * 3)"
               }
             ],
             "queries": [
@@ -259,7 +259,7 @@
             "response_format": "scalar"
           }
         ],
-        "title": "Total Cost (Gemini 3.1) ($)",
+        "title": "Total Cost (Gemini 4 Neon) ($)",
         "title_align": "left",
         "title_size": "16",
         "type": "query_value"
@@ -424,7 +424,7 @@
             ],
             "formulas": [
               {
-                "formula": "(((default_zero(query1)) / 1000000) * 5)"
+                "formula": "(((default_zero(query1)) / 1000000) * 8)"
               }
             ],
             "queries": [
@@ -438,7 +438,7 @@
             "response_format": "scalar"
           }
         ],
-        "title": "Total Cost (GPT-5.5) ($)",
+        "title": "Total Cost (GPT-6.2 Astra) ($)",
         "title_align": "left",
         "title_size": "16",
         "type": "query_value"
@@ -470,7 +470,7 @@
             ],
             "formulas": [
               {
-                "formula": "(((default_zero(query1)) / 1000000) * 5)"
+                "formula": "(((default_zero(query1)) / 1000000) * 4)"
               }
             ],
             "queries": [
@@ -484,7 +484,7 @@
             "response_format": "scalar"
           }
         ],
-        "title": "Total Cost (Claude 4.8) ($)",
+        "title": "Total Cost (Claude Opus 5.5) ($)",
         "title_align": "left",
         "title_size": "16",
         "type": "query_value"
@@ -515,7 +515,7 @@
             ],
             "formulas": [
               {
-                "formula": "(((default_zero(query1)) / 1000000) * 6)"
+                "formula": "(((default_zero(query1)) / 1000000) * 2)"
               }
             ],
             "queries": [
@@ -529,7 +529,7 @@
             "response_format": "scalar"
           }
         ],
-        "title": "Total Cost (Claude Sonnet 5) ($)",
+        "title": "Total Cost (Claude Sonnet 5.5) ($)",
         "title_align": "left",
         "title_size": "16",
         "type": "query_value"
@@ -560,7 +560,7 @@
             ],
             "formulas": [
               {
-                "formula": "(((default_zero(query1)) / 1000000) * 30)"
+                "formula": "(((default_zero(query1)) / 1000000) * 8)"
               }
             ],
             "queries": [
@@ -574,7 +574,7 @@
             "response_format": "scalar"
           }
         ],
-        "title": "Total Cost (Claude Fable 5) ($)",
+        "title": "Total Cost (Claude Fable 5.2) ($)",
         "title_align": "left",
         "title_size": "16",
         "type": "query_value"
