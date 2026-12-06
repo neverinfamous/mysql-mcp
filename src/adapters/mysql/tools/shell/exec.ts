@@ -5,7 +5,10 @@
  */
 
 import { spawn, type ChildProcessByStdio } from "child_process";
-import { parseShellJsonLine } from "../../../../utils/type-guards.js";
+import {
+  parseShellJsonLine,
+  stripShellPasswordPrompt,
+} from "../../../../utils/type-guards.js";
 import type { Readable, Writable } from "stream";
 import * as path from "path";
 import * as fs from "fs";
@@ -70,10 +73,7 @@ function interpretShellJsonResult(
 ): unknown {
   const lines = result.stdout.trim().split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    const trimmedLine = lines[i]?.trim();
-    if (!trimmedLine?.startsWith("{")) continue;
-
-    const parsed = parseShellJsonLine(trimmedLine);
+    const parsed = parseShellJsonLine(lines[i] ?? "");
     if (parsed === null) continue;
 
     if (!parsed.success) {
@@ -87,7 +87,7 @@ function interpretShellJsonResult(
 
     if (parsed.result === undefined) {
       return {
-        raw: result.stdout.trim(),
+        raw: stripShellPasswordPrompt(result.stdout.trim()),
         ...(stderrClean ? { stderr: stderrClean } : {}),
       };
     }

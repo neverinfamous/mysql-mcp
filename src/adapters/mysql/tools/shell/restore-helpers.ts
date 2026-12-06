@@ -109,9 +109,7 @@ export async function executeLoadDumpDryRun(
   let foundSuccessJson = false;
   const lines = rawResult.stdout.trim().split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    const trimmedLine = lines[i]?.trim();
-    if (!trimmedLine?.startsWith("{")) continue;
-    const parsed = parseShellJsonLine(trimmedLine);
+    const parsed = parseShellJsonLine(lines[i] ?? "");
     if (parsed === null) continue;
     if (!parsed.success) {
       const msg = typeof parsed.error === "string" ? parsed.error : "Unknown MySQL Shell error";

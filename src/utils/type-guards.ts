@@ -143,11 +143,29 @@ export interface ShellJsonLine {
   error: string | undefined;
 }
 
+const SHELL_PASSWORD_PROMPT_PREFIX = "Please provide the password for ";
+
+/** Strip optional mysqlsh `--passwords-from-stdin` prompt prefix from a stdout line. */
+export function stripShellPasswordPrompt(line: string): string {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith(SHELL_PASSWORD_PROMPT_PREFIX)) {
+    return trimmed;
+  }
+  const colonIdx = trimmed.indexOf("': ", SHELL_PASSWORD_PROMPT_PREFIX.length);
+  if (colonIdx !== -1) {
+    return trimmed.slice(colonIdx + 3).trim();
+  }
+  const endIdx = trimmed.indexOf("':", SHELL_PASSWORD_PROMPT_PREFIX.length);
+  return endIdx === -1 ? trimmed : trimmed.slice(endIdx + 2).trim();
+}
+
 /** [BOUNDARY] Parse one MySQL Shell JSON output line; null if not a valid envelope. */
 export function parseShellJsonLine(line: string): ShellJsonLine | null {
+  const cleaned = stripShellPasswordPrompt(line);
+  if (!cleaned.startsWith("{")) return null;
   let raw: unknown;
   try {
-    raw = JSON.parse(line);
+    raw = JSON.parse(cleaned);
   } catch {
     return null;
   }

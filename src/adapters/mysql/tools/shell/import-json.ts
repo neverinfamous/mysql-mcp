@@ -46,9 +46,7 @@ function parseImportJsonResult(rawResult: ExecResult): unknown {
 
   const lines = rawResult.stdout.trim().split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    const trimmed = lines[i]?.trim();
-    if (!trimmed?.startsWith("{")) continue;
-    const parsed = parseShellJsonLine(trimmed);
+    const parsed = parseShellJsonLine(lines[i] ?? "");
     if (parsed === null) continue;
     if (!parsed.success) {
       throw mapImportJsonErrorMessage(parsed.error ?? "Unknown MySQL Shell error");

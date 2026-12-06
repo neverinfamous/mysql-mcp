@@ -287,4 +287,31 @@ describe("execShellJS", () => {
     expect(spawnedArgs[0]).toBe("--passwords-from-stdin");
     expect(mockChild.stdin.write).toHaveBeenCalledWith("s3cret\n");
   });
+
+  it("should parse JSON error envelope preceded by --passwords-from-stdin prompt", async () => {
+    const promise = execShellJS("util.exportTable('missing')");
+
+    const line = `Please provide the password for 'cluster_admin@127.0.0.1:3306': ${JSON.stringify({
+      success: false,
+      error: "The requested table `testdb`.`missing` was not found in the database.",
+    })}`;
+    mockChild.stdout.emit("data", Buffer.from(line));
+    mockChild.emit("close", 0);
+
+    await expect(promise).rejects.toThrow(
+      "The requested table `testdb`.`missing` was not found in the database.",
+    );
+  });
+
+  it("should strip --passwords-from-stdin prompt from raw fallback when result is undefined", async () => {
+    const promise = execShellJS("util.exportTable('ok')");
+
+    const line = `Please provide the password for 'cluster_admin@127.0.0.1:3306': ${JSON.stringify({
+      success: true,
+    })}`;
+    mockChild.stdout.emit("data", Buffer.from(line));
+    mockChild.emit("close", 0);
+
+    await expect(promise).resolves.toEqual({ raw: '{"success":true}' });
+  });
 });
