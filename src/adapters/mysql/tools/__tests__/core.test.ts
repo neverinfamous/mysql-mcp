@@ -343,6 +343,21 @@ describe("Handler Execution", () => {
 
       expect(mockAdapter.describeTable).toHaveBeenCalledWith("users");
     });
+
+    it("should accept tbl and table_name aliases in inputSchema and handler", async () => {
+      const tool = tools.find((t) => t.name === "mysql_describe_table");
+      if (!tool) throw new Error("Tool not found");
+      expect(tool.inputSchema.safeParse({ tbl: "users" }).success).toBe(true);
+      expect(tool.inputSchema.safeParse({ table_name: "users" }).success).toBe(
+        true,
+      );
+
+      await tool.handler({ tbl: "users" }, mockContext);
+      expect(mockAdapter.describeTable).toHaveBeenCalledWith("users");
+
+      await tool.handler({ table_name: "orders" }, mockContext);
+      expect(mockAdapter.describeTable).toHaveBeenCalledWith("orders");
+    });
   });
 
   describe("mysql_get_indexes", () => {

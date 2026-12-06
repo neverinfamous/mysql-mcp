@@ -171,6 +171,14 @@ export const DescribeTableSchemaBase = z.object({
     .union([z.string().max(130), z.record(z.string(), z.unknown())])
     .optional()
     .describe("Alias for table"),
+  tbl: z
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for table"),
+  table_name: z
+    .union([z.string().max(130), z.record(z.string(), z.unknown())])
+    .optional()
+    .describe("Alias for table"),
   database: z
     .unknown()
     .optional()
