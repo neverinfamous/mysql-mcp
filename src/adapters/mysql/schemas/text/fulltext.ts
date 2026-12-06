@@ -96,10 +96,10 @@ export const FulltextCreateSchema = z
     indexName: data.indexName ?? data.index_name ?? data.index ?? data.name,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.columns.length > 0, {
-    message: "columns is required",
+    error: "columns is required",
   });
 
 // --- FulltextSearch ---
@@ -174,21 +174,21 @@ export const FulltextSearchSchema = z
     select: data.select,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
-  .refine((data) => data.columns.length > 0, { message: "columns is required" })
-  .refine((data) => data.query !== "", { message: "query (or search/sql alias) is required" })
+  .refine((data) => data.columns.length > 0, { error: "columns is required" })
+  .refine((data) => data.query !== "", { error: "query (or search/sql alias) is required" })
   .refine(
     (data) =>
       data.maxLength === undefined ||
       (!Number.isNaN(data.maxLength) && Number.isInteger(data.maxLength) && data.maxLength > 0),
-    { message: "maxLength must be a positive integer" },
+    { error: "maxLength must be a positive integer" },
   )
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- FulltextDrop ---
@@ -221,10 +221,10 @@ export const FulltextDropSchema = z
     indexName: data.indexName ?? data.index_name ?? data.index ?? data.name ?? "",
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.indexName !== "", {
-    message: "indexName is required",
+    error: "indexName is required",
   });
 
 // --- FulltextBoolean ---
@@ -293,21 +293,21 @@ export const FulltextBooleanSchema = z
     select: data.select,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
-  .refine((data) => data.columns.length > 0, { message: "columns is required" })
-  .refine((data) => data.query !== "", { message: "query (or search/sql alias) is required" })
+  .refine((data) => data.columns.length > 0, { error: "columns is required" })
+  .refine((data) => data.query !== "", { error: "query (or search/sql alias) is required" })
   .refine(
     (data) =>
       data.maxLength === undefined ||
       (!Number.isNaN(data.maxLength) && Number.isInteger(data.maxLength) && data.maxLength > 0),
-    { message: "maxLength must be a positive integer" },
+    { error: "maxLength must be a positive integer" },
   )
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- FulltextExpand ---
@@ -373,19 +373,19 @@ export const FulltextExpandSchema = z
     select: data.select,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
-  .refine((data) => data.columns.length > 0, { message: "columns is required" })
-  .refine((data) => data.query !== "", { message: "query (or search/sql alias) is required" })
+  .refine((data) => data.columns.length > 0, { error: "columns is required" })
+  .refine((data) => data.query !== "", { error: "query (or search/sql alias) is required" })
   .refine(
     (data) =>
       data.maxLength === undefined ||
       (!Number.isNaN(data.maxLength) && Number.isInteger(data.maxLength) && data.maxLength > 0),
-    { message: "maxLength must be a positive integer" },
+    { error: "maxLength must be a positive integer" },
   )
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );

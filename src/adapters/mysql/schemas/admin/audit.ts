@@ -124,13 +124,13 @@ export const ServerConfigSchema = z
   .refine(
     (data) =>
       data.action !== "get" || data.value === undefined,
-    { message: "Cannot supply 'value' when action is 'get'" },
+    { error: "Cannot supply 'value' when action is 'get'" },
   )
   .refine(
     (data) =>
       data.action !== "set" ||
       (data.setting !== undefined && data.value !== undefined),
-    { message: "setting and value are required for 'set' action" },
+    { error: "setting and value are required for 'set' action" },
   );
 
 export const AuditSearchSchemaBase = z
@@ -153,14 +153,14 @@ export const AuditSearchSchemaBase = z
     fromTimestamp: z.iso
       .datetime({
         offset: true,
-        message: "Invalid date format. Must be a valid ISO 8601 string.",
+        error: "Invalid date format. Must be a valid ISO 8601 string.",
       })
       .optional()
       .describe("Filter by start timestamp (ISO 8601)"),
     toTimestamp: z.iso
       .datetime({
         offset: true,
-        message: "Invalid date format. Must be a valid ISO 8601 string.",
+        error: "Invalid date format. Must be a valid ISO 8601 string.",
       })
       .optional()
       .describe("Filter by end timestamp (ISO 8601)"),
@@ -179,7 +179,7 @@ export const AuditSearchSchemaBase = z
       data.requestId !== undefined ||
       data.fromTimestamp !== undefined ||
       data.toTimestamp !== undefined,
-    { message: "At least one filter is required" },
+    { error: "At least one filter is required" },
   );
 
 export const AuditSearchSchema = z.preprocess((obj: unknown) => {
@@ -280,7 +280,7 @@ export const AppendInsightSchema = z
   )
   .transform((data) => ({ insight: data.insight ?? "" }))
   .refine((data) => data.insight !== "", {
-    message: "insight (or text/message alias) is required",
+    error: "insight (or text/message alias) is required",
   });
 
 export const AuditListBackupsSchemaBase = z.object({
@@ -408,10 +408,10 @@ export const AuditRestoreBackupSchema = z
     dryRun: data.dryRun,
   }))
   .refine((data) => data.filename !== "", {
-    message: "filename (or file/fileUrl alias) is required",
+    error: "filename (or file/fileUrl alias) is required",
   })
   .refine((data) => isValidBackupExt(data.filename), {
-    message:
+    error:
       "'filename' must be a valid snapshot file (ending in .snapshot.json.gz). You provided a target or table name. Please use mysql_audit_list_backups to get the exact filename.",
   });
 
@@ -468,9 +468,9 @@ export const AuditDiffBackupSchema = z
   )
   .transform((data) => ({ filename: data.filename ?? "" }))
   .refine((data) => data.filename !== "", {
-    message: "filename (or file/fileUrl alias) is required",
+    error: "filename (or file/fileUrl alias) is required",
   })
   .refine((data) => isValidBackupExt(data.filename), {
-    message:
+    error:
       "'filename' must be a valid snapshot file (ending in .snapshot.json.gz). You provided a target or table name. Please use mysql_audit_list_backups to get the exact filename.",
   });

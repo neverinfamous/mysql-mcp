@@ -103,7 +103,7 @@ export const StatsOutliersSchema = z.preprocess(
     column: z.string().min(1, "column is required").max(64),
     method: z.enum(["iqr", "zscore"]).default("iqr"),
     threshold: z.number().min(0).max(1000).optional(),
-    where: z.string().max(10_000).optional().refine(val => !val || !/^\s*SELECT\s/i.test(val), { message: "Do not pass a full SELECT query. Pass only the filter condition." }),
+    where: z.string().max(10_000).optional().refine(val => !val || !/^\s*SELECT\s/i.test(val), { error: "Do not pass a full SELECT query. Pass only the filter condition." }),
     limit: z.number().int().min(0).max(100000).default(10000),
     maxOutliers: z.number().int().min(0).max(1000).default(50),
   }).strict()

@@ -121,7 +121,7 @@ export const ListTablesSchema = z
     };
   })
   .refine((data) => data.table === undefined, {
-    message:
+    error:
       "🛠️ AUTONOMOUS HEALING: Do not pass 'table' to mysql_list_tables. To get details for a specific table, use mysql_describe_table instead.",
   })
   .refine(
@@ -131,7 +131,7 @@ export const ListTablesSchema = z
         Number.isInteger(data.limit) &&
         data.limit > 0 &&
         data.limit <= 1000),
-    { message: "limit must be a positive integer and cannot exceed 1000" },
+    { error: "limit must be a positive integer and cannot exceed 1000" },
   );
 
 export const ListTablesOutputSchema = BaseOutputSchema.extend({
@@ -217,11 +217,11 @@ export const DescribeTableSchema = z
     };
   })
   .refine((data) => data.database === undefined, {
-    message:
+    error:
       "🛠️ AUTONOMOUS HEALING: Do not pass 'database', 'db', or 'schema' to mysql_describe_table. To describe a table in a specific database, prefix the table name (e.g. 'schema_name.table_name').",
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   });
 
 export const DescribeTableOutputSchema = BaseOutputSchema.extend({
@@ -365,16 +365,16 @@ export const CreateTableSchema = z
     };
   })
   .refine((data) => data.name !== "", {
-    message: "name (or table/tableName alias) is required",
+    error: "name (or table/tableName alias) is required",
   })
   .refine((data) => data.columns !== undefined && data.columns.length > 0, {
-    message: "columns array is required and must not be empty",
+    error: "columns array is required and must not be empty",
   })
   .refine(
     (data) =>
       data.columns === undefined || data.columns.some((c) => c.primaryKey),
     {
-      message:
+      error:
         "Every table must have an explicit PRIMARY KEY. Set primaryKey: true on at least one column.",
     },
   );
@@ -424,7 +424,7 @@ export const DropTableSchema = z
     ifExists: data.ifExists,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   });
 
 export const DropTableOutputSchema = BaseOutputSchema.extend({

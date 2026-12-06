@@ -46,7 +46,7 @@ const AuditConfigSchema = z.object({
     maxDataSizeBytes: z.number().int().min(0).optional(),
   }).strict().optional(),
 }).strict().refine((val) => val.enabled !== true || (typeof val.logPath === "string" && val.logPath.length > 0), {
-  message: "auditConfig.logPath must be a non-empty string when auditConfig.enabled is true",
+  error: "auditConfig.logPath must be a non-empty string when auditConfig.enabled is true",
 });
 
 const ConfigFileSchema = z.object({

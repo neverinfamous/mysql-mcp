@@ -129,7 +129,7 @@ export const BufferSchema = z
     }
   })
   .refine((data) => Number.isFinite(data.distance), {
-    message: "distance must be a valid number",
+    error: "distance must be a valid number",
   })
   .refine(
     (data) => {
@@ -140,12 +140,12 @@ export const BufferSchema = z
       return true;
     },
     {
-      message:
+      error:
         "negative distance is only valid for POLYGON and MULTIPOLYGON geometries",
     },
   )
   .refine((data) => isValidSrid(data.srid), {
-    message: "srid must be a valid positive integer (0 to 4294967295)",
+    error: "srid must be a valid positive integer (0 to 4294967295)",
   })
   .refine(
     (data) =>
@@ -153,7 +153,7 @@ export const BufferSchema = z
       Number.isInteger(data.segments) &&
       data.segments >= 1 &&
       data.segments <= 128,
-    { message: "segments must be a valid integer between 1 and 128" },
+    { error: "segments must be a valid integer between 1 and 128" },
   );
 
 export const TransformSchemaBase = z.object({
@@ -184,13 +184,13 @@ export const TransformSchema = z
       })),
   )
   .refine((data) => isValidSrid(data.fromSrid), {
-    message: "fromSrid must be a valid positive integer (0 to 4294967295)",
+    error: "fromSrid must be a valid positive integer (0 to 4294967295)",
   })
   .refine((data) => isValidSrid(data.toSrid), {
-    message: "toSrid must be a valid positive integer (0 to 4294967295)",
+    error: "toSrid must be a valid positive integer (0 to 4294967295)",
   })
   .refine((data) => data.fromSrid !== 0 && data.toSrid !== 0, {
-    message:
+    error:
       "ST_Transform requires both fromSrid and toSrid to be non-zero (geographic or projected coordinate systems). Cartesian (0) is not supported.",
   })
   .superRefine((data, ctx) => {
@@ -253,7 +253,7 @@ export const GeoJSONSchemaStrict = z
       }),
   )
   .refine((data) => isValidSrid(data.srid), {
-    message: "srid must be a valid positive integer (0 to 4294967295)",
+    error: "srid must be a valid positive integer (0 to 4294967295)",
   });
 
 const VALID_GEOJSON_TYPES = new Set([

@@ -316,7 +316,7 @@ export const VectorHybridSearchSchema = z
 }).strict()
   )
   .refine(data => data.queryVector !== undefined || data.queryText !== undefined, {
-  message: "At least one of queryVector or queryText must be provided",
+  error: "At least one of queryVector or queryText must be provided",
   path: ["queryVector"],
 });
 

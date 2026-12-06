@@ -175,23 +175,23 @@ export const CreateTriggerSchema = z.preprocess(
       ifNotExists: z.boolean().default(false),
     }).strict()
     .refine((data) => data.name !== "", {
-      message: "Trigger name is required",
+      error: "Trigger name is required",
       path: ["name"],
     })
     .refine((data) => data.table !== "", {
-      message: "Table name is required",
+      error: "Table name is required",
       path: ["table"],
     })
     .refine((data) => data.body !== "", {
-      message: "Trigger body is required",
+      error: "Trigger body is required",
       path: ["body"],
     })
     .refine((data) => !(data.order && !data.otherTrigger), {
-      message: "otherTrigger is required when order is specified",
+      error: "otherTrigger is required when order is specified",
       path: ["otherTrigger"],
     })
     .refine((data) => !(data.otherTrigger && !data.order), {
-      message: "order is required when otherTrigger is specified",
+      error: "order is required when otherTrigger is specified",
       path: ["order"],
     }),
 );
@@ -244,7 +244,7 @@ export const DropTriggerSchema = z.preprocess(
       ifExists: z.boolean().default(false),
     }).strict()
     .refine((data) => data.name !== "", {
-      message: "Trigger name is required",
+      error: "Trigger name is required",
       path: ["name"],
     }),
 );

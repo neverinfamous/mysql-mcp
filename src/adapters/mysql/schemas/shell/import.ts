@@ -94,8 +94,8 @@ export const ShellImportTableInputSchema = z.preprocess(
     skipRows: z.preprocess(coerceStrictInt, z.number().int().min(0).max(100_000_000).optional()),
     updateServerSettings: booleanCoerce.optional().default(false),
   }).strict(),
-).refine((data) => data.table != null && data.table !== "", { message: "table is required" })
- .refine((data) => data.inputPath != null && data.inputPath !== "", { message: "inputPath is required" });
+).refine((data) => data.table != null && data.table !== "", { error: "table is required" })
+ .refine((data) => data.inputPath != null && data.inputPath !== "", { error: "inputPath is required" });
 
 export const ShellImportJSONInputSchemaBase = z
   .object({
@@ -166,5 +166,5 @@ export const ShellImportJSONInputSchema = z.preprocess(
   ShellImportJSONInputSchemaBase.extend({
     convertBsonTypes: booleanCoerce.optional().default(false),
   }).strict(),
-).refine((data) => data.collection != null && data.collection !== "", { message: "collection is required" })
- .refine((data) => data.inputPath != null && data.inputPath !== "", { message: "inputPath is required" });
+).refine((data) => data.collection != null && data.collection !== "", { error: "collection is required" })
+ .refine((data) => data.inputPath != null && data.inputPath !== "", { error: "inputPath is required" });

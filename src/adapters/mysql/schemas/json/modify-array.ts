@@ -108,20 +108,20 @@ export const JsonRemoveSchema = z
     ).trim(),
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.paths.length > 0, {
-    message:
+    error:
       "paths (or path alias) is required and must contain at least one element",
   })
   .refine((data) => data.paths.every((p) => JSON_REMOVE_PATH_RE.test(p)), {
-    message: JSON_REMOVE_PATH_MSG,
+    error: JSON_REMOVE_PATH_MSG,
   })
   .refine((data) => data.where !== "", {
-    message: "where (or filter/condition alias) is required",
+    error: "where (or filter/condition alias) is required",
   });
 
 // --- JsonArrayAppend ---
@@ -187,23 +187,23 @@ export const JsonArrayAppendSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.where !== "", {
-    message: "where (or filter/condition alias) is required",
+    error: "where (or filter/condition alias) is required",
   })
   .refine((data) => data.path !== undefined && data.path !== "", {
-    message: "path is required",
+    error: "path is required",
   })
   .refine((data) => data.path !== undefined && JSON_REMOVE_PATH_RE.test(data.path), {
-    message:
+    error:
       "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported for modification)",
   })
   .refine((data) => data.value !== undefined, {
-    message: "value is required",
+    error: "value is required",
   });
 
 // --- JsonUpdate ---

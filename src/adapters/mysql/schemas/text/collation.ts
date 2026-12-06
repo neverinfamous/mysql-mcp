@@ -89,17 +89,17 @@ export const CollationConvertSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.charset !== "", {
-    message: "charset (or targetCharset alias) is required",
+    error: "charset (or targetCharset alias) is required",
   })
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );

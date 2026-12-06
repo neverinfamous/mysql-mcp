@@ -91,7 +91,7 @@ export const ShellDumpInstanceInputSchema = z.preprocess(
     consistent: booleanCoerce.optional().default(true),
     users: booleanCoerce.optional().default(true),
   }).strict(),
-).refine((data) => data.outputDir != null && data.outputDir !== "", { message: "outputDir or outputUrl is required" });
+).refine((data) => data.outputDir != null && data.outputDir !== "", { error: "outputDir or outputUrl is required" });
 
 export const ShellDumpSchemasInputSchemaBase = z
   .object({
@@ -194,9 +194,9 @@ export const ShellDumpSchemasInputSchema = z.preprocess(
 )
   .transform((data) => ({ ...data, schemas: data.schemas ?? [] }))
   .refine((data) => data.schemas.length > 0, {
-    message: "At least one schema name is required",
+    error: "At least one schema name is required",
   })
-  .refine((data) => data.outputDir != null && data.outputDir !== "", { message: "outputDir or outputUrl is required" });
+  .refine((data) => data.outputDir != null && data.outputDir !== "", { error: "outputDir or outputUrl is required" });
 
 export const ShellDumpTablesInputSchemaBase = z
   .object({
@@ -297,8 +297,8 @@ export const ShellDumpTablesInputSchema = z.preprocess(
   }).strict(),
 )
   .transform((data) => ({ ...data, tables: data.tables ?? [] }))
-  .refine((data) => data.schema != null && data.schema !== "", { message: "schema must not be empty" })
+  .refine((data) => data.schema != null && data.schema !== "", { error: "schema must not be empty" })
   .refine((data) => data.tables.length > 0, {
-    message: "At least one table name is required",
+    error: "At least one table name is required",
   })
-  .refine((data) => data.outputDir != null && data.outputDir !== "", { message: "outputDir or outputUrl is required" });
+  .refine((data) => data.outputDir != null && data.outputDir !== "", { error: "outputDir or outputUrl is required" });

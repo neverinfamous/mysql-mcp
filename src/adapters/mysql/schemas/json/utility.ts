@@ -37,10 +37,10 @@ export const JsonNormalizeSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   });
 
 // --- JsonStats ---
@@ -82,10 +82,10 @@ export const JsonStatsSchema = z
     sampleSize: data.sampleSize,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   });
 
 // --- JsonIndexSuggest ---
@@ -116,10 +116,10 @@ export const JsonIndexSuggestSchema = z
     sampleSize: data.sampleSize,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   });
 
 // --- JsonValidate (no table/column — no aliases needed) ---
@@ -161,7 +161,7 @@ export const JsonValidateSchema = z
            data.text,
   }))
   .refine((data) => data.value !== undefined, {
-    message: "value is required",
+    error: "value is required",
   });
 
 // --- JsonMerge ---

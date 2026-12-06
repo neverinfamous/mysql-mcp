@@ -269,13 +269,13 @@ export const SpatialColumnSchema = z
             : false,
       })),
   )
-  .refine((data) => data.table !== "", { message: "table is required" })
-  .refine((data) => data.column !== "", { message: "column is required" })
+  .refine((data) => data.table !== "", { error: "table is required" })
+  .refine((data) => data.column !== "", { error: "column is required" })
   .refine((data) => isValidSrid(data.srid), {
-    message: "srid must be a valid positive integer (0 to 4294967295)",
+    error: "srid must be a valid positive integer (0 to 4294967295)",
   })
   .refine((data) => data.nullable !== null, {
-    message: "nullable must be a boolean ('true' or 'false')",
+    error: "nullable must be a boolean ('true' or 'false')",
   })
   .transform((data) => ({
     ...data,
@@ -316,5 +316,5 @@ export const SpatialIndexSchema = z
         indexName: data.indexName ?? data.index_name,
       })),
   )
-  .refine((data) => data.table !== "", { message: "table is required" })
-  .refine((data) => data.column !== "", { message: "column is required" });
+  .refine((data) => data.table !== "", { error: "table is required" })
+  .refine((data) => data.column !== "", { error: "column is required" });

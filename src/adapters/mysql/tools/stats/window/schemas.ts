@@ -71,10 +71,10 @@ const orderByField = z
   .min(1, "orderBy is required")
   .max(500)
   .refine((val) => !SELECT_PREFIX_RE.test(val), {
-    message: "Do not pass a full SELECT query. Pass only the order condition.",
+    error: "Do not pass a full SELECT query. Pass only the order condition.",
   })
   .refine((val) => !val.includes(";"), {
-    message: "Invalid characters in orderBy",
+    error: "Invalid characters in orderBy",
   });
 
 const partitionByField = z
@@ -82,17 +82,17 @@ const partitionByField = z
   .max(500)
   .optional()
   .refine((val) => !val || !SELECT_PREFIX_RE.test(val), {
-    message:
+    error:
       "Do not pass a full SELECT query. Pass only the partition condition.",
   })
   .refine((val) => !val?.includes(";"), {
-    message: "Invalid characters in partitionBy",
+    error: "Invalid characters in partitionBy",
   });
 
 const selectColumnsField = z
   .array(
     z.string().max(64).refine((val) => !val.includes(";"), {
-      message: "Invalid characters in selectColumns",
+      error: "Invalid characters in selectColumns",
     }),
   )
   .max(100)
@@ -103,11 +103,11 @@ const whereField = z
   .max(10_000)
   .optional()
   .refine((val) => !val || !SELECT_PREFIX_RE.test(val), {
-    message:
+    error:
       "Do not pass a full SELECT query. Pass only the filter condition.",
   })
   .refine((val) => !val?.includes(";"), {
-    message: "Invalid characters in where clause",
+    error: "Invalid characters in where clause",
   });
 
 const limitField = z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).default(10);
@@ -119,7 +119,7 @@ function makeAsColumnField(defaultAlias: string): z.ZodDefault<z.ZodString> {
     .min(1, "asColumn cannot be empty")
     .max(64)
     .refine((val) => !val.includes(";") && !val.includes("`"), {
-      message: "Invalid characters in asColumn",
+      error: "Invalid characters in asColumn",
     })
     .default(defaultAlias);
 }
@@ -189,7 +189,7 @@ export const StatsLagLeadSchema = z.preprocess(
       .min(1, "asColumn cannot be empty")
       .max(64)
       .refine((val) => !val.includes(";") && !val.includes("`"), {
-        message: "Invalid characters in asColumn",
+        error: "Invalid characters in asColumn",
       })
       .optional(),
   }).strict(),

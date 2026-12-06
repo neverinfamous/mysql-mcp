@@ -118,7 +118,7 @@ export const StatsHypothesisSchema = z.preprocess(
     groupColumn: z.string().max(64).optional(),
     group1: z.union([z.string().max(256), z.number()]).optional(),
     group2: z.union([z.string().max(256), z.number()]).optional(),
-    where: z.string().max(10_000).optional().refine(val => !val || !/^\s*SELECT\s/i.test(val), { message: "Do not pass a full SELECT query. Pass only the filter condition." }),
+    where: z.string().max(10_000).optional().refine(val => !val || !/^\s*SELECT\s/i.test(val), { error: "Do not pass a full SELECT query. Pass only the filter condition." }),
   }).strict()
 );
 

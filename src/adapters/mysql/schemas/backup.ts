@@ -71,7 +71,7 @@ export const ExportTableSchema = z
   )
   .refine(
     (data) => data.filepath === undefined && data.file === undefined && data.path === undefined,
-    { message: "Do not pass filepath, file, or path. This tool returns data directly in the response payload and does not write to a file." }
+    { error: "Do not pass filepath, file, or path. This tool returns data directly in the response payload and does not write to a file." }
   )
   .transform((data) => {
     const where = data.where ?? data.filter ?? data.query ?? data.condition;
@@ -84,7 +84,7 @@ export const ExportTableSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   });
 
 // --- ImportData ---
@@ -140,14 +140,14 @@ export const ImportDataSchema = z
   )
   .refine(
     (data) => data.filepath === undefined && data.file === undefined && data.path === undefined,
-    { message: "Do not pass filepath, file, or path. This tool accepts raw data arrays directly in the 'data' property. To import a .sql file natively, use shell.importTable." }
+    { error: "Do not pass filepath, file, or path. This tool accepts raw data arrays directly in the 'data' property. To import a .sql file natively, use shell.importTable." }
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? "",
     data: data.data ?? data.rows ?? data.values ?? data.items ?? [],
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name/tbl alias) is required",
+    error: "table (or tableName/name/tbl alias) is required",
   });
 
 // Output Schemas

@@ -78,19 +78,19 @@ export const RegexpMatchSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.pattern !== "", {
-    message: "pattern (or query/sql alias) is required",
+    error: "pattern (or query/sql alias) is required",
   })
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- LikeSearch ---
@@ -153,19 +153,19 @@ export const LikeSearchSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.pattern !== "", {
-    message: "pattern (or query/sql alias) is required",
+    error: "pattern (or query/sql alias) is required",
   })
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- Soundex ---
@@ -226,19 +226,19 @@ export const SoundexSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.value !== "", {
-    message: "value (or query/search alias) is required",
+    error: "value (or query/search alias) is required",
   })
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- Substring ---
@@ -302,15 +302,15 @@ export const SubstringSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine(
     (data): data is typeof data & { start: number } =>
       typeof data.start === "number" && Number.isSafeInteger(data.start),
-    { message: "start is required and must be an integer" },
+    { error: "start is required and must be an integer" },
   );
 
 // --- Concat ---
@@ -379,11 +379,11 @@ export const ConcatSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine(
     (data) => Array.isArray(data.columns) && data.columns.length > 0,
-    { message: "columns must be an array with at least one column" }
+    { error: "columns must be an array with at least one column" }
   )
   .transform((data) => ({
     ...data,
@@ -393,5 +393,5 @@ export const ConcatSchema = z
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );

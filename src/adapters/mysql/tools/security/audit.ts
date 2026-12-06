@@ -86,7 +86,7 @@ const AuditLogSchema = z.preprocess(
       (d) =>
         Boolean(d.user?.trim() || d.eventType?.trim() || d.startTime?.trim()),
       {
-        message:
+        error:
           "At least one filter (user, eventType, or startTime) is required",
       },
     ),

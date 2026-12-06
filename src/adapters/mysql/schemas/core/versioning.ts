@@ -35,7 +35,7 @@ export const EnableVersioningSchema = z
     table: data.table ?? data.tableName ?? data.name ?? "",
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   });
 
 export const EnableVersioningOutputSchema = BaseOutputSchema.extend({
@@ -80,7 +80,7 @@ export const DisableVersioningSchema = z
     ifExists: coerceStrictBoolean(data.ifExists, true) === true,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   });
 
 export const DisableVersioningOutputSchema = BaseOutputSchema.extend({
@@ -125,10 +125,10 @@ export const CheckVersionSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.rowId !== undefined, {
-    message: "rowId (or id alias) is required",
+    error: "rowId (or id alias) is required",
   });
 
 export const CheckVersionOutputSchema = BaseOutputSchema.extend({
@@ -223,16 +223,16 @@ export const ConditionalUpdateSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => Object.keys(data.data).length > 0, {
-    message: "data is required and must not be empty",
+    error: "data is required and must not be empty",
   })
   .refine((data) => data.conditions.length > 0, {
-    message: "conditions array is required and must not be empty",
+    error: "conditions array is required and must not be empty",
   })
   .refine((data) => data.expectedVersion !== undefined, {
-    message: "expectedVersion (or version alias) is required",
+    error: "expectedVersion (or version alias) is required",
   });
 
 export const ConditionalUpdateOutputSchema = BaseOutputSchema.extend({

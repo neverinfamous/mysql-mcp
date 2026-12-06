@@ -50,7 +50,7 @@ export const ExplainSchema = z
       database: z.string().max(64).optional(),
       db: z.string().max(64).optional(),
     }).strict().refine((data) => !data.schema && !data.database && !data.db, {
-      message: "Anti-Hallucination Hint: mysql_explain executes against the current database. It does NOT accept a schema, database, or db string.",
+      error: "Anti-Hallucination Hint: mysql_explain executes against the current database. It does NOT accept a schema, database, or db string.",
     }),
   )
   .transform((data) => ({
@@ -59,10 +59,10 @@ export const ExplainSchema = z
     ...(data.table !== undefined ? { table: data.table } : {}),
   }))
   .refine((data) => !data.table, {
-    message: "Anti-Hallucination Hint: mysql_explain expects a query, not a table name.",
+    error: "Anti-Hallucination Hint: mysql_explain expects a query, not a table name.",
   })
   .refine((data) => data.query !== "", {
-    message: "query (or sql alias) is required",
+    error: "query (or sql alias) is required",
   });
 
 // --- ExplainAnalyze ---
@@ -104,7 +104,7 @@ export const ExplainAnalyzeSchema = z
       database: z.string().max(64).optional(),
       db: z.string().max(64).optional(),
     }).strict().refine((data) => !data.schema && !data.database && !data.db, {
-      message: "Anti-Hallucination Hint: mysql_explain_analyze executes against the current database. It does NOT accept a schema, database, or db string.",
+      error: "Anti-Hallucination Hint: mysql_explain_analyze executes against the current database. It does NOT accept a schema, database, or db string.",
     }),
   )
   .transform((data) => ({
@@ -113,10 +113,10 @@ export const ExplainAnalyzeSchema = z
     ...(data.table !== undefined ? { table: data.table } : {}),
   }))
   .refine((data) => !data.table, {
-    message: "Anti-Hallucination Hint: mysql_explain_analyze expects a query, not a table name.",
+    error: "Anti-Hallucination Hint: mysql_explain_analyze expects a query, not a table name.",
   })
   .refine((data) => data.query !== "", {
-    message: "query (or sql alias) is required",
+    error: "query (or sql alias) is required",
   })
   .refine((data) => {
     if (!data.query) return true;
@@ -128,7 +128,7 @@ export const ExplainAnalyzeSchema = z
       return false;
     }
   }, {
-    message: "Anti-Hallucination Hint: EXPLAIN ANALYZE actually executes the query and can mutate data. Only SELECT or WITH queries are permitted.",
+    error: "Anti-Hallucination Hint: EXPLAIN ANALYZE actually executes the query and can mutate data. Only SELECT or WITH queries are permitted.",
   });
 
 // --- SlowQuery (no table/query aliases — simple passthrough) ---
@@ -162,7 +162,7 @@ export const SlowQuerySchema = z.object({
   database: z.string().max(64).optional(),
   db: z.string().max(64).optional(),
 }).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
-  message: "Anti-Hallucination Hint: mysql_slow_queries returns overall server slow queries. It does NOT accept a specific query, sql, table, tableName, schema, or database string.",
+  error: "Anti-Hallucination Hint: mysql_slow_queries returns overall server slow queries. It does NOT accept a specific query, sql, table, tableName, schema, or database string.",
 });
 
 // --- QueryStats (no table/query aliases — simple passthrough) ---
@@ -197,7 +197,7 @@ export const QueryStatsSchema = z.object({
   database: z.string().max(64).optional(),
   db: z.string().max(64).optional(),
 }).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
-  message: "Anti-Hallucination Hint: mysql_query_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, or database string. Use explain or explainAnalyze to analyze a specific query.",
+  error: "Anti-Hallucination Hint: mysql_query_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, or database string. Use explain or explainAnalyze to analyze a specific query.",
 });
 
 // --- IndexUsage ---
@@ -239,7 +239,7 @@ export const IndexUsageSchema = z
     })
     .strict()
     .refine((data) => !data.schema && !data.database && !data.db && !data.query && !data.sql && !data.orderBy && !data.sort && !data.sortBy, {
-      message: "Anti-Hallucination Hint: mysql_index_usage operates on the current database and table. It does NOT accept a schema, database, db, query, sql, orderBy, sort, or sortBy string.",
+      error: "Anti-Hallucination Hint: mysql_index_usage operates on the current database and table. It does NOT accept a schema, database, db, query, sql, orderBy, sort, or sortBy string.",
     }),
   )
   .transform((data) => ({
@@ -272,7 +272,7 @@ export const BufferPoolStatsSchema = z
   })
   .strict()
   .refine((data) => data.query === undefined && data.sql === undefined && data.table === undefined && data.tableName === undefined && data.schema === undefined && data.database === undefined && data.db === undefined && data.limit === undefined, {
-    message: "Anti-Hallucination Hint: mysql_buffer_pool_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, database, db, or limit string.",
+    error: "Anti-Hallucination Hint: mysql_buffer_pool_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, database, db, or limit string.",
   });
 
 // --- ThreadStats ---
@@ -318,7 +318,7 @@ export const ThreadStatsSchema = z
     })
     .strict()
     .refine((data) => data.query === undefined && data.sql === undefined && data.table === undefined && data.tableName === undefined && data.schema === undefined && data.database === undefined && data.db === undefined && data.status === undefined && data.state === undefined && data.user === undefined, {
-      message: "Anti-Hallucination Hint: mysql_thread_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, database, db, status, state, or user.",
+      error: "Anti-Hallucination Hint: mysql_thread_stats returns overall server stats. It does NOT accept a specific query, sql, table, tableName, schema, database, db, status, state, or user.",
     }),
   )
   .transform((data) => ({
@@ -358,12 +358,12 @@ export const TableStatsSchema = z
     })
     .strict()
     .refine((data) => !data.schema && !data.database && !data.db && !data.query && !data.sql && data.limit === undefined, {
-      message: "Anti-Hallucination Hint: mysql_table_stats operates on the current database and table. It does NOT accept a schema, database, db, query, sql, or limit.",
+      error: "Anti-Hallucination Hint: mysql_table_stats operates on the current database and table. It does NOT accept a schema, database, db, query, sql, or limit.",
     }),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? data.table_name ?? "",
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   });

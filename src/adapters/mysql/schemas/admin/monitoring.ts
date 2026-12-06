@@ -60,8 +60,8 @@ export const ShowProcesslistSchemaBase = z
     limit: z
       .number()
       .int()
-      .positive({ message: "limit must be a positive integer" })
-      .max(1000, { message: "limit cannot exceed 1000" })
+      .positive({ error: "limit must be a positive integer" })
+      .max(1000, { error: "limit cannot exceed 1000" })
       .optional()
       .describe(
         "Maximum number of processes to return (default: 10). Set higher to see all.",
@@ -118,8 +118,8 @@ export const ShowStatusSchemaBase = z
     limit: z
       .number()
       .int()
-      .positive({ message: "limit must be a positive integer" })
-      .max(1000, { message: "limit cannot exceed 1000" })
+      .positive({ error: "limit must be a positive integer" })
+      .max(1000, { error: "limit cannot exceed 1000" })
       .optional()
       .describe(
         "Maximum number of variables to return (default: 10). Set higher to see all.",
@@ -185,8 +185,8 @@ export const ShowVariablesSchemaBase = z
     limit: z
       .number()
       .int()
-      .positive({ message: "limit must be a positive integer" })
-      .max(1000, { message: "limit cannot exceed 1000" })
+      .positive({ error: "limit must be a positive integer" })
+      .max(1000, { error: "limit cannot exceed 1000" })
       .optional()
       .describe(
         "Maximum number of variables to return (default: 10). Set higher to see all.",
@@ -228,7 +228,7 @@ export const ShowVariablesSchema = z
   }))
   .refine(
     (data) => Number.isInteger(data.limit) && data.limit > 0,
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 export const InnodbStatusSchemaBase = z

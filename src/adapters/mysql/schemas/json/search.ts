@@ -60,13 +60,13 @@ export const JsonContainsSchema = z
     select: data.select,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.value !== undefined, {
-    message: "value (or contains alias) is required",
+    error: "value (or contains alias) is required",
   });
 
 // --- JsonSearch ---
@@ -183,17 +183,17 @@ export const JsonSearchSchema = z
     where: (data.where ?? data.filter ?? data.query ?? data.sql ?? data.condition)?.trim(),
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.searchValue !== undefined && data.searchValue !== "", {
-    message: "searchValue is required",
+    error: "searchValue is required",
   })
   .refine((data) => data.mode === "one" || data.mode === "all", {
-    message: "mode (or searchMode) must be 'one' or 'all'",
+    error: "mode (or searchMode) must be 'one' or 'all'",
   })
   .refine((data) => data.escapeChar === undefined || data.escapeChar.length <= 1, {
-    message: "escapeChar must be empty or one character",
+    error: "escapeChar must be empty or one character",
   });

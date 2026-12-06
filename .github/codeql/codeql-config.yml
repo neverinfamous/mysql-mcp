@@ -1,0 +1,11 @@
+name: "mysql-mcp CodeQL Config"
+
+paths-ignore:
+  - ".test-output/**"
+  - "dist/**"
+  - "logs/**"
+  - "releases/**"
+  - "tests/**"
+  - "test-server/**"
+  - "**/*.test.ts"
+  - "**/__tests__/**"

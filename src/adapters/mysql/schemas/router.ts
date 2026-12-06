@@ -151,7 +151,7 @@ export const RouteNameInputSchema = z.preprocess(
   },
   RouteNameInputSchemaBase
 ).refine((data) => typeof data.routeName === "string" && data.routeName.trim() !== "" && data.routeName.length <= 256, {
-  message: "routeName must be a non-empty string (max 256 characters)",
+  error: "routeName must be a non-empty string (max 256 characters)",
   path: ["routeName"]
 }).transform((data) => ({
   routeName: toOptionalString(data.routeName) ?? "",
@@ -175,7 +175,7 @@ export const RouteNameWithLimitInputSchema = z.preprocess(
     limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).optional(),
   }).strict()
 ).refine((data) => typeof data.routeName === "string" && data.routeName.trim() !== "" && data.routeName.length <= 256, {
-  message: "routeName must be a non-empty string (max 256 characters)",
+  error: "routeName must be a non-empty string (max 256 characters)",
   path: ["routeName"]
 }).transform((data) => ({
   routeName: toOptionalString(data.routeName) ?? "",
@@ -212,7 +212,7 @@ export const MetadataNameInputSchema = z.preprocess(
   },
   MetadataNameInputSchemaBase
 ).refine((data) => typeof data.metadataName === "string" && data.metadataName.trim() !== "" && data.metadataName.length <= 256, {
-  message: "metadataName must be a non-empty string (max 256 characters)",
+  error: "metadataName must be a non-empty string (max 256 characters)",
   path: ["metadataName"]
 }).transform((data) => ({
   metadataName: toOptionalString(data.metadataName) ?? "",
@@ -246,7 +246,7 @@ export const ConnectionPoolNameInputSchema = z.preprocess(
   },
   ConnectionPoolNameInputSchemaBase
 ).refine((data) => typeof data.poolName === "string" && data.poolName.trim() !== "" && data.poolName.length <= 256, {
-  message: "poolName must be a non-empty string (max 256 characters)",
+  error: "poolName must be a non-empty string (max 256 characters)",
   path: ["poolName"]
 }).transform((data) => ({
   poolName: toOptionalString(data.poolName) ?? "",

@@ -66,5 +66,5 @@ export const ShellExportTableInputSchema = z.preprocess(
     };
   },
   ShellExportTableInputSchemaBase
-).refine((data) => data.table != null && data.table !== "", { message: "table is required" })
- .refine((data) => data.outputPath != null && data.outputPath !== "", { message: "outputPath is required" });
+).refine((data) => data.table != null && data.table !== "", { error: "table is required" })
+ .refine((data) => data.outputPath != null && data.outputPath !== "", { error: "outputPath is required" });

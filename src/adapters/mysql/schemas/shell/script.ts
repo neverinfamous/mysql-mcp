@@ -72,5 +72,5 @@ export const ShellRunScriptInputSchema = z
     };
   })
   .refine((data) => data.script !== "" || data.scriptPath !== "", {
-    message: "Either script content or scriptPath must be provided",
+    error: "Either script content or scriptPath must be provided",
   });

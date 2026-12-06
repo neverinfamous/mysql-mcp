@@ -48,9 +48,9 @@ export const EventCreateSchema = z.object({
   status: data.status,
   ...(data.comment !== undefined ? { comment: data.comment } : {}),
   ifNotExists: data.ifNotExists,
-})).refine(data => data.name !== "", { message: "name (or eventName alias) is required" })
-  .refine(data => data.schedule !== "", { message: "schedule is required" })
-  .refine(data => data.body !== "", { message: "body is required" });
+})).refine(data => data.name !== "", { error: "name (or eventName alias) is required" })
+  .refine(data => data.schedule !== "", { error: "schedule is required" })
+  .refine(data => data.body !== "", { error: "body is required" });
 
 
 export const EventAlterSchemaBase = z.object({
@@ -96,7 +96,7 @@ export const EventAlterSchema = z.object({
     ...(data.status !== undefined ? { status: data.status } : {}),
     ...(data.comment !== undefined ? { comment: data.comment } : {}),
   };
-}).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
+}).refine(data => data.name !== "", { error: "name (or eventName alias) is required" });
 
 
 export const EventDropSchemaBase = z.object({
@@ -125,7 +125,7 @@ export const EventDropSchema = z.object({
     ...(schema !== undefined ? { schema } : {}),
     ifExists: data.ifExists,
   };
-}).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
+}).refine(data => data.name !== "", { error: "name (or eventName alias) is required" });
 
 
 export const EventListSchemaBase = z.object({
@@ -214,7 +214,7 @@ export const EventStatusSchema = z.object({
     name: data.name ?? data.eventName ?? data.event ?? "",
     ...(schema !== undefined ? { schema } : {}),
   };
-}).refine(data => data.name !== "", { message: "name (or eventName alias) is required" });
+}).refine(data => data.name !== "", { error: "name (or eventName alias) is required" });
 
 
 export const SchedulerStatusSchemaBase = z.object({}).strict();

@@ -66,7 +66,7 @@ export const ExecuteCodeSchema = z
     readonly: data.readonly,
   }))
   .refine((data) => data.code !== "", {
-    message: "code (or alias like script/query) is required",
+    error: "code (or alias like script/query) is required",
   });
 
 export const ExecuteCodeOutputSchema = z

@@ -48,7 +48,7 @@ export const OptimizeTableSchema = z
     };
   })
   .refine((data) => data.tables.length > 0, {
-    message: "tables (or table/tableName/name alias) is required",
+    error: "tables (or table/tableName/name alias) is required",
   });
 
 // --- AnalyzeTable ---
@@ -94,7 +94,7 @@ export const AnalyzeTableSchema = z
     };
   })
   .refine((data) => data.tables.length > 0, {
-    message: "tables (or table/tableName/name alias) is required",
+    error: "tables (or table/tableName/name alias) is required",
   });
 
 // --- CheckTable ---
@@ -136,7 +136,7 @@ export const CheckTableSchema = z
     ...(data.option !== undefined ? { option: data.option } : {}),
   }))
   .refine((data) => data.tables.length > 0, {
-    message: "tables (or table/tableName/name alias) is required",
+    error: "tables (or table/tableName/name alias) is required",
   });
 
 // --- RepairTable ---
@@ -164,7 +164,7 @@ export const RepairTableSchema = z
     quick: data.quick,
   }))
   .refine((data) => data.tables.length > 0, {
-    message: "tables (or table/tableName/name alias) is required",
+    error: "tables (or table/tableName/name alias) is required",
   });
 
 // --- FlushTables ---
@@ -209,13 +209,13 @@ export const FlushTablesSchema = z
     };
   })
   .refine((data) => !(data.withReadLock && data.forExport), {
-    message: "Cannot specify both withReadLock and forExport",
+    error: "Cannot specify both withReadLock and forExport",
   })
   .refine((data) => data.tables === undefined || data.tables.length > 0, {
-    message: "If tables array is provided, it must not be empty",
+    error: "If tables array is provided, it must not be empty",
   })
   .refine((data) => !data.forExport || (data.tables && data.tables.length > 0), {
-    message: "FOR EXPORT requires at least one table to be specified",
+    error: "FOR EXPORT requires at least one table to be specified",
   });
 
 // --- KillQuery ---
@@ -262,7 +262,7 @@ export const KillQuerySchema = z
       return typeof n === "number" && Number.isSafeInteger(n) && n > 0;
     },
     {
-      message:
+      error:
         "processId (or id alias) is required and must be a valid positive integer",
     },
   )

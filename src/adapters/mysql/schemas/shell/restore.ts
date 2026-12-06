@@ -133,5 +133,5 @@ export const ShellLoadDumpInputSchema = z
   )
   .refine(
     (data) => typeof data.inputDir === "string" && data.inputDir.trim().length > 0,
-    { message: "inputDir (or inputUrl/dumpDir alias) is required and must be non-empty", path: ["inputDir"] },
+    { error: "inputDir (or inputUrl/dumpDir alias) is required and must be non-empty", path: ["inputDir"] },
   );

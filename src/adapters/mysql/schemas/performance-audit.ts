@@ -50,9 +50,9 @@ export const IndexRecommendationSchema = z
       query: z.string().max(100_000).optional(),
       sql: z.string().max(100_000).optional(),
     }).strict().refine((data) => !data.schema && !data.database && !data.db, {
-      message: "Anti-Hallucination Hint: mysql_index_recommendation executes against the current database. It does NOT accept a schema, database, or db string.",
+      error: "Anti-Hallucination Hint: mysql_index_recommendation executes against the current database. It does NOT accept a schema, database, or db string.",
     }).refine((data) => !data.query && !data.sql, {
-      message: "Anti-Hallucination Hint: mysql_index_recommendation expects an array of queries in the `queries` field. It does NOT accept a single query or sql string.",
+      error: "Anti-Hallucination Hint: mysql_index_recommendation expects an array of queries in the `queries` field. It does NOT accept a single query or sql string.",
     })
   )
   .transform((data) => {
@@ -77,11 +77,11 @@ export const IndexRecommendationSchema = z
       }
       return true;
     },
-    { message: "Only SELECT queries are supported for EXPLAIN analysis" }
+    { error: "Only SELECT queries are supported for EXPLAIN analysis" }
   )
   .refine(
     (data) => !data.queries || data.queries.length <= 20,
-    { message: "Maximum of 20 queries can be analyzed at once" }
+    { error: "Maximum of 20 queries can be analyzed at once" }
   );
 
 // --- ForceIndex ---
@@ -128,7 +128,7 @@ export const ForceIndexSchema = z
       database: z.string().max(64).optional(),
       db: z.string().max(64).optional(),
     }).strict().refine((data) => !data.schema && !data.database && !data.db, {
-      message: "Anti-Hallucination Hint: mysql_force_index executes against the current database. It does NOT accept a schema, database, or db string.",
+      error: "Anti-Hallucination Hint: mysql_force_index executes against the current database. It does NOT accept a schema, database, or db string.",
     }),
   )
   .transform((data) => ({
@@ -137,13 +137,13 @@ export const ForceIndexSchema = z
     indexName: data.indexName ?? data.index ?? "",
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.query !== "", {
-    message: "query (or sql alias) is required",
+    error: "query (or sql alias) is required",
   })
   .refine((data) => data.indexName !== "", {
-    message: "indexName (or index alias) is required",
+    error: "indexName (or index alias) is required",
   });
 
 // --- Anomaly Detection ---
@@ -192,7 +192,7 @@ export const DetectQueryAnomaliesSchema = z
       database: z.string().max(64).optional(),
       db: z.string().max(64).optional(),
     }).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.schema && !data.database && !data.db, {
-      message: "Anti-Hallucination Hint: mysql_detect_query_anomalies analyzes global workload variance. It does NOT accept a specific query, sql, table, tableName, schema, database, or db string.",
+      error: "Anti-Hallucination Hint: mysql_detect_query_anomalies analyzes global workload variance. It does NOT accept a specific query, sql, table, tableName, schema, database, or db string.",
     }),
   )
   .transform((data) => ({
@@ -256,7 +256,7 @@ export const DetectBloatRiskSchema = z
       sort: z.string().max(64).optional(),
       sortBy: z.string().max(64).optional(),
     }).strict().refine((data) => !data.query && !data.sql && data.limit === undefined && !data.orderBy && !data.sort && !data.sortBy, {
-      message: "Anti-Hallucination Hint: mysql_detect_bloat_risk analyzes tables, not queries. Do NOT pass a query, sql, limit, orderBy, sort, or sortBy.",
+      error: "Anti-Hallucination Hint: mysql_detect_bloat_risk analyzes tables, not queries. Do NOT pass a query, sql, limit, orderBy, sort, or sortBy.",
     }),
   )
   .transform((data) => {
@@ -361,7 +361,7 @@ export const DetectConnectionSpikeSchema = z
       thread_id: z.preprocess(coerceStrictInt, z.number().int().max(2_147_483_647)).optional().describe("Anti-Hallucination Hint: Do NOT pass a thread_id. This tool analyzes global connections."),
       client_host: z.string().max(255).optional().describe("Anti-Hallucination Hint: Do NOT pass a client_host. This tool analyzes global connections."),
     }).strict().refine((data) => !data.query && !data.sql && !data.table && !data.tableName && !data.database && !data.db && !data.schema && !data.user && !data.username && !data.host && !data.client && !data.clientHost && !data.client_host && !data.ip && !data.address && data.id === undefined && data.processId === undefined && data.threadId === undefined && data.connectionId === undefined && data.connection_id === undefined && data.process_id === undefined && data.thread_id === undefined, {
-      message: "Anti-Hallucination Hint: mysql_detect_connection_spike analyzes global connection pool patterns. It does NOT accept a specific query, sql, table, database, schema, user, host, client, or connection id.",
+      error: "Anti-Hallucination Hint: mysql_detect_connection_spike analyzes global connection pool patterns. It does NOT accept a specific query, sql, table, database, schema, user, host, client, or connection id.",
     }),
   )
   .transform((data) => ({

@@ -118,17 +118,17 @@ export const CreateIndexSchema = z
     };
   })
   .refine((data) => data.name !== undefined && data.name !== "", {
-    message: "name (or indexName alias) is required",
+    error: "name (or indexName alias) is required",
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.columns !== undefined && data.columns.length > 0, {
-    message: "columns array is required and must not be empty",
+    error: "columns array is required and must not be empty",
   })
   .refine(
     (data) => !(data.unique && (data.type === "FULLTEXT" || data.type === "SPATIAL")),
-    { message: "FULLTEXT and SPATIAL indexes cannot be unique" },
+    { error: "FULLTEXT and SPATIAL indexes cannot be unique" },
   );
 
 export const CreateIndexOutputSchema = BaseOutputSchema.extend({
@@ -178,7 +178,7 @@ export const GetIndexesSchema = z
       "",
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   });
 
 export const GetIndexesOutputSchema = BaseOutputSchema.extend({

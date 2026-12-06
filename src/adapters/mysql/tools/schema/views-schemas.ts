@@ -94,7 +94,7 @@ export const ListViewsSchema = z
     }).strict(),
   )
   .refine((data) => data.view === undefined, {
-    message:
+    error:
       "🛠️ AUTONOMOUS HEALING: Do not pass 'view', 'name', or 'tableName' to mysql_list_views. To read data from a view, use mysql_read_query. To list views, you don't need to specify a view name.",
   });
 

@@ -158,20 +158,20 @@ export const PointSchema = z
   }))
   .refine(
     (data) => Number.isFinite(data.longitude) && Number.isFinite(data.latitude),
-    { message: "longitude and latitude must be valid numbers" },
+    { error: "longitude and latitude must be valid numbers" },
   )
   .refine(
     (data) =>
       data.srid !== 4326 || (data.latitude >= -90 && data.latitude <= 90),
-    { message: "latitude must be between -90 and 90 degrees for SRID 4326" },
+    { error: "latitude must be between -90 and 90 degrees for SRID 4326" },
   )
   .refine(
     (data) =>
       data.srid !== 4326 || (data.longitude >= -180 && data.longitude <= 180),
-    { message: "longitude must be between -180 and 180 degrees for SRID 4326" },
+    { error: "longitude must be between -180 and 180 degrees for SRID 4326" },
   )
   .refine((data) => isValidSrid(data.srid), {
-    message: "srid must be a valid positive integer (0 to 4294967295)",
+    error: "srid must be a valid positive integer (0 to 4294967295)",
   });
 
 export const PolygonSchemaBase = z.object({
@@ -273,7 +273,7 @@ export const PolygonSchema = z
     };
   })
   .refine((data) => data.coordinates ?? data.polygon, {
-    message: "Either coordinates or polygon WKT must be provided",
+    error: "Either coordinates or polygon WKT must be provided",
   })
   .superRefine((data, ctx) => {
     const checkWgs84 = data.srid === 4326;
@@ -298,7 +298,7 @@ export const PolygonSchema = z
     }
   })
   .refine((data) => isValidSrid(data.srid), {
-    message: "srid must be a valid positive integer (0 to 4294967295)",
+    error: "srid must be a valid positive integer (0 to 4294967295)",
   });
 
 export const IntersectionSchemaBase = z.object({
@@ -328,7 +328,7 @@ export const IntersectionSchema = z
       })),
   )
   .refine((data) => isValidSrid(data.srid), {
-    message: "srid must be a valid positive integer (0 to 4294967295)",
+    error: "srid must be a valid positive integer (0 to 4294967295)",
   })
   .superRefine((data, ctx) => {
     const hasEmpty =

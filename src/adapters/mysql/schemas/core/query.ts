@@ -69,7 +69,7 @@ export const ReadQuerySchema = z
     };
   })
   .refine((data) => data.query !== "", {
-    message: "query (or sql alias) is required",
+    error: "query (or sql alias) is required",
   });
 
 export const ReadQueryOutputSchema = BaseOutputSchema.extend({
@@ -125,7 +125,7 @@ export const WriteQuerySchema = z
     };
   })
   .refine((data) => data.query !== "", {
-    message: "query (or sql alias) is required",
+    error: "query (or sql alias) is required",
   });
 
 export const WriteQueryOutputSchema = BaseOutputSchema.extend({

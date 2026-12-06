@@ -33,7 +33,7 @@ export const RoleGrantsSchemaBase = z.object({
 export const RoleGrantsSchema = RoleGrantsSchemaBase.refine(
   (val) => Boolean(nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName)),
   {
-    message: "Must provide 'role', 'name', or 'roleName'",
+    error: "Must provide 'role', 'name', or 'roleName'",
   },
 )  .transform((val) => {
     let role = nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName) ?? "";
@@ -66,7 +66,7 @@ export const RoleGrantPrivilegeSchemaBase = z.object({
 export const RoleGrantPrivilegeSchema = RoleGrantPrivilegeSchemaBase.refine(
   (val) => Boolean(nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName)),
   {
-    message: "Must provide 'role', 'name', or 'roleName'",
+    error: "Must provide 'role', 'name', or 'roleName'",
   },
 )
   .refine(
@@ -76,7 +76,7 @@ export const RoleGrantPrivilegeSchema = RoleGrantPrivilegeSchemaBase.refine(
       return true;
     },
     {
-      message: "Column-level privileges are not supported via the 'on' parameter. Use 'database' and 'table' for table-level grants, and provide at most 'db.table'.",
+      error: "Column-level privileges are not supported via the 'on' parameter. Use 'database' and 'table' for table-level grants, and provide at most 'db.table'.",
     }
   )
   .transform((val) => {
@@ -108,10 +108,10 @@ export const RoleGrantPrivilegeSchema = RoleGrantPrivilegeSchemaBase.refine(
     return { ...val, role, roleHost, privileges, database, table };
   })
   .refine((val) => val.privileges.length > 0, {
-    message: "Must provide 'privileges' array or single 'privilege' string",
+    error: "Must provide 'privileges' array or single 'privilege' string",
   })
   .refine((val) => !(val.database === "*" && val.table !== "*"), {
-    message: "Cannot specify a table without a specific database. MySQL does not support granting on a specific table across all databases (*.table). Use database: '*' and table: '*' for global privileges, or provide a specific database.",
+    error: "Cannot specify a table without a specific database. MySQL does not support granting on a specific table across all databases (*.table). Use database: '*' and table: '*' for global privileges, or provide a specific database.",
   });
 
 async function executeRoleGrants(

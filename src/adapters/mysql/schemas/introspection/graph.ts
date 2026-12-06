@@ -78,11 +78,11 @@ export const DependencyGraphSchema = z
     return val;
   })
   .refine((val) => val.schema !== undefined && val.schema.trim().length > 0, {
-    message: "schema parameter is required (e.g., { schema: 'my_database' })",
+    error: "schema parameter is required (e.g., { schema: 'my_database' })",
     path: ["schema"],
   })
   .refine((val) => !(Array.isArray(val.tables) && val.tables.length > 1), {
-    message:
+    error:
       "This tool only supports filtering by a single table at a time. Do not pass an array of multiple tables.",
     path: ["tables"],
   });
@@ -133,11 +133,11 @@ export const TopologicalSortSchema = z
     return val;
   })
   .refine((val) => val.schema !== undefined && val.schema.trim().length > 0, {
-    message: "schema parameter is required (e.g., { schema: 'my_database' })",
+    error: "schema parameter is required (e.g., { schema: 'my_database' })",
     path: ["schema"],
   })
   .refine((val) => val.table === undefined && val.tables === undefined, {
-    message:
+    error:
       "Topological sort operates on the entire schema. Do not provide a table parameter.",
     path: ["table"],
   });
@@ -219,11 +219,11 @@ export const CascadeSimulatorSchema = z
     return val;
   })
   .refine((val) => val.table !== undefined && val.table.trim().length > 0, {
-    message: "table parameter is required",
+    error: "table parameter is required",
     path: ["table"],
   })
   .refine((val) => val.where === undefined && val.condition === undefined, {
-    message:
+    error:
       "Cascade simulator operates on the schema level to trace foreign key paths. Do not provide a WHERE clause or condition.",
     path: ["where"],
   });

@@ -58,13 +58,13 @@ export const JsonExtractSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.path !== undefined && data.path !== "", {
-    message: "path is required",
+    error: "path is required",
   });
 
 // --- JsonGet ---
@@ -120,16 +120,16 @@ export const JsonGetSchema = z
     where: (data.where ?? data.filter ?? data.query ?? data.sql ?? "").trim(),
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.path !== undefined && data.path !== "", {
-    message: "path is required",
+    error: "path is required",
   })
   .refine((data) => data.where !== "", {
-    message: "where (or filter alias) is required",
+    error: "where (or filter alias) is required",
   });
 
 // --- JsonKeys ---
@@ -183,14 +183,14 @@ export const JsonKeysSchema = z
       data.path === undefined ||
       /^\$((?:\.[a-zA-Z_$][a-zA-Z0-9_$]*)|(?:\."[^"]+")|(?:\[\s*\d+\s*\]))*$/.test(data.path),
     {
-      message:
+      error:
         "Invalid JSON path expression (must start with $ and use valid path legs. Wildcards are not supported)",
       path: ["path"],
     },
   )
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   });

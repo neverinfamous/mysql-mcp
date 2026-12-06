@@ -39,7 +39,7 @@ export const RoleCreateSchema = z.preprocess(
 ).refine(
   (val) => Boolean(nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.roleName)),
   {
-    message: "Must provide 'name', 'role', or 'roleName'",
+    error: "Must provide 'name', 'role', or 'roleName'",
   },
 ).transform((val) => {
   const rawName = nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.roleName) ?? "";

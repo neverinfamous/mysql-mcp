@@ -139,7 +139,7 @@ export const DistanceSchema = z
       return data.geometry1 !== "" && data.geometry2 !== "";
     },
     {
-      message:
+      error:
         "If table is provided, point.longitude and point.latitude must be valid numbers. Otherwise, point1 and point2 (or geometry1 and geometry2) must be provided.",
     },
   )
@@ -147,21 +147,21 @@ export const DistanceSchema = z
     (data) =>
       data.maxDistance === undefined ||
       (Number.isFinite(data.maxDistance) && data.maxDistance >= 0),
-    { message: "maxDistance must be a valid non-negative number" },
+    { error: "maxDistance must be a valid non-negative number" },
   )
   .refine(
     (data) =>
       !data.table ||
       data.srid !== 4326 ||
       (data.point.latitude >= -90 && data.point.latitude <= 90),
-    { message: "latitude must be between -90 and 90 degrees for SRID 4326" },
+    { error: "latitude must be between -90 and 90 degrees for SRID 4326" },
   )
   .refine(
     (data) =>
       !data.table ||
       data.srid !== 4326 ||
       (data.point.longitude >= -180 && data.point.longitude <= 180),
-    { message: "longitude must be between -180 and 180 degrees for SRID 4326" },
+    { error: "longitude must be between -180 and 180 degrees for SRID 4326" },
   )
   .refine(
     (data) =>
@@ -169,10 +169,10 @@ export const DistanceSchema = z
       Number.isInteger(data.limit) &&
       data.limit > 0 &&
       data.limit <= 1000,
-    { message: "limit must be a positive integer (max 1000)" },
+    { error: "limit must be a positive integer (max 1000)" },
   )
   .refine((data) => isValidSrid(data.srid), {
-    message: "srid must be a valid positive integer (0 to 4294967295)",
+    error: "srid must be a valid positive integer (0 to 4294967295)",
   })
   .superRefine((data, ctx) => {
     if (data.table) return;
@@ -260,12 +260,12 @@ export const ContainsSchema = z
         };
       }),
   )
-  .refine((data) => data.table !== "", { message: "table is required" })
+  .refine((data) => data.table !== "", { error: "table is required" })
   .refine((data) => data.spatialColumn !== "", {
-    message: "column is required",
+    error: "column is required",
   })
   .refine((data) => data.polygon.trim() !== "", {
-    message: "polygon (WKT) must be a non-empty string",
+    error: "polygon (WKT) must be a non-empty string",
   })
   .refine(
     (data) =>
@@ -273,10 +273,10 @@ export const ContainsSchema = z
       Number.isInteger(data.limit) &&
       data.limit > 0 &&
       data.limit <= 1000,
-    { message: "limit must be a positive integer (max 1000)" },
+    { error: "limit must be a positive integer (max 1000)" },
   )
   .refine((data) => isValidSrid(data.srid), {
-    message: "srid must be a valid positive integer (0 to 4294967295)",
+    error: "srid must be a valid positive integer (0 to 4294967295)",
   })
   .superRefine((data, ctx) => {
     const checkWgs84 = data.srid === 4326;
@@ -350,12 +350,12 @@ export const WithinSchema = z
         };
       }),
   )
-  .refine((data) => data.table !== "", { message: "table is required" })
+  .refine((data) => data.table !== "", { error: "table is required" })
   .refine((data) => data.spatialColumn !== "", {
-    message: "column is required",
+    error: "column is required",
   })
   .refine((data) => data.geometry.trim() !== "", {
-    message: "geometry (WKT) must be a non-empty string",
+    error: "geometry (WKT) must be a non-empty string",
   })
   .refine(
     (data) =>
@@ -363,10 +363,10 @@ export const WithinSchema = z
       Number.isInteger(data.limit) &&
       data.limit > 0 &&
       data.limit <= 1000,
-    { message: "limit must be a positive integer (max 1000)" },
+    { error: "limit must be a positive integer (max 1000)" },
   )
   .refine((data) => isValidSrid(data.srid), {
-    message: "srid must be a valid positive integer (0 to 4294967295)",
+    error: "srid must be a valid positive integer (0 to 4294967295)",
   })
   .superRefine((data, ctx) => {
     const checkWgs84 = data.srid === 4326;

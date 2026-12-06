@@ -37,10 +37,10 @@ export const RoleAssignSchemaBase = z.object({
 }).strict();
 
 export const RoleAssignSchema = RoleAssignSchemaBase.refine((val) => Boolean(nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName)), {
-  message: "Must provide 'role', 'name', or 'roleName'",
+  error: "Must provide 'role', 'name', or 'roleName'",
 })
   .refine((val) => Boolean(nonEmptyRoleStr(val.user) ?? nonEmptyRoleStr(val.toUser) ?? nonEmptyRoleStr(val.userName) ?? nonEmptyRoleStr(val.username)), {
-    message: "Must provide 'user', 'toUser', 'userName', or 'username'",
+    error: "Must provide 'user', 'toUser', 'userName', or 'username'",
   })
   .transform((val) => {
     let role = nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName) ?? "";
@@ -85,7 +85,7 @@ export const RoleRevokeSchemaBase = z.object({
 }).strict();
 
 export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => Boolean(nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName)), {
-  message: "Must provide 'role', 'name', or 'roleName'",
+  error: "Must provide 'role', 'name', or 'roleName'",
 })
   .refine(
     (val) =>
@@ -96,7 +96,7 @@ export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => Boolean(non
       Boolean(val.privileges) ||
       Boolean(val.privilege),
     {
-      message: "Must provide 'user'/'fromUser'/'userName'/'username' OR 'privileges'/'privilege'",
+      error: "Must provide 'user'/'fromUser'/'userName'/'username' OR 'privileges'/'privilege'",
     },
   )
   .refine(
@@ -106,7 +106,7 @@ export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => Boolean(non
       return !(hasUser && hasPriv);
     },
     {
-      message: "Cannot provide both user and privileges. Use 'user' to revoke a role, or 'privileges' to revoke specific privileges.",
+      error: "Cannot provide both user and privileges. Use 'user' to revoke a role, or 'privileges' to revoke specific privileges.",
     }
   )
   .refine(
@@ -116,7 +116,7 @@ export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => Boolean(non
       return true;
     },
     {
-      message: "Column-level privileges are not supported via the 'on' parameter. Use 'database' and 'table' for table-level revokes, and provide at most 'db.table'.",
+      error: "Column-level privileges are not supported via the 'on' parameter. Use 'database' and 'table' for table-level revokes, and provide at most 'db.table'.",
     }
   )
   .transform((val) => {
@@ -163,7 +163,7 @@ export const RoleRevokeSchema = RoleRevokeSchemaBase.refine((val) => Boolean(non
     }
     return true;
   }, {
-    message: "Cannot specify a table without a specific database. MySQL does not support revoking on a specific table across all databases (*.table). Use database: '*' and table: '*' for global privileges, or provide a specific database.",
+    error: "Cannot specify a table without a specific database. MySQL does not support revoking on a specific table across all databases (*.table). Use database: '*' and table: '*' for global privileges, or provide a specific database.",
   });
 
 export const UserRolesSchemaBase = z.object({
@@ -177,7 +177,7 @@ export const UserRolesSchemaBase = z.object({
 export const UserRolesSchema = UserRolesSchemaBase.refine(
   (val) => Boolean(nonEmptyRoleStr(val.user) ?? nonEmptyRoleStr(val.targetUser) ?? nonEmptyRoleStr(val.userName) ?? nonEmptyRoleStr(val.username)),
   {
-    message: "Must provide 'user', 'targetUser', 'userName', or 'username'",
+    error: "Must provide 'user', 'targetUser', 'userName', or 'username'",
   },
 ).transform((val) => {
   let user = nonEmptyRoleStr(val.user) ?? nonEmptyRoleStr(val.targetUser) ?? nonEmptyRoleStr(val.userName) ?? nonEmptyRoleStr(val.username) ?? "";

@@ -128,19 +128,19 @@ export const JsonSetSchema = z
     ).trim(),
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.where !== "", {
-    message: "where (or filter/condition alias) is required",
+    error: "where (or filter/condition alias) is required",
   })
   .refine((data) => data.path !== undefined && data.path !== "", {
-    message: "path is required",
+    error: "path is required",
   })
   .refine((data) => data.value !== undefined, {
-    message: "value is required",
+    error: "value is required",
   });
 
 // --- JsonInsert ---

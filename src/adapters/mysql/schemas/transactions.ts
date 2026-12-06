@@ -91,7 +91,7 @@ export const TransactionIdSchema = z
     transactionId: data.transactionId ?? data.txId ?? data.tx ?? "",
   }))
   .refine((data) => data.transactionId !== "", {
-    message:
+    error:
       "transactionId (or txId/tx alias) is required. Get one from mysql_transaction_begin first.",
   });
 
@@ -125,11 +125,11 @@ export const TransactionSavepointSchema = z
     savepoint: data.savepoint ?? data.name ?? data.savepointName ?? data.id ?? "",
   }))
   .refine((data) => data.transactionId !== "" && data.savepoint !== "", {
-    message:
+    error:
       'Both transactionId and savepoint are required. Example: {transactionId: "...", savepoint: "sp1"}',
   })
   .refine((data) => data.savepoint === "" || /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(data.savepoint), {
-    message: "Invalid savepoint name. Must start with a letter or underscore and contain only alphanumeric characters and underscores.",
+    error: "Invalid savepoint name. Must start with a letter or underscore and contain only alphanumeric characters and underscores.",
     path: ["savepoint"],
   });
 

@@ -167,7 +167,7 @@ const CreateDumpSchema = z
     singleTransaction: data.singleTransaction,
   }))
   .refine((data) => data.database !== "", {
-    message: "database (or db/schema alias) is required",
+    error: "database (or db/schema alias) is required",
   });
 
 const RestoreDumpSchemaBase = z.object({
@@ -197,10 +197,10 @@ const RestoreDumpSchema = z
     filename: data.filename ?? "",
   }))
   .refine((data) => data.database !== "", {
-    message: "database (or db/schema alias) is required",
+    error: "database (or db/schema alias) is required",
   })
   .refine((data) => data.filename !== "", {
-    message: "filename (or file/path alias) is required",
+    error: "filename (or file/path alias) is required",
   });
 
 async function verifyDatabaseExists(

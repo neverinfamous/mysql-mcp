@@ -76,9 +76,9 @@ const ListObjectsSchema = z.preprocess(
     offset: z.preprocess((val) => coerceStrictInt(val), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0)),
   }).strict()
 ).refine((data) => data.routine === undefined, {
-  message: "🛠️ AUTONOMOUS HEALING: Do not pass 'name', 'procedure', or 'function' to list tools. To read data from a routine, use mysql_read_query. To list routines, you don't need to specify a routine name.",
+  error: "🛠️ AUTONOMOUS HEALING: Do not pass 'name', 'procedure', or 'function' to list tools. To read data from a routine, use mysql_read_query. To list routines, you don't need to specify a routine name.",
 }).refine((data) => data.table === undefined, {
-  message: "🛠️ AUTONOMOUS HEALING: Routines belong to a schema, not a table. Do not pass 'table' or 'tableName'. Use 'schema' to filter by database.",
+  error: "🛠️ AUTONOMOUS HEALING: Routines belong to a schema, not a table. Do not pass 'table' or 'tableName'. Use 'schema' to filter by database.",
 });
 
 const ListStoredProceduresOutputSchema = BaseOutputSchema.extend({

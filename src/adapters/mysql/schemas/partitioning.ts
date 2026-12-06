@@ -46,7 +46,7 @@ export const PartitionInfoSchema = z
     summary: data.summary,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   });
 
 // --- AddPartition ---
@@ -130,13 +130,13 @@ export const AddPartitionSchema = z
     value: data.value ?? "",
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.partitionName !== "", {
-    message: "partitionName is required",
+    error: "partitionName is required",
   })
   .refine((data) => data.value !== "", {
-    message: "value is required",
+    error: "value is required",
   });
 
 // --- DropPartition ---
@@ -196,10 +196,10 @@ export const DropPartitionSchema = z
     partitionName: data.partitionName ?? [],
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.partitionName.length > 0, {
-    message: "partitionName (or partition alias) is required",
+    error: "partitionName (or partition alias) is required",
   });
 
 // --- ReorganizePartition ---
@@ -347,18 +347,18 @@ export const ReorganizePartitionSchema = z
     toPartitions: data.toPartitions ?? [],
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.fromPartitions.length > 0, {
-    message: "fromPartitions is required",
+    error: "fromPartitions is required",
   })
   .refine((data) => data.toPartitions.length > 0, {
-    message: "toPartitions is required",
+    error: "toPartitions is required",
   })
   .refine(
     (data) => data.toPartitions.every((p) => p.name !== "" && p.value !== ""),
     {
-      message:
+      error:
         "Each partition in toPartitions must be an object with a non-empty 'name' and 'value' (e.g. [{ name: 'p1', value: '2025' }])",
     }
   );

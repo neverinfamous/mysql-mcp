@@ -189,11 +189,11 @@ const QueryRewriteSchema = z
       })
       .strict()
       .refine((data) => !data.schema && !data.database && !data.db, {
-        message:
+        error:
           "Anti-Hallucination Hint: mysql_query_rewrite executes against the current database. It does NOT accept a schema, database, or db string.",
       })
       .refine((data) => !data.queries, {
-        message:
+        error:
           "Anti-Hallucination Hint: mysql_query_rewrite expects a single query string in the `query` field. It does NOT accept an array of queries.",
       }),
   )
@@ -202,17 +202,17 @@ const QueryRewriteSchema = z
     ...(data.table !== undefined ? { table: data.table } : {}),
   }))
   .refine((data) => !data.table, {
-    message:
+    error:
       "Anti-Hallucination Hint: mysql_query_rewrite expects a query, not a table name.",
   })
   .refine((data) => data.query !== "", {
-    message: "query (or sql alias) is required",
+    error: "query (or sql alias) is required",
   })
   .refine(
     (data) =>
       /^\s*(SELECT|WITH|UPDATE|DELETE|INSERT|REPLACE)\b/i.test(data.query),
     {
-      message:
+      error:
         "Anti-Hallucination Hint: Query rewrite only supports DML queries (SELECT, WITH, UPDATE, DELETE, INSERT, REPLACE).",
     },
   );

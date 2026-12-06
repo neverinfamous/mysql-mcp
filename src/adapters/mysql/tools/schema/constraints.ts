@@ -77,7 +77,7 @@ const ListConstraintsSchema = z.preprocess(
       .describe("Filter by constraint type"),
   }).strict()
 ).refine((data) => data.table !== "", {
-  message: "table (or tableName/name alias) is required",
+  error: "table (or tableName/name alias) is required",
 });
 
 const ListConstraintsOutputSchema = BaseOutputSchema.extend({

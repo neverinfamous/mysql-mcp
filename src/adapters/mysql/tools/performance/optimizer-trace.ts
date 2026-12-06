@@ -93,7 +93,7 @@ const OptimizerTraceSchema = z
           !data.database &&
           !data.db,
         {
-          message:
+          error:
             "Anti-Hallucination Hint: mysql_optimizer_trace executes against the current database and expects a query. It does NOT accept a table, schema, database, or db string.",
         },
       ),
@@ -103,10 +103,10 @@ const OptimizerTraceSchema = z
     summary: data.summary ?? true,
   }))
   .refine((data) => data.query !== "", {
-    message: "query (or sql alias) is required",
+    error: "query (or sql alias) is required",
   })
   .refine((data) => /^\s*(SELECT|WITH)\b/i.test(data.query), {
-    message:
+    error:
       "Anti-Hallucination Hint: Optimizer trace actually executes the query and can mutate data. Only SELECT or WITH queries are permitted.",
   });
 

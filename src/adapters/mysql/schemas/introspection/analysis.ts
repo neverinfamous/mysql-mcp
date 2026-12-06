@@ -87,11 +87,11 @@ export const SchemaSnapshotSchema = z
     return val;
   })
   .refine((val) => val.schema !== undefined && val.schema.trim().length > 0, {
-    message: "schema parameter is required",
+    error: "schema parameter is required",
     path: ["schema"],
   })
   .refine((val) => val.table === undefined && val.tableName === undefined, {
-    message:
+    error:
       "mysql_schema_snapshot does not support filtering by table. Please use mysql_describe_table instead to inspect a specific table.",
     path: ["table"],
   });
@@ -168,11 +168,11 @@ export const ConstraintAnalysisSchema = z
     return val;
   })
   .refine((val) => val.schema !== undefined && val.schema.trim().length > 0, {
-    message: "schema parameter is required (e.g., { schema: 'my_database' })",
+    error: "schema parameter is required (e.g., { schema: 'my_database' })",
     path: ["schema"],
   })
   .refine((val) => !(Array.isArray(val.tables) && val.tables.length > 1), {
-    message:
+    error:
       "This tool only supports filtering by a single table at a time. Do not pass an array of multiple tables.",
     path: ["tables"],
   });
@@ -256,7 +256,7 @@ export const MigrationRisksSchema = z
     return val;
   })
   .refine((val) => val.statements !== undefined && val.statements.length > 0, {
-    message: "statements are required and cannot be empty",
+    error: "statements are required and cannot be empty",
     path: ["statements"],
   });
 
