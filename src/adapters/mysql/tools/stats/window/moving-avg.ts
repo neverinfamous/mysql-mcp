@@ -22,9 +22,6 @@ import {
   escapeQualifiedTable,
 } from "../../../../../utils/validators.js";
 
-// =============================================================================
-// MOVING AVERAGE
-// =============================================================================
 
 export function createStatsMovingAvgTool(
   adapter: MySQLAdapter,

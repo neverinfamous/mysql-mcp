@@ -26,9 +26,6 @@ import {
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { cleanSysRow } from "./resources.js";
 
-// =============================================================================
-// Zod Schemas
-// =============================================================================
 
 const UserSummarySchemaBase = z.object({
   user: z.string().max(64).optional().describe("Filter by specific user. Anti-Hallucination: Pass 'user', not 'userName' or 'account'."),

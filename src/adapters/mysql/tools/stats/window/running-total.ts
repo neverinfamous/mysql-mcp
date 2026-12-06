@@ -22,9 +22,6 @@ import {
   escapeQualifiedTable,
 } from "../../../../../utils/validators.js";
 
-// =============================================================================
-// RUNNING TOTAL
-// =============================================================================
 
 export function createStatsRunningTotalTool(
   adapter: MySQLAdapter,

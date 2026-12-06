@@ -28,9 +28,6 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 
-// =============================================================================
-// Zod Schemas
-// =============================================================================
 
 const LimitSchemaBase = z.object({
   limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results to return"),

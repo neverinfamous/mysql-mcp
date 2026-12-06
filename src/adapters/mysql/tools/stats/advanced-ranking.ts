@@ -30,9 +30,7 @@ import {
   StatsFrequencySchema,
 } from "./advanced-schemas.js";
 
-// =============================================================================
 // TOP N
-// =============================================================================
 
 async function resolveTopNColumnList(
   adapter: MySQLAdapter,
@@ -160,9 +158,7 @@ export function createStatsTopNTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
 // DISTINCT VALUES
-// =============================================================================
 
 export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -220,9 +216,7 @@ export function createStatsDistinctTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
 // FREQUENCY DISTRIBUTION
-// =============================================================================
 
 export function createStatsFrequencyTool(
   adapter: MySQLAdapter,

@@ -31,9 +31,6 @@ import {
   buildIOSummaryQuery,
 } from "./performance-helpers.js";
 
-// =============================================================================
-// Zod Schemas
-// =============================================================================
 
 const VALID_ORDER_BY: readonly string[] = [
   "total_latency",

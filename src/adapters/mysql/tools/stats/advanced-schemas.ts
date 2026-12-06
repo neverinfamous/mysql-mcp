@@ -3,9 +3,7 @@ import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 import { safePreprocessCsvSplit } from "../../schemas/preprocess-utils.js";
 
-// =============================================================================
 // Constants
-// =============================================================================
 
 /** Column types that typically contain long content (auto-excluded from top_n) */
 export const LONG_CONTENT_TYPES = new Set([
@@ -32,9 +30,7 @@ export const NUMERIC_TYPES = new Set([
   "double",
 ]);
 
-// =============================================================================
 // Schemas
-// =============================================================================
 
 export const StatsTopNSchemaBase = z.object({
   database: z.string().optional().describe("Database name"),

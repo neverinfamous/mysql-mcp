@@ -10,9 +10,7 @@ import { fileURLToPath } from "url";
 import * as fs from "fs";
 import { ValidationError } from "../../../../types/index.js";
 
-// =============================================================================
 // Configuration
-// =============================================================================
 
 export const ANSI_ESCAPE_REGEX = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gi");
 
@@ -146,9 +144,7 @@ export function escapeForJS(str: string): string {
   return JSON.stringify(str).slice(1, -1);
 }
 
-// =============================================================================
 // Subprocess Execution Re-exports (extracted to ./exec.ts)
-// =============================================================================
 
 export {
   type ExecResult,

@@ -25,9 +25,7 @@ import {
   coerceStrictNumber,
 } from "../../../../utils/validators.js";
 
-// =============================================================================
 // Schemas
-// =============================================================================
 
 export const StatsHypothesisSchemaBase = z.object({
   database: z.string().max(64).optional().describe("Database name"),
@@ -130,9 +128,7 @@ export const StatsHypothesisSchema = z.preprocess(
   }).strict()
 );
 
-// =============================================================================
 // Tool Definition
-// =============================================================================
 
 function formatPValueInterpretation(pValueRounded: number): string {
   if (pValueRounded < 0.001) return "Highly significant (p < 0.001): Strong evidence against the null hypothesis";

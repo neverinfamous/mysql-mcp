@@ -35,9 +35,7 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 import { parseGeoJsonCached } from "../../schemas/spatial/operations-transform.js";
 import { validateSrid, parseGeoJsonResult } from "./helpers.js";
 
-// =============================================================================
 // Helpers
-// =============================================================================
 
 async function assertValidSrid(
   adapter: MySQLAdapter,

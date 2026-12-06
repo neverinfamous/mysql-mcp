@@ -18,9 +18,6 @@ import {
   whereClause,
 } from "./helpers.js";
 
-// =============================================================================
-// RANK / DENSE_RANK / PERCENT_RANK
-// =============================================================================
 
 export function createStatsRankTool(adapter: MySQLAdapter): ToolDefinition {
   return {

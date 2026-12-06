@@ -32,9 +32,7 @@ import {
 } from "../../schemas/spatial.js";
 import { WRITE } from "../../../../utils/annotations.js";
 
-// =============================================================================
 // Helpers
-// =============================================================================
 
 /** Safely extract a string field from raw params for error context */
 function paramStr(params: unknown, key: string): string {

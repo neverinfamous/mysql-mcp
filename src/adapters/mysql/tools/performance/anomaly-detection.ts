@@ -40,9 +40,7 @@ import {
 } from "../../../../auth/scope-enforcement.js";
 import { ValidationError, ExtensionNotAvailableError } from "../../../../types/index.js";
 
-// =============================================================================
 // Shared Helpers (exported for connection-analysis.ts)
-// =============================================================================
 
 export type RiskLevel = "low" | "moderate" | "high" | "critical";
 
@@ -60,9 +58,7 @@ export function riskFromScore(score: number): RiskLevel {
 
 
 
-// =============================================================================
 // 1. mysql_detect_query_anomalies
-// =============================================================================
 
 function computeQueryAnomalyRisk(
   anomalyCount: number,
@@ -170,9 +166,7 @@ export function createDetectQueryAnomaliesTool(
   };
 }
 
-// =============================================================================
 // 2. mysql_detect_bloat_risk
-// =============================================================================
 
 async function resolveBloatFilters(
   adapter: MySQLAdapter,

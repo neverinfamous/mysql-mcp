@@ -27,9 +27,6 @@ import {
 } from "../../schemas/spatial.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 
-// =============================================================================
-// Tool Definitions
-// =============================================================================
 
 /**
  * Create a POINT geometry

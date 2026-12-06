@@ -27,9 +27,6 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 
 
 
-// =============================================================================
-// Tool Definition
-// =============================================================================
 
 interface ConnectionConcentration {
   dimension: string;

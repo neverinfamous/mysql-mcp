@@ -22,9 +22,6 @@ import {
   StatsSummarySchema,
 } from "./advanced-schemas.js";
 
-// =============================================================================
-// SUMMARY STATISTICS
-// =============================================================================
 
 async function resolveNumericColumns(
   adapter: MySQLAdapter,

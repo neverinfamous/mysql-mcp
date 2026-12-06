@@ -18,9 +18,6 @@ import {
   whereClause,
 } from "./helpers.js";
 
-// =============================================================================
-// NTILE
-// =============================================================================
 
 export function createStatsNtileTool(adapter: MySQLAdapter): ToolDefinition {
   return {

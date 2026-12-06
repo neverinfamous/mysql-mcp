@@ -25,9 +25,7 @@ import {
   coerceStrictNumber,
 } from "../../../../utils/validators.js";
 
-// =============================================================================
 // Schemas
-// =============================================================================
 
 export const StatsOutliersSchemaBase = z.object({
   database: z.string().optional().describe("Database name"),
@@ -111,9 +109,7 @@ export const StatsOutliersSchema = z.preprocess(
   }).strict()
 );
 
-// =============================================================================
 // Tool Definition
-// =============================================================================
 
 async function handleStatsOutliers(
   adapter: MySQLAdapter,
@@ -179,9 +175,7 @@ export function createStatsOutliersTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
 // Z-Score Detection
-// =============================================================================
 
 interface QueryParts {
   table: string;
@@ -308,9 +302,7 @@ async function detectZScoreOutliers(
   );
 }
 
-// =============================================================================
 // IQR Detection
-// =============================================================================
 
 async function detectIqrOutliers(
   adapter: MySQLAdapter,

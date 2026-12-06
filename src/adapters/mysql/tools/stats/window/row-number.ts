@@ -18,9 +18,6 @@ import {
   whereClause,
 } from "./helpers.js";
 
-// =============================================================================
-// ROW_NUMBER
-// =============================================================================
 
 export function createStatsRowNumberTool(
   adapter: MySQLAdapter,

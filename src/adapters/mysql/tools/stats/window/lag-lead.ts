@@ -20,9 +20,6 @@ import {
 } from "./helpers.js";
 import { escapeQualifiedTable } from "../../../../../utils/validators.js";
 
-// =============================================================================
-// LAG / LEAD
-// =============================================================================
 
 export function createStatsLagLeadTool(adapter: MySQLAdapter): ToolDefinition {
   return {
