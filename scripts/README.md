@@ -10,59 +10,52 @@
 
 These scripts manage the InnoDB Cluster topology.
 
-### `test-server/infrastructure/scripts/reboot-cluster.mjs`
+### `test-server/infrastructure/scripts/heal-primary.mjs`
 
-Reboots the InnoDB Cluster after a **complete outage**. This means all nodes stopped simultaneously. It typically happens after a machine reboot.
+Recovers the InnoDB Cluster after a **complete outage** or loss of primary quorum (for example, after a host reboot).
 
-**When to use:** Tools return `"super-read-only"` errors. Cluster topology shows all nodes OFFLINE. E2E tests skip write-dependent tests.
+**When to use:** Tools return `"super-read-only"` errors, cluster topology shows all nodes `OFFLINE`, or E2E write-dependent tests fail.
 
-**When NOT needed:** Partial outages (single node restart, Docker upgrade) auto-recover via `group_replication_start_on_boot=ON`.
+**When NOT needed:** Partial outages (single node restart) auto-recover via `group_replication_start_on_boot=ON`.
 
 ```bash
-# Default: root:root@localhost:3307, cluster name testCluster
-node test-server/infrastructure/scripts/reboot-cluster.mjs
-
-# Custom credentials
-node test-server/infrastructure/scripts/reboot-cluster.mjs --User cluster_admin --Password cluster_admin
+# Recover primary / reboot cluster from complete outage
+pnpm run heal:cluster
+# Or directly:
+node test-server/infrastructure/scripts/heal-primary.mjs
 ```
 
-**What it does:**
-
-1. Verifies containers `mysql-node1/2/3` are running (starts them if not)
-2. Waits for MySQL readiness on the primary
-3. Cleans up any test tables lacking a Primary Key (Group Replication requirement)
-4. Runs `dba.rebootClusterFromCompleteOutage()` via MySQL Shell
-5. Rejoins secondaries from inside Docker network (MySQL Shell on Windows can't resolve Docker container hostnames)
-6. Verifies cluster status
+Related cluster lifecycle scripts in `test-server/infrastructure/scripts/`:
+- `check-status.mjs` — inspects InnoDB Cluster member states, Router, and ProxySQL health
+- `recreate-ecosystem.mjs` — tears down and recreates the full Docker stack from `test-server/infrastructure/docker-compose.yml`
 
 **Prerequisites:**
 
-- MySQL Shell 8.4+ or 9.x
-- Docker containers created from `innodb-cluster.yml`
+- MySQL Shell (`mysqlsh`) in `PATH` or inside `mysql-node1`
+- Docker containers created from `test-server/infrastructure/docker-compose.yml`
 
 ### Diagnosing Cluster Issues
 
-| Symptom                            | Cause                            | Fix                                           |
-| ---------------------------------- | -------------------------------- | --------------------------------------------- |
-| `super_read_only` errors           | GR offline, no primary elected   | `node test-server/infrastructure/scripts/reboot-cluster.mjs`             |
-| E2E tests skip write tests       | Same as above                    | Same as above                                 |
-| All topology members OFFLINE       | Complete outage (machine reboot) | Same as above                                 |
-| Single node MISSING                | Node fell out of group           | Rejoin: `docker exec mysql-node1 mysqlsh ...` |
-| `UNREACHABLE` members after reboot | Docker network not ready         | Wait 30s, then reboot script                  |
+| Symptom                            | Cause                            | Fix                                                          |
+| ---------------------------------- | -------------------------------- | ------------------------------------------------------------ |
+| `super_read_only` errors           | GR offline, no primary elected   | `pnpm run heal:cluster`                                      |
+| E2E tests skip write tests       | Same as above                    | Same as above                                                |
+| All topology members OFFLINE       | Complete outage (machine reboot) | Same as above                                                |
+| Single node MISSING                | Node fell out of group           | `node test-server/infrastructure/scripts/check-status.mjs`   |
+| `UNREACHABLE` members after reboot | Docker network not ready         | Wait 30s, then run `pnpm run heal:cluster`                   |
 
 ### Cluster Architecture
 
-```
+```text
 Ports:  3307 → node1 (PRIMARY)    3308 → node2 (SECONDARY)    3309 → node3 (SECONDARY)
 Router: 6446 (RW) / 6447 (RO) / 8443 (REST API)
-Config: innodb-cluster.yml (gitignored, local only)
+Config: test-server/infrastructure/docker-compose.yml
 ```
 
 ### Key Settings
 
 - `group_replication_start_on_boot=ON` — auto-rejoin on container restart
 - `group_replication_bootstrap_group=OFF` — no auto-bootstrap (safety)
-- Data volumes: `mysql-node1-data-v4`, `mysql-node2-data-v4`, `mysql-node3-data-v4`
 
 ## 🛠️ MCP Server Validation
 
@@ -118,7 +111,7 @@ The legacy `scripts/test-*.mjs` and `scripts/verify-schemas.mjs` scripts have be
 Global teardown script for E2E testing. Cleans up test artifacts like SQLite database files. Removes WAL/SHM files generated during test execution.
 
 ```bash
-npx tsx test-server/infrastructure/scripts/teardown.ts
+pnpm exec tsx test-server/infrastructure/scripts/teardown.ts
 ```
 
 ### `test-server/infrastructure/scripts/redis-setup.ts`
@@ -126,7 +119,7 @@ npx tsx test-server/infrastructure/scripts/teardown.ts
 Global setup script for E2E testing. Initializes the Redis test container needed for distributed rate limiting tests. Runs automatically via Vitest's `globalSetup`.
 
 ```bash
-npx tsx test-server/infrastructure/scripts/redis-setup.ts
+pnpm exec tsx test-server/infrastructure/scripts/redis-setup.ts
 ```
 
 ## ⚙️ Maintenance & Architecture
@@ -143,12 +136,20 @@ pnpm run generate:instructions
 
 ### `run-checks.ts`
 
-Runs cached ESLint (`src/`), enforces the 500-line ceiling (`checkFileLengths()` across `src/`, `scripts/`, `tests/`, and first-party `skills/`, failing above 500 lines with advisories at 451–500 lines), runs `tsc --noEmit`, and records `.test-output/health-status.json`.
+Runs cached ESLint across `src/`, `scripts/`, and `test-server/scripts/`, enforces the 500-line ceiling (`checkFileLengths()` across `src/`, `scripts/`, `tests/`, and first-party `skills/`, failing above 500 lines with advisories at 451–500 lines), runs `tsgo --noEmit`, executes `scripts/update-code-map.ts` on full runs, and records `.test-output/health-status.json`.
 
 ```bash
 pnpm run lint
 pnpm run typecheck
 pnpm exec tsx scripts/run-checks.ts
+```
+
+### `update-code-map.ts`
+
+Regenerates the tool-group inventory tables and counts in `test-server/code-map.md` from `src/filtering/tool-constants.ts`.
+
+```bash
+pnpm run generate:code-map
 ```
 
 ### `update-badges.ts`

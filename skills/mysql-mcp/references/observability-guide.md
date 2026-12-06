@@ -37,7 +37,7 @@ Expected: Prometheus text format. Key metrics:
 | `mysql_mcp_tool_errors_total` | Counter of failed tool calls |
 | `gen_ai_usage_prompt_tokens_total` | Cumulative input token consumption per tool |
 | `gen_ai_usage_completion_tokens_total` | Cumulative output token consumption per tool |
-| `gen_ai_usage_prompt_tokens_per_call` | Latest input tokens per call per tool |
+| `gen_ai_usage_prompt_tokens_per_call` | Average input tokens per call per tool |
 
 ### Prometheus Scrape Health
 

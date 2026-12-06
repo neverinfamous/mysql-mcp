@@ -205,7 +205,7 @@ Error logic should leverage the `MySQLMcpError` hierarchy. Our Auto-refinement s
 
 ### Log Structurally
 
-Use the centralized logger with structured payloads. Include: `module`, `operation`, `entityId`, `context`, and `stack` (for errors). Severity levels: `error`, `warn`, `info`, `debug`.
+Use the centralized logger with structured payloads. Include: `module`, `operation`, `entityId`, `context`, and `stack` (for errors). Severity levels: `debug`, `info`, `notice`, `warning` (`warn`), `error`, `critical`, `alert`, `emergency`.
 
 ### Follow Observability and Infrastructure Standards
 
@@ -336,7 +336,7 @@ The `mysql-mcp` project is organized into modular directories under `src/`:
 - `src/constants/` — Static strings, error codes, and configuration defaults
 - `src/filtering/` — Meta-group tool shortcuts and filtering logic
 - `src/logging/` — Console logging utilities
-- `src/observability/` — MCP resources and prompts for database diagnostics
+- `src/observability/` — Metrics registry, Prometheus exposition, OpenTelemetry tracing, and SQLite metrics persistence
 - `src/pool/` — MySQL connection pool management
 - `src/progress/` — Real-time progress notifications for long-running tasks
 - `src/server/` — Core MCP server initialization and request handling
@@ -348,7 +348,7 @@ The `mysql-mcp` project is organized into modular directories under `src/`:
 
 | Script                  | Purpose                                              |
 | ----------------------- | ---------------------------------------------------- |
-| `pnpm run build`         | Production build via tsup                            |
+| `pnpm run build`         | Production build via tsup + tsgo declarations        |
 | `pnpm run dev`           | Watch mode (fast unbundled hot reloads via tsx)      |
 | `pnpm run lint`/`test`/`test:e2e`| **Quality gate** — run lint, typecheck, build, and tests separately |
 | `pnpm run lint`          | ESLint only                                          |

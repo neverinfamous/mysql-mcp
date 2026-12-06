@@ -60,7 +60,7 @@ test("validates success", async () => {
 
 ## 3. State Management & Side Effects
 
-The tests run against a live local database. Depending on your environment, this defaults to `mysql://root:root@localhost:3306/testdb` for Standalone setups, or `mysql://root:root@localhost:3307/testdb` for Cluster (`mysql-node1`) setups. Use the appropriate `MYSQL_TEST_URL`.
+The tests run against a live local database. When `MYSQL_TEST_URL` and `MYSQL_URL` are unset, `tests/e2e/helpers.ts` falls back to `mysql://root:root@127.0.0.1:6446/testdb` (MySQL Router RW port `6446`); override with `MYSQL_TEST_URL` for `mysql://root:root@127.0.0.1:3307/testdb` (Cluster `mysql-node1` / CI) or `mysql://root:root@localhost:3306/testdb` (Standalone).
 
 - **Do NOT pollute `testdb`**: If your test creates tables, inserts rows, or modifies schema, you must isolate it within a transaction or explicitly drop the tables in a `test.afterAll` block.
 - **Audit File Cleanup**: If you test the `--audit-log` functionality, you MUST call `cleanupAuditFiles(logPath)` in your teardown block to prevent leftover SQLite WAL/SHM files from causing locking errors in subsequent test runs.

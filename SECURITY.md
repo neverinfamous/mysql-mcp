@@ -60,7 +60,7 @@ A dedicated security sandbox strictly confines all file I/O operations exposed b
 
 ## 🧪 Isolate Threats in Code Mode Sandbox
 
-Code Mode executes user-provided JavaScript in a hardened `isolated-vm` sandbox. This includes multiple layers of defense-in-depth and fleet-standard restrictions. **These features are detailed prominently in the [README.md](README.md#optimize-token-usage-with-code-mode).**
+Code Mode executes user-provided JavaScript in a hardened `isolated-vm` sandbox. This includes multiple layers of defense-in-depth and fleet-standard restrictions. **These features are detailed prominently in the [README.md](README.md#-optimize-token-usage-with-code-mode).**
 
 ### Enforce Engine-Level Restrictions
 
@@ -122,7 +122,7 @@ When running in HTTP mode (`--transport http`), the following security measures 
 
 ## 🔑 Control Access via OAuth 2.1 & Bearer Tokens
 
-The server supports full OAuth 2.1 for production multi-tenant deployments. **These enterprise security features are detailed prominently in the [README.md](README.md#protect-your-data-with-authentication).**
+The server supports full OAuth 2.1 for production multi-tenant deployments. **These enterprise security features are detailed prominently in the [README.md](README.md#-protect-your-data-with-authentication).**
 
 - ✅ **RFC 9728** Protected Resource Metadata (`/.well-known/oauth-protected-resource`)
 - ✅ **RFC 8414** Authorization Server Discovery with caching, HTTPS enforcement (loopback HTTP allowed only for local dev), DNS-resolved private/reserved IP SSRF blocking, `redirect: "error"`, and 64 KiB response caps
