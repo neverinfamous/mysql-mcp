@@ -30,7 +30,6 @@ async function handleShowStatus(
 
     const result = await adapter.executeReadQuery(sql);
 
-    // Convert to object for easier use
     // Handle both uppercase and Pascal case column names
     const status: Record<string, string> = {};
     for (const row of result.rows ?? []) {

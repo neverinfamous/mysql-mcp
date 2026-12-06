@@ -37,7 +37,6 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
 
         const result = await adapter.executeReadQuery(sql);
 
-        // Convert to object
         // Handle both uppercase and Pascal case column names
         const variables: Record<string, string> = {};
         for (const row of result.rows ?? []) {

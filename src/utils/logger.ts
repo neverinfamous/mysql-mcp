@@ -192,9 +192,6 @@ class Logger {
     return parts.join(" ");
   }
 
-  /**
-   * Core logging method
-   */
   private log(
     level: LogLevel,
     message: string,
@@ -237,10 +234,6 @@ class Logger {
     this.log(level, message, context, module);
   }
 
-  // =========================================================================
-  // Convenience methods for each log level
-  // =========================================================================
-
   debug(message: string, context?: LogContext): void {
     this.log("debug", message, context);
   }
@@ -276,10 +269,6 @@ class Logger {
   emergency(message: string, context?: LogContext): void {
     this.log("emergency", message, context);
   }
-
-  // =========================================================================
-  // Module-scoped logging helpers
-  // =========================================================================
 
   /**
    * Create a child logger scoped to a specific module

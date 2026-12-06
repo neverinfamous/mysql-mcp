@@ -231,7 +231,7 @@ export function setSecurityHeaders(
 
 /**
  * Match a CORS origin against an allowed pattern, returning the safe origin or undefined.
- * Uses `undefined` rather than `null` so CodeQL `js/cors-misconfiguration-for-credentials`
+ * [INVARIANT]: Uses `undefined` rather than `null` so CodeQL `js/cors-misconfiguration-for-credentials`
  * (`NullToStringValue`) does not see a `NullLiteral` in the `setCorsHeaders` dataflow path.
  */
 function matchCorsOrigin(origin: string, pattern: string): string | undefined {

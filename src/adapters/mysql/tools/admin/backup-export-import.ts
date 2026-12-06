@@ -37,7 +37,6 @@ import { progressFactory } from "../../../../progress/index.js";
 function formatForMySQL(val: unknown): string {
   if (val === null || val === undefined) return "NULL";
 
-  // Handle Date objects - format as MySQL datetime
   if (val instanceof Date) {
     const yyyy = val.getUTCFullYear();
     const mm = String(val.getUTCMonth() + 1).padStart(2, "0");
@@ -48,17 +47,14 @@ function formatForMySQL(val: unknown): string {
     return `'${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}'`;
   }
 
-  // Handle objects (JSON columns) - stringify
   if (typeof val === "object") {
     return `'${escapeSqlStringLiteral(JSON.stringify(val))}'`;
   }
 
-  // Handle strings
   if (typeof val === "string") {
     return `'${escapeSqlStringLiteral(val)}'`;
   }
 
-  // Numbers and booleans
   if (typeof val === "number" || typeof val === "boolean") {
     return String(val);
   }
@@ -74,7 +70,6 @@ const CSV_FORMULA_PREFIX_RE = /^(?:[=+@\t\r]|-(?!\d+(?:\.\d+)?$))/;
 function formatForCSV(val: unknown): string {
   if (val === null || val === undefined) return "";
 
-  // Handle Date objects - format as quoted MySQL UTC datetime ("YYYY-MM-DD HH:MM:SS")
   if (val instanceof Date) {
     const yyyy = val.getUTCFullYear();
     const mm = String(val.getUTCMonth() + 1).padStart(2, "0");
@@ -85,7 +80,6 @@ function formatForCSV(val: unknown): string {
     return `"${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}"`;
   }
 
-  // Handle objects (JSON columns) - double-quote escaping for CSV
   if (typeof val === "object") {
     return `"${JSON.stringify(val).replace(/"/g, '""')}"`;
   }
@@ -96,7 +90,6 @@ function formatForCSV(val: unknown): string {
     return `"${safeVal.replace(/"/g, '""')}"`;
   }
 
-  // Numbers and booleans
   if (typeof val === "number" || typeof val === "boolean") {
     return `"${val}"`;
   }

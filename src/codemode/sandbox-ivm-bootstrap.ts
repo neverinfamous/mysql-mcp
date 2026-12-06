@@ -40,6 +40,7 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeNumToString = Number.prototype.toString;
   const symReplace = Symbol.replace;
   const PIN_FLAG_PROPS = ["global", "unicode", "ignoreCase", "multiline", "dotAll", "sticky", "flags"];
+  // [INVARIANT]: Capture and pin intrinsics/regex methods non-writable/non-configurable before user code runs so prototype pollution cannot bypass redaction.
   const pinRegex = (re) => {
     nativeDefineProperty(re, "exec", { value: nativeRegexExec, writable: false, configurable: false });
     nativeDefineProperty(re, symReplace, { value: nativeSymbolReplace, writable: false, configurable: false });

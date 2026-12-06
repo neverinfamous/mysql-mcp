@@ -171,7 +171,7 @@ export class SessionManager {
           reason: idleMs > SESSION_IDLE_TIMEOUT_MS ? "idle" : "ttl",
         });
 
-        // Fire and forget close (removes from map when complete or handles internally)
+        // Fire and forget close (close() removes sessionId synchronously before awaiting transport.close())
         void this.close(sessionId);
       }
     }

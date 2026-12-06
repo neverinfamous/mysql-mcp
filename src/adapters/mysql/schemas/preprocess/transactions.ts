@@ -124,7 +124,7 @@ function normalizeStatementEntry(s: unknown): unknown {
       const parsed = safePreprocessJsonParse(params);
       if (Array.isArray(parsed)) params = Array.from<unknown>(parsed);
     } catch {
-      // Ignore
+      // Keep raw string for downstream Zod validation
     }
   }
   const paramsArray = params !== undefined ? (Array.isArray(params) ? params : [params]) : undefined;

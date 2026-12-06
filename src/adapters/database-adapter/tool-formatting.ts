@@ -103,7 +103,7 @@ export function patchSchemaForMcp<T extends z.ZodType>(schema: T): T {
 }
 
 /**
- * Convert plain default-strip `z.object()` input schemas to `.loose()` at MCP
+ * [BOUNDARY]: Convert plain default-strip `z.object()` input schemas to `.loose()` at MCP
  * registration time so the SDK does not silently strip unknown/hallucinated
  * keys before the handler's `.strict()` parser can reject them (matching Code
  * Mode validation parity). Existing `.strict()` and `.loose()` schemas are

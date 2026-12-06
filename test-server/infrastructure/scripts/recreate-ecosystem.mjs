@@ -87,10 +87,6 @@ async function main() {
         }
     }
 
-    /**
-     * Run a Docker command with inherited stdio (visible output).
-     * @param {string} command - The Docker command string.
-     */
     async function run(command) {
         const cmd = command.startsWith('docker ') ? wslPrefix + command : command;
         console.log(`\n> ${cmd}`);
@@ -104,11 +100,6 @@ async function main() {
         });
     }
 
-    /**
-     * Run a Docker command quietly, returning trimmed stdout.
-     * @param {string} command - The Docker command string.
-     * @returns {Promise<string>} Trimmed stdout, or `''` on error.
-     */
     async function runQuiet(command, extraEnv = {}) {
         const cmd = command.startsWith('docker ') ? wslPrefix + command : command;
         try {
@@ -119,14 +110,6 @@ async function main() {
         }
     }
 
-    /**
-     * Execute a MySQL query inside a container via `mysql` CLI.
-     * Uses `MYSQL_PWD` env var to avoid password on the command line.
-     *
-     * @param {string} container - Docker container name.
-     * @param {string} query - SQL query string.
-     * @returns {Promise<string>} Query output, or `''` on error.
-     */
     async function mysqlExec(container, query) {
         const bin = dockerCmd === 'wsl' ? 'wsl' : 'docker';
         const args = ['exec', '-e', 'MYSQL_PWD', container, 'mysql', '-uroot', '-N', '-s', '-e', query];
@@ -148,10 +131,6 @@ async function main() {
         }
     }
 
-    /**
-     * Wait for a MySQL container to respond to `mysqladmin ping`.
-     * @param {string} containerName - Docker container name.
-     */
     async function waitForMySQL(containerName) {
         console.log(`  Waiting for MySQL in ${containerName}...`);
         const success = await retry(
@@ -170,16 +149,6 @@ async function main() {
         if (!success) throw new Error(`Timeout waiting for ${containerName} to become ready.`);
     }
 
-    /**
-     * Wait for a Docker container's healthcheck to report `healthy`.
-     *
-     * @param {string} container - Docker container name.
-     * @param {object} opts - Options.
-     * @param {number} opts.maxRetries - Maximum poll attempts.
-     * @param {number} opts.delayMs - Delay between polls.
-     * @param {string} opts.label - Human-readable label for logging.
-     * @param {boolean} [opts.required=false] - If true, throw on timeout. If false, log a warning.
-     */
     async function waitForHealthy(container, { maxRetries, delayMs, label, required = false }) {
         const success = await retry(
             async () => {
@@ -231,7 +200,6 @@ async function main() {
             });
 
             child.on('close', code => {
-                // Flush remainder
                 if (remainder.trim() && !STDERR_NOISE.some(noise => remainder.includes(noise))) {
                     process.stderr.write(remainder + '\n');
                 }
@@ -327,7 +295,7 @@ async function main() {
         { maxAttempts: 4, delayMs: 1500 },
     );
 
-    // Discover and remove orphan containers holding volumes sequentially in one batch
+    // Discover and remove orphan containers holding each volume
     for (const vol of MYSQL_VOLUMES) {
         const orphans = await runQuiet(`docker ps -a --filter volume=${vol} -q`);
         if (orphans) {
@@ -357,7 +325,6 @@ async function main() {
     await run('docker compose down --remove-orphans');
     await runQuiet(`docker volume rm -f ${MYSQL_VOLUMES.join(' ')}`);
 
-    // Retry volume removal in parallel
     await Promise.all(MYSQL_VOLUMES.map(async vol => {
         const removed = await retry(
             async () => !(await runQuiet(`docker volume inspect ${vol}`)),

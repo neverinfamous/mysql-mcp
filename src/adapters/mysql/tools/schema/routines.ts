@@ -221,7 +221,6 @@ async function handleListFunctions(
     const parsedParams = ListObjectsSchema.parse(params);
     const targetSchema = parsedParams.schema;
 
-    // P154: Schema existence check when explicitly provided
     const schemaError = await ensureSchemaExists(adapter, targetSchema);
     if (schemaError !== null) {
       return schemaError;

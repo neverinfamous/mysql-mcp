@@ -296,7 +296,7 @@ export function preprocessDocFilterParams(val: unknown): unknown {
       const parsed = safePreprocessJsonParse(result["set"]);
       if (typeof parsed === "object" && parsed !== null) result["set"] = parsed;
     } catch {
-      // Ignore
+      // Keep raw string for downstream Zod validation
     }
   }
   if (typeof result["unset"] === "string") {
@@ -317,7 +317,7 @@ export function preprocessDocFilterParams(val: unknown): unknown {
     try {
       result["arrayAppend"] = safePreprocessJsonParse(result["arrayAppend"]);
     } catch {
-      // Ignore
+      // Keep raw string for downstream Zod validation
     }
   }
   for (const numKey of ["limit", "offset"] as const) {

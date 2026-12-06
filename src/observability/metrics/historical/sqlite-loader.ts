@@ -314,7 +314,7 @@ export function loadSqliteSnapshotsAndLive(
   let watermarks: DbWatermarkSnapshot | null = null;
 
   try {
-    // Prepare the 7 core statements first so unit test mock call sequences stay aligned.
+    // [INVARIANT]: Prepare the 7 core statements first so unit test mock call sequences stay aligned.
     getLoaderStatements(db);
     watermarks = readDbWatermarks(db);
     let dbMap = toolWatermarksCache.get(tools);

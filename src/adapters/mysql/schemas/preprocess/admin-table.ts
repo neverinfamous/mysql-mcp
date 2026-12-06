@@ -59,7 +59,7 @@ function unwrapAdminTableValue(raw: unknown): unknown {
       const parsed = safePreprocessJsonParse(val);
       if (typeof parsed === "object" && parsed !== null) val = parsed;
     } catch {
-      // Ignore
+      // Keep raw string for downstream Zod validation
     }
   }
   if (typeof val === "object" && val !== null && !Array.isArray(val)) {

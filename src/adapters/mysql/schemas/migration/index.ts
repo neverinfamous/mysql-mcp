@@ -147,11 +147,11 @@ export const MigrationRecordSchema = z.preprocess((input: unknown) => {
 
 /**
  * mysql_migration_apply input
- * Same fields as mysql_migration_record — version and migrationSql required.
+ * Same fields as mysql_migration_record — migrationSql is required; version defaults to a timestamp.
  */
 export const MigrationApplySchemaBase = MigrationRecordSchemaBase;
 
-// Internal parse schema — version and migrationSql are required
+// Exported parse schema — migrationSql is required; version defaults to Date.now().toString()
 export const MigrationApplySchema = MigrationRecordSchema;
 
 /**
@@ -400,5 +400,3 @@ export const MigrationStatusOutputSchema = BaseOutputSchema.extend({
     sourceSystems: z.array(z.string())
   }).optional()
 });
-
-// =============================================================================

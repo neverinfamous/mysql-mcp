@@ -46,22 +46,15 @@ export function formatMysqlError(err: unknown): string {
 
   return (
     message
-      // Strip adapter-layer prefixes (Raw query failed: / Query fallback failed: / Query failed: / Execute failed:)
       .replace(
         /^(?:(?:Raw query failed|Query fallback failed|Query failed|Execute failed):\s*)*/i,
         "",
       )
-      // Strip MySQL error code prefixes (ER_NO_SUCH_TABLE: / ER_DUP_ENTRY: etc.)
       .replace(/^ER_[A-Z_]+:\s*/i, "")
-      // Strip numeric error code patterns (e.g., "1146 (42S02): ...")
       .replace(/^\d+\s*\([A-Z0-9]+\):\s*/, "")
-      // Normalize "doesn't exist" to "does not exist" for consistency
       .replace(/doesn't exist/g, "does not exist")
-      // Map unknown column to "Column 'X' not found"
       .replace(/Unknown column ('.*?') in 'field list'/i, "Column $1 not found")
-      // Map SQL syntax errors to "SQL syntax error: near '...'"
       .replace(/You have an error in your SQL syntax; check the manual that corresponds to your MySQL server version for the right syntax to use near ('.*?').*/i, "SQL syntax error: near $1")
-      // Map vague prepared statement errors to helpful validation messages
       .replace(/^Error in prepared statement execution$/i, "Prepared statement failed. Check that the number of '?' placeholders matches the length of the 'params' array and that all values are of a supported type.")
       .trim()
   );
@@ -119,12 +112,10 @@ export function formatHandlerErrorResponse(
 ): ErrorResponse {
   let response: ErrorResponse;
 
-  // MySQLMcpError — already enriched
   if (isMySQLMcpError(err)) {
     response = err.toResponse();
     response.error = formatMysqlError(response.error);
   } else if (isZodError(err)) {
-    // Zod validation error
     response = {
       success: false,
       error: formatZodError(err),
@@ -143,7 +134,6 @@ export function formatHandlerErrorResponse(
       recoverable: false,
     };
   } else {
-    // Raw MySQL / unknown error
     const formattedError = formatMysqlError(err);
     const match = findSuggestion(formattedError);
     
@@ -172,10 +162,9 @@ export function formatHandlerErrorResponse(
     }
   }
 
-  // Escape % to prevent Go client fmt.Sprintf bugs (like %!'(MISSING)')
+  // [BOUNDARY]: Escape % to prevent Go client fmt.Sprintf bugs (like %!'(MISSING)')
   response.error = escapeSinglePercent(response.error);
 
-  // Calculate payload token cost (JSON byte length / 4)
   const tokenEstimate = Math.ceil(
     Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
   );

@@ -253,6 +253,7 @@ function isNewlineContinuation(
 
 const IDENT_TOKEN_STICKY_RE = /[A-Za-z0-9_$]+/y;
 
+// [INVARIANT]: Shared scratch token; callers must destructure .token/.step before the next consumeIdentifierOrOp() call.
 const reusableIdentToken = { token: "", step: 1 };
 
 function consumeIdentifierOrOp(

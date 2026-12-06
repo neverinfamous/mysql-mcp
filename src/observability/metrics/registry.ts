@@ -105,8 +105,7 @@ export class MetricsRegistry {
   }
 
   constructor() {
-    // Pre-register known resources so they emit 0 on startup.
-    // This is required for Datadog's monotonic_diff to calculate the first increment (0 -> 1).
+    // [INVARIANT]: Pre-register known resources at 0 so Datadog monotonic_diff computes the first increment (0 -> 1).
     const knownResources = [
       "mysql://help", "mysql://help/core", "mysql://help/codemode", "mysql://audit",
       "mysql://metrics", "mysql://schema", "mysql://tables", "mysql://variables",
@@ -119,8 +118,7 @@ export class MetricsRegistry {
       this.resources.set(uri, new ResourceMetric());
     }
 
-    // Pre-register all known tools so they emit 0 on startup.
-    // Required for Datadog's monotonic_diff to calculate the first increment (0 -> 1).
+    // [INVARIANT]: Pre-register all known tools at 0 so Datadog monotonic_diff computes the first increment (0 -> 1).
     const knownTools = Object.values(TOOL_GROUPS).flat();
     for (const toolName of knownTools) {
       this.tools.set(toolName, new ToolMetric());

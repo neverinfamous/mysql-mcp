@@ -7,10 +7,6 @@
 
 import type { ToolAnnotations } from "../types/index.js";
 
-// =============================================================================
-// Base Annotation Presets
-// =============================================================================
-
 /** Read-only query tools (SELECT, EXPLAIN, metadata retrieval) */
 export const READ_ONLY: ToolAnnotations = {
   readOnlyHint: true,
@@ -45,12 +41,10 @@ export const IDEMPOTENT: ToolAnnotations = {
   sensitiveHint: false,
 };
 
-/** Admin/maintenance tools (VACUUM, ANALYZE, REINDEX) */
+/** Admin/maintenance tools (OPTIMIZE TABLE, ANALYZE TABLE, CHECK TABLE, REPAIR TABLE) */
 export const ADMIN: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
   openWorldHint: false,
   sensitiveHint: false,
 };
-
-// Helper functions omitted because `title` is part of ToolDefinition, not ToolAnnotations in mysql-mcp.

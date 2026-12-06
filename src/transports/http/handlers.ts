@@ -7,10 +7,6 @@
 import type { ServerResponse } from "node:http";
 import type { HttpTransportConfig } from "./types.js";
 
-// =============================================================================
-// Health Check
-// =============================================================================
-
 /**
  * Handle GET /health — returns server health status.
  * Health checks bypass rate limiting so monitoring probes always succeed.
@@ -30,10 +26,6 @@ export function handleHealthCheck(
     }),
   );
 }
-
-// =============================================================================
-// Root Info
-// =============================================================================
 
 const ROOT_INFO_JSON = JSON.stringify({
   name: "mysql-mcp",
@@ -59,10 +51,6 @@ export function handleRootInfo(res: ServerResponse): void {
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(ROOT_INFO_JSON);
 }
-
-// =============================================================================
-// OAuth Protected Resource Metadata
-// =============================================================================
 
 const OAUTH_NOT_CONFIGURED_JSON = JSON.stringify({ error: "OAuth not configured" });
 

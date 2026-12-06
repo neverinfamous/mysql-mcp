@@ -129,6 +129,7 @@ export class CodeModeSandbox {
       };
     }
 
+    // [INVARIANT]: Clear warmEnvPromise before executeMysqlIsolate (which disposes the isolate in finally) to prevent double-dispose or concurrent reuse.
     const warmEnv = this.warmEnvPromise;
     this.warmEnvPromise = null;
 

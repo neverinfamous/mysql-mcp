@@ -415,6 +415,7 @@ export class McpServer {
       await this.backupManager.flush();
       this.backupManager = null;
     }
+    // [INVARIANT]: Shutdown ordering — flush backupManager, await systemDbInitPromise, close auditLogger and metrics before systemDb.close() to avoid dropping buffered writes.
     if (this.systemDbInitPromise) {
       await this.systemDbInitPromise;
       this.systemDbInitPromise = null;

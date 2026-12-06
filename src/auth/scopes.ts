@@ -30,7 +30,7 @@ export const SCOPES = {
 export type StandardScope = (typeof SCOPES)[keyof typeof SCOPES];
 
 /**
- * All supported scopes including patterns
+ * Standard base scopes (dynamic pattern scopes are defined in SCOPE_PATTERNS)
  */
 export const ALL_SCOPES = [
   SCOPES.READ,
@@ -83,7 +83,6 @@ export const TOOL_GROUP_SCOPES: Record<ToolGroup, StandardScope> = {
   router: SCOPES.READ,
   proxysql: SCOPES.READ,
   shell: SCOPES.ADMIN,
-  // New tool groups (v2.0.0)
   schema: SCOPES.READ,
   events: SCOPES.ADMIN,
   sysschema: SCOPES.READ,

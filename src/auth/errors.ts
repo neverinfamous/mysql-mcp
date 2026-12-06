@@ -145,10 +145,6 @@ export class ClientRegistrationError extends OAuthError {
   }
 }
 
-// =============================================================================
-// Utility Functions
-// =============================================================================
-
 /**
  * Check if an error is an OAuth error
  */

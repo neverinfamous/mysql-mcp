@@ -222,6 +222,7 @@ async function executeRestoreStatements(
   }
 
   try {
+    // [SIDE-EFFECT]: Sequential execution on one transaction connection is required; MySQL DDL triggers implicit commits so rollback cannot undo prior DDL.
     await statements.reduce(
       (chain, stmt, i) =>
         chain.then(async () => {

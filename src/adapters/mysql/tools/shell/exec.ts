@@ -330,6 +330,7 @@ export async function executeWrappedShellScript(
   }
 
   if (config.dockerContainer) {
+    // [BOUNDARY]: Stdin cannot carry both --passwords-from-stdin and script input; <= 4000 chars uses -e, larger Docker+password runs switch to -f /dev/stdin + os.getenv("MYSQL_PWD").
     if (config.password && wrappedCode.length <= 4000) {
       args.push("-e", wrappedCode);
       return await execMySQLShell(args, options);

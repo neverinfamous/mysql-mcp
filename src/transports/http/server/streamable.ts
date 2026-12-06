@@ -271,6 +271,7 @@ async function handleStreamablePost(
   options: StreamableRequestOptions | undefined,
 ): Promise<void> {
   const hasSessionId = sessionId !== undefined && sessionId !== "";
+  // [BOUNDARY]: Validate session principal + TTL before body buffering (parseJsonBodyOrRespond), and enforce checkToolScope before dispatch/initialize.
   const prevalidatedSession = hasSessionId
     ? validatePostSession(res, sessionManager, sessionId, authContext)
     : undefined;

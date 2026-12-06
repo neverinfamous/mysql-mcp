@@ -187,6 +187,7 @@ export async function proxySQLQuery(
   try {
     return await runProxyQueryOnHost(effectiveHost, cfg, sql, params);
   } catch (error) {
+    // [SIDE-EFFECT]: Co-evict resolvedProxyHostCache and WSL host IP cache on network failure so stale WSL2 NAT IPs are not reused.
     if (effectiveHost !== cfg.host && isNetworkConnectionError(error)) {
       resolvedProxyHostCache.delete(cacheKey);
       invalidateWslHostIpCache();

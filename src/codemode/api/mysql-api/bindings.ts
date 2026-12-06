@@ -286,6 +286,7 @@ export function buildSandboxBindings(
   bindings["reportProgress"] = createReportProgressBinding(api.baseContext?.progressToken);
 
   bindTopLevelAliases(bindings);
+  // [INVARIANT]: Must execute after bindTopLevelAliases() so top-level aliases are also swept in readonly mode.
   enforceFailClosedWriteSweep(api, bindings, isReadonly);
 
   return bindings;

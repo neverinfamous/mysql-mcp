@@ -25,10 +25,6 @@ import { logger } from "../../../../utils/logger.js";
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import { sanitizeLogText, sanitizeLogValue, redactSensitiveVariableMap } from "../../../../utils/log-sanitizer.js";
 
-// =============================================================================
-// Zod Schemas
-// =============================================================================
-
 const PasswordValidateSchemaBase = z.object({
   password: z.union([z.string().max(1024), z.number()]).optional().describe("Password to validate"),
   pass: z.union([z.string().max(1024), z.number()]).optional().describe("Alias for password"),
@@ -47,10 +43,6 @@ const PasswordValidateSchema = z.object({
     password: z.string().min(1, "Password cannot be empty").max(1024)
   })
 );
-
-// =============================================================================
-// Tool Creation Functions
-// =============================================================================
 
 const EMPTY_ARGS_SCHEMA = z.object({}).strict();
 
@@ -100,7 +92,6 @@ export function createSecuritySSLStatusTool(
           }),
         );
 
-        // Helper to safely extract string values
         const str = (val: unknown, defaultVal = ""): string =>
           typeof val === "string" && val !== "" ? val : defaultVal;
 

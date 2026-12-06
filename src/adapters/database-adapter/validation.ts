@@ -362,6 +362,7 @@ function validateReadOnlyTopLevelTokens(
       );
     }
   } else if (
+    // [INVARIANT]: DESCRIBE/DESC ANALYZE executes the target statement in MySQL and must enforce TOP_LEVEL_WRITE_KEYWORDS parity with EXPLAIN ANALYZE.
     (firstKeyword === "EXPLAIN" || firstKeyword === "DESCRIBE" || firstKeyword === "DESC") &&
     topLevelTokens.includes("ANALYZE")
   ) {

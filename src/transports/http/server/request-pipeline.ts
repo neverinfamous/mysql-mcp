@@ -1,7 +1,7 @@
 /**
  * mysql-mcp - HTTP Transport Request Pipeline Helpers
  *
- * Extracted from http-transport.ts to keep modules modular and under 450 lines.
+ * Extracted from http-transport.ts to keep modules modular.
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";

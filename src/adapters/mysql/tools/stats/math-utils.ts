@@ -5,10 +5,6 @@
  * used by the advanced statistics tools.
  */
 
-// =============================================================================
-// P-Value Calculation Utilities
-// =============================================================================
-
 /**
  * Log gamma function using Lanczos approximation.
  * Used for computing the incomplete beta function.
@@ -58,7 +54,6 @@ function incompleteBeta(a: number, b: number, x: number): number {
     return 1 - incompleteBeta(b, a, 1 - x);
   }
 
-  // Compute the prefactor
   const lnBeta = logGamma(a) + logGamma(b) - logGamma(a + b);
   const front = Math.exp(
     Math.log(x) * a + Math.log(1 - x) * b - lnBeta - Math.log(a),
@@ -78,7 +73,6 @@ function incompleteBeta(a: number, b: number, x: number): number {
   for (let m = 1; m <= maxIterations; m++) {
     const m2 = 2 * m;
 
-    // Even step
     let aa = (m * (b - m) * x) / ((a + m2 - 1) * (a + m2));
     d = 1 + aa * d;
     if (Math.abs(d) < tiny) d = tiny;
@@ -87,7 +81,6 @@ function incompleteBeta(a: number, b: number, x: number): number {
     d = 1 / d;
     h *= d * c;
 
-    // Odd step
     aa = -((a + m) * (a + b + m) * x) / ((a + m2) * (a + m2 + 1));
     d = 1 + aa * d;
     if (Math.abs(d) < tiny) d = tiny;
@@ -130,7 +123,6 @@ function tDistributionCDF(t: number, df: number): number {
  * @returns Two-tailed p-value
  */
 export function calculateTTestPValue(t: number, df: number): number {
-  // Two-tailed: P(|T| > |t|) = 2 * P(T > |t|) = 2 * (1 - CDF(|t|))
   const absT = Math.abs(t);
   return 2 * (1 - tDistributionCDF(absT, df));
 }
@@ -143,7 +135,6 @@ export function calculateTTestPValue(t: number, df: number): number {
  * @returns Probability P(Z <= z) for a standard normal random variable
  */
 function normalCDF(z: number): number {
-  // Approximation using the error function
   const a1 = 0.254829592;
   const a2 = -0.284496736;
   const a3 = 1.421413741;
@@ -168,7 +159,6 @@ function normalCDF(z: number): number {
  * @returns Two-tailed p-value
  */
 export function calculateZTestPValue(z: number): number {
-  // Two-tailed: P(|Z| > |z|) = 2 * P(Z > |z|) = 2 * (1 - CDF(|z|))
   const absZ = Math.abs(z);
   return 2 * (1 - normalCDF(absZ));
 }

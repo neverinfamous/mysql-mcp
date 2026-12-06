@@ -1,4 +1,3 @@
-
 /**
  * MySQL Shell - Restore and Scripting Tools
  *

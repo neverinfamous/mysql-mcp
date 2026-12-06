@@ -50,10 +50,6 @@ export function extractJsonSchema(
   }
 }
 
-/**
- * Extract a lightweight parameter list from a JSON Schema object.
- * This provides a summary view — agents can read the full jsonSchema for details.
- */
 export interface ParameterSummary {
   name: string;
   type: string;
@@ -61,6 +57,10 @@ export interface ParameterSummary {
   description?: string;
 }
 
+/**
+ * Extract a lightweight parameter list from a JSON Schema object.
+ * This provides a summary view — agents can read the full jsonSchema for details.
+ */
 export function extractParameterSummary(
   jsonSchema: Record<string, unknown>,
 ): ParameterSummary[] {

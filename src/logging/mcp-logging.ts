@@ -100,7 +100,7 @@ class McpLogger {
     message: string,
     data?: Record<string, unknown>,
   ): void {
-    // Only send logs if connected - prevents "Not connected" errors
+    // Suppress stderr log emission until the MCP server is connected
     if (
       !this.enabled ||
       !this.server ||

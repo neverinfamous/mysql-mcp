@@ -276,6 +276,7 @@ async function executeBinlogEvents(
       const targetFile = effectiveLogFile || logFile;
       if (
         targetFile &&
+        // [BOUNDARY]: MySQL/ProxySQL drops the connection ("Connection lost") on invalid SHOW BINLOG EVENTS IN targets.
         (message.includes("Could not find target log") ||
           message.includes("Connection lost"))
       ) {

@@ -1,11 +1,11 @@
-import type { McpServer } from "@modelcontextprotocol/server";
-
 /**
  * OAuth and Authentication Types
  *
  * Type definitions for OAuth 2.1 configuration, token validation,
  * scopes, and request context.
  */
+
+import type { McpServer } from "@modelcontextprotocol/server";
 
 /**
  * OAuth 2.1 configuration

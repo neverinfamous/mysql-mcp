@@ -260,6 +260,7 @@ function executePinnedRequest(
       path: `${url.pathname}${url.search}`,
       method: init?.method ?? "GET",
       headers: toNodeHeaders(init?.headers),
+      // [INVARIANT]: createPinnedLookup prevents DNS-rebinding TOCTOU while servername preserves TLS SNI/certificate hostname validation.
       lookup: createPinnedLookup(address, family),
       ...(isHttps && isIP(host) === 0 ? { servername: host } : {}),
     };

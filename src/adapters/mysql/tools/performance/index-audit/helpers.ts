@@ -116,6 +116,7 @@ export async function bulkFetchDatabaseMetadata(
 
     const statRows = statsRes.rows ?? [];
     const colRows = colsRes.rows ?? [];
+    // [BOUNDARY]: ProxySQL or restricted information_schema queries can omit TABLE_NAME; return null to trigger SHOW TABLES fallback.
     if (
       (statRows.length > 0 && statRows[0]?.["TABLE_NAME"] === undefined) ||
       (colRows.length > 0 && colRows[0]?.["TABLE_NAME"] === undefined)
@@ -228,7 +229,6 @@ export function detectRedundantIndexes(
         const longer = tableIndexes[j];
         if (!longer) continue;
 
-        // Check if shorter is a prefix of longer
         if (
           shorter.columns.length < longer.columns.length &&
           shorter.columns.every((col, k) => col === longer.columns[k])
@@ -356,7 +356,6 @@ export async function detectUnindexedTables(
       if (!table || !engine || rowCount < 1000) continue;
 
       const tableIndexes = indexesByTable.get(table) ?? [];
-      // Table is unindexed if it has 0 indexes OR only a PRIMARY key
       const hasSecondary = tableIndexes.some((idx) => idx.name !== "PRIMARY");
 
       if (!hasSecondary) {

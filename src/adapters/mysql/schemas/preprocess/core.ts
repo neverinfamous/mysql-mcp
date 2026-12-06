@@ -88,6 +88,7 @@ export function preprocessExecuteCodeParams(input: unknown): unknown {
     if (codeAlias !== undefined) result["code"] = codeAlias;
   }
 
+  // [INVARIANT]: Fail-closed readonly precedence — any true across readonly/readOnly/read_only wins over false; non-booleans pass through for Zod rejection.
   let hasTrue = false;
   let hasExplicitFalse = false;
   let invalidReadonlyVal: unknown;
@@ -142,7 +143,7 @@ export function preprocessTableParams(input: unknown): unknown {
         result["table"] = parsed;
       }
     } catch {
-      // Ignore
+      // Keep raw string for downstream Zod validation
     }
   }
 

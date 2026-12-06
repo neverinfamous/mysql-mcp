@@ -55,7 +55,6 @@ export class AuthorizationServerDiscovery {
     const now = Date.now();
     const cacheTtlMs = (this.config.cacheTtl ?? 3600) * 1000;
 
-    // Check cache
     if (this.metadataCache && now - this.cacheTime < cacheTtlMs) {
       return this.metadataCache;
     }
@@ -136,7 +135,6 @@ export class AuthorizationServerDiscovery {
         );
       }
 
-      // Cache the metadata
       this.metadataCache = metadata;
       this.cacheTime = startedAt;
 

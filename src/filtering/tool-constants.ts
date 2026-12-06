@@ -166,7 +166,6 @@ export const TOOL_GROUPS = {
     "mysqlsh_load_dump",
     "mysqlsh_run_script",
   ],
-  // New tool groups (v2.0.0)
   schema: [
     "mysql_list_schemas",
     "mysql_create_schema",
