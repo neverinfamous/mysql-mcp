@@ -5,7 +5,7 @@ import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
 import { toFiniteNumber } from "../../../../../utils/type-guards.js";
 import {
   escapeIdentifier,
-  escapeLikeParam,
+  escapeLikeLiteral,
   escapeQualifiedTable,
   parseQualifiedTable,
 } from "../../../../../utils/validators.js";
@@ -333,15 +333,17 @@ export async function detectUnindexedTables(
   const findings: IndexFinding[] = [];
 
   let query = "SHOW TABLE STATUS";
-  const params: unknown[] = [];
 
   if (targetTable) {
-    query += " LIKE ?";
-    params.push(escapeLikeParam(targetTable));
+    const parsed = parseQualifiedTable(targetTable);
+    if (parsed.schema) {
+      query += ` FROM ${escapeIdentifier(parsed.schema)}`;
+    }
+    query += ` LIKE '${escapeLikeLiteral(parsed.table)}'`;
   }
 
   try {
-    const result = await adapter.executeReadQuery(query, params);
+    const result = await adapter.executeReadQuery(query);
     const tables = (result.rows ?? []);
 
     for (const row of tables) {

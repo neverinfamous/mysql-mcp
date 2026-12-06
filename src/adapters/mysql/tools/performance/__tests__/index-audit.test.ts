@@ -182,6 +182,9 @@ describe("Index Audit Tool", () => {
         const unindexedFindings = result.data.findings.filter((f: any) => f.type === "unindexed_large_table");
         expect(unindexedFindings).toHaveLength(1);
         expect(unindexedFindings[0].table).toBe("logs");
+        expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
+          "SHOW TABLE STATUS LIKE 'logs'",
+        );
       });
     });
 
