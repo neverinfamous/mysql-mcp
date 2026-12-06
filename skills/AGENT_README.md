@@ -4,7 +4,7 @@ This directory contains AI agent skills that enforce enterprise practices, safet
 
 ## Installation
 
-To equip your AI assistant with these skills, copy the contents of this folder into your agent's skills directory.
+`mysql-mcp` natively serves these bundled skills over MCP (SEP-2640 `skills/list`, `skills/get`, and `skill://*` resources) via `SkillCatalog.attach(server)`. To also equip local agent directories directly, copy the contents of this folder into your agent's skills directory.
 
 For example, if you are using Antigravity, Cursor, Claude Desktop, or another agent framework:
 

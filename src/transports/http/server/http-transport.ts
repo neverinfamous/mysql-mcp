@@ -13,6 +13,7 @@ import { formatOAuthError } from "../../../auth/middleware.js";
 import { InsufficientScopeError } from "../../../auth/errors.js";
 import { authorizeResourceScope } from "../../../auth/scope-enforcement.js";
 import { logger } from "../../../utils/logger.js";
+import { assertHttpBindIsSafe } from "./allowed-hosts.js";
 import type { HttpTransportConfig, RateLimitEntry } from "../types.js";
 import {
   DEFAULT_RATE_LIMIT_WINDOW_MS,
@@ -157,6 +158,10 @@ export class HttpTransport {
    * Start the HTTP server
    */
   async start(): Promise<void> {
+    const hasAuth =
+      (this.config.authToken !== undefined && this.config.authToken !== "") ||
+      this.config.resourceServer !== undefined;
+    assertHttpBindIsSafe(this.config.host ?? "127.0.0.1", hasAuth);
     return new Promise((resolve, reject) => {
       this.server = createServer((req, res) => {
         this.handleRequest(req, res).catch((error: unknown) => {

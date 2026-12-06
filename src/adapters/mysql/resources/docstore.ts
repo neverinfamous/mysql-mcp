@@ -136,7 +136,9 @@ export function createDocstoreResource(
         return await fetchDocstoreOverview(adapter);
       } catch (err) {
         logger.warn("Docstore resource query failed", {
-          error: err instanceof Error ? err.message : String(err),
+          error: sanitizeLogText(
+            err instanceof Error ? err.message : String(err),
+          ),
         });
         return {
           xPluginEnabled: false,

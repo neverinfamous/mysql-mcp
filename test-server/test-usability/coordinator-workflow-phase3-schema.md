@@ -41,20 +41,7 @@ Follow the rules in `coordinator-workflow-phase3-schema.md`, subject to these st
 
 7. **Database Locks:** If a test requires DDL operations and fails due to `super_read_only`, you MUST toggle the lock using `run_command` to execute `node test-server/infrastructure/scripts/toggle-super-read.mjs OFF` before the test, and `ON` after. Do not attempt to use `docker exec` or `mysql-node1`.
 
-8. **DO NOT Edit the Test Markdown File:** The `{test_file}` is strictly read-only. DO NOT check the `[ ]` task boxes or fill out the markdown tables inside it, as your manual edits will be wiped out by the generator script. Track all your findings, fuzzed payloads, and results strictly via `mj_execute_code` in your `memory-journal-mcp` entry and your final summary.
-
-* Note: mysql-mcp is project #9 in the memory-journal-mcp system/database.
-
-When creating memory journal entries via `mj_execute_code`, use this exact format to ensure success:
-```javascript
-mj.core.createEntry({
-  content: "Your concise summary of findings/bug fixes here...",
-  entry_type: "bug_fix", // or "project_decision" (do NOT use "retrospective")
-  tags: ["testing", "mysql-mcp"],
-  workspace_id: "mysql-mcp",
-  project_number: 9
-});
-```
+8. **DO NOT Edit the Test Markdown File:** The `{test_file}` is strictly read-only. DO NOT check the `[ ]` task boxes or fill out the markdown tables inside it, as your manual edits will be wiped out by the generator script. Track all your findings, fuzzed payloads, and results in your internal task checklist and final summary.
 
 </instructions>
 </subagent_prompt>
