@@ -173,6 +173,9 @@ services:
     container_name: cluster-healer
     restart: unless-stopped
     entrypoint: [ "/bin/bash", "/scripts/cluster-healer.sh" ]
+    environment:
+      MYSQL_NODES_LIST: "mysql-node1 mysql-node2 mysql-node3"
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
     depends_on:
       mysql-node1:
         condition: service_healthy
