@@ -397,5 +397,32 @@ describe("JSON Core Tools", () => {
         expect.objectContaining({ success: false, error: expect.stringContaining("Connection lost") }),
       );
     });
+
+    it("json_replace should accept JSON null value", async () => {
+      mockAdapter.executeWriteQuery.mockResolvedValue({
+        rowsAffected: 1,
+        affectedRows: 1,
+        insertId: 0,
+        executionTimeMs: 1,
+      });
+      const tool = createJsonReplaceTool(mockAdapter);
+      const result = await tool.handler(
+        {
+          table: "data",
+          column: "doc",
+          path: "$.user.role",
+          value: null,
+          where: "id = 1",
+        },
+        mockContext,
+      );
+      expect(result).toMatchObject({
+        success: true,
+        data: { rowsAffected: 1, changed: true },
+      });
+      const call = mockAdapter.executeWriteQuery.mock.calls[0]?.[0];
+      expect(call).toContain("JSON_REPLACE");
+      expect(call).toContain("'null'");
+    });
   });
 });

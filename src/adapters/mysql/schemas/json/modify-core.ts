@@ -68,6 +68,15 @@ export const JsonSetSchemaBase = z.object({
   id: z.unknown().optional().describe("Alias for where (used with idColumn)"),
 });
 
+function firstDefinedValue(...candidates: unknown[]): unknown {
+  for (const candidate of candidates) {
+    if (candidate !== undefined) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
 export const JsonSetSchema = z
   .preprocess(
     preprocessJsonColumnParams,
@@ -99,15 +108,16 @@ export const JsonSetSchema = z
     table: data.table ?? data.tableName ?? data.name ?? "",
     column: data.column ?? data.col ?? data.columnName ?? "",
     path: ensureJsonPath(data.path),
-    value:
-      data.value ??
-      data.val ??
-      data.data ??
-      data.item ??
-      data.element ??
-      data.doc ??
-      data.document ??
+    value: firstDefinedValue(
+      data.value,
+      data.val,
+      data.data,
+      data.item,
+      data.element,
+      data.doc,
+      data.document,
       data.content,
+    ),
     where: (
       data.where ??
       data.filter ??
