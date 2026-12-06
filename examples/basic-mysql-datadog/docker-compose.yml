@@ -109,6 +109,7 @@ services:
     environment:
       - ALLOWED_IO_ROOTS=/var/log/mysql-mcp
       - ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1
+      - MCP_ALLOW_UNAUTHENTICATED_HTTP=1
       - AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
     ports:

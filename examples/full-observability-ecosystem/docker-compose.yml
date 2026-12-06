@@ -339,6 +339,7 @@ services:
     environment:
       - ALLOWED_IO_ROOTS=/var/log/mysql-mcp
       - ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1
+      - MCP_ALLOW_UNAUTHENTICATED_HTTP=1
       - AUDIT_LOG_PATH=/var/log/mysql-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
     ports:
@@ -569,6 +570,7 @@ services:
       - DD_VERSION=1.0.0
       - DD_TAGS=source:wsl2
       - DD_EXTRA_PERFORMANCE_METRICS=false
+      - DD_CONTAINER_EXCLUDE=name:^mj-.* # Isolate co-located satellite stacks if present
       # Logs
       - DD_LOGS_ENABLED=true
       - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true
