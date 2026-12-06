@@ -104,6 +104,9 @@ export class MySQLAdapter extends DatabaseAdapter {
       database: config.database ?? "",
       ...(config.pool !== undefined ? { pool: config.pool } : {}),
       ...(config.options?.ssl !== undefined ? { ssl: config.options.ssl } : {}),
+      ...(config.options?.allowPublicKeyRetrieval !== undefined
+        ? { allowPublicKeyRetrieval: config.options.allowPublicKeyRetrieval }
+        : {}),
       charset: config.options?.charset ?? "utf8mb4",
       timezone: config.options?.timezone ?? "local",
       dateStrings: config.options?.dateStrings ?? true,

@@ -342,6 +342,64 @@ describe("ConnectionPool with SSL", () => {
     await pool.initialize();
     expect(pool.isInitialized()).toBe(true);
   });
+
+  it("should enable allowPublicKeyRetrieval by default on non-TLS loopback hosts only", async () => {
+    const createPoolSpy = vi.spyOn(mysql, "createPool");
+    createPoolSpy.mockClear();
+
+    const loopbackPool = new ConnectionPool({
+      host: "127.0.0.1",
+      port: 6446,
+      user: "root",
+      password: "root",
+      database: "testdb",
+    });
+    await loopbackPool.initialize();
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowPublicKeyRetrieval: true }),
+    );
+
+    const remotePool = new ConnectionPool({
+      host: "db.example.com",
+      port: 3306,
+      user: "root",
+      password: "root",
+      database: "testdb",
+    });
+    await remotePool.initialize();
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ allowPublicKeyRetrieval: true }),
+    );
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ allowPublicKeyRetrieval: false }),
+    );
+
+    const explicitOptOut = new ConnectionPool({
+      host: "127.0.0.1",
+      port: 6446,
+      user: "root",
+      password: "root",
+      database: "testdb",
+      allowPublicKeyRetrieval: false,
+    });
+    await explicitOptOut.initialize();
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowPublicKeyRetrieval: false }),
+    );
+
+    const explicitRemoteOptIn = new ConnectionPool({
+      host: "db.example.com",
+      port: 3306,
+      user: "root",
+      password: "root",
+      database: "testdb",
+      allowPublicKeyRetrieval: "true",
+    });
+    await explicitRemoteOptIn.initialize();
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowPublicKeyRetrieval: true }),
+    );
+  });
 });
 
 describe("ConnectionPool with custom pool config", () => {

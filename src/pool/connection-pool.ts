@@ -11,6 +11,7 @@ import type { ExecuteValues } from "mysql2";
 import type { PoolConfig, PoolStats, HealthStatus } from "../types/index.js";
 import { PoolError, ConnectionError } from "../types/modules/errors.js";
 import { logger } from "../utils/logger.js";
+import { buildMysqlPoolOptions } from "./pool-options.js";
 import { getErrorCode, isRecord, toError } from "../utils/type-guards.js";
 
 function isExecuteScalar(
@@ -59,6 +60,7 @@ export interface ConnectionPoolConfig {
   initializationSql?: string[];
   pool?: PoolConfig;
   ssl?: boolean | string | mysql.SslOptions;
+  allowPublicKeyRetrieval?: boolean | string;
   charset?: string;
   timezone?: string;
   connectTimeout?: number;
@@ -85,46 +87,8 @@ export class ConnectionPool {
     this.config = config;
   }
 
-  private normalizeSslOption(
-    rawSsl: boolean | string | mysql.SslOptions | undefined,
-  ): string | mysql.SslOptions | undefined {
-    if (typeof rawSsl === "boolean") {
-      return rawSsl ? {} : undefined;
-    }
-    if (typeof rawSsl === "string") {
-      const lower = rawSsl.trim().toLowerCase();
-      if (lower === "true" || lower === "1") return {};
-      if (lower === "false" || lower === "0" || lower === "") return undefined;
-      return rawSsl;
-    }
-    return rawSsl;
-  }
-
   private buildMysqlPoolOptions(): mysql.PoolOptions {
-    const poolConfig = this.config.pool ?? {};
-    const sslOption = this.normalizeSslOption(this.config.ssl);
-    return {
-      host: this.config.host,
-      port: this.config.port,
-      user: this.config.user,
-      password: this.config.password,
-      database: this.config.database,
-      connectionLimit: poolConfig.connectionLimit ?? 10,
-      waitForConnections: poolConfig.waitForConnections ?? true,
-      queueLimit: poolConfig.queueLimit ?? 100,
-      connectTimeout: this.config.connectTimeout ?? 30000,
-      charset: this.config.charset ?? "utf8mb4",
-      timezone: this.config.timezone ?? "local",
-      dateStrings: this.config.dateStrings ?? true,
-      ...(sslOption !== undefined ? { ssl: sslOption } : {}),
-      enableKeepAlive: poolConfig.enableKeepAlive ?? true,
-      keepAliveInitialDelay: poolConfig.keepAliveInitialDelay ?? 0,
-      ...(poolConfig.idleTimeout !== undefined ? { idleTimeout: poolConfig.idleTimeout } : {}),
-      supportBigNumbers: true,
-      bigNumberStrings: false,
-      namedPlaceholders: false,
-      Promise: Promise,
-    };
+    return buildMysqlPoolOptions(this.config);
   }
 
   private formatPoolInitError(error: unknown): string {

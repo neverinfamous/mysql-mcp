@@ -48,6 +48,12 @@ export interface MySQLOptions {
         rejectUnauthorized?: boolean;
       };
 
+  /**
+   * Allow RSA public key retrieval for caching_sha2_password over non-TLS connections
+   * (mysql2 3.26+ disables this by default; mysql-mcp defaults to true on loopback hosts only).
+   */
+  allowPublicKeyRetrieval?: boolean | string;
+
   /** Character set (default: utf8mb4) */
   charset?: string;
 
