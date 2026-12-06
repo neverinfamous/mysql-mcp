@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { ConnectionPool } from "../connection-pool.js";
+import { ConnectionPool, toExecuteParams, toExecuteValue } from "../connection-pool.js";
 import type { ConnectionPoolConfig } from "../connection-pool.js";
 import mysql from "mysql2/promise";
 
@@ -549,5 +549,20 @@ describe("ConnectionPool Error Handling", () => {
     const health = await pool.checkHealth();
     expect(health.connected).toBe(false);
     expect(health.error).toContain("Health check failed");
+  });
+
+  it("should preserve Buffer and Uint8Array values in toExecuteValue and toExecuteParams", () => {
+    const buf = Buffer.from([0x00, 0xff, 0xfe, 0x80]);
+    const u8 = new Uint8Array([0x01, 0x02, 0x03]);
+    expect(toExecuteValue(buf)).toBe(buf);
+    expect(toExecuteValue(u8)).toBe(u8);
+    expect(toExecuteValue(undefined)).toBeNull();
+    expect(toExecuteValue({ a: 1 })).toBe('{"a":1}');
+
+    const params = [1, buf, u8, "ok", null];
+    const result = toExecuteParams(params);
+    expect(result).toBe(params);
+    expect(result[1]).toBeInstanceOf(Buffer);
+    expect(result[2]).toBeInstanceOf(Uint8Array);
   });
 });

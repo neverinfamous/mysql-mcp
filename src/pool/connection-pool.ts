@@ -13,14 +13,17 @@ import { PoolError, ConnectionError } from "../types/modules/errors.js";
 import { logger } from "../utils/logger.js";
 import { getErrorCode, isRecord, toError } from "../utils/type-guards.js";
 
-function isExecuteScalar(v: unknown): v is string | number | bigint | boolean | Date | null {
+function isExecuteScalar(
+  v: unknown,
+): v is string | number | bigint | boolean | Date | Uint8Array | null {
   return (
     v === null ||
     typeof v === "string" ||
     typeof v === "number" ||
     typeof v === "bigint" ||
     typeof v === "boolean" ||
-    v instanceof Date
+    v instanceof Date ||
+    v instanceof Uint8Array
   );
 }
 
