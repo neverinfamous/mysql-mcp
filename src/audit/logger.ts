@@ -18,6 +18,7 @@ import {
 } from "./logger-db.js";
 import { sanitizeLogText, sanitizeLogValue } from "../utils/log-sanitizer.js";
 import {
+  getErrorCode,
   getNumber,
   getOptionalString,
   getString,
@@ -348,7 +349,10 @@ export class AuditLogger {
     }
 
     try {
-      const fh = await open(this.config.logPath, "r").catch(() => null);
+      const fh = await open(this.config.logPath, "r").catch((err: unknown) => {
+        if (getErrorCode(err) === "ENOENT") return null;
+        throw err;
+      });
       if (fh === null) return [];
 
       try {

@@ -211,6 +211,7 @@ export class MySQLAdapter extends DatabaseAdapter {
     );
     this.transactions.stopReaper();
     this.activeTransactions.clear();
+    this.schemaManager.clearCache();
 
     await this.pool.shutdown();
     this.pool = null;

@@ -201,6 +201,23 @@ function getKeySanitizeMeta(key: string): { keyBytes: number; isSensitiveKey: bo
   return meta;
 }
 
+function setSafeOwnProp(
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): void {
+  if (key === "__proto__") {
+    Object.defineProperty(target, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    return;
+  }
+  target[key] = value;
+}
+
 function sanitizeRecordCow(
   val: Record<string, unknown>,
   ancestors: Set<object>,
@@ -228,7 +245,7 @@ function sanitizeRecordCow(
         bytes += sepBytes + keyBytes + 12;
         if (budget) budget.bytes += sepBytes + keyBytes + 12;
         cloned ??= { ...val };
-        cloned[key] = "[REDACTED]";
+        setSafeOwnProp(cloned, key, "[REDACTED]");
         continue;
       }
       if (typeof orig === "function" || typeof orig === "symbol") {
@@ -244,7 +261,7 @@ function sanitizeRecordCow(
       bytes += sepBytes + keyBytes + res.bytes;
       if (res.value !== orig) {
         cloned ??= { ...val };
-        cloned[key] = res.value;
+        setSafeOwnProp(cloned, key, res.value);
       }
     }
     return { value: cloned ?? val, bytes, omit: false };
@@ -349,6 +366,27 @@ export function sanitizeResultWithBytes(
   knownByteLength?: number,
 ): { value: unknown; byteLength: number } {
   try {
+    if (
+      isRecord(result) &&
+      result["_truncated"] === true &&
+      typeof result["_originalSize"] === "number"
+    ) {
+      const sanitizedPreview =
+        typeof result["preview"] === "string"
+          ? sanitizeLogText(result["preview"])
+          : "";
+      const envelope = {
+        _truncated: true,
+        _originalSize: result["_originalSize"],
+        _maxSize:
+          typeof result["_maxSize"] === "number" ? result["_maxSize"] : maxResultSize,
+        preview: sanitizedPreview,
+      };
+      return {
+        value: envelope,
+        byteLength: Buffer.byteLength(JSON.stringify(envelope), "utf8"),
+      };
+    }
     const ancestors = fromParsedJson ? EMPTY_ANCESTORS_SET : new Set<object>();
     if (knownByteLength !== undefined) {
       if (knownByteLength > maxResultSize) {

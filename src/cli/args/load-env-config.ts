@@ -35,16 +35,47 @@ export function parseMetricsExportValue(
   );
 }
 
+function parseEnvBoolean(raw: string | undefined): boolean | undefined {
+  if (raw === undefined) return undefined;
+  const norm = raw.trim().toLowerCase();
+  if (norm === "true" || norm === "1") return true;
+  if (norm === "false" || norm === "0") return false;
+  return undefined;
+}
+
+function loadOauthEnvConfig(): Partial<OAuthConfig> | undefined {
+  const oauthEnabled = parseEnvBoolean(process.env["OAUTH_ENABLED"]);
+  const oauthIssuer = process.env["OAUTH_ISSUER"];
+  const oauthAudience = process.env["OAUTH_AUDIENCE"];
+  const oauthJwksUri = process.env["OAUTH_JWKS_URI"];
+  const oauthClockTolerance = parseBoundedInt(process.env["OAUTH_CLOCK_TOLERANCE"], 0, 86400);
+  if (
+    oauthEnabled === undefined &&
+    oauthIssuer === undefined &&
+    oauthAudience === undefined &&
+    oauthJwksUri === undefined &&
+    oauthClockTolerance === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(oauthEnabled !== undefined ? { enabled: oauthEnabled } : {}),
+    ...(oauthIssuer !== undefined ? { authorizationServerUrl: oauthIssuer, issuer: oauthIssuer } : {}),
+    ...(oauthAudience !== undefined ? { audience: oauthAudience } : {}),
+    ...(oauthJwksUri !== undefined ? { jwksUri: oauthJwksUri } : {}),
+    ...(oauthClockTolerance !== undefined ? { clockTolerance: oauthClockTolerance } : {}),
+  };
+}
+
 /**
  * Load configuration from environment variables
  */
 export function loadEnvConfig(
   poolConfig: PoolConfig,
   cliPoolSizeExplicit = false,
-): { config: Partial<McpServerConfig>; databases: DatabaseConfig[]; oauth?: OAuthConfig } {
+): { config: Partial<McpServerConfig>; databases: DatabaseConfig[]; oauth?: Partial<OAuthConfig> } {
   const config: Partial<McpServerConfig> = {};
   const databases: DatabaseConfig[] = [];
-  let oauth: OAuthConfig | undefined;
 
   const host = process.env["MCP_HOST"] ?? process.env["HOST"];
   if (host) config.host = host;
@@ -58,8 +89,10 @@ export function loadEnvConfig(
     if (parsedRoots !== undefined) config.allowedIoRoots = parsedRoots;
   }
 
-  if (process.env["TRUST_PROXY"] === "true") config.trustProxy = true;
-  if (process.env["MCP_ENABLE_HSTS"] === "true") config.enableHSTS = true;
+  const trustProxy = parseEnvBoolean(process.env["TRUST_PROXY"]);
+  if (trustProxy !== undefined) config.trustProxy = trustProxy;
+  const enableHsts = parseEnvBoolean(process.env["MCP_ENABLE_HSTS"]);
+  if (enableHsts !== undefined) config.enableHSTS = enableHsts;
 
   const toolFilter = process.env["TOOL_FILTER"];
   if (toolFilter) config.toolFilter = toolFilter;
@@ -78,19 +111,7 @@ export function loadEnvConfig(
     config.metricsExport = parseMetricsExportValue(metricsExportRaw, "MCP_METRICS_EXPORT");
   }
 
-  if (process.env["OAUTH_ENABLED"] === "true") {
-    const oauthIssuer = process.env["OAUTH_ISSUER"];
-    const oauthAudience = process.env["OAUTH_AUDIENCE"];
-    const oauthJwksUri = process.env["OAUTH_JWKS_URI"];
-    const oauthClockTolerance = parseBoundedInt(process.env["OAUTH_CLOCK_TOLERANCE"], 0, 86400);
-    oauth = {
-      enabled: true,
-      ...(oauthIssuer !== undefined ? { authorizationServerUrl: oauthIssuer, issuer: oauthIssuer } : {}),
-      ...(oauthAudience !== undefined ? { audience: oauthAudience } : {}),
-      ...(oauthJwksUri !== undefined ? { jwksUri: oauthJwksUri } : {}),
-      ...(oauthClockTolerance !== undefined ? { clockTolerance: oauthClockTolerance } : {}),
-    };
-  }
+  const oauth = loadOauthEnvConfig();
 
   const envHost = process.env["MYSQL_HOST"];
   const envUser = process.env["MYSQL_USER"];

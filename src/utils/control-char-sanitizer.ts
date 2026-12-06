@@ -34,19 +34,40 @@ function stripControlString(value: string): string {
   return noAnsi.replace(STRIP_CONTROL_RE, "").replace(/[\u2028\u2029]/g, "\n");
 }
 
+const MAX_SANITIZE_NODES = 10_000;
+
+interface SanitizeTracker {
+  seen: WeakSet<object>;
+  nodes: number;
+}
+
 /**
  * Recursively strip ANSI escapes and C0/C1 control characters from nested payloads.
- * Leaf strings are sanitized at any depth; containers past depth 12 are truncated.
+ * Leaf strings are sanitized at any depth; containers past depth 12 or node cap are truncated.
  */
-export function stripControlCharsDeep(value: unknown, depth = 0): unknown {
+export function stripControlCharsDeep(
+  value: unknown,
+  depth = 0,
+  tracker: SanitizeTracker = { seen: new WeakSet(), nodes: 0 },
+): unknown {
   if (typeof value === "string") {
     return stripControlString(value);
   }
   if (depth > 12) {
     return value !== null && typeof value === "object" ? "[MAX_DEPTH]" : value;
   }
+  if (value !== null && typeof value === "object") {
+    if (tracker.seen.has(value)) return "[Circular]";
+    if (tracker.nodes >= MAX_SANITIZE_NODES) return "[Truncated]";
+    tracker.nodes++;
+  }
   if (Array.isArray(value)) {
-    return value.map((item) => stripControlCharsDeep(item, depth + 1));
+    tracker.seen.add(value);
+    try {
+      return value.map((item) => stripControlCharsDeep(item, depth + 1, tracker));
+    } finally {
+      tracker.seen.delete(value);
+    }
   }
   if (
     Buffer.isBuffer(value) ||
@@ -57,26 +78,31 @@ export function stripControlCharsDeep(value: unknown, depth = 0): unknown {
     return value;
   }
   if (!isRecord(value)) return value;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value)) {
-    const cleanKey =
-      typeof k === "string" && (k.includes(ESC_CHAR) || hasControlCharsOrLineSep(k))
-        ? k
-            .replace(ANSI_ESCAPE_RE, "")
-            .replace(STRIP_CONTROL_RE, "")
-            .replace(/[\u2028\u2029]/g, " ")
-        : k;
-    const cleanVal = stripControlCharsDeep(v, depth + 1);
-    if (cleanKey === "__proto__") {
-      Object.defineProperty(out, cleanKey, {
-        value: cleanVal,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
-    } else {
-      out[cleanKey] = cleanVal;
+  tracker.seen.add(value);
+  try {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      const cleanKey =
+        typeof k === "string" && (k.includes(ESC_CHAR) || hasControlCharsOrLineSep(k))
+          ? k
+              .replace(ANSI_ESCAPE_RE, "")
+              .replace(STRIP_CONTROL_RE, "")
+              .replace(/[\u2028\u2029]/g, " ")
+          : k;
+      const cleanVal = stripControlCharsDeep(v, depth + 1, tracker);
+      if (cleanKey === "__proto__") {
+        Object.defineProperty(out, cleanKey, {
+          value: cleanVal,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      } else {
+        out[cleanKey] = cleanVal;
+      }
     }
+    return out;
+  } finally {
+    tracker.seen.delete(value);
   }
-  return out;
 }

@@ -354,6 +354,7 @@ function scanJsSourcePass(
     const ch = source[i] ?? "";
     const next = source[i + 1] ?? "";
     if (state.braceDepthStack.length > 0 && (ch === "{" || ch === "}")) {
+      flushJsPlain(state, i);
       const step = advanceTemplateBrace(source, i, ch, state.braceDepthStack, state.tracker, state.emitPreserve);
       if (step !== null) {
         i = emitJsToken(state, i, step.nextPos, step.text, step.stripText, null);

@@ -86,7 +86,6 @@ mysql-mcp/
 ├── releases/ (18 files)                    # Release notes archive
 ├── scripts/                                # Verification, generation, and smoke test scripts
 │   ├── generate-server-instructions.ts     # Compiles markdown help into server-instructions.ts
-│   ├── generate-social.mjs                 # Playwright social preview image generator
 │   ├── README.md                           # Cluster management and script usage guide
 │   ├── run-checks.ts                       # Cached ESLint, 500-line file length gate, and typecheck runner
 │   ├── update-badges-commit.ts             # Auto-commit helper for updated badge files

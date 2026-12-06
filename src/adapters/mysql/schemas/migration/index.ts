@@ -290,11 +290,12 @@ export const MigrationHistorySchema = z.preprocess((input: unknown) => {
     if (out["db"] !== undefined && out["database"] === undefined) out["database"] = out["db"];
     if (out["schema"] !== undefined && out["database"] === undefined) out["database"] = out["schema"];
 
-    if (typeof out["limit"] === "string" && isNaN(parseInt(out["limit"], 10))) {
-      if (["applied", "recorded", "rolled_back", "failed"].includes(out["limit"])) {
-        if (out["status"] === undefined) out["status"] = out["limit"];
-        delete out["limit"];
-      }
+    if (
+      typeof out["limit"] === "string" &&
+      ["applied", "recorded", "rolled_back", "failed"].includes(out["limit"])
+    ) {
+      if (out["status"] === undefined) out["status"] = out["limit"];
+      delete out["limit"];
     }
     for (const alias of ["state", "filter", "source", "system", "count", "max", "take", "skip", "db", "schema"]) {
       Reflect.deleteProperty(out, alias);

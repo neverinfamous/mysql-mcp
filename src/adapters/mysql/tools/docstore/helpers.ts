@@ -30,12 +30,9 @@ function parseJsonObjectFilter(filter: string): {
           `Invalid field name in filter: "${field}". Field names must be valid identifiers.`,
         );
       }
-      const numVal = Number(value);
-      const isNumeric =
-        typeof value === "number" ||
-        (typeof value === "string" && !isNaN(numVal) && value.trim() !== "");
+      const isNumeric = typeof value === "number" && Number.isFinite(value);
       conditions.push(`JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`);
-      params.push(`$.${field}`, isNumeric ? String(numVal) : String(value));
+      params.push(`$.${field}`, isNumeric ? String(value) : String(value));
     }
     return {
       where: conditions.join(" AND "),
@@ -79,26 +76,30 @@ export function parseDocFilter(filter: string): {
     let value = eqMatch[2] ?? "";
     
     // Strip surrounding quotes if present
+    let wasQuoted = false;
     if (
       (value.startsWith("'") && value.endsWith("'")) ||
       (value.startsWith('"') && value.endsWith('"'))
     ) {
       value = value.slice(1, -1);
+      wasQuoted = true;
     }
-    
+
     // Defense-in-depth: validate field name against identifier regex
     if (!IDENTIFIER_RE.test(field)) {
       throw new ValidationError(
         `Invalid field name in filter: "${field}". Field names must be valid identifiers.`,
       );
     }
-    // Try to parse as number
-    const numVal = Number(value);
-    if (!isNaN(numVal) && value.trim() !== "") {
-      return {
-        where: `JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`,
-        params: [`$.${field}`, String(numVal)],
-      };
+    // Try to parse as strict decimal number only when unquoted
+    if (!wasQuoted && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value.trim())) {
+      const numVal = Number(value.trim());
+      if (Number.isFinite(numVal)) {
+        return {
+          where: `JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`,
+          params: [`$.${field}`, String(numVal)],
+        };
+      }
     }
     return {
       where: `JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`,

@@ -106,7 +106,11 @@ export async function listSnapshotsInDir(
       (meta): meta is SnapshotMetadata => meta !== null,
     );
     snapshots.sort((a, b) =>
-      a.timestamp > b.timestamp ? -1 : a.timestamp < b.timestamp ? 1 : 0,
+      a.timestamp > b.timestamp
+        ? -1
+        : a.timestamp < b.timestamp
+          ? 1
+          : (a.filename ?? "").localeCompare(b.filename ?? ""),
     );
     return snapshots;
   } catch (err) {
@@ -171,7 +175,9 @@ export async function cleanupSnapshotsInDir(
     const fileInfos = statResults.filter(
       (info): info is { name: string; mtime: Date; path: string } => info !== null,
     );
-    fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
+    fileInfos.sort(
+      (a, b) => a.mtime.getTime() - b.mtime.getTime() || a.name.localeCompare(b.name),
+    );
 
     const now = Date.now();
     const maxAgeMs = config.maxAgeDays * 24 * 60 * 60 * 1000;

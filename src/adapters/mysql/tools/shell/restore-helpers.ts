@@ -179,7 +179,7 @@ export async function executeInlineShellScript(
         });
       }
       throw new MySQLMcpError(
-        "Large inline non-JS scripts in Docker with MYSQL_PASSWORD require MYSQLSH_DOCKER_SCRATCH_DIR.",
+        "Large inline non-JS scripts in Docker with MYSQL_PASSWORD require MYSQLSH_SCRATCH_DIR.",
         "VALIDATION_ERROR",
         ErrorCategory.VALIDATION,
       );

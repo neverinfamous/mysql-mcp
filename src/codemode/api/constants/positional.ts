@@ -41,6 +41,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   insert: ["table", "column", "path", "value", "where"],
   remove: ["table", "column", "path", "where"],
   contains: ["table", "column", "value"],
+  "spatial.contains": ["table", "spatialColumn", "polygon"],
   keys: ["table", "column", "path", "where"],
   replace: ["table", "column", "path", "value", "where"],
   get: ["table", "column", "path", "where"],
@@ -81,6 +82,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   begin: "isolationLevel",
   commit: "transactionId",
   rollback: "transactionId",
+  "migration.rollback": "version",
   savepoint: ["transactionId", "name"],
   createSavepoint: ["transactionId", "name"],
   addSavepoint: ["transactionId", "name"],
@@ -231,6 +233,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   apply: "migrationSql",
   history: "limit",
   status: "database",
+  "proxysql.status": "summary",
 
   // ============ REPLICATION GROUP ============
   binlogEvents: ["logFile", "position"],

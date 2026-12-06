@@ -159,11 +159,3 @@ Updates Coverage and E2E badges in `README.md` and `DOCKER_README.md` from `.tes
 pnpm run test:badges
 pnpm exec tsx scripts/update-badges.ts --no-commit
 ```
-
-### `generate-social.mjs`
-
-Generates `social-preview.png` branding asset using Playwright. Ensures a pixel-perfect 1280x640 preview image for GitHub. Incorporates logo and 3-2 badge layout.
-
-```bash
-node scripts/generate-social.mjs
-```

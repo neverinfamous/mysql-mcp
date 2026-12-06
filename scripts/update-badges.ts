@@ -205,28 +205,33 @@ export function loadBadgeMetrics(
   return loadBadgeMetricsFromRoot(DEFAULT_ROOT_DIR, options);
 }
 
-export function updateBadgeTargetFile(
+interface TargetUpdateResult {
+  updated: boolean;
+  failed: boolean;
+}
+
+function updateBadgeTargetFileWithStatus(
   file: string,
   metrics: BadgeMetrics,
   rootDir: string = DEFAULT_ROOT_DIR,
   strictOverride?: boolean,
-): boolean {
+): TargetUpdateResult {
   const filePath = path.join(rootDir, file);
   const fileStat = fs.lstatSync(filePath, { throwIfNoEntry: false });
   if (fileStat === undefined) {
     console.warn(`Skipped updating ${file}: File not found.`);
-    return false;
+    return { updated: false, failed: false };
   }
   if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
     console.error(
       `Failed updating ${file}: target is a symlink or non-regular file.`,
     );
     process.exitCode = 1;
-    return false;
+    return { updated: false, failed: true };
   }
   if (!metrics.hasCoverage && !metrics.hasE2e) {
     console.log(`Badges in ${file} are already up-to-date.`);
-    return false;
+    return { updated: false, failed: false };
   }
   const isStrict =
     strictOverride ??
@@ -247,19 +252,19 @@ export function updateBadgeTargetFile(
           `Strict mode active: could not find anchor to insert coverage badge in ${file}.`,
         );
         process.exitCode = 1;
-        return false;
+        return { updated: false, failed: true };
       }
     }
     if (!applied.changed) {
       console.log(`Badges in ${file} are already up-to-date.`);
-      return false;
+      return { updated: false, failed: false };
     }
     const eol = rawContent.includes("\r\n") ? "\r\n" : "\n";
     const eolRestored =
       eol === "\r\n" ? applied.content.replace(/\n/g, eol) : applied.content;
     fs.writeFileSync(filePath, eolRestored, "utf-8");
     console.log(`Updated badges in ${file}`);
-    return true;
+    return { updated: true, failed: false };
   } catch (err: unknown) {
     const code =
       typeof err === "object" && err !== null && "code" in err
@@ -267,14 +272,23 @@ export function updateBadgeTargetFile(
         : undefined;
     if (code === "ENOENT") {
       console.warn(`Skipped updating ${file}: File not found.`);
-    } else {
-      console.error(
-        `Failed updating ${file}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-      process.exitCode = 1;
+      return { updated: false, failed: false };
     }
-    return false;
+    console.error(
+      `Failed updating ${file}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    process.exitCode = 1;
+    return { updated: false, failed: true };
   }
+}
+
+export function updateBadgeTargetFile(
+  file: string,
+  metrics: BadgeMetrics,
+  rootDir: string = DEFAULT_ROOT_DIR,
+  strictOverride?: boolean,
+): boolean {
+  return updateBadgeTargetFileWithStatus(file, metrics, rootDir, strictOverride).updated;
 }
 
 export function updateBadges(options: UpdateBadgesOptions = {}): number {
@@ -303,10 +317,14 @@ export function updateBadges(options: UpdateBadgesOptions = {}): number {
     return 1;
   }
 
-  const updatedFiles = TARGET_DOC_FILES.filter((file) =>
-    updateBadgeTargetFile(file, metrics, rootDir, isStrict),
-  );
-  if (process.exitCode !== undefined && process.exitCode !== 0) return 1;
+  const updatedFiles: string[] = [];
+  let hasTargetFailure = false;
+  for (const file of TARGET_DOC_FILES) {
+    const res = updateBadgeTargetFileWithStatus(file, metrics, rootDir, isStrict);
+    if (res.updated) updatedFiles.push(file);
+    if (res.failed) hasTargetFailure = true;
+  }
+  if (hasTargetFailure) return 1;
 
   if (!parsed.noCommit) {
     const committed = autoCommitDirtyBadgeFiles(

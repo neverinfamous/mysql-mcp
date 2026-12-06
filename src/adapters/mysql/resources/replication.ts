@@ -215,13 +215,14 @@ export function createReplicationResource(
       const inflight = handleReplicationResource(adapter).then(
         (data) => {
           const warnings = data["warnings"];
+          delete activeEntry.inflight;
           if (!Array.isArray(warnings) || warnings.length === 0) {
             const frozen = Object.freeze(data);
             activeEntry.data = frozen;
             activeEntry.expiresAt = Date.now() + REPLICATION_CACHE_TTL_MS;
+            return frozen;
           }
-          delete activeEntry.inflight;
-          return activeEntry.data ?? data;
+          return data;
         },
         (err: unknown) => {
           delete activeEntry.inflight;

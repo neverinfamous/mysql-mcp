@@ -277,6 +277,31 @@ const SHORT_OPTION_TYPES: ReadonlyMap<string, "string" | "boolean"> = new Map(
     .map((opt) => [opt.short, opt.type] as const),
 );
 
+function scanShortCluster(
+  arg: string,
+  nextArg: string | undefined,
+  bareShort: string | undefined,
+): { matched?: { present: boolean; value?: string }; consumedNext: boolean } {
+  for (let j = 1; j < arg.length; j++) {
+    const ch = arg[j];
+    if (ch === undefined) break;
+    if (SHORT_OPTION_TYPES.get(ch) === "string") {
+      if (ch === bareShort) {
+        const value = j + 1 < arg.length ? arg.slice(j + 1) : nextArg;
+        return {
+          matched: value !== undefined ? { present: true, value } : { present: true },
+          consumedNext: false,
+        };
+      }
+      return { consumedNext: j + 1 === arg.length };
+    }
+    if (ch === bareShort) {
+      return { matched: { present: true }, consumedNext: false };
+    }
+  }
+  return { consumedNext: false };
+}
+
 /**
  * Scan top-level CLI arguments (before `--`) with option-arity awareness so
  * values passed to preceding string flags are never misidentified as flags.
@@ -292,7 +317,7 @@ export function scanCliFlag(
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === undefined || arg === "--") break;
-    if (arg === `--${bareLong}` || (bareShort !== undefined && arg === `-${bareShort}`)) {
+    if (arg === `--${bareLong}`) {
       const value = LONG_OPTION_TYPES.get(bareLong) === "string" ? argv[i + 1] : undefined;
       return value !== undefined ? { present: true, value } : { present: true };
     }
@@ -303,10 +328,12 @@ export function scanCliFlag(
       if (!arg.includes("=") && LONG_OPTION_TYPES.get(arg.slice(2)) === "string") {
         i++;
       }
-    } else if (arg.startsWith("-") && arg.length === 2) {
-      if (SHORT_OPTION_TYPES.get(arg.slice(1)) === "string") {
-        i++;
-      }
+      continue;
+    }
+    if (arg.startsWith("-") && arg.length > 1) {
+      const res = scanShortCluster(arg, argv[i + 1], bareShort);
+      if (res.matched) return res.matched;
+      if (res.consumedNext) i++;
     }
   }
   return { present: false };

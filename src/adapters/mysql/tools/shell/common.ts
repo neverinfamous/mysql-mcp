@@ -48,10 +48,10 @@ export interface ShellConfig {
 
 function parseShellTimeout(raw: string | undefined): number {
   if (!raw) return 300000;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && Number.isInteger(parsed) && parsed > 0
-    ? parsed
-    : 300000;
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return 300000;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 300000;
 }
 
 const DEFAULT_XPORT_BY_PORT: Record<string, string> = {

@@ -350,6 +350,30 @@ function runCliValidation(
   }
 }
 
+function handleEarlyCliFlags(
+  validated: ReturnType<typeof validateCliArgs>,
+  defaultVersion: string,
+): {
+  config: Partial<McpServerConfig>;
+  databases: DatabaseConfig[];
+  oauth: OAuthConfig | undefined;
+  shouldExit: boolean;
+} | undefined {
+  if (validated.help === true) {
+    if (validated.json === true) {
+      process.stdout.write(JSON.stringify(CLI_OPTIONS, null, 2) + "\n");
+    } else {
+      printHelp();
+    }
+    return { config: {}, databases: [], oauth: undefined, shouldExit: true };
+  }
+  if (validated.version === true) {
+    cliVersion(defaultVersion);
+    return { config: {}, databases: [], oauth: undefined, shouldExit: true };
+  }
+  return undefined;
+}
+
 /**
  * Parse command line arguments
  */
@@ -383,6 +407,8 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
   ]);
 
   const validated = runCliValidation(validateFn, raw.values ?? {});
+  const earlyValidatedExit = handleEarlyCliFlags(validated, DEFAULT_CONFIG.version);
+  if (earlyValidatedExit) return earlyValidatedExit;
 
   const envPoolSize = parseBoundedInt(process.env["MYSQL_POOL_SIZE"], 1, 10000);
   const poolConfig: PoolConfig = {
@@ -392,12 +418,7 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
     ...(validated["pool-timeout"] !== undefined ? { acquireTimeout: validated["pool-timeout"] } : {}),
   };
 
-  const cliDatabases = buildCliDatabases(
-    validated,
-    poolConfig,
-    parseMySQLConnectionString,
-    parseBoundedInt,
-  );
+  const cliDatabases = buildCliDatabases(validated, poolConfig, parseMySQLConnectionString, parseBoundedInt);
   const { cliConfig, cliOauth, cliAudit } = buildCliConfigAndOauth(validated, {
     parseMetricsExportValue,
     parseAllowedIoRoots,
@@ -406,35 +427,18 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
   const fileConfigData: Partial<McpServerConfig> & { databases?: DatabaseConfig[]; oauth?: OAuthConfig } =
     validated.config ? await (await import("./load-config-file.js")).loadConfigFile(validated.config) : {};
   const { databases: fileDatabases = [], oauth: fileOauth, ...fileConfig } = fileConfigData;
-  const { config: envConfig, databases: envDatabases, oauth: envOauth } = loadEnvConfig(
-    poolConfig,
-    validated["pool-size"] !== undefined,
-  );
+  const { config: envConfig, databases: envDatabases, oauth: envOauth } = loadEnvConfig(poolConfig, validated["pool-size"] !== undefined);
 
   const mergedAudit = buildMergedAuditConfig(fileConfig.auditConfig, envConfig.auditConfig, cliAudit);
   // [INVARIANT]: Scalar/audit/OAuth config merges defaults < file < env < CLI, whereas databases uses exclusive fallback (CLI -> env -> file).
-  const config = {
-    ...DEFAULT_CONFIG,
-    ...fileConfig,
-    ...envConfig,
-    ...cliConfig,
-    ...(mergedAudit ? { auditConfig: mergedAudit } : {}),
-  };
-
+  const config = { ...DEFAULT_CONFIG, ...fileConfig, ...envConfig, ...cliConfig, ...(mergedAudit ? { auditConfig: mergedAudit } : {}) };
   const resolvedFileDatabases = mergeFileDatabasePools(fileDatabases, validated, poolConfig, envPoolSize);
-
-  const databases =
-    cliDatabases.length > 0
-      ? cliDatabases
-      : envDatabases.length > 0
-        ? envDatabases
-        : resolvedFileDatabases;
+  const databases = cliDatabases.length > 0 ? cliDatabases : envDatabases.length > 0 ? envDatabases : resolvedFileDatabases;
 
   const mergedOauthRaw = mergeDefined<OAuthConfig>(fileOauth, envOauth, cliOauth);
   const activateOauthFromCli = Boolean(cliOauth && validated["oauth-enabled"] !== false);
   const oauth =
-    Object.keys(mergedOauthRaw).length > 0 &&
-    (mergedOauthRaw.enabled === true || activateOauthFromCli)
+    Object.keys(mergedOauthRaw).length > 0 && (mergedOauthRaw.enabled === true || activateOauthFromCli)
       ? { ...mergedOauthRaw, enabled: true }
       : undefined;
 

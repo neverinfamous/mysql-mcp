@@ -67,13 +67,20 @@ function getSecurityManager(): CodeModeSecurityManager {
   return securityManager;
 }
 
+let cleanupGeneration = 0;
+
 async function ensureSandboxPool(): Promise<ISandboxPool> {
   if (sandboxPool) {
     return sandboxPool;
   }
+  const gen = cleanupGeneration;
   poolInitPromise ??= (async () => {
     const pool = createSandboxPool(getIsolationMode());
     await pool.initialize();
+    if (gen !== cleanupGeneration) {
+      pool.dispose();
+      throw new Error("Code Mode sandbox pool cleaned up during initialization");
+    }
     sandboxPool = pool;
     return pool;
   })().finally(() => {
@@ -480,6 +487,7 @@ export function getCodeModeTools(adapter: MySQLAdapter): ToolDefinition[] {
 
 /** Cleanup Code Mode resources (call on server shutdown). */
 export function cleanupCodeMode(): void {
+  cleanupGeneration++;
   poolInitPromise = null;
   if (sandboxPool) {
     sandboxPool.dispose();

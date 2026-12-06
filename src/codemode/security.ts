@@ -76,14 +76,14 @@ export class CodeModeSecurityManager {
         url: redisUrl,
         disableOfflineQueue: true,
       });
+      this.redisClient.on("ready", () => metrics.setRedisConnected(true));
+      this.redisClient.on("error", () => metrics.setRedisConnected(false));
+      this.redisClient.on("end", () => metrics.setRedisConnected(false));
       this.redisClient.connect().catch((err: unknown) => {
         logger.error("Redis connection failed in CodeModeSecurityManager", {
           error: err instanceof Error ? err : new Error(String(err)),
         });
       });
-      this.redisClient.on("ready", () => metrics.setRedisConnected(true));
-      this.redisClient.on("error", () => metrics.setRedisConnected(false));
-      this.redisClient.on("end", () => metrics.setRedisConnected(false));
     }
   }
 

@@ -44,14 +44,13 @@ function isColumnMap(val: unknown): val is Map<string, ColumnInfo[]> {
 /**
  * Default cache TTL in milliseconds (configurable via METADATA_CACHE_TTL_MS env var)
  */
-const parsedCacheTtl = Number.parseInt(
-  process.env["METADATA_CACHE_TTL_MS"] ?? "30000",
-  10,
-);
-const DEFAULT_CACHE_TTL_MS =
-  Number.isFinite(parsedCacheTtl) && parsedCacheTtl >= 0
-    ? parsedCacheTtl
-    : 30000;
+const rawCacheTtl = (process.env["METADATA_CACHE_TTL_MS"] ?? "30000").trim();
+const parsedCacheTtl = /^(?:0|[1-9]\d*)$/.test(rawCacheTtl)
+  ? Number(rawCacheTtl)
+  : Number.NaN;
+const DEFAULT_CACHE_TTL_MS = Number.isSafeInteger(parsedCacheTtl)
+  ? parsedCacheTtl
+  : 30000;
 
 interface CacheEntry<T> {
   data: T;

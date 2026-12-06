@@ -73,7 +73,9 @@ export class BackupManager {
 
   shouldSnapshot(toolName: string): boolean {
     return (
-      this.config.enabled && !this.stderrMode && toolName in SNAPSHOT_TOOL_ARGS
+      this.config.enabled &&
+      !this.stderrMode &&
+      Object.hasOwn(SNAPSHOT_TOOL_ARGS, toolName)
     );
   }
 

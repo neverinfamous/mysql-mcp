@@ -23,10 +23,12 @@ const DatabaseEntrySchema = z.object({
 
 const OAuthConfigSchema = z.object({
   enabled: z.boolean().optional(),
+  authorizationServerUrl: z.string().trim().min(1).optional(),
   issuer: z.string().optional(),
   audience: z.string().optional(),
   jwksUri: z.string().optional(),
   clockTolerance: z.number().nonnegative().optional(),
+  jwksCacheTtl: z.number().int().positive().optional(),
 }).strict();
 
 const AuditConfigSchema = z.object({
@@ -47,11 +49,11 @@ const AuditConfigSchema = z.object({
 });
 
 const ConfigFileSchema = z.object({
-  name: z.string().optional(),
+  name: z.string().trim().min(1, "name must not be empty or whitespace-only").optional(),
   version: z.string().optional(),
   transport: z.enum(["stdio", "http", "sse"]).optional(),
   port: z.number().int().min(1).max(65535).optional(),
-  host: z.string().optional(),
+  host: z.string().trim().min(1, "host must not be empty or whitespace-only").optional(),
   databases: z.array(DatabaseEntrySchema).optional(),
   oauth: OAuthConfigSchema.optional(),
   authToken: z
@@ -61,6 +63,10 @@ const ConfigFileSchema = z.object({
   stateless: z.boolean().optional(),
   enableHSTS: z.boolean().optional(),
   trustProxy: z.boolean().optional(),
+  allowedHosts: z.array(z.string().trim().min(1)).optional(),
+  corsOrigins: z.array(z.string().trim().min(1)).optional(),
+  corsAllowCredentials: z.boolean().optional(),
+  publicPaths: z.array(z.string().trim().min(1)).optional(),
   metricsExport: z
     .union([z.literal("prometheus"), z.boolean()])
     .transform((v) => (v === true ? ("prometheus" as const) : v))
