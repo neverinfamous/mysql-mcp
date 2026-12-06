@@ -105,7 +105,6 @@ export function createRegexpMatchTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, column, pattern, where, includeSourceColumn, limit } =
           RegexpMatchSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateWhereClause(where);
@@ -163,7 +162,6 @@ export function createLikeSearchTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, column, pattern, where, includeSourceColumn, limit } =
           LikeSearchSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateWhereClause(where);
@@ -209,7 +207,6 @@ export function createSoundexTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, column, value, where, includeSourceColumn, limit } =
           SoundexSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateWhereClause(where);
@@ -256,7 +253,6 @@ export function createSubstringTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, column, start, length, where, includeSourceColumn, limit } =
           SubstringSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateWhereClause(where);
@@ -317,7 +313,6 @@ export function createConcatTool(adapter: MySQLAdapter): ToolDefinition {
           limit,
         } = ConcatSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         for (const col of columns) {
           validateIdentifier(col, "column");
@@ -374,7 +369,6 @@ export function createCollationConvertTool(
         const { table, column, charset, collation, alias, where, includeSourceColumn, limit } =
           CollationConvertSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateIdentifier(alias, "column");

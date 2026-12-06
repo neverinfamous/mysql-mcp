@@ -136,7 +136,7 @@ async function handleTimeSeriesStats(
 }
 
 /**
- * Time series analysis with moving averages
+ * Time series interval aggregation
  */
 export function createTimeSeriesToolStats(
   adapter: MySQLAdapter,

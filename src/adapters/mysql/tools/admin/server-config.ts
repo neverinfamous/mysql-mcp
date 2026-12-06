@@ -26,10 +26,6 @@ import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-hel
 import { ValidationError } from "../../../../types/index.js";
 import { ServerConfigSchemaBase, ServerConfigSchema, ServerConfigOutputSchema } from "../../schemas/index.js";
 
-// =============================================================================
-// Tool
-// =============================================================================
-
 function handleServerConfig(params: unknown): Promise<unknown> {
   const authCtx = getAuthContext();
   if (authCtx && !hasScope(authCtx.scopes, SCOPES.ADMIN)) {
