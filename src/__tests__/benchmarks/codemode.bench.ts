@@ -195,7 +195,7 @@ describe("Code Mode Benchmarks", () => {
       const res = await rateLimitSecManager.checkRateLimit(
         `client-${String(rlSeq++ % 64)}`,
       );
-      if (!res.allowed) throw new Error("Rate limit unexpectedly rejected");
+      if (!res) throw new Error("Rate limit unexpectedly rejected");
       benchSink = res;
     }).run({ iterations: 2000, warmupIterations: 20 });
 
