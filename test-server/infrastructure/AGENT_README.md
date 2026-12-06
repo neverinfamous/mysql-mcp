@@ -146,7 +146,6 @@ All containers are configured with `restart: unless-stopped`. This ensures that 
 | ProxySQL Admin | `localhost:6032` |
 | ProxySQL Data | `localhost:6033` |
 | Redis | `localhost:6379` |
-
 | Datadog AI Efficiency | `../../examples/dashboards/datadog-ai-efficiency.json` (Tracks AI token usage, cost estimates, cache hit rate, and tool-call efficiency) |
 | Datadog Tool Performance | `../../examples/dashboards/datadog-tool-performance.json` (Tracks `mysql-mcp` tool calls, error rates, latency P50/P95/P99, and connection pool metrics) |
 | Datadog Infrastructure | `../../examples/dashboards/datadog-infrastructure.json` (Tracks MySQL Router, ProxySQL, Node.js runtime, HTTP throughput, and InnoDB Cluster health) |

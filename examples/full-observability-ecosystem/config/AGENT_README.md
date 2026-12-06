@@ -25,4 +25,4 @@ This directory contains the configuration files and JSON backups for the local t
 - `grafana-logs.json`: Grafana Alloy/Loki log aggregation view (`MySQL-MCP Logs (Loki)`).
 
 ## Integration Configs
-The `datadog-integration-configs/` folder contains host system check defaults plus `mysql.d`, `mysql_mcp_logs.d`, `tcp_check.d`, `container.d`, and `docker.d` (containerized services like MySQL, ProxySQL, Redis, MySQL Router, and `mysql-mcp-exporter` use Docker Autodiscovery labels in `docker-compose.yml`).
+The `datadog-integration-configs/` folder contains host system check defaults plus `mysql.d`, `mysql_mcp_logs.d`, `tcp_check.d`, `container.d`, and `docker.d` (ProxySQL, Redis, MySQL Router, and `mysql-mcp-exporter` use Docker Autodiscovery labels in `docker-compose.yml`).
