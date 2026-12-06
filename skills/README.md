@@ -8,12 +8,12 @@ This directory contains AI agent skills (`agentskills.io`) for operating `mysql-
 | --- | --- |
 | **`mysql-mcp`** | Server guidelines: tool filtering, Code Mode (`mysql_execute_code`), instructions, infrastructure and observability pointers. |
 | **`mysql-mcp-infrastructure`** | Recreating and verifying the local database test ecosystem, observability Compose templates, and examples. |
-| **`mysql`** | MySQL/MariaDB production rules: parameterized queries, connection pooling, strict schema configuration. |
-| **`mysql-router`** | MySQL Router routing and InnoDB Cluster integration standards. |
-| **`mysqlsh`** | MySQL Shell AdminAPI, dump/load utilities, and scripting automation. |
-| **`proxysql`** | ProxySQL hostgroups, query routing, multiplexing, and firewall configuration. |
-| **`opentelemetry`** | OpenTelemetry OTLP traces/metrics/logs, `gen_ai.*` conventions, and Prometheus `/metrics` hygiene. |
-| **`datadog`** | Datadog `pup` CLI, OpenMetrics v2 scraping, dashboards, and containerized Agent hardening (upstream MIT-licensed `dd-*` sub-skills; see `datadog/LICENSE`). |
+| **`mysql`** | MySQL (`8.4`/`9.7 LTS`/`26.10+`) & MariaDB (`11.8 LTS`/`12.x`) standards: `mysql2 >= 3.26.1` parameterization, pooling, online DDL, `utf8mb4`, TLS 1.3, and engine-specific JSON/`VECTOR` rules. |
+| **`mysql-router`** | MySQL Router (`26.10.0.1+`) HA routing, transparent `6450` R/W splitting, Routing Guidelines, connection sharing, REST API, and TLS hot-reload. |
+| **`mysqlsh`** | MySQL Shell (`26.10.0+`) AdminAPI (`routingGuidelines`, read replicas), parallel dump/load utilities, `util.checkForServerUpgrade`, and credential hygiene. |
+| **`proxysql`** | ProxySQL (`3.0.13` Stable) MySQL & PostgreSQL proxy: hostgroups, query routing, multiplexing, HTTPS/mTLS REST & Prometheus, and security baselines. |
+| **`opentelemetry`** | OpenTelemetry OTLP traces/metrics/logs (JS SDK `3.0` / `0.302+`, `gen_ai.*`/`mcp.*` + `params._meta`, native Cloudflare Workers OTel) and Prometheus `/metrics` hygiene. |
+| **`datadog`** | Datadog `pup` CLI (`v3.0.1+`), OpenMetrics v2 scraping, dashboards, and containerized Agent hardening (upstream MIT-licensed `dd-*` sub-skills; see `datadog/LICENSE`). |
 
 ## Installation
 
@@ -30,4 +30,4 @@ Copy-Item -Recurse skills/mysql <your-agent-skills-directory>/
 ```
 
 > [!NOTE]
-> These skills are mirrored from a central source. Local edits may be overwritten on the next sync; propose changes upstream instead.
+> `datadog/SKILL.md` is repo-owned (`mysql-mcp`); the remaining skills and `datadog` sub-skills are mirrored from a central source. Local edits to mirrored files may be overwritten on the next sync; propose changes upstream instead.
