@@ -53,7 +53,7 @@
       "id": 7378643571903931,
       "layout": {
         "height": 2,
-        "width": 4,
+        "width": 2,
         "x": 0,
         "y": 0
       }
@@ -104,8 +104,8 @@
       "id": 999999999999991,
       "layout": {
         "height": 2,
-        "width": 4,
-        "x": 4,
+        "width": 2,
+        "x": 2,
         "y": 0
       }
     },
@@ -140,8 +140,135 @@
       "id": 7655949397149970,
       "layout": {
         "height": 2,
-        "width": 4,
+        "width": 2,
+        "x": 4,
+        "y": 0
+      }
+    },
+    {
+      "definition": {
+        "anomaly_detection": {
+          "detection_sensitivity": "never_detect"
+        },
+        "legend_columns": [
+          "avg",
+          "min",
+          "max",
+          "value",
+          "sum"
+        ],
+        "legend_layout": "auto",
+        "requests": [
+          {
+            "display_type": "line",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "query1",
+                "query": "avg:mysql_mcp.gen_ai_usage_prompt_tokens_per_call{*}.rollup(avg)"
+              }
+            ],
+            "response_format": "timeseries",
+            "style": {
+              "line_type": "solid",
+              "line_width": "normal",
+              "order_by": "values",
+              "palette": "green"
+            }
+          }
+        ],
+        "show_legend": true,
+        "title": "Avg Tokens / Call",
+        "title_align": "left",
+        "title_size": "16",
+        "type": "timeseries"
+      },
+      "id": 4078349398291238,
+      "layout": {
+        "height": 2,
+        "width": 2,
+        "x": 6,
+        "y": 0
+      }
+    },
+    {
+      "definition": {
+        "anomaly_detection": {
+          "detection_sensitivity": "never_detect"
+        },
+        "legend_layout": "auto",
+        "requests": [
+          {
+            "display_type": "line",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "query1",
+                "query": "sum:mysql_mcp.mysql_mcp_tool_calls.count{*}.as_count().rollup(sum)"
+              }
+            ],
+            "response_format": "timeseries",
+            "style": {
+              "line_type": "solid",
+              "line_width": "normal",
+              "palette": "green"
+            }
+          }
+        ],
+        "show_legend": true,
+        "title": "Tool Calls Count",
+        "type": "timeseries"
+      },
+      "id": 4189978919612548,
+      "layout": {
+        "height": 2,
+        "width": 2,
         "x": 8,
+        "y": 0
+      }
+    },
+    {
+      "definition": {
+        "autoscale": true,
+        "description": "Amounts under a penny will show in scientific notation.",
+        "precision": 2,
+        "requests": [
+          {
+            "aggregator": "sum",
+            "conditional_formats": [
+              {
+                "comparator": "\u003e=",
+                "custom_bg_color": "#063d05",
+                "palette": "custom_bg",
+                "value": 0.0
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "(((default_zero(query1)) / 1000000) * 2)"
+              }
+            ],
+            "queries": [
+              {
+                "aggregator": "sum",
+                "data_source": "metrics",
+                "name": "query1",
+                "query": "sum:mysql_mcp.gen_ai_usage_prompt_tokens.count{*}.as_count().rollup(sum)"
+              }
+            ],
+            "response_format": "scalar"
+          }
+        ],
+        "title": "Total Cost (Gemini 3.1) ($)",
+        "title_align": "left",
+        "title_size": "16",
+        "type": "query_value"
+      },
+      "id": 74868358445735,
+      "layout": {
+        "height": 2,
+        "width": 2,
+        "x": 10,
         "y": 0
       }
     },
@@ -281,84 +408,92 @@
     },
     {
       "definition": {
-        "anomaly_detection": {
-          "detection_sensitivity": "never_detect"
-        },
-        "legend_columns": [
-          "avg",
-          "min",
-          "max",
-          "value",
-          "sum"
-        ],
-        "legend_layout": "auto",
+        "autoscale": true,
+        "description": "Amounts under a penny will show in scientific notation.",
+        "precision": 2,
         "requests": [
           {
-            "display_type": "line",
-            "queries": [
+            "aggregator": "sum",
+            "conditional_formats": [
               {
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "avg:mysql_mcp.gen_ai_usage_prompt_tokens_per_call{*}.rollup(avg)"
+                "comparator": "\u003e=",
+                "custom_bg_color": "#083f0f",
+                "palette": "custom_bg",
+                "value": 0.0
               }
             ],
-            "response_format": "timeseries",
-            "style": {
-              "line_type": "solid",
-              "line_width": "normal",
-              "order_by": "values",
-              "palette": "green"
-            }
+            "formulas": [
+              {
+                "formula": "(((default_zero(query1)) / 1000000) * 5)"
+              }
+            ],
+            "queries": [
+              {
+                "aggregator": "sum",
+                "data_source": "metrics",
+                "name": "query1",
+                "query": "sum:mysql_mcp.gen_ai_usage_prompt_tokens.count{*}.as_count().rollup(sum)"
+              }
+            ],
+            "response_format": "scalar"
           }
         ],
-        "show_legend": true,
-        "title": "Avg Tokens / Call",
+        "title": "Total Cost (GPT-5.5) ($)",
         "title_align": "left",
         "title_size": "16",
-        "type": "timeseries"
+        "type": "query_value"
       },
-      "id": 4078349398291238,
+      "id": 504802242786021,
       "layout": {
         "height": 2,
         "is_column_break": true,
-        "width": 4,
+        "width": 2,
         "x": 0,
         "y": 6
       }
     },
     {
       "definition": {
-        "anomaly_detection": {
-          "detection_sensitivity": "never_detect"
-        },
-        "legend_layout": "auto",
+        "autoscale": true,
+        "description": "Amounts under a penny will show in scientific notation.",
+        "precision": 2,
         "requests": [
           {
-            "display_type": "line",
-            "queries": [
+            "aggregator": "sum",
+            "conditional_formats": [
               {
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "sum:mysql_mcp.mysql_mcp_tool_calls.count{*}.as_count().rollup(sum)"
+                "comparator": "\u003e=",
+                "custom_bg_color": "#063c11",
+                "palette": "custom_bg",
+                "value": 0.0
               }
             ],
-            "response_format": "timeseries",
-            "style": {
-              "line_type": "solid",
-              "line_width": "normal",
-              "palette": "green"
-            }
+            "formulas": [
+              {
+                "formula": "(((default_zero(query1)) / 1000000) * 5)"
+              }
+            ],
+            "queries": [
+              {
+                "aggregator": "sum",
+                "data_source": "metrics",
+                "name": "query1",
+                "query": "sum:mysql_mcp.gen_ai_usage_prompt_tokens.count{*}.as_count().rollup(sum)"
+              }
+            ],
+            "response_format": "scalar"
           }
         ],
-        "show_legend": true,
-        "title": "Tool Calls Count",
-        "type": "timeseries"
+        "title": "Total Cost (Claude 4.8) ($)",
+        "title_align": "left",
+        "title_size": "16",
+        "type": "query_value"
       },
-      "id": 4189978919612548,
+      "id": 1108273956124995,
       "layout": {
         "height": 2,
-        "width": 4,
-        "x": 4,
+        "width": 2,
+        "x": 2,
         "y": 6
       }
     },
@@ -380,7 +515,7 @@
             ],
             "formulas": [
               {
-                "formula": "(((default_zero(query1)) / 1000000) * 2)"
+                "formula": "(((default_zero(query1)) / 1000000) * 6)"
               }
             ],
             "queries": [
@@ -394,7 +529,7 @@
             "response_format": "scalar"
           }
         ],
-        "title": "Total Cost (Claude Sonnet 5.5) ($)",
+        "title": "Total Cost (Claude Sonnet 5) ($)",
         "title_align": "left",
         "title_size": "16",
         "type": "query_value"
@@ -402,54 +537,9 @@
       "id": 3867370951191716,
       "layout": {
         "height": 2,
-        "width": 3,
-        "x": 0,
-        "y": 8
-      }
-    },
-    {
-      "definition": {
-        "autoscale": true,
-        "description": "Amounts under a penny will show in scientific notation.",
-        "precision": 2,
-        "requests": [
-          {
-            "aggregator": "sum",
-            "conditional_formats": [
-              {
-                "comparator": "\u003e=",
-                "custom_bg_color": "#063c11",
-                "palette": "custom_bg",
-                "value": 0.0
-              }
-            ],
-            "formulas": [
-              {
-                "formula": "(((default_zero(query1)) / 1000000) * 4)"
-              }
-            ],
-            "queries": [
-              {
-                "aggregator": "sum",
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "sum:mysql_mcp.gen_ai_usage_prompt_tokens.count{*}.as_count().rollup(sum)"
-              }
-            ],
-            "response_format": "scalar"
-          }
-        ],
-        "title": "Total Cost (Claude Opus 5.5) ($)",
-        "title_align": "left",
-        "title_size": "16",
-        "type": "query_value"
-      },
-      "id": 1108273956124995,
-      "layout": {
-        "height": 2,
-        "width": 3,
-        "x": 3,
-        "y": 8
+        "width": 2,
+        "x": 4,
+        "y": 6
       }
     },
     {
@@ -470,7 +560,7 @@
             ],
             "formulas": [
               {
-                "formula": "(((default_zero(query1)) / 1000000) * 8)"
+                "formula": "(((default_zero(query1)) / 1000000) * 30)"
               }
             ],
             "queries": [
@@ -484,7 +574,7 @@
             "response_format": "scalar"
           }
         ],
-        "title": "Total Cost (Claude Fable 5.2) ($)",
+        "title": "Total Cost (Claude Fable 5) ($)",
         "title_align": "left",
         "title_size": "16",
         "type": "query_value"
@@ -492,144 +582,9 @@
       "id": 8963360244781651,
       "layout": {
         "height": 2,
-        "width": 3,
+        "width": 2,
         "x": 6,
-        "y": 8
-      }
-    },
-    {
-      "definition": {
-        "autoscale": true,
-        "description": "Amounts under a penny will show in scientific notation.",
-        "precision": 2,
-        "requests": [
-          {
-            "aggregator": "sum",
-            "conditional_formats": [
-              {
-                "comparator": "\u003e=",
-                "custom_bg_color": "#063d05",
-                "palette": "custom_bg",
-                "value": 0.0
-              }
-            ],
-            "formulas": [
-              {
-                "formula": "(((default_zero(query1)) / 1000000) * 3)"
-              }
-            ],
-            "queries": [
-              {
-                "aggregator": "sum",
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "sum:mysql_mcp.gen_ai_usage_prompt_tokens.count{*}.as_count().rollup(sum)"
-              }
-            ],
-            "response_format": "scalar"
-          }
-        ],
-        "title": "Total Cost (Gemini 4 Neon) ($)",
-        "title_align": "left",
-        "title_size": "16",
-        "type": "query_value"
-      },
-      "id": 74868358445735,
-      "layout": {
-        "height": 2,
-        "width": 3,
-        "x": 0,
-        "y": 10
-      }
-    },
-    {
-      "definition": {
-        "autoscale": true,
-        "description": "Amounts under a penny will show in scientific notation.",
-        "precision": 2,
-        "requests": [
-          {
-            "aggregator": "sum",
-            "conditional_formats": [
-              {
-                "comparator": "\u003e=",
-                "custom_bg_color": "#063d05",
-                "palette": "custom_bg",
-                "value": 0.0
-              }
-            ],
-            "formulas": [
-              {
-                "formula": "(((default_zero(query1)) / 1000000) * 4)"
-              }
-            ],
-            "queries": [
-              {
-                "aggregator": "sum",
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "sum:mysql_mcp.gen_ai_usage_prompt_tokens.count{*}.as_count().rollup(sum)"
-              }
-            ],
-            "response_format": "scalar"
-          }
-        ],
-        "title": "Total Cost (Gemini 4 Carbon) ($)",
-        "title_align": "left",
-        "title_size": "16",
-        "type": "query_value"
-      },
-      "id": 639607105081726,
-      "layout": {
-        "height": 2,
-        "width": 3,
-        "x": 3,
-        "y": 10
-      }
-    },
-    {
-      "definition": {
-        "autoscale": true,
-        "description": "Amounts under a penny will show in scientific notation.",
-        "precision": 2,
-        "requests": [
-          {
-            "aggregator": "sum",
-            "conditional_formats": [
-              {
-                "comparator": "\u003e=",
-                "custom_bg_color": "#083f0f",
-                "palette": "custom_bg",
-                "value": 0.0
-              }
-            ],
-            "formulas": [
-              {
-                "formula": "(((default_zero(query1)) / 1000000) * 8)"
-              }
-            ],
-            "queries": [
-              {
-                "aggregator": "sum",
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "sum:mysql_mcp.gen_ai_usage_prompt_tokens.count{*}.as_count().rollup(sum)"
-              }
-            ],
-            "response_format": "scalar"
-          }
-        ],
-        "title": "Total Cost (GPT-6.2 Astra) ($)",
-        "title_align": "left",
-        "title_size": "16",
-        "type": "query_value"
-      },
-      "id": 504802242786021,
-      "layout": {
-        "height": 2,
-        "width": 3,
-        "x": 6,
-        "y": 10
+        "y": 6
       }
     }
   ]

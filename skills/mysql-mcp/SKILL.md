@@ -1,7 +1,7 @@
 ---
 name: mysql-mcp
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   tags: "agent-skill"
 description: |
   Core guidelines and instruction pointers for the mysql-mcp server. Use when interacting with the mysql-mcp server, configuring tool filtering, using Code Mode (mysql_execute_code), setting up database infrastructure, configuring observability, recovering from failures, or when you need to review its tools and architecture.

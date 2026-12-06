@@ -26,6 +26,9 @@ import {
 const execAsync = promisify(execCallback);
 const execFileAsync = promisify(execFileCallback);
 
+// ── Configuration ────────────────────────────────────────────────────
+// All magic values centralized here (modeled after check-status.mjs CONFIG).
+
 const CONFIG = {
     retries: {
         mysql: 60,
@@ -61,9 +64,12 @@ const STDERR_NOISE = [
     'Using a password on the command line interface can be insecure',
 ];
 
+// ── Main ─────────────────────────────────────────────────────────────
+
 async function main() {
     console.log('=== Recreating Unified Database Ecosystem (Optimized) ===');
 
+    // ── Setup: paths, secrets, Docker detection ──────────────────────
     const { ecosystemRoot, repoRoot } = resolveScriptPaths(import.meta.url);
     const REPO_ROOT = ecosystemRoot;
     const MYSQL_ROOT_PASSWORD = await loadSecrets(repoRoot, ecosystemRoot);
@@ -87,6 +93,10 @@ async function main() {
         }
     }
 
+    /**
+     * Run a Docker command with inherited stdio (visible output).
+     * @param {string} command - The Docker command string.
+     */
     async function run(command) {
         const cmd = command.startsWith('docker ') ? wslPrefix + command : command;
         console.log(`\n> ${cmd}`);
@@ -100,6 +110,11 @@ async function main() {
         });
     }
 
+    /**
+     * Run a Docker command quietly, returning trimmed stdout.
+     * @param {string} command - The Docker command string.
+     * @returns {Promise<string>} Trimmed stdout, or `''` on error.
+     */
     async function runQuiet(command, extraEnv = {}) {
         const cmd = command.startsWith('docker ') ? wslPrefix + command : command;
         try {
@@ -110,6 +125,14 @@ async function main() {
         }
     }
 
+    /**
+     * Execute a MySQL query inside a container via `mysql` CLI.
+     * Uses `MYSQL_PWD` env var to avoid password on the command line.
+     *
+     * @param {string} container - Docker container name.
+     * @param {string} query - SQL query string.
+     * @returns {Promise<string>} Query output, or `''` on error.
+     */
     async function mysqlExec(container, query) {
         const bin = dockerCmd === 'wsl' ? 'wsl' : 'docker';
         const args = ['exec', '-e', 'MYSQL_PWD', container, 'mysql', '-uroot', '-N', '-s', '-e', query];
@@ -131,6 +154,10 @@ async function main() {
         }
     }
 
+    /**
+     * Wait for a MySQL container to respond to `mysqladmin ping`.
+     * @param {string} containerName - Docker container name.
+     */
     async function waitForMySQL(containerName) {
         console.log(`  Waiting for MySQL in ${containerName}...`);
         const success = await retry(
@@ -149,6 +176,16 @@ async function main() {
         if (!success) throw new Error(`Timeout waiting for ${containerName} to become ready.`);
     }
 
+    /**
+     * Wait for a Docker container's healthcheck to report `healthy`.
+     *
+     * @param {string} container - Docker container name.
+     * @param {object} opts - Options.
+     * @param {number} opts.maxRetries - Maximum poll attempts.
+     * @param {number} opts.delayMs - Delay between polls.
+     * @param {string} opts.label - Human-readable label for logging.
+     * @param {boolean} [opts.required=false] - If true, throw on timeout. If false, log a warning.
+     */
     async function waitForHealthy(container, { maxRetries, delayMs, label, required = false }) {
         const success = await retry(
             async () => {
@@ -200,6 +237,7 @@ async function main() {
             });
 
             child.on('close', code => {
+                // Flush remainder
                 if (remainder.trim() && !STDERR_NOISE.some(noise => remainder.includes(noise))) {
                     process.stderr.write(remainder + '\n');
                 }
@@ -210,12 +248,14 @@ async function main() {
         });
     }
 
+    // ── Phase timing utility ─────────────────────────────────────────
     const phaseStart = () => performance.now();
     const phaseEnd = (phase, start) => {
         const elapsed = ((performance.now() - start) / 1000).toFixed(1);
         console.log(`  ⏱️  Phase ${phase} completed in ${elapsed}s`);
     };
 
+    // ── Phase 1/9: Network setup ─────────────────────────────────────
     let t = phaseStart();
     console.log('\n[1/9] Configuring network...');
     try {
@@ -240,6 +280,7 @@ async function main() {
     }
     phaseEnd('1/9', t);
 
+    // ── Phase 2/9: Discover services ─────────────────────────────────
     t = phaseStart();
     console.log('\n[2/9] Discovering services...');
     let servicesRaw;
@@ -255,6 +296,7 @@ async function main() {
         }
     }
 
+    // Parse services once, derive MYSQL_NODES from the shared array.
     const services = servicesRaw.split('\n').filter(Boolean).sort();
     if (services.length === 0) {
         throw new Error('No services found in docker-compose.yml. Is the file valid?');
@@ -263,6 +305,7 @@ async function main() {
     if (MYSQL_NODES.length === 0) {
         throw new Error('Error: No mysql-node services found in docker-compose.yml');
     }
+    // Discover async replica dynamically (fallback to CONFIG default)
     const ASYNC_REPLICA = services.find(s => s.includes('async-replica')) || CONFIG.services.asyncReplica;
     const VOLUME_PREFIXES = ['unified-database-ecosystem_', CONFIG.volume.prefix];
     const MYSQL_VOLUMES = VOLUME_PREFIXES.flatMap(prefix => [
@@ -274,6 +317,7 @@ async function main() {
     console.log(`  Found ${services.length} services: ${services.join(', ')}`);
     phaseEnd('2/9', t);
 
+    // ── Phase 3/9: Aggressive cleanup ────────────────────────────────
     t = phaseStart();
     console.log('\n[3/9] Cleaning up containers, volumes, and networks...');
 
@@ -295,7 +339,7 @@ async function main() {
         { maxAttempts: 4, delayMs: 1500 },
     );
 
-    // Discover and remove orphan containers holding each volume
+    // Discover and remove orphan containers holding volumes sequentially in one batch
     for (const vol of MYSQL_VOLUMES) {
         const orphans = await runQuiet(`docker ps -a --filter volume=${vol} -q`);
         if (orphans) {
@@ -325,6 +369,7 @@ async function main() {
     await run('docker compose down --remove-orphans');
     await runQuiet(`docker volume rm -f ${MYSQL_VOLUMES.join(' ')}`);
 
+    // Retry volume removal in parallel (PERF-1: ~50s wall-clock savings)
     await Promise.all(MYSQL_VOLUMES.map(async vol => {
         const removed = await retry(
             async () => !(await runQuiet(`docker volume inspect ${vol}`)),
@@ -344,18 +389,21 @@ async function main() {
     console.log('  ✅ All volumes confirmed removed');
     phaseEnd('3/9', t);
 
+    // ── Phase 4/9: Start MySQL nodes ─────────────────────────────────
     t = phaseStart();
     console.log('\n[4/9] Starting MySQL nodes...');
+    // Use dynamically-discovered node names instead of hardcoded values
     await run(`docker compose up -d ${MYSQL_NODES.join(' ')} ${ASYNC_REPLICA}`);
     phaseEnd('4/9', t);
 
+    // ── Phase 5/9: Bootstrap InnoDB Cluster ──────────────────────────
     t = phaseStart();
     console.log('\n[5/9] Bootstrapping InnoDB Cluster...');
 
     // Preflight: warm up mysqlsh JIT in parallel with MySQL health-waits
     const mysqlshPreflight = runQuiet(`docker exec ${MYSQL_NODES[0]} mysqlsh --version`).catch(() => {});
 
-    // Wait for all nodes AND async replica concurrently
+    // Wait for all nodes AND async replica concurrently (PERF-3)
     await Promise.all([
         ...MYSQL_NODES.map(node => waitForMySQL(node)),
         waitForMySQL(ASYNC_REPLICA),
@@ -381,6 +429,7 @@ if (row[0] > 0) {
     await runMySQLShellScript(MYSQL_NODES[0], mysqlshScript);
     phaseEnd('5/9', t);
 
+    // ── Phase 6/9: Normalize Group Replication settings ──────────────
     t = phaseStart();
     console.log('\n[6/9] Normalizing group_seeds and ip_allowlist...');
     const allSeeds = MYSQL_NODES.map(n => `${n}:${CONFIG.cluster.grPort}`).join(',');
@@ -394,8 +443,10 @@ if (row[0] > 0) {
     console.log('  ✅ GR settings normalized across all nodes');
     phaseEnd('6/9', t);
 
+    // ── Phase 7/9: Bootstrap Async Replica ───────────────────────────
     t = phaseStart();
     console.log('\n[7/9] Bootstrapping Async Replica...');
+    // Async replica health-wait already completed in Phase 5
     console.log('  Configuring asynchronous replication...');
     await mysqlExec(ASYNC_REPLICA,
         `CHANGE REPLICATION SOURCE TO SOURCE_HOST='${MYSQL_NODES[0]}', SOURCE_USER='root', SOURCE_PASSWORD='${MYSQL_ROOT_PASSWORD}', SOURCE_AUTO_POSITION=1; START REPLICA; SET PERSIST super_read_only=ON;`,
@@ -403,6 +454,7 @@ if (row[0] > 0) {
     console.log('  ✅ Async Replica is running (super_read_only=ON)');
     phaseEnd('7/9', t);
 
+    // ── Phase 8/9: Start remaining ecosystem ─────────────────────────
     t = phaseStart();
     console.log('\n[8/9] Starting remaining ecosystem containers...');
     await run('docker compose up -d --build');
@@ -411,6 +463,7 @@ if (row[0] > 0) {
         await runQuiet(`docker network connect ${ECOSYSTEM_NET} ${peer}`);
     }
 
+    // Verify cluster health + infrastructure health concurrently
     console.log('\n  Verifying cluster and infrastructure health...');
     await Promise.all([
         waitForHealthy('cluster-healer', {
@@ -449,6 +502,7 @@ if (row[0] > 0) {
     console.log(`  ✅ Cluster is fully ONLINE (${MYSQL_NODES.length}/${MYSQL_NODES.length} nodes)`);
     phaseEnd('8/9', t);
 
+    // ── Phase 9/9: Seed database ─────────────────────────────────────
     t = phaseStart();
     console.log('\n[9/9] Seeding the test database...');
     await run('node scripts/reset-database.mjs --skip-verify');

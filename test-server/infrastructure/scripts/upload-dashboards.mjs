@@ -12,6 +12,7 @@ const dashboards = [
     { id: process.env.DD_DASHBOARD_ID_LOGS?.trim() ?? "", file: "datadog-logs.json" },
     { id: process.env.DD_DASHBOARD_ID_MYSQL?.trim() ?? "", file: "datadog-mysql.json" },
     { id: process.env.DD_DASHBOARD_ID_REDIS?.trim() ?? "", file: "datadog-redis.json" },
+    { id: process.env.DD_DASHBOARD_ID_AGENT_EXEC?.trim() ?? "", file: "lib-agent-exec.json" },
     { id: process.env.DD_DASHBOARD_ID_PROXYSQL?.trim() ?? "", file: "datadog-dashboard.json" }
 ];
 
