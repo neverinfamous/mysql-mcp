@@ -211,12 +211,11 @@ export function expectHandlerError(
     `Missing error string in: ${JSON.stringify(payload)}`,
   ).toBe("string");
 
+  const errorText = typeof payload.error === "string" ? payload.error : "";
   if (expectedMessage instanceof RegExp) {
-    expect(payload.error as string).toMatch(expectedMessage);
+    expect(errorText).toMatch(expectedMessage);
   } else if (typeof expectedMessage === "string") {
-    expect((payload.error as string).toLowerCase()).toContain(
-      expectedMessage.toLowerCase(),
-    );
+    expect(errorText.toLowerCase()).toContain(expectedMessage.toLowerCase());
   }
 }
 

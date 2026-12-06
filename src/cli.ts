@@ -104,7 +104,17 @@ function redactConfigRecord(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(rec)) {
-    out[k] = redactConfigValue(k, v, inSslObject, depth);
+    const redacted = redactConfigValue(k, v, inSslObject, depth);
+    if (k === "__proto__") {
+      Object.defineProperty(out, k, {
+        value: redacted,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      out[k] = redacted;
+    }
   }
   return out;
 }

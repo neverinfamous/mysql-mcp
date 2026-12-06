@@ -126,7 +126,7 @@ async function executeRoleGrants(
 
     const [checkSettled, grantsSettled] = await Promise.allSettled([
       adapter.executeReadQuery(
-        `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
+        `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND (authentication_string = '' OR authentication_string IS NULL)`,
         [role, roleHost],
       ),
       adapter.executeReadQuery(`SHOW GRANTS FOR '${role}'@'${roleHost}'`),
@@ -181,7 +181,7 @@ async function executeRoleGrant(
     }
 
     const checkResult = await adapter.executeReadQuery(
-      `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
+      `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND (authentication_string = '' OR authentication_string IS NULL)`,
       [role, roleHost],
     );
     if (!checkResult.rows || checkResult.rows.length === 0) {

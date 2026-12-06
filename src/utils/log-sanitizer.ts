@@ -333,7 +333,17 @@ export function redactSensitiveVariableMap(
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(vars)) {
     const safeKey = sanitizeLogText(k);
-    out[safeKey] = SENSITIVE_VAR_NAME_RE.test(k) ? "********" : sanitizeLogText(v);
+    const safeVal = SENSITIVE_VAR_NAME_RE.test(k) ? "********" : sanitizeLogText(v);
+    if (safeKey === "__proto__") {
+      Object.defineProperty(out, safeKey, {
+        value: safeVal,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      out[safeKey] = safeVal;
+    }
   }
   return out;
 }

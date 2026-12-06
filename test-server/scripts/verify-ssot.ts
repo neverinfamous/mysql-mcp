@@ -4,7 +4,12 @@ import path from 'node:path';
 import { TEST_FILES } from './test-manifest.js';
 import { TOOL_GROUPS } from '../../src/filtering/tool-constants.js';
 
-const outPath = process.argv[2] || path.join(os.tmpdir(), 'mysql-mcp-ssot-mapping.md');
+const rawOutArg = process.argv[2];
+if (rawOutArg !== undefined && rawOutArg.trim() === '') {
+  console.error('Output path argument must not be blank.');
+  process.exit(1);
+}
+const outPath = rawOutArg ?? path.join(os.tmpdir(), 'mysql-mcp-ssot-mapping.md');
 
 const allToolsInGroups = new Set<string>();
 for (const tools of Object.values(TOOL_GROUPS)) {

@@ -74,7 +74,7 @@ async function executeRoleDrop(
     validateMySQLUserHost(roleHost, "host");
 
     const checkResult = await adapter.executeQuery(
-      `WITH _dummy AS (SELECT 1) SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
+      `WITH _dummy AS (SELECT 1) SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND (authentication_string = '' OR authentication_string IS NULL)`,
       [name, roleHost],
     );
     const roleAbsent = !checkResult.rows || checkResult.rows.length === 0;

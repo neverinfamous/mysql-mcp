@@ -61,7 +61,8 @@ async function readSnapshotMetadata(
   try {
     const parsed = await readSnapshotFile(snapshotDir, filename);
     return parsed ? { ...parsed.metadata, filename } : null;
-  } catch {
+  } catch (err) {
+    logUnexpectedIoError("readSnapshotMetadata", err);
     return null;
   }
 }

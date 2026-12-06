@@ -207,7 +207,7 @@ async function executeRoleAssign(
 
     const [checkResult, userCheck] = await Promise.all([
       adapter.executeQuery(
-        `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
+        `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND (authentication_string = '' OR authentication_string IS NULL))`,
         [role, roleHost],
       ),
       adapter.executeQuery(
@@ -287,7 +287,7 @@ async function revokeRoleFromUserWithRoleCheck(
 
   const [roleCheck, userCheck, assignCheck] = await Promise.all([
     adapter.executeQuery(
-      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
+      `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND (authentication_string = '' OR authentication_string IS NULL))`,
       [role, roleHost],
     ),
     adapter.executeQuery(
@@ -366,7 +366,7 @@ async function executeRoleRevoke(
     }
     if (privileges.length > 0) {
       const checkResult = await adapter.executeQuery(
-        `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = '')`,
+        `(SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND (authentication_string = '' OR authentication_string IS NULL))`,
         [role, roleHost],
       );
       if (!checkResult.rows || checkResult.rows.length === 0) {
