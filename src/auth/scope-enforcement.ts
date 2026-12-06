@@ -264,7 +264,7 @@ export function authorizeResourceScope(
     };
   }
 
-  if (normalizedUri === "mysql://audit") {
+  if (normalizedUri.split("?")[0] === "mysql://audit") {
     return hasScope(grantedScopes, SCOPES.ADMIN)
       ? { allowed: true, requiredScope: SCOPES.ADMIN }
       : {

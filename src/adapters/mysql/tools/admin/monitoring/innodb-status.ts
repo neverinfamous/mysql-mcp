@@ -6,7 +6,7 @@ import type {
 import { InnodbStatusSchema, InnodbStatusSchemaBase, InnodbStatusOutputSchema } from "../../../schemas/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
-import { sanitizeMultilineLogText } from "../../../../../utils/log-sanitizer.js";
+import { redactInlineSecrets, sanitizeMultilineLogText } from "../../../../../utils/log-sanitizer.js";
 
 /**
  * Parse InnoDB status output into key metrics summary
@@ -124,7 +124,7 @@ export function createInnodbStatusTool(adapter: MySQLAdapter): ToolDefinition {
           rawStatus.length > maxRawLength
             ? rawStatus.substring(0, maxRawLength) + "\n... (truncated)"
             : rawStatus;
-        const statusStr = sanitizeMultilineLogText(truncatedStatus);
+        const statusStr = sanitizeMultilineLogText(redactInlineSecrets(truncatedStatus));
 
         return withTokenEstimate({
           success: true,

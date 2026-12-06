@@ -1,11 +1,9 @@
-/**
- * mysql-mcp — Historical Metrics JSONL Fallback Loader
- *
- * Extracted from historical.ts for modularity and newline-boundary offset safety.
- */
-
+/** mysql-mcp — Historical Metrics JSONL Fallback Loader */
 import * as fs from "fs";
-import { open, stat } from "node:fs/promises";
+import { lstat, open } from "node:fs/promises";
+function getJsonlReadFlags(): number {
+  try { return fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0); } catch { return 0; }
+}
 import { classifyErrorMessage } from "../../../utils/error-suggestions.js";
 import { isRecord } from "../../../utils/type-guards.js";
 import { logger } from "../../../utils/logger.js";
@@ -253,7 +251,7 @@ function parseJsonlChunked(
   let fd: number | undefined;
   let consumedAny = false;
   try {
-    fd = fs.openSync(jsonlPath, "r");
+    fd = fs.openSync(jsonlPath, getJsonlReadFlags());
     const stat = fs.fstatSync(fd);
     if (stat.size < jsonlState.offset) jsonlState.offset = 0;
     if (stat.size <= jsonlState.offset) return false;
@@ -401,10 +399,9 @@ async function parseJsonlChunkedAsync(
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   let consumedAny = false;
   try {
-    const preStat = await stat(jsonlPath);
-    if (preStat.size < jsonlState.offset) jsonlState.offset = 0;
-    if (preStat.size <= jsonlState.offset) return false;
-    handle = await open(jsonlPath, "r");
+    const preStat = await lstat(jsonlPath);
+    if (preStat.isSymbolicLink() || preStat.size <= jsonlState.offset) { if (!preStat.isSymbolicLink() && preStat.size < jsonlState.offset) jsonlState.offset = 0; return false; }
+    handle = await open(jsonlPath, getJsonlReadFlags());
     const fileStat = await handle.stat();
     if (fileStat.size < jsonlState.offset) jsonlState.offset = 0;
     if (fileStat.size <= jsonlState.offset) return false;

@@ -30,6 +30,7 @@ import { validateAstOrError } from "../codemode/ast-validator.js";
 import { isPrivateOrReservedIp } from "../auth/ip-cidr.js";
 import { PercentilesSchema } from "../adapters/mysql/tools/stats/descriptive/schemas.js";
 import { DistanceSchema } from "../adapters/mysql/schemas/spatial/queries.js";
+import { authorizeResourceScope } from "../auth/scope-enforcement.js";
 
 describe("Pass 152 Security Audit Regressions", () => {
   const tempDirs: string[] = [];
@@ -166,5 +167,10 @@ describe("Pass 152 Security Audit Regressions", () => {
 
     const hugeWkt = `POINT(${"1".repeat(100_005)} 0)`;
     expect(() => DistanceSchema.parse({ table: "t", spatialColumn: "g", geometry1: hugeWkt })).toThrow();
+  });
+
+  it("Pass 2 Low: authorizeResourceScope rejects query-suffixed mysql://audit without admin scope", () => {
+    expect(authorizeResourceScope(["read"], "mysql://audit?x=1").allowed).toBe(false);
+    expect(authorizeResourceScope(["admin"], "mysql://audit?x=1").allowed).toBe(true);
   });
 });
