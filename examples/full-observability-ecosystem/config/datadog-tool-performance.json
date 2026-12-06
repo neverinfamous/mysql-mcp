@@ -472,6 +472,51 @@
     },
     {
       "definition": {
+        "has_search_bar": "never",
+        "requests": [
+          {
+            "formulas": [
+              {
+                "cell_display_mode": "bar",
+                "formula": "top(query1, 10, 'sum', 'desc')"
+              }
+            ],
+            "queries": [
+              {
+                "aggregator": "sum",
+                "data_source": "metrics",
+                "name": "query1",
+                "query": "sum:mysql_mcp.mysql_mcp_tool_errors_by_category.count{*} by {category}.as_count().rollup(sum)"
+              }
+            ],
+            "response_format": "scalar",
+            "sort": {
+              "count": 10,
+              "order_by": [
+                {
+                  "index": 0,
+                  "order": "desc",
+                  "type": "formula"
+                }
+              ]
+            }
+          }
+        ],
+        "title": "Errors by Category",
+        "title_align": "left",
+        "title_size": "16",
+        "type": "query_table"
+      },
+      "id": 203565609753300,
+      "layout": {
+        "height": 3,
+        "width": 4,
+        "x": 8,
+        "y": 4
+      }
+    },
+    {
+      "definition": {
         "anomaly_detection": {
           "detection_sensitivity": "never_detect"
         },
@@ -692,51 +737,6 @@
     },
     {
       "definition": {
-        "has_search_bar": "never",
-        "requests": [
-          {
-            "formulas": [
-              {
-                "cell_display_mode": "bar",
-                "formula": "top(query1, 10, 'sum', 'desc')"
-              }
-            ],
-            "queries": [
-              {
-                "aggregator": "sum",
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "sum:mysql_mcp.mysql_mcp_tool_errors_by_category.count{*} by {category}.as_count().rollup(sum)"
-              }
-            ],
-            "response_format": "scalar",
-            "sort": {
-              "count": 10,
-              "order_by": [
-                {
-                  "index": 0,
-                  "order": "desc",
-                  "type": "formula"
-                }
-              ]
-            }
-          }
-        ],
-        "title": "Errors by Category",
-        "title_align": "left",
-        "title_size": "16",
-        "type": "query_table"
-      },
-      "id": 203565609753300,
-      "layout": {
-        "height": 2,
-        "width": 4,
-        "x": 4,
-        "y": 7
-      }
-    },
-    {
-      "definition": {
         "anomaly_detection": {
           "detection_sensitivity": "never_detect"
         },
@@ -772,7 +772,6 @@
           }
         ],
         "show_legend": true,
-        "time": {},
         "title": "Agent Quality (Error Classification)",
         "title_align": "left",
         "title_size": "16",
@@ -781,8 +780,8 @@
       "id": 203565609753226,
       "layout": {
         "height": 4,
-        "width": 4,
-        "x": 8,
+        "width": 8,
+        "x": 4,
         "y": 7
       }
     },
