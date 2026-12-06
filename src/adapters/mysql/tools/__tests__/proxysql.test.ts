@@ -167,6 +167,32 @@ describe("Handler Execution", () => {
           totalVarsAvailable: 3 },
         metrics: { tokenEstimate: expect.any(Number) } });
     });
+
+    it("should not truncate stats array with >100 rows when summary is false", async () => {
+      const mockStats = Array.from({ length: 135 }, (_, i) => ({
+        Variable_Name: `Metric_${String(i)}`,
+        Variable_Value: String(i),
+      }));
+      mockQuery
+        .mockResolvedValueOnce([mockStats])
+        .mockResolvedValueOnce([[{ variable_value: "3.0.13" }]]);
+
+      const tool = tools.find((t) => t.name === "proxysql_status");
+      if (!tool) throw new Error("Tool not found");
+      const result = (await tool.handler({ summary: false }, mockContext)) as {
+        success: boolean;
+        data: { stats: unknown[]; totalVarsAvailable: number };
+      };
+
+      expect(result.success).toBe(true);
+      expect(result.data.stats).toHaveLength(135);
+      expect(result.data.totalVarsAvailable).toBe(135);
+      expect(
+        result.data.stats.every(
+          (item) => typeof item === "object" && item !== null,
+        ),
+      ).toBe(true);
+    });
   });
 
   describe("proxysql_runtime_status", () => {

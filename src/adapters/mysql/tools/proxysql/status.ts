@@ -84,7 +84,7 @@ async function executeProxySQLStatus(params: unknown): Promise<unknown> {
         summary,
         version,
         uptime,
-        stats: sanitizeLogValue(stats),
+        stats: stats.map((row) => sanitizeLogValue(row)),
         totalVarsAvailable: rows.length,
       },
     });
