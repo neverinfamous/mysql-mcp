@@ -257,8 +257,11 @@ function executeRouterRequest(
   });
 }
 
+const resolvedRouterBaseUrlCache = new Map<string, string>();
+
 async function retryOnWslHost(
   parsedUrl: URL,
+  baseUrl: string,
   path: string,
   cfg: RouterConfig,
   originalError: unknown,
@@ -267,10 +270,13 @@ async function retryOnWslHost(
   if (!wslIp) {
     throw originalError;
   }
+
   parsedUrl.hostname = wslIp;
   const fallbackUrl = parsedUrl.toString().replace(/\/$/, "");
   try {
-    return await executeRouterRequest(fallbackUrl, path, cfg);
+    const res = await executeRouterRequest(fallbackUrl, path, cfg);
+    resolvedRouterBaseUrlCache.set(baseUrl, fallbackUrl);
+    return res;
   } catch (fallbackErr) {
     if (
       fallbackErr !== null &&
@@ -278,6 +284,7 @@ async function retryOnWslHost(
       "isNetworkError" in fallbackErr &&
       fallbackErr.isNetworkError === true
     ) {
+      resolvedRouterBaseUrlCache.delete(baseUrl);
       invalidateWslHostIpCache();
     }
     throw fallbackErr;
@@ -290,6 +297,21 @@ export async function routerFetch(
 ): Promise<unknown> {
   const cfg = config ?? getRouterConfig();
   const baseUrl = cfg.url ?? "https://localhost:8443";
+  const cachedUrl = resolvedRouterBaseUrlCache.get(baseUrl);
+  if (cachedUrl !== undefined) {
+    try {
+      return await executeRouterRequest(cachedUrl, path, cfg);
+    } catch (cachedErr) {
+      const isNetwork =
+        cachedErr !== null &&
+        typeof cachedErr === "object" &&
+        "isNetworkError" in cachedErr &&
+        cachedErr.isNetworkError === true;
+      if (!isNetwork) throw cachedErr;
+      resolvedRouterBaseUrlCache.delete(baseUrl);
+      invalidateWslHostIpCache();
+    }
+  }
 
   try {
     return await executeRouterRequest(baseUrl, path, cfg);
@@ -306,7 +328,7 @@ export async function routerFetch(
     if (!isNetwork || !isLocalhost) {
       throw error;
     }
-    return retryOnWslHost(parsedUrl, path, cfg, error);
+    return retryOnWslHost(parsedUrl, baseUrl, path, cfg, error);
   }
 }
 

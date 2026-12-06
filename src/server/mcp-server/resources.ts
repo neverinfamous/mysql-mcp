@@ -148,13 +148,25 @@ function collectHelpDirectoryGroups(
   return { includedToolCount, formattedGroups };
 }
 
+const helpDirectoryExclCache = new WeakMap<
+  ReadonlySet<string>,
+  WeakMap<Set<string>, WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>>
+>();
+
 export function buildHelpDirectory(
   enabledTools: Set<string>,
   allTools: readonly HelpToolSummary[],
   excludedTools?: ReadonlySet<string>,
 ): CachedHelpDirectory {
   const hasExclusions = excludedTools !== undefined && excludedTools.size > 0;
-  let byTools = hasExclusions ? undefined : helpDirectoryCache.get(enabledTools);
+  let byTools: WeakMap<readonly HelpToolSummary[], CachedHelpDirectory> | undefined;
+  let byEnabled: WeakMap<Set<string>, WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>> | undefined;
+  if (hasExclusions) {
+    byEnabled = helpDirectoryExclCache.get(excludedTools);
+    byTools = byEnabled?.get(enabledTools);
+  } else {
+    byTools = helpDirectoryCache.get(enabledTools);
+  }
   const existing = byTools?.get(allTools);
   if (existing !== undefined) {
     return existing;
@@ -184,7 +196,17 @@ export function buildHelpDirectory(
     ttlMs: 3600000,
     cacheScope: "public",
   };
-  if (!hasExclusions) {
+  if (hasExclusions) {
+    if (!byEnabled) {
+      byEnabled = new WeakMap<Set<string>, WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>>();
+      helpDirectoryExclCache.set(excludedTools, byEnabled);
+    }
+    if (!byTools) {
+      byTools = new WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>();
+      byEnabled.set(enabledTools, byTools);
+    }
+    byTools.set(allTools, built);
+  } else {
     if (!byTools) {
       byTools = new WeakMap<readonly HelpToolSummary[], CachedHelpDirectory>();
       helpDirectoryCache.set(enabledTools, byTools);

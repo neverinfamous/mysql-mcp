@@ -309,6 +309,9 @@ export function createAuditRestoreBackupTool(
         }
 
         await executeRestoreStatements(adapter, statements, filename, _context.progressToken);
+        if (typeof adapter.clearSchemaCache === "function") {
+          adapter.clearSchemaCache();
+        }
 
         return withTokenEstimate({
           success: true,

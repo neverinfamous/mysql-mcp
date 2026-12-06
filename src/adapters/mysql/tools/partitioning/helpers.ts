@@ -10,6 +10,7 @@ import {
   validateIdentifier,
 } from "../../../../utils/validators.js";
 import { ValidationError } from "../../../../types/modules/errors.js";
+import { estimateObjectBytes } from "../../../../utils/tokens.js";
 
 const DANGEROUS_PARTITION_VALUE_RE =
   /(?:;|--|\/\*|\*\/|#|`|\bDATA\s+DIRECTORY\b|\bINDEX\s+DIRECTORY\b|\bNODEGROUP\b|\bTABLESPACE\b|\bCOMMENT\b|\bENGINE\b|\bPARTITION\b|\bALTER\b|\bDROP\b|\bCREATE\b|\bSELECT\b|\bUNION\b|\bINSERT\b|\bUPDATE\b|\bDELETE\b|\bINTO\s+(?:OUTFILE|DUMPFILE)\b)/i;
@@ -21,9 +22,7 @@ const SAFE_PARTITION_KEYWORD_RE =
 export function buildTokenResponse<T extends Record<string, unknown>>(
   payload: T,
 ): T & { metrics: { tokenEstimate: number } } {
-  const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(payload), "utf8") / 4,
-  );
+  const tokenEstimate = Math.ceil(estimateObjectBytes(payload) / 4);
   return { ...payload, metrics: { tokenEstimate } };
 }
 

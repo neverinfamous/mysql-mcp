@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { copyWithoutAliases } from "../../schemas/preprocess/core.js";
 import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 import { redactSqlCredentials } from "../../../../utils/sql-secret-redactor.js";
 import {
@@ -30,6 +31,11 @@ import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 
 
+const LIMIT_STRIP_SET: ReadonlySet<string> = new Set(["limit", "max", "count"]);
+const SCHEMA_STATS_STRIP_SET: ReadonlySet<string> = new Set([
+  "schema", "database", "db", "schemaName", "limit", "max", "count",
+]);
+
 const LimitSchemaBase = z.object({
   limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results to return"),
   max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
@@ -41,15 +47,9 @@ const LimitSchema = z.preprocess(
     if (!isRecord(val)) {
       return val;
     }
-    const v = { ...val };
-    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
-    Reflect.deleteProperty(v, "max");
-    Reflect.deleteProperty(v, "count");
-    if (resolvedLimit !== undefined) {
-      v["limit"] = resolvedLimit;
-    } else {
-      Reflect.deleteProperty(v, "limit");
-    }
+    const resolvedLimit = val["limit"] ?? val["max"] ?? val["count"];
+    const v = copyWithoutAliases(val, LIMIT_STRIP_SET);
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
     return v;
   },
   z.object({
@@ -76,22 +76,11 @@ const SchemaStatsSchema = z.preprocess(
     if (!isRecord(val)) {
       return val;
     }
-    const v = { ...val };
-    const resolvedSchema = v["schema"] ?? v["database"] ?? v["db"] ?? v["schemaName"];
-    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
-    for (const alias of ["database", "db", "schemaName", "max", "count"]) {
-      Reflect.deleteProperty(v, alias);
-    }
-    if (resolvedSchema !== undefined && resolvedSchema !== "") {
-      v["schema"] = resolvedSchema;
-    } else {
-      Reflect.deleteProperty(v, "schema");
-    }
-    if (resolvedLimit !== undefined) {
-      v["limit"] = resolvedLimit;
-    } else {
-      Reflect.deleteProperty(v, "limit");
-    }
+    const resolvedSchema = val["schema"] ?? val["database"] ?? val["db"] ?? val["schemaName"];
+    const resolvedLimit = val["limit"] ?? val["max"] ?? val["count"];
+    const v = copyWithoutAliases(val, SCHEMA_STATS_STRIP_SET);
+    if (resolvedSchema !== undefined && resolvedSchema !== "") v["schema"] = resolvedSchema;
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
     return v;
   },
   z.object({

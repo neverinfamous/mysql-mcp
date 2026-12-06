@@ -77,7 +77,7 @@ export class QueryExecutor {
       if (!params || params.length === 0) {
         [results, fields] = await this.adapter.pool.query(sql);
       } else if (this.unsupportedPsSql.has(sql)) {
-        [results, fields] = await this.adapter.pool.query(sql, toExecuteParams(params));
+        [results, fields] = await this.adapter.pool.query(sql, params);
       } else {
         [results, fields] = await this.adapter.pool.execute(sql, params);
       }
@@ -88,7 +88,7 @@ export class QueryExecutor {
         try {
           const [results, fields] = await this.adapter.pool.query(
             sql,
-            params !== undefined ? toExecuteParams(params) : undefined,
+            params,
           );
           return this.processExecutionResult(results, fields, startTime);
         } catch (fallbackError) {

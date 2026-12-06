@@ -14,7 +14,7 @@ const STATUS_CACHE_TTL_MS = 5_000;
 interface CachedStatusEntry {
   expiresAt: number;
   data?: { _security_advisory: string; status: Record<string, string> };
-  inflight?: Promise<{ _security_advisory: string; status: Record<string, string> }>;
+  inflight?: Promise<{ _security_advisory: string; status: Record<string, string> }> | undefined;
 }
 
 const statusResourceCache = new WeakMap<MySQLAdapter, CachedStatusEntry>();
@@ -68,11 +68,11 @@ export function createStatusResource(
         (data) => {
           activeEntry.data = data;
           activeEntry.expiresAt = Date.now() + STATUS_CACHE_TTL_MS;
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           return data;
         },
         (err: unknown) => {
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           throw err;
         },
       );

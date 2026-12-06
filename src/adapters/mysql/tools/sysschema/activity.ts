@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { copyWithoutAliases } from "../../schemas/preprocess/core.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 import {
   formatHandlerErrorResponse,
@@ -38,27 +39,24 @@ const UserSummarySchemaBase = z.object({
   count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
 }).strict();
 
+const USER_SUMMARY_STRIP_SET: ReadonlySet<string> = new Set([
+  "user", "username", "userName", "user_name", "account", "limit", "max", "count",
+]);
+const HOST_SUMMARY_STRIP_SET: ReadonlySet<string> = new Set([
+  "host", "hostname", "hostName", "host_name", "ip", "address", "limit", "max", "count",
+]);
+
 const UserSummarySchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = { ...toRecord(val) };
-    const resolvedUser = v["user"] ?? v["username"] ?? v["userName"] ?? v["user_name"] ?? v["account"];
-    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
-    for (const alias of ["username", "userName", "user_name", "account", "max", "count"]) {
-      Reflect.deleteProperty(v, alias);
-    }
-    if (resolvedUser !== undefined && resolvedUser !== "") {
-      v["user"] = resolvedUser;
-    } else {
-      Reflect.deleteProperty(v, "user");
-    }
-    if (resolvedLimit !== undefined) {
-      v["limit"] = resolvedLimit;
-    } else {
-      Reflect.deleteProperty(v, "limit");
-    }
+    const raw = toRecord(val);
+    const resolvedUser = raw["user"] ?? raw["username"] ?? raw["userName"] ?? raw["user_name"] ?? raw["account"];
+    const resolvedLimit = raw["limit"] ?? raw["max"] ?? raw["count"];
+    const v = copyWithoutAliases(raw, USER_SUMMARY_STRIP_SET);
+    if (resolvedUser !== undefined && resolvedUser !== "") v["user"] = resolvedUser;
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
     return v;
   },
   z.object({
@@ -84,22 +82,12 @@ const HostSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = { ...toRecord(val) };
-    const resolvedHost = v["host"] ?? v["hostname"] ?? v["hostName"] ?? v["host_name"] ?? v["ip"] ?? v["address"];
-    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
-    for (const alias of ["hostname", "hostName", "host_name", "ip", "address", "max", "count"]) {
-      Reflect.deleteProperty(v, alias);
-    }
-    if (resolvedHost !== undefined && resolvedHost !== "") {
-      v["host"] = resolvedHost;
-    } else {
-      Reflect.deleteProperty(v, "host");
-    }
-    if (resolvedLimit !== undefined) {
-      v["limit"] = resolvedLimit;
-    } else {
-      Reflect.deleteProperty(v, "limit");
-    }
+    const raw = toRecord(val);
+    const resolvedHost = raw["host"] ?? raw["hostname"] ?? raw["hostName"] ?? raw["host_name"] ?? raw["ip"] ?? raw["address"];
+    const resolvedLimit = raw["limit"] ?? raw["max"] ?? raw["count"];
+    const v = copyWithoutAliases(raw, HOST_SUMMARY_STRIP_SET);
+    if (resolvedHost !== undefined && resolvedHost !== "") v["host"] = resolvedHost;
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
     return v;
   },
   z.object({

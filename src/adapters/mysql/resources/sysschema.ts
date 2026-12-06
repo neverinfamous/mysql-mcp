@@ -14,7 +14,7 @@ const SYSSCHEMA_CACHE_TTL_MS = 10_000;
 interface CachedSysSchemaEntry {
   expiresAt: number;
   data?: Record<string, unknown>;
-  inflight?: Promise<Record<string, unknown>>;
+  inflight?: Promise<Record<string, unknown>> | undefined;
 }
 
 const sysSchemaResourceCache = new WeakMap<
@@ -102,11 +102,11 @@ async function handleSysSchemaResource(
         activeEntry.data = result;
         activeEntry.expiresAt = Date.now() + SYSSCHEMA_CACHE_TTL_MS;
       }
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       return result;
     },
     (err: unknown) => {
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       throw err;
     },
   );

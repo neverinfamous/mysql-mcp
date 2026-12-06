@@ -6,12 +6,15 @@
 
 import type ivm from "isolated-vm";
 import {
-  DEFAULT_SANDBOX_OPTIONS,
-  DEFAULT_POOL_OPTIONS,
+  DEFAULT_SANDBOX_OPTIONS as DEFAULT_SANDBOX_OPTIONS_IMPORTED,
+  DEFAULT_POOL_OPTIONS as DEFAULT_POOL_OPTIONS_IMPORTED,
   type SandboxOptions,
   type PoolOptions,
   type SandboxResult,
 } from "./types.js";
+
+const localDefaultSandboxOptions = DEFAULT_SANDBOX_OPTIONS_IMPORTED;
+const localDefaultPoolOptions = DEFAULT_POOL_OPTIONS_IMPORTED;
 import type { SandboxExecuteOptions } from "./sandbox-factory.js";
 import { logger } from "../utils/logger.js";
 import { PoolError } from "../types/modules/errors.js";
@@ -40,7 +43,7 @@ export class CodeModeSandbox {
 
   static create(options?: SandboxOptions): CodeModeSandbox {
     const opts: Required<SandboxOptions> = {
-      ...DEFAULT_SANDBOX_OPTIONS,
+      ...localDefaultSandboxOptions,
       ...options,
     };
     return new CodeModeSandbox(opts);
@@ -218,8 +221,8 @@ export class SandboxPool {
   private static cachedIvmLib: typeof ivm | null = null;
 
   constructor(poolOptions?: PoolOptions, sandboxOptions?: SandboxOptions) {
-    this.options = { ...DEFAULT_POOL_OPTIONS, ...poolOptions };
-    this.sandboxOptions = { ...DEFAULT_SANDBOX_OPTIONS, ...sandboxOptions };
+    this.options = { ...localDefaultPoolOptions, ...poolOptions };
+    this.sandboxOptions = { ...localDefaultSandboxOptions, ...sandboxOptions };
   }
 
   private clearIdleTimer(sandbox: CodeModeSandbox): void {

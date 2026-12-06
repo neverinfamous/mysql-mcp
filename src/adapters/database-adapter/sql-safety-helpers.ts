@@ -39,6 +39,7 @@ export function hasPooledSessionStateMutation(sanitizedSql: string): boolean {
 
 /** Return true if non-whitespace tokens (even parenthesized) follow a top-level semicolon. */
 export function hasContentAfterTopLevelSemicolon(sanitizedSql: string): boolean {
+  if (!sanitizedSql.includes(";")) return false;
   let depth = 0;
   let seenSemi = false;
   for (let i = 0; i < sanitizedSql.length; i++) {

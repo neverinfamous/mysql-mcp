@@ -15,7 +15,7 @@ const PROCESSLIST_CACHE_TTL_MS = 2_000;
 interface CachedProcesslistEntry {
   expiresAt: number;
   data?: { _security_advisory: string; processes: Record<string, unknown>[] };
-  inflight?: Promise<{ _security_advisory: string; processes: Record<string, unknown>[] }>;
+  inflight?: Promise<{ _security_advisory: string; processes: Record<string, unknown>[] }> | undefined;
 }
 
 const processlistResourceCache = new WeakMap<
@@ -76,11 +76,11 @@ export function createProcesslistResource(
         (data) => {
           activeEntry.data = data;
           activeEntry.expiresAt = Date.now() + PROCESSLIST_CACHE_TTL_MS;
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           return data;
         },
         (err: unknown) => {
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           throw err;
         },
       );

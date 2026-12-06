@@ -73,27 +73,34 @@ export class SchemaManager {
   }
 
   /** Get cached value if not expired, refreshing LRU recency. */
-  private getCached(key: string): unknown {
+  private getCached(key: string, recordMetrics = true): unknown {
     const entry = this.metadataCache.get(key);
     if (!entry) {
-      metrics.recordCacheMiss();
+      if (recordMetrics) metrics.recordCacheMiss();
       return undefined;
     }
     if (Date.now() - entry.timestamp > this.cacheTtlMs) {
       this.metadataCache.delete(key);
       metrics.recordCacheEviction();
       metrics.setCacheItems(this.metadataCache.size);
-      metrics.recordCacheMiss();
+      if (recordMetrics) metrics.recordCacheMiss();
       return undefined;
     }
     this.metadataCache.delete(key);
     this.metadataCache.set(key, entry);
-    metrics.recordCacheHit();
+    if (recordMetrics) metrics.recordCacheHit();
     return entry.data;
   }
 
+  private cacheGeneration = 0;
+
   /** Set cache value with bounded LRU eviction. */
-  private setCache(key: string, data: unknown): void {
+  private setCache(
+    key: string,
+    data: unknown,
+    expectedGen = this.cacheGeneration,
+  ): void {
+    if (expectedGen !== this.cacheGeneration) return;
     if (this.metadataCache.has(key)) {
       this.metadataCache.delete(key);
     }
@@ -111,6 +118,7 @@ export class SchemaManager {
    * Clear all cached metadata (useful after schema changes)
    */
   clearCache(): void {
+    this.cacheGeneration++;
     this.metadataCache.clear();
     this.inflight.clear();
     metrics.setCacheItems(0);
@@ -119,13 +127,16 @@ export class SchemaManager {
   private runCoalesced<T>(
     cacheKey: string,
     guard: (val: unknown) => val is T,
-    loader: () => Promise<T>,
+    loader: (gen: number) => Promise<T>,
   ): Promise<T> {
     const existing = this.inflight.get(cacheKey);
     if (existing !== undefined) {
-      return existing.then((val) => (guard(val) ? val : loader()));
+      return existing.then((val) =>
+        guard(val) ? val : loader(this.cacheGeneration),
+      );
     }
-    const pending = loader().finally(() => {
+    const gen = this.cacheGeneration;
+    const pending = loader(gen).finally(() => {
       if (this.inflight.get(cacheKey) === pending) {
         this.inflight.delete(cacheKey);
       }
@@ -139,7 +150,7 @@ export class SchemaManager {
     const cached = this.getCached(cacheKey);
     if (isSchemaInfo(cached)) return cached;
 
-    return this.runCoalesced(cacheKey, isSchemaInfo, async () => {
+    return this.runCoalesced(cacheKey, isSchemaInfo, async (gen) => {
       // Performance optimization: fetch tables, indexes, and columns concurrently in 1 RTT
       const [cachedTables, indexes, allColumns] = await Promise.all([
         this.listTables(),
@@ -174,7 +185,7 @@ export class SchemaManager {
         views,
         indexes: filteredIndexes,
       };
-      this.setCache(cacheKey, schemaInfo);
+      this.setCache(cacheKey, schemaInfo, gen);
       return schemaInfo;
     });
   }
@@ -188,7 +199,7 @@ export class SchemaManager {
     const cached = this.getCached(cacheKey);
     if (isIndexInfoArray(cached)) return cached;
 
-    return this.runCoalesced(cacheKey, isIndexInfoArray, async () => {
+    return this.runCoalesced(cacheKey, isIndexInfoArray, async (gen) => {
       const result = await this.executor.executeQuery(`
             SELECT 
                 TABLE_NAME as tableName,
@@ -226,7 +237,7 @@ export class SchemaManager {
       }
 
       const indexes = Array.from(indexMap.values());
-      this.setCache(cacheKey, indexes);
+      this.setCache(cacheKey, indexes, gen);
       return indexes;
     });
   }
@@ -238,7 +249,7 @@ export class SchemaManager {
       return cached;
     }
 
-    return this.runCoalesced(cacheKey, isColumnMap, async () => {
+    return this.runCoalesced(cacheKey, isColumnMap, async (gen) => {
       const result = await this.executor.executeQuery(`
             SELECT 
                 TABLE_NAME as tableName,
@@ -278,7 +289,7 @@ export class SchemaManager {
         if (columns.length === 1) columnMap.set(tableName, columns);
       }
 
-      this.setCache(cacheKey, columnMap);
+      this.setCache(cacheKey, columnMap, gen);
       return columnMap;
     });
   }
@@ -292,7 +303,7 @@ export class SchemaManager {
     const cached = this.getCached(cacheKey);
     if (isTableInfoArray(cached)) return cached;
 
-    return this.runCoalesced(cacheKey, isTableInfoArray, async () => {
+    return this.runCoalesced(cacheKey, isTableInfoArray, async (gen) => {
       const schemaClause = normalizedDb !== undefined
         ? "TABLE_SCHEMA = ?"
         : "TABLE_SCHEMA = DATABASE()";
@@ -340,7 +351,7 @@ export class SchemaManager {
         };
       });
 
-      this.setCache(cacheKey, tables);
+      this.setCache(cacheKey, tables, gen);
       return tables;
     });
   }
@@ -352,7 +363,7 @@ export class SchemaManager {
     const cached = this.getCached(cacheKey);
     if (isTableInfo(cached)) return cached;
 
-    return this.runCoalesced(cacheKey, isTableInfo, async () => {
+    return this.runCoalesced(cacheKey, isTableInfo, async (gen) => {
       const { schema: schemaName, table: shortTableName } = parseQualifiedTable(tableName);
       const escapedSchema =
         schemaName !== undefined && schemaName !== ""
@@ -407,7 +418,7 @@ export class SchemaManager {
         columns,
       };
 
-      this.setCache(cacheKey, result);
+      this.setCache(cacheKey, result, gen);
       return result;
     });
   }
@@ -417,13 +428,13 @@ export class SchemaManager {
     const cached = this.getCached(cacheKey);
     if (isStringArray(cached)) return cached;
 
-    return this.runCoalesced(cacheKey, isStringArray, async () => {
+    return this.runCoalesced(cacheKey, isStringArray, async (gen) => {
       const result = await this.executor.executeQuery(`SHOW DATABASES`);
       const schemas = (result.rows ?? []).map((row) => {
         const values = Object.values(row);
         return String(values[0]);
       });
-      this.setCache(cacheKey, schemas);
+      this.setCache(cacheKey, schemas, gen);
       return schemas;
     });
   }
@@ -438,9 +449,10 @@ export class SchemaManager {
     const cached = this.getCached(cacheKey);
     if (isIndexInfoArray(cached)) return cached;
 
+    const gen = this.cacheGeneration;
     if (isDefaultDbTable) {
       const allKey = `all_indexes:${dbNs}`;
-      let allIndexes = this.getCached(allKey);
+      let allIndexes = this.getCached(allKey, false);
       if (!isIndexInfoArray(allIndexes)) {
         const pendingAll = this.inflight.get(allKey);
         if (pendingAll !== undefined) allIndexes = await pendingAll;
@@ -448,12 +460,12 @@ export class SchemaManager {
       if (isIndexInfoArray(allIndexes)) {
         const bareTable = dotIdx === -1 ? tableName : tableName.slice(dotIdx + 1);
         const filtered = allIndexes.filter((idx) => idx.tableName === bareTable);
-        this.setCache(cacheKey, filtered);
+        this.setCache(cacheKey, filtered, gen);
         return filtered;
       }
     }
 
-    return this.runCoalesced(cacheKey, isIndexInfoArray, async () => {
+    return this.runCoalesced(cacheKey, isIndexInfoArray, async (coalescedGen) => {
       const targetTable = escapeQualifiedTable(tableName);
       const result = await this.executor.executeQuery(`SHOW KEYS FROM ${targetTable}`);
       const indexMap = new Map<string, IndexInfo>();
@@ -479,7 +491,7 @@ export class SchemaManager {
       }
 
       const indexes = Array.from(indexMap.values());
-      this.setCache(cacheKey, indexes);
+      this.setCache(cacheKey, indexes, coalescedGen);
       return indexes;
     });
   }

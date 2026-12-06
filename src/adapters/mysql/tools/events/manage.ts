@@ -95,6 +95,9 @@ export function createEventCreateTool(adapter: MySQLAdapter): ToolDefinition {
         sql += `\nDO ${body}`;
 
         await adapter.executeQuery(sql);
+        if (typeof adapter.clearSchemaCache === "function") {
+          adapter.clearSchemaCache();
+        }
         return withTokenEstimate({ success: true, data: { eventName: name } });
       } catch (error: unknown) {
         if (error instanceof ZodError) {
@@ -163,6 +166,9 @@ export function createEventAlterTool(adapter: MySQLAdapter): ToolDefinition {
 
         const sql = `ALTER EVENT \`${escapeIdentifier(name)}\`\n${clauses.join("\n")}`;
         await adapter.executeQuery(sql);
+        if (typeof adapter.clearSchemaCache === "function") {
+          adapter.clearSchemaCache();
+        }
         return withTokenEstimate({
           success: true,
           data: { eventName: newName ?? name },
@@ -234,6 +240,9 @@ export function createEventDropTool(adapter: MySQLAdapter): ToolDefinition {
             : `\`${escapeIdentifier(name)}\``;
 
         await adapter.executeQuery(`DROP EVENT ${ifExistsClause}${targetEvent}`);
+        if (typeof adapter.clearSchemaCache === "function") {
+          adapter.clearSchemaCache();
+        }
         return withTokenEstimate({ success: true, data: { eventName: name } });
       } catch (error: unknown) {
         if (error instanceof ZodError) {

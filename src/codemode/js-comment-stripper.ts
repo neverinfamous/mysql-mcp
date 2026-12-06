@@ -8,10 +8,12 @@
 import {
   createJsRegexTracker,
   isRegexAtTracker,
-  trackJsPlainSlice,
+  trackJsPlainSlice as trackJsPlainSliceImported,
   trackJsToken,
   type JsRegexTracker,
 } from "./js-regex-tracker.js";
+
+const localTrackJsPlainSlice = trackJsPlainSliceImported;
 
 function copyQuotedLiteral(
   source: string,
@@ -288,7 +290,7 @@ interface JsScanState {
   braceDepthStack: number[];
 }
 
-function flushJsPlain(state: JsScanState, endIdx: number): void {
+function flushJsPlain(state: JsScanState, endIdx: number, hasSlash: boolean): void {
   if (endIdx <= state.chunkStart) return;
   if (state.trackUnicodeEscape && !state.hasUnicodeEscape) {
     const bsIdx = state.source.indexOf("\\", state.chunkStart);
@@ -301,7 +303,9 @@ function flushJsPlain(state: JsScanState, endIdx: number): void {
     if (state.emitPreserve) state.preserveParts.push(chunk);
     if (state.emitStrip) state.stripParts.push(chunk);
   }
-  trackJsPlainSlice(state.tracker, state.source, state.chunkStart, endIdx);
+  if (hasSlash) {
+    localTrackJsPlainSlice(state.tracker, state.source, state.chunkStart, endIdx);
+  }
 }
 
 function emitJsToken(
@@ -311,8 +315,9 @@ function emitJsToken(
   preserveText: string,
   stripText: string,
   tokenKind: string | null,
+  hasSlash: boolean,
 ): number {
-  flushJsPlain(state, pos);
+  flushJsPlain(state, pos, hasSlash);
   if (state.emitPreserve) state.preserveParts.push(preserveText);
   if (state.emitStrip && stripText !== "") state.stripParts.push(stripText);
   if (
@@ -325,7 +330,7 @@ function emitJsToken(
   ) {
     state.hasUnicodeEscape = true;
   }
-  if (tokenKind !== null) trackJsToken(state.tracker, tokenKind);
+  if (hasSlash && tokenKind !== null) trackJsToken(state.tracker, tokenKind);
   state.chunkStart = nextPos;
   return nextPos;
 }
@@ -336,6 +341,7 @@ function scanJsSourcePass(
   emitStrip: boolean,
   trackUnicodeEscape = false,
 ): { preserveStrings: string; nonLiteral: string; hasUnicodeEscape: boolean } {
+  const hasSlash = source.includes("/");
   const state: JsScanState = {
     source,
     emitPreserve,
@@ -351,43 +357,52 @@ function scanJsSourcePass(
   const len = source.length;
   let i = 0;
   while (i < len) {
-    const ch = source[i] ?? "";
-    const next = source[i + 1] ?? "";
-    if (state.braceDepthStack.length > 0 && (ch === "{" || ch === "}")) {
-      flushJsPlain(state, i);
-      const step = advanceTemplateBrace(source, i, ch, state.braceDepthStack, state.tracker, state.emitPreserve);
+    const code = source.charCodeAt(i);
+    if (state.braceDepthStack.length > 0 && (code === 123 || code === 125)) {
+      flushJsPlain(state, i, hasSlash);
+      const step = advanceTemplateBrace(
+        source,
+        i,
+        code === 123 ? "{" : "}",
+        state.braceDepthStack,
+        state.tracker,
+        state.emitPreserve,
+      );
       if (step !== null) {
-        i = emitJsToken(state, i, step.nextPos, step.text, step.stripText, null);
+        i = emitJsToken(state, i, step.nextPos, step.text, step.stripText, null, hasSlash);
         continue;
       }
     }
-    if (ch === "'" || ch === '"') {
-      const res = copyQuotedLiteral(source, i, ch, state.emitPreserve);
-      i = emitJsToken(state, i, res.nextPos, res.text, " ", "_LIT_");
-    } else if (ch === "`") {
+    if (code === 39 || code === 34) {
+      const res = copyQuotedLiteral(source, i, code === 39 ? "'" : '"', state.emitPreserve);
+      i = emitJsToken(state, i, res.nextPos, res.text, " ", "_LIT_", hasSlash);
+    } else if (code === 96) {
       const res = copyTemplateBody(source, i + 1, state.braceDepthStack, state.emitPreserve);
-      i = emitJsToken(state, i, res.nextPos, state.emitPreserve ? "`" + res.text : "", " ", res.openedExpr ? "(" : "_LIT_");
-    } else if (ch === "/" && next === "*") {
-      const res = skipJsBlockComment(source, i);
-      i = emitJsToken(state, i, res.nextPos, res.text, res.text, null);
-    } else if (ch === "/" && next === "/") {
-      flushJsPlain(state, i);
-      i = findNextJsLineBreak(source, i + 2);
-      state.chunkStart = i;
-    } else if (ch === "/") {
-      flushJsPlain(state, i);
-      state.chunkStart = i;
-      if (isRegexAtTracker(state.tracker)) {
-        const res = copyRegexLiteral(source, i, state.emitPreserve);
-        i = emitJsToken(state, i, res.nextPos, res.text, " ", "_REGEX_");
+      i = emitJsToken(state, i, res.nextPos, state.emitPreserve ? "`" + res.text : "", " ", res.openedExpr ? "(" : "_LIT_", hasSlash);
+    } else if (code === 47) {
+      const nextCode = source.charCodeAt(i + 1);
+      if (nextCode === 42) {
+        const res = skipJsBlockComment(source, i);
+        i = emitJsToken(state, i, res.nextPos, res.text, res.text, null, hasSlash);
+      } else if (nextCode === 47) {
+        flushJsPlain(state, i, hasSlash);
+        i = findNextJsLineBreak(source, i + 2);
+        state.chunkStart = i;
       } else {
-        i++;
+        flushJsPlain(state, i, hasSlash);
+        state.chunkStart = i;
+        if (isRegexAtTracker(state.tracker)) {
+          const res = copyRegexLiteral(source, i, state.emitPreserve);
+          i = emitJsToken(state, i, res.nextPos, res.text, " ", "_REGEX_", hasSlash);
+        } else {
+          i++;
+        }
       }
     } else {
       i++;
     }
   }
-  flushJsPlain(state, len);
+  flushJsPlain(state, len, hasSlash);
   const preserveStrings = !emitPreserve
     ? ""
     : state.chunkStart === 0 && state.preserveParts.length <= 1
@@ -406,6 +421,7 @@ function scanJsSourcePass(
  * preserving string literals, regex literals, and `${...}` template expressions.
  */
 export function stripJsCommentsPreserveStrings(source: string): string {
+  if (!source.includes("/")) return source;
   return scanJsSourcePass(source, true, false).preserveStrings;
 }
 
@@ -417,5 +433,8 @@ export function stripJsCommentsForValidation(source: string): {
   preserveStrings: string;
   hasUnicodeEscape: boolean;
 } {
+  if (!source.includes("/") && !source.includes("\\")) {
+    return { preserveStrings: source, hasUnicodeEscape: false };
+  }
   return scanJsSourcePass(source, true, false, true);
 }

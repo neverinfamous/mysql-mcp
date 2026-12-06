@@ -11,7 +11,7 @@ import {
   ErrorCategory,
   type ErrorResponse,
 } from "../../../../types/index.js";
-import { Buffer } from "node:buffer";
+import { estimateObjectBytes } from "../../../../utils/tokens.js";
 
 /**
  * Extract human-readable messages from a ZodError instead of raw JSON array.
@@ -151,9 +151,7 @@ export function formatHandlerErrorResponse(
   // [BOUNDARY]: Escape % to prevent Go client fmt.Sprintf bugs (like %!'(MISSING)')
   response.error = escapeSinglePercent(response.error);
 
-  const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-  );
+  const tokenEstimate = Math.ceil(estimateObjectBytes(response) / 4);
   response.metrics = { tokenEstimate };
 
   return response;
@@ -183,9 +181,7 @@ export function withTokenEstimate(
       normalized = stripped;
     }
   }
-  const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(normalized), "utf8") / 4,
-  );
+  const tokenEstimate = Math.ceil(estimateObjectBytes(normalized) / 4);
   return {
     ...normalized,
     metrics: { tokenEstimate },

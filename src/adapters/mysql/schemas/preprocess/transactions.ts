@@ -1,10 +1,18 @@
-import { toRecord } from "../../../../utils/type-guards.js";
-import { safePreprocessJsonParse } from "./core.js";
+import { toRecord as toRecordImported } from "../../../../utils/type-guards.js";
+import { copyWithoutAliases, safePreprocessJsonParse } from "./core.js";
+
+const localToRecord = toRecordImported;
 /**
  * Transaction and query parameter preprocessors.
  */
 
 const TX_ALIAS_KEYS = ["transactionId", "txId", "tx", "transaction_id"] as const;
+const TX_ID_STRIP_SET: ReadonlySet<string> = new Set([
+  "transactionId",
+  "txId",
+  "tx",
+  "transaction_id",
+]);
 const SAVEPOINT_ALIAS_KEYS = [
   "savepoint",
   "name",
@@ -12,21 +20,33 @@ const SAVEPOINT_ALIAS_KEYS = [
   "id",
   "savepoint_name",
 ] as const;
-const SAVEPOINT_EXTRA_ALIASES = [
+const SAVEPOINT_STRIP_SET: ReadonlySet<string> = new Set([
+  "transactionId",
   "txId",
   "tx",
   "transaction_id",
+  "savepoint",
   "name",
   "savepointName",
   "id",
   "savepoint_name",
-] as const;
+]);
 const ISO_ALIAS_KEYS = ["isolationLevel", "isolation_level", "level"] as const;
+const ISO_STRIP_SET: ReadonlySet<string> = new Set([
+  "isolationLevel",
+  "isolation_level",
+  "level",
+]);
+const TX_EXEC_STRIP_SET: ReadonlySet<string> = new Set([
+  "isolationLevel",
+  "queries",
+  "sqls",
+]);
 
 function coerceTxField(raw: unknown, aliasKeys: readonly string[]): unknown {
   if (raw === undefined) return undefined;
   if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
-    const obj = toRecord(raw);
+    const obj = localToRecord(raw);
     for (const k of aliasKeys) {
       if (obj[k] !== undefined) {
         return obj[k];
@@ -39,7 +59,7 @@ function coerceTxField(raw: unknown, aliasKeys: readonly string[]): unknown {
 
 export function preprocessQueryParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...toRecord(input) };
+  const result = { ...localToRecord(input) };
   if (result["query"] === undefined && result["sql"] !== undefined) {
     result["query"] = result["sql"];
   }
@@ -58,66 +78,49 @@ export function preprocessQueryParams(input: unknown): unknown {
 }
 
 export function preprocessTransactionIdParams(input: unknown): unknown {
-  const normalized: Record<string, unknown> =
-    typeof input === "object" && input !== null && !Array.isArray(input)
-      ? { ...toRecord(input) }
-      : {};
-  const rawTx =
-    normalized["transactionId"] ?? normalized["txId"] ?? normalized["tx"] ?? normalized["transaction_id"];
-
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return {};
+  }
+  const v = localToRecord(input);
+  const rawTx = v["transactionId"] ?? v["txId"] ?? v["tx"] ?? v["transaction_id"];
+  const normalized = copyWithoutAliases(v, TX_ID_STRIP_SET);
   const coercedTx = coerceTxField(rawTx, TX_ALIAS_KEYS);
   if (coercedTx !== undefined) normalized["transactionId"] = coercedTx;
-  else if ("transactionId" in normalized) Reflect.deleteProperty(normalized, "transactionId");
-
-  if ("txId" in normalized) delete normalized["txId"];
-  if ("tx" in normalized) delete normalized["tx"];
-  if ("transaction_id" in normalized) delete normalized["transaction_id"];
   return normalized;
 }
 
 export function preprocessSavepointParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...toRecord(input) };
-  const rawTx = result["transactionId"] ?? result["txId"] ?? result["tx"] ?? result["transaction_id"];
+  const v = localToRecord(input);
+  const rawTx = v["transactionId"] ?? v["txId"] ?? v["tx"] ?? v["transaction_id"];
   const rawSp =
-    result["savepoint"] ??
-    result["name"] ??
-    result["savepointName"] ??
-    result["id"] ??
-    result["savepoint_name"];
-
+    v["savepoint"] ??
+    v["name"] ??
+    v["savepointName"] ??
+    v["id"] ??
+    v["savepoint_name"];
+  const result = copyWithoutAliases(v, SAVEPOINT_STRIP_SET);
   const coercedTx = coerceTxField(rawTx, TX_ALIAS_KEYS);
   if (coercedTx !== undefined) result["transactionId"] = coercedTx;
-  else if ("transactionId" in result) Reflect.deleteProperty(result, "transactionId");
-
   const coercedSp = coerceTxField(rawSp, SAVEPOINT_ALIAS_KEYS);
   if (coercedSp !== undefined) result["savepoint"] = coercedSp;
-  else if ("savepoint" in result) Reflect.deleteProperty(result, "savepoint");
-
-  for (const k of SAVEPOINT_EXTRA_ALIASES) {
-    if (k in result) Reflect.deleteProperty(result, k);
-  }
   return result;
 }
 
 export function preprocessTransactionBeginParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input ?? {};
-  const result = { ...toRecord(input) };
-  const rawIso = result["isolationLevel"] ?? result["isolation_level"] ?? result["level"];
-
+  const v = localToRecord(input);
+  const rawIso = v["isolationLevel"] ?? v["isolation_level"] ?? v["level"];
+  const result = copyWithoutAliases(v, ISO_STRIP_SET);
   const coerced = coerceTxField(rawIso, ISO_ALIAS_KEYS);
   const normalizedIso = typeof coerced === "string" ? coerced.toUpperCase() : coerced;
   if (normalizedIso !== undefined) result["isolationLevel"] = normalizedIso;
-  else if ("isolationLevel" in result) Reflect.deleteProperty(result, "isolationLevel");
-
-  if ("isolation_level" in result) delete result["isolation_level"];
-  if ("level" in result) delete result["level"];
   return result;
 }
 
 function normalizeStatementEntry(s: unknown): unknown {
   if (typeof s !== "object" || s === null) return s;
-  const obj = toRecord(s);
+  const obj = localToRecord(s);
   let params = obj["params"] ?? obj["parameters"] ?? obj["values"];
   if (typeof params === "string" && params.trim().startsWith("[")) {
     try {
@@ -135,16 +138,16 @@ function normalizeStatementEntry(s: unknown): unknown {
 
 export function preprocessTransactionExecuteParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...toRecord(input) };
+  const v = localToRecord(input);
+  const result = copyWithoutAliases(v, TX_EXEC_STRIP_SET);
 
-  const rawIso = result["isolationLevel"] ?? result["isolation_level"] ?? result["level"];
+  const rawIso = v["isolationLevel"] ?? v["isolation_level"] ?? v["level"];
   const coercedIso = coerceTxField(rawIso, ISO_ALIAS_KEYS);
   const normalizedIso = typeof coercedIso === "string" ? coercedIso.toUpperCase() : coercedIso;
   if (normalizedIso !== undefined) result["isolationLevel"] = normalizedIso;
-  else Reflect.deleteProperty(result, "isolationLevel");
 
   const rawStmts =
-    result["statements"] ?? result["queries"] ?? result["sqls"] ?? result["query"] ?? result["sql"];
+    v["statements"] ?? v["queries"] ?? v["sqls"] ?? v["query"] ?? v["sql"];
   if (rawStmts !== undefined) result["statements"] = rawStmts;
 
   if (typeof result["statements"] === "string") {
@@ -168,7 +171,5 @@ export function preprocessTransactionExecuteParams(input: unknown): unknown {
     result["statements"] = result["statements"].map(normalizeStatementEntry);
   }
 
-  delete result["queries"];
-  delete result["sqls"];
   return result;
 }

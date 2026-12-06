@@ -14,7 +14,7 @@ const VARIABLES_CACHE_TTL_MS = 15_000;
 interface CachedVariablesEntry {
   expiresAt: number;
   data?: { variables: Record<string, string> };
-  inflight?: Promise<{ variables: Record<string, string> }>;
+  inflight?: Promise<{ variables: Record<string, string> }> | undefined;
 }
 
 const variablesResourceCache = new WeakMap<
@@ -69,11 +69,11 @@ export function createVariablesResource(
         (data) => {
           activeEntry.data = data;
           activeEntry.expiresAt = Date.now() + VARIABLES_CACHE_TTL_MS;
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           return data;
         },
         (err: unknown) => {
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           throw err;
         },
       );

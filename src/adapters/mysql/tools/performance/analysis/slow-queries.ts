@@ -9,6 +9,7 @@ import {
   SlowQueryOutputSchema,
 } from "../../../schemas/index.js";
 import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { estimateObjectBytes } from "../../../../../utils/tokens.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { sanitizeTimerRows } from "./helpers.js";
 
@@ -54,9 +55,7 @@ export function createSlowQueriesTool(adapter: MySQLAdapter): ToolDefinition {
             ]),
           },
         };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
+        const tokenEstimate = Math.ceil(estimateObjectBytes(response) / 4);
         return { ...response, metrics: { tokenEstimate } };
       } catch (err) {
         return formatHandlerErrorResponse(err);

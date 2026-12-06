@@ -80,11 +80,16 @@ export class SystemDb {
         }
       }
     }
+    const missing: string[] = [];
+    for (const [col, stmt] of Object.entries(alterMap)) {
+      if (!existing.has(col)) {
+        missing.push(stmt);
+      }
+    }
+    if (missing.length === 0) return;
     db.transaction(() => {
-      for (const [col, stmt] of Object.entries(alterMap)) {
-        if (!existing.has(col)) {
-          db.exec(stmt);
-        }
+      for (const stmt of missing) {
+        db.exec(stmt);
       }
     }).immediate();
   }
@@ -274,13 +279,14 @@ export class SystemDb {
     try {
       const db = this.db;
       const pendingDeletes: { stmts: PruneStmts; ts: string; id: number }[] = [];
+      const hysteresis = Math.floor(PRUNE_BATCH_SIZE / 5);
       for (const target of PRUNE_TARGETS) {
         const stmts = getPruneStmts(db, target.table);
         const spanRow: unknown = stmts.span.get();
         if (
           !isRecord(spanRow) ||
           typeof spanRow["span"] !== "number" ||
-          spanRow["span"] <= target.limit
+          spanRow["span"] <= target.limit + hysteresis
         ) {
           continue;
         }

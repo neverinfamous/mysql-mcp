@@ -303,6 +303,35 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       }
       return v;
     };
+    const isFastJsonSafe = (v, depth) => {
+      if (v === null || typeof v !== "object") return typeof v !== "bigint";
+      if (v instanceof Error) return false;
+      if (v instanceof Uint8Array) return Boolean(NativeBuf && v instanceof NativeBuf);
+      if (depth >= 2) return false;
+      if (Array.isArray(v)) {
+        for (let i = 0; i < v.length; i++) {
+          const item = v[i];
+          if (item !== null && typeof item === "object") {
+            if (!isFastJsonSafe(item, depth + 1)) return false;
+          } else if (typeof item === "bigint") {
+            return false;
+          }
+        }
+        return true;
+      }
+      return false;
+    };
+    const serializeRpcArgs = (args) => {
+      let safeStr;
+      try {
+        safeStr = isFastJsonSafe(args, 0)
+          ? nativeJsonStringify(args)
+          : nativeJsonStringify(args, fastRpcArgReplacer);
+      } catch {
+        safeStr = globalThis.__safe_stringify(args, false);
+      }
+      return safeStr === undefined ? "[]" : safeStr;
+    };
     const makeMethod = (groupName, methodName) => (...args) => {
       let argsJson = "[]";
       if (args.length === 1) {
@@ -314,22 +343,10 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         } else if (a0 === null || typeof a0 === "boolean") {
           argsJson = a0 === null ? "[null]" : (a0 ? "[true]" : "[false]");
         } else {
-          let safeStr;
-          try {
-            safeStr = nativeJsonStringify(args, fastRpcArgReplacer);
-          } catch {
-            safeStr = globalThis.__safe_stringify(args, false);
-          }
-          argsJson = safeStr === undefined ? "[]" : safeStr;
+          argsJson = serializeRpcArgs(args);
         }
       } else if (args.length > 0) {
-        let safeStr;
-        try {
-          safeStr = nativeJsonStringify(args, fastRpcArgReplacer);
-        } catch {
-          safeStr = globalThis.__safe_stringify(args, false);
-        }
-        argsJson = safeStr === undefined ? "[]" : safeStr;
+        argsJson = serializeRpcArgs(args);
       }
       if (
         argsJson.length > 1048576 ||

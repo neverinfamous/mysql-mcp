@@ -37,7 +37,7 @@ interface CapabilitiesPayload {
 
 interface CachedCapabilitiesEntry {
   data?: CapabilitiesPayload;
-  inflight?: Promise<CapabilitiesPayload>;
+  inflight?: Promise<CapabilitiesPayload> | undefined;
 }
 
 const capabilitiesCache = new WeakMap<MySQLAdapter, CachedCapabilitiesEntry>();
@@ -113,11 +113,11 @@ export function createCapabilitiesResource(
           if (payload.server.version !== "unknown" && adapter.isConnected()) {
             activeEntry.data = payload;
           }
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           return payload;
         },
         (err: unknown) => {
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           throw err;
         },
       );

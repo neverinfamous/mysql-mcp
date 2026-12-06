@@ -12,8 +12,8 @@ const SPATIAL_CACHE_TTL_MS = 30_000;
 
 interface CachedSpatialEntry {
   expiresAt: number;
-  data?: Record<string, unknown>;
-  inflight?: Promise<Record<string, unknown>>;
+  data?: Record<string, unknown> | undefined;
+  inflight?: Promise<Record<string, unknown>> | undefined;
   listenerAttached?: boolean;
 }
 
@@ -89,7 +89,7 @@ export function createSpatialResource(
         entry.listenerAttached = true;
         adapter.on("schemaChanged", () => {
           const current = spatialResourceCache.get(adapter);
-          if (current) delete current.data;
+          if (current) current.data = undefined;
         });
       }
       const activeEntry = entry;
@@ -98,11 +98,11 @@ export function createSpatialResource(
           const frozen = Object.freeze(data);
           activeEntry.data = frozen;
           activeEntry.expiresAt = Date.now() + SPATIAL_CACHE_TTL_MS;
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           return frozen;
         },
         (err: unknown) => {
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           throw err;
         },
       );

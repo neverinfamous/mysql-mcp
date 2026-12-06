@@ -59,6 +59,7 @@ const CONTROL_OR_NEWLINE_RE = new RegExp(
 const KV_SECRET_TEST_RE =
   /password|passwd|pwd|authentication_string|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase/i;
 const HAS_BEARER_OR_AUTH_RE = /bearer|basic|authorization/i;
+const HAS_SQL_CRED_RE = /identified|password|passwd|authentication_string/i;
 
 const MAX_REDACT_LENGTH = 10_000;
 
@@ -66,7 +67,7 @@ const MAX_REDACT_LENGTH = 10_000;
  * Redact inline credentials, bearer tokens, JSON-quoted secrets, and URL passwords from a string.
  */
 export function redactInlineSecrets(input: string): string {
-  if (input.length === 0) return input;
+  if (input.length < 5) return input;
   if (input.length > MAX_REDACT_LENGTH) {
     return (
       redactInlineSecrets(input.slice(0, MAX_REDACT_LENGTH)) + "...[TRUNCATED]"
@@ -115,7 +116,7 @@ export function redactInlineSecrets(input: string): string {
       );
   }
 
-  if (/identified|password|passwd|authentication_string/i.test(result)) {
+  if (HAS_SQL_CRED_RE.test(result)) {
     result = redactSqlCredentials(result);
   }
 
@@ -221,7 +222,9 @@ function sanitizeRecordEntries(
   depth: number,
 ): Record<string, unknown> {
   const sanitized = createNullProtoRecord();
-  for (const [key, val] of Object.entries(value)) {
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    const val: unknown = Reflect.get(value, key);
     if (state.nodes >= MAX_SANITIZE_NODES) {
       sanitized["_truncated"] = true;
       break;

@@ -90,7 +90,7 @@ const INNODB_CONFIG_CACHE_TTL_MS = 60_000;
 interface InnodbCacheEntry {
   expiresAt: number;
   data?: Record<string, unknown>;
-  inflight?: Promise<Record<string, unknown>>;
+  inflight?: Promise<Record<string, unknown>> | undefined;
   configExpiresAt: number;
   config?: Record<string, string>;
 }
@@ -158,11 +158,11 @@ async function handleInnodbResource(
       const frozen = Object.freeze(data);
       activeEntry.data = frozen;
       activeEntry.expiresAt = Date.now() + INNODB_CACHE_TTL_MS;
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       return frozen;
     },
     (err: unknown) => {
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       throw err;
     },
   );

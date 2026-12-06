@@ -90,7 +90,7 @@ const PERF_CACHE_TTL_MS = 10_000;
 interface CachedPerformanceEntry {
   expiresAt: number;
   data?: Record<string, unknown>;
-  inflight?: Promise<Record<string, unknown>>;
+  inflight?: Promise<Record<string, unknown>> | undefined;
 }
 
 const performanceResourceCache = new WeakMap<
@@ -163,11 +163,11 @@ async function handlePerformanceResource(
         activeEntry.data = result;
         activeEntry.expiresAt = Date.now() + PERF_CACHE_TTL_MS;
       }
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       return result;
     },
     (err: unknown) => {
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       throw err;
     },
   );

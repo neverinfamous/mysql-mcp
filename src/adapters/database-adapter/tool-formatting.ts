@@ -19,6 +19,7 @@ import {
   stripControlCharsDeep,
 } from "../../utils/log-sanitizer.js";
 import type { ToolDefinition } from "../../types/index.js";
+import { estimateObjectBytes } from "../../utils/tokens.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
 
 interface StandardLike {
@@ -81,17 +82,22 @@ export function patchSchemaForMcp<T extends z.ZodType>(schema: T): T {
     return cachedOutput;
   }
 
+  let cachedStandard: Record<string, unknown> | undefined;
   return new Proxy(schema, {
     get(target, prop, receiver): unknown {
       if (prop === "~standard") {
+        if (cachedStandard !== undefined) {
+          return cachedStandard;
+        }
         const existing: unknown = Reflect.get(target, prop, receiver);
-        return {
+        cachedStandard = {
           ...(isRecord(existing) ? existing : {}),
           jsonSchema: {
             input: () => getPatchedInput(),
             output: () => getPatchedOutput(),
           },
         };
+        return cachedStandard;
       }
       return Reflect.get(target, prop, receiver);
     },
@@ -116,10 +122,16 @@ function preserveUnknownKeysIfStripMode(schema: z.ZodType): z.ZodType {
   return schema;
 }
 
+const toolOptionsCache = new WeakMap<ToolDefinition, Record<string, unknown>>();
+
 /** Build MCP registration options for a tool definition */
 export function buildToolOptions(
   tool: ToolDefinition,
 ): Record<string, unknown> {
+  const cached = toolOptionsCache.get(tool);
+  if (cached !== undefined) {
+    return cached;
+  }
   const toolOptions: Record<string, unknown> = {
     description: tool.description,
   };
@@ -141,6 +153,7 @@ export function buildToolOptions(
   if (tool.outputSchema !== undefined) {
     toolOptions["outputSchema"] = patchSchemaForMcp(tool.outputSchema);
   }
+  toolOptionsCache.set(tool, toolOptions);
   return toolOptions;
 }
 
@@ -309,7 +322,7 @@ export async function executeWithMetrics(
 ): Promise<CallToolResult> {
   const startTime = Date.now();
   let success = false;
-  let tokens = 0;
+  let tokens: number;
   let completionTokens = 0;
   let errorType: string | undefined;
   let errorCategory: string | undefined;
@@ -317,12 +330,7 @@ export async function executeWithMetrics(
   if (params === undefined || params === null) {
     tokens = 13;
   } else {
-    try {
-      const paramsStr = JSON.stringify(params);
-      tokens = Math.ceil(Buffer.byteLength(paramsStr, "utf8") / 4) + 12;
-    } catch {
-      // ignore serialization error for metrics estimation
-    }
+    tokens = Math.ceil(estimateObjectBytes(params) / 4) + 12;
   }
 
   try {

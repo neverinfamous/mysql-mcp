@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { copyWithoutAliases } from "../../schemas/preprocess/core.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
 import {
   formatHandlerErrorResponse,
@@ -52,27 +53,24 @@ const StatementSummarySchemaBase = z.object({
   count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
 }).strict();
 
+const STATEMENT_SUMMARY_STRIP_SET: ReadonlySet<string> = new Set([
+  "orderBy", "order_by", "sortBy", "sort_by", "order", "sort", "limit", "max", "count",
+]);
+const WAIT_IO_SUMMARY_STRIP_SET: ReadonlySet<string> = new Set([
+  "type", "waitType", "wait_type", "ioType", "io_type", "limit", "max", "count",
+]);
+
 const StatementSummarySchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = { ...toRecord(val) };
-    const resolvedOrderBy = v["orderBy"] ?? v["order_by"] ?? v["sortBy"] ?? v["sort_by"] ?? v["order"] ?? v["sort"];
-    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
-    for (const alias of ["order_by", "sortBy", "sort_by", "order", "sort", "max", "count"]) {
-      Reflect.deleteProperty(v, alias);
-    }
-    if (resolvedOrderBy !== undefined) {
-      v["orderBy"] = resolvedOrderBy;
-    } else {
-      Reflect.deleteProperty(v, "orderBy");
-    }
-    if (resolvedLimit !== undefined) {
-      v["limit"] = resolvedLimit;
-    } else {
-      Reflect.deleteProperty(v, "limit");
-    }
+    const raw = toRecord(val);
+    const resolvedOrderBy = raw["orderBy"] ?? raw["order_by"] ?? raw["sortBy"] ?? raw["sort_by"] ?? raw["order"] ?? raw["sort"];
+    const resolvedLimit = raw["limit"] ?? raw["max"] ?? raw["count"];
+    const v = copyWithoutAliases(raw, STATEMENT_SUMMARY_STRIP_SET);
+    if (resolvedOrderBy !== undefined) v["orderBy"] = resolvedOrderBy;
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
     return v;
   },
   z.object({
@@ -102,22 +100,12 @@ const WaitSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = { ...toRecord(val) };
-    const resolvedType = v["type"] ?? v["waitType"] ?? v["wait_type"];
-    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
-    for (const alias of ["waitType", "wait_type", "max", "count"]) {
-      Reflect.deleteProperty(v, alias);
-    }
-    if (resolvedType !== undefined) {
-      v["type"] = resolvedType;
-    } else {
-      Reflect.deleteProperty(v, "type");
-    }
-    if (resolvedLimit !== undefined) {
-      v["limit"] = resolvedLimit;
-    } else {
-      Reflect.deleteProperty(v, "limit");
-    }
+    const raw = toRecord(val);
+    const resolvedType = raw["type"] ?? raw["waitType"] ?? raw["wait_type"];
+    const resolvedLimit = raw["limit"] ?? raw["max"] ?? raw["count"];
+    const v = copyWithoutAliases(raw, WAIT_IO_SUMMARY_STRIP_SET);
+    if (resolvedType !== undefined) v["type"] = resolvedType;
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
     return v;
   },
   z.object({
@@ -142,22 +130,12 @@ const IOSummarySchema = z.preprocess(
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = { ...toRecord(val) };
-    const resolvedType = v["type"] ?? v["ioType"] ?? v["io_type"];
-    const resolvedLimit = v["limit"] ?? v["max"] ?? v["count"];
-    for (const alias of ["ioType", "io_type", "max", "count"]) {
-      Reflect.deleteProperty(v, alias);
-    }
-    if (resolvedType !== undefined) {
-      v["type"] = resolvedType;
-    } else {
-      Reflect.deleteProperty(v, "type");
-    }
-    if (resolvedLimit !== undefined) {
-      v["limit"] = resolvedLimit;
-    } else {
-      Reflect.deleteProperty(v, "limit");
-    }
+    const raw = toRecord(val);
+    const resolvedType = raw["type"] ?? raw["ioType"] ?? raw["io_type"];
+    const resolvedLimit = raw["limit"] ?? raw["max"] ?? raw["count"];
+    const v = copyWithoutAliases(raw, WAIT_IO_SUMMARY_STRIP_SET);
+    if (resolvedType !== undefined) v["type"] = resolvedType;
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
     return v;
   },
   z.object({

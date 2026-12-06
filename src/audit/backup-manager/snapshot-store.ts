@@ -76,12 +76,15 @@ async function runBoundedPool<T, R>(
   const results = new Array<R>(items.length);
   let cursor = 0;
   const workerCount = Math.min(limit, items.length);
-  const worker = async (): Promise<void> => {
+  const worker = (): Promise<void> => {
+    if (cursor >= items.length) return Promise.resolve();
     const idx = cursor++;
     const item = items[idx];
-    if (item === undefined) return;
-    results[idx] = await fn(item);
-    await worker();
+    if (item === undefined) return worker();
+    return fn(item).then((res) => {
+      results[idx] = res;
+      return worker();
+    });
   };
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return results;

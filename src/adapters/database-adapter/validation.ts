@@ -342,9 +342,9 @@ function validateReadOnlyTopLevelTokens(
       "Query contains potentially dangerous patterns",
     );
   }
-  const topLevelTokens = extractTopLevelTokens(sanitizedSql);
 
   if (firstKeyword === "WITH") {
+    const topLevelTokens = extractTopLevelTokens(sanitizedSql);
     let hasReadTarget = false;
     for (const tok of topLevelTokens) {
       if (TOP_LEVEL_WRITE_KEYWORDS.has(tok)) {
@@ -363,14 +363,18 @@ function validateReadOnlyTopLevelTokens(
     }
   } else if (
     // [INVARIANT]: DESCRIBE/DESC ANALYZE executes the target statement in MySQL and must enforce TOP_LEVEL_WRITE_KEYWORDS parity with EXPLAIN ANALYZE.
-    (firstKeyword === "EXPLAIN" || firstKeyword === "DESCRIBE" || firstKeyword === "DESC") &&
-    topLevelTokens.includes("ANALYZE")
+    firstKeyword === "EXPLAIN" ||
+    firstKeyword === "DESCRIBE" ||
+    firstKeyword === "DESC"
   ) {
-    for (const tok of topLevelTokens) {
-      if (TOP_LEVEL_WRITE_KEYWORDS.has(tok)) {
-        throw new ValidationError(
-          `Read-only mode: ${tok} statements are not allowed`,
-        );
+    const topLevelTokens = extractTopLevelTokens(sanitizedSql);
+    if (topLevelTokens.includes("ANALYZE")) {
+      for (const tok of topLevelTokens) {
+        if (TOP_LEVEL_WRITE_KEYWORDS.has(tok)) {
+          throw new ValidationError(
+            `Read-only mode: ${tok} statements are not allowed`,
+          );
+        }
       }
     }
   }
@@ -378,8 +382,8 @@ function validateReadOnlyTopLevelTokens(
 
 function enforceReadOnlyQuery(
   sanitizedSql: string,
+  firstKeyword: string,
 ): void {
-  const firstKeyword = extractFirstKeyword(sanitizedSql);
 
   if (WRITE_KEYWORD_SET.has(firstKeyword)) {
     throw new ValidationError(
@@ -452,12 +456,12 @@ export function validateSqlSafety(
   }
 
   if (isReadOnly) {
-    enforceReadOnlyQuery(sanitized);
+    enforceReadOnlyQuery(sanitized, firstKeyword);
   }
 
   // [BOUNDARY]: isStoredBody intentionally bypasses semicolon and pooled session-state checks for stored DDL bodies only.
   if (!options?.isStoredBody) {
-    if (hasContentAfterTopLevelSemicolon(sanitized)) {
+    if (!isReadOnly && hasContentAfterTopLevelSemicolon(sanitized)) {
       throw new ValidationError(
         "Multiple statements separated by semicolons are not allowed on pooled connections.",
       );

@@ -88,7 +88,7 @@ const MAX_CONN_CACHE_TTL_MS = 60_000;
 interface HealthCacheEntry {
   expiresAt: number;
   data?: Record<string, unknown>;
-  inflight?: Promise<Record<string, unknown>>;
+  inflight?: Promise<Record<string, unknown>> | undefined;
   maxConnExpiresAt: number;
   maxConnections?: number;
 }
@@ -153,11 +153,11 @@ async function handleHealthResource(
       const frozen = Object.freeze(data);
       activeEntry.data = frozen;
       activeEntry.expiresAt = Date.now() + HEALTH_CACHE_TTL_MS;
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       return frozen;
     },
     (err: unknown) => {
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       throw err;
     },
   );

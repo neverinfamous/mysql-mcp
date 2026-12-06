@@ -29,7 +29,7 @@ function hasControlCharsOrLineSep(str: string): boolean {
 }
 
 function stripControlString(value: string): string {
-  if (!value.includes(ESC_CHAR) && !hasControlCharsOrLineSep(value)) return value;
+  if (!hasControlCharsOrLineSep(value)) return value;
   const noAnsi = value.includes(ESC_CHAR) ? value.replace(ANSI_ESCAPE_RE, "") : value;
   return noAnsi.replace(STRIP_CONTROL_RE, "").replace(/[\u2028\u2029]/g, "\n");
 }
@@ -39,6 +39,89 @@ const MAX_SANITIZE_NODES = 10_000;
 interface SanitizeTracker {
   seen: WeakSet<object>;
   nodes: number;
+}
+
+function setCleanProp(
+  out: Record<string, unknown>,
+  key: string,
+  val: unknown,
+): void {
+  if (key === "__proto__") {
+    Object.defineProperty(out, key, {
+      value: val,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    out[key] = val;
+  }
+}
+
+function stripControlArray(
+  value: unknown[],
+  depth: number,
+  tracker: SanitizeTracker,
+): unknown[] {
+  tracker.seen.add(value);
+  try {
+    let out: unknown[] | null = null;
+    for (let i = 0; i < value.length; i++) {
+      const item: unknown = value[i];
+      const cleanItem = stripControlCharsDeep(item, depth + 1, tracker);
+      if (out !== null) {
+        out[i] = cleanItem;
+      } else if (cleanItem !== item) {
+        out = value.slice();
+        out[i] = cleanItem;
+      }
+    }
+    return out ?? value;
+  } finally {
+    tracker.seen.delete(value);
+  }
+}
+
+function copyPrefixProps(
+  src: Record<string, unknown>,
+  stopKey: string,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const prevKey in src) {
+    if (prevKey === stopKey) break;
+    if (Object.hasOwn(src, prevKey)) setCleanProp(out, prevKey, src[prevKey]);
+  }
+  return out;
+}
+
+function stripControlObject(
+  value: Record<string, unknown>,
+  depth: number,
+  tracker: SanitizeTracker,
+): Record<string, unknown> {
+  tracker.seen.add(value);
+  try {
+    let out: Record<string, unknown> | null = null;
+    for (const k in value) {
+      if (!Object.hasOwn(value, k)) continue;
+      const v = value[k];
+      const cleanKey = hasControlCharsOrLineSep(k)
+        ? k
+            .replace(ANSI_ESCAPE_RE, "")
+            .replace(STRIP_CONTROL_RE, "")
+            .replace(/[\u2028\u2029]/g, " ")
+        : k;
+      const cleanVal = stripControlCharsDeep(v, depth + 1, tracker);
+      if (out === null) {
+        if (cleanKey === k && cleanVal === v) continue;
+        out = copyPrefixProps(value, k);
+      }
+      setCleanProp(out, cleanKey, cleanVal);
+    }
+    return out ?? value;
+  } finally {
+    tracker.seen.delete(value);
+  }
 }
 
 /**
@@ -62,12 +145,7 @@ export function stripControlCharsDeep(
     tracker.nodes++;
   }
   if (Array.isArray(value)) {
-    tracker.seen.add(value);
-    try {
-      return value.map((item) => stripControlCharsDeep(item, depth + 1, tracker));
-    } finally {
-      tracker.seen.delete(value);
-    }
+    return stripControlArray(value, depth, tracker);
   }
   if (
     Buffer.isBuffer(value) ||
@@ -78,31 +156,5 @@ export function stripControlCharsDeep(
     return value;
   }
   if (!isRecord(value)) return value;
-  tracker.seen.add(value);
-  try {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      const cleanKey =
-        typeof k === "string" && (k.includes(ESC_CHAR) || hasControlCharsOrLineSep(k))
-          ? k
-              .replace(ANSI_ESCAPE_RE, "")
-              .replace(STRIP_CONTROL_RE, "")
-              .replace(/[\u2028\u2029]/g, " ")
-          : k;
-      const cleanVal = stripControlCharsDeep(v, depth + 1, tracker);
-      if (cleanKey === "__proto__") {
-        Object.defineProperty(out, cleanKey, {
-          value: cleanVal,
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        });
-      } else {
-        out[cleanKey] = cleanVal;
-      }
-    }
-    return out;
-  } finally {
-    tracker.seen.delete(value);
-  }
+  return stripControlObject(value, depth, tracker);
 }

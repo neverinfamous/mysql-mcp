@@ -17,7 +17,7 @@ interface ClusterCacheEntry {
   groupNameExpiresAt?: number;
   data?: Record<string, unknown>;
   expiresAt?: number;
-  inflight?: Promise<Record<string, unknown>>;
+  inflight?: Promise<Record<string, unknown>> | undefined;
 }
 
 const clusterResourceCache = new WeakMap<MySQLAdapter, ClusterCacheEntry>();
@@ -131,7 +131,7 @@ export function createClusterResource(
       }
       const activeEntry = entry;
       const inflight = queryClusterStatus(adapter, activeEntry).finally(() => {
-        delete activeEntry.inflight;
+        activeEntry.inflight = undefined;
       });
       activeEntry.inflight = inflight;
       return inflight;

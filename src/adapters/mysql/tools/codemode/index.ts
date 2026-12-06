@@ -297,6 +297,44 @@ function withZeroMetricsEstimate<T extends Record<string, unknown>>(payload: T):
   };
 }
 
+async function executeInSandboxWithTracking(
+  adapter: MySQLAdapter,
+  pool: ISandboxPool,
+  normalizedCode: string,
+  bindings: Record<string, unknown>,
+  timeout: number | undefined,
+  readonly: boolean | undefined,
+  progressToken: string | number | undefined,
+): Promise<Awaited<ReturnType<ISandboxPool["execute"]>>> {
+  const execOptions = { skipAstValidation: true };
+  if (readonly === true) {
+    const runReadonly = (): Promise<Awaited<ReturnType<ISandboxPool["execute"]>>> =>
+      runInReadonlyContext(true, () =>
+        pool.execute(normalizedCode, bindings, timeout, execOptions),
+      );
+    return progressToken !== undefined
+      ? progressTokenStorage.run(progressToken, runReadonly)
+      : runReadonly();
+  }
+  const txContext: TxTrackingContext = {
+    adapter,
+    executionTxIds: new Set<string>(),
+    ended: false,
+  };
+  const runPool = (): Promise<Awaited<ReturnType<ISandboxPool["execute"]>>> =>
+    pool.execute(normalizedCode, bindings, timeout, execOptions);
+  try {
+    return await txTrackingStorage.run(txContext, () =>
+      progressToken !== undefined
+        ? progressTokenStorage.run(progressToken, runPool)
+        : runPool(),
+    );
+  } finally {
+    txContext.ended = true;
+    await cleanupExecutionTransactions(adapter, txContext.executionTxIds);
+  }
+}
+
 async function runExecuteCode(
   adapter: MySQLAdapter,
   params: unknown,
@@ -345,32 +383,16 @@ async function runExecuteCode(
       });
     }
 
-    const txContext: TxTrackingContext = {
-      adapter,
-      executionTxIds: new Set<string>(),
-      ended: false,
-    };
-
     const normalizedCode = validation.normalizedCode ?? code;
-    const execOptions = { skipAstValidation: true };
-    const runPool = (): Promise<Awaited<ReturnType<ISandboxPool["execute"]>>> =>
-      readonly === true
-        ? runInReadonlyContext(true, () =>
-            pool.execute(normalizedCode, bindings, timeout, execOptions),
-          )
-        : pool.execute(normalizedCode, bindings, timeout, execOptions);
-
-    let result;
-    try {
-      result = await txTrackingStorage.run(txContext, () =>
-        context.progressToken !== undefined
-          ? progressTokenStorage.run(context.progressToken, runPool)
-          : runPool(),
-      );
-    } finally {
-      txContext.ended = true;
-      await cleanupExecutionTransactions(adapter, txContext.executionTxIds);
-    }
+    const result = await executeInSandboxWithTracking(
+      adapter,
+      pool,
+      normalizedCode,
+      bindings,
+      timeout,
+      readonly,
+      context.progressToken,
+    );
 
     return finalizeCodemodeResult(normalizedCode, result, readonly, clientId, security);
   } catch (err) {

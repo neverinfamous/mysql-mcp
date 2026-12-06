@@ -6,6 +6,7 @@
 
 import { getString, getNumber, getOptionalString } from "../../../../utils/type-guards.js";
 import { escapeSinglePercent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { estimateObjectBytes } from "../../../../utils/tokens.js";
 import { createHash } from "node:crypto";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
@@ -49,9 +50,7 @@ export function makeMigrationResponse<T extends Record<string, unknown>>(
       });
     }
   }
-  const tokenEstimate = Math.ceil(
-    Buffer.byteLength(JSON.stringify(normalized), "utf8") / 4,
-  );
+  const tokenEstimate = Math.ceil(estimateObjectBytes(normalized) / 4);
   return { ...normalized, metrics: { tokenEstimate } };
 }
 

@@ -58,12 +58,15 @@ export class CodeModeSecurityManager {
   private readonly validatedCodeCache = new Map<string, string>();
   private redisClient: RedisClientType | undefined;
   private readonly windowMs: number;
+  private readonly usesDefaultPatterns: boolean;
   private intervalHandle: NodeJS.Timeout | undefined;
 
   constructor(
     config?: Partial<SecurityConfig> & { redisUrl?: string; windowMs?: number },
   ) {
     this.config = { ...DEFAULT_SECURITY_CONFIG, ...config };
+    this.usesDefaultPatterns =
+      this.config.blockedPatterns === DEFAULT_SECURITY_CONFIG.blockedPatterns;
     this.windowMs = config?.windowMs ?? 60000;
     const redisUrl = config?.redisUrl ?? process.env["REDIS_URL"];
 
@@ -105,9 +108,7 @@ export class CodeModeSecurityManager {
       return { valid: false, errors };
     }
 
-    const useDefaultPatterns =
-      this.config.blockedPatterns === DEFAULT_SECURITY_CONFIG.blockedPatterns;
-    if (useDefaultPatterns) {
+    if (this.usesDefaultPatterns) {
       const cachedNormalized = this.validatedCodeCache.get(code);
       if (cachedNormalized !== undefined) {
         this.validatedCodeCache.delete(code);
@@ -128,7 +129,7 @@ export class CodeModeSecurityManager {
       return { valid: false, errors };
     }
 
-    if (this.config.blockedPatterns === DEFAULT_SECURITY_CONFIG.blockedPatterns) {
+    if (this.usesDefaultPatterns) {
       if (DEFAULT_BLOCKED_CS_RE.test(strippedCode) || DEFAULT_BLOCKED_CI_RE.test(strippedCode)) {
         for (const pattern of this.config.blockedPatterns) {
           if (pattern.test(strippedCode)) {
@@ -153,7 +154,7 @@ export class CodeModeSecurityManager {
       }
     }
 
-    if (errors.length === 0 && useDefaultPatterns) {
+    if (errors.length === 0 && this.usesDefaultPatterns && code.length <= 8192) {
       if (this.validatedCodeCache.size >= MAX_VALIDATED_CODE_CACHE) {
         const oldestKey = this.validatedCodeCache.keys().next().value;
         if (oldestKey !== undefined) {

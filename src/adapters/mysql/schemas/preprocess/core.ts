@@ -6,6 +6,19 @@ import { toRecord } from "../../../../utils/type-guards.js";
 
 export const MAX_PREPROCESS_STRING_BYTES = 1_048_576;
 
+export function copyWithoutAliases(
+  src: Record<string, unknown>,
+  aliases: ReadonlySet<string>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k in src) {
+    if (Object.hasOwn(src, k) && !aliases.has(k)) {
+      out[k] = src[k];
+    }
+  }
+  return out;
+}
+
 export function safePreprocessJsonParse(raw: string): unknown {
   if (raw.length > MAX_PREPROCESS_STRING_BYTES) {
     throw new Error("Input JSON string exceeds maximum allowed length");

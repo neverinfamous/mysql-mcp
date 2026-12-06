@@ -7,6 +7,7 @@
 import { isRecord } from "../../../../utils/type-guards.js";
 import { logger } from "../../../../utils/logger.js";
 import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { estimateObjectBytes } from "../../../../utils/tokens.js";
 
 const MAX_TRACE_DEPTH = 20;
 const MAX_TRACE_BYTES = 256 * 1024;
@@ -368,9 +369,7 @@ export function buildTraceResponse(
     const rawResponse = extractTraceSummary(traceRows, safeQuery);
     const sanitized = sanitizeLogValue(rawResponse);
     const response = isRecord(sanitized) ? sanitized : rawResponse;
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
+    const tokenEstimate = Math.ceil(estimateObjectBytes(response) / 4);
     return { ...response, metrics: { tokenEstimate } };
   }
 
@@ -414,9 +413,7 @@ export function buildTraceResponse(
       success: true,
       data: { query: safeQuery, trace: truncatedTrace, _truncated: true },
     };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-    );
+    const tokenEstimate = Math.ceil(estimateObjectBytes(response) / 4);
     return { ...response, metrics: { tokenEstimate } };
   }
   const envelopePrefixBytes = 28 + Buffer.byteLength(JSON.stringify(safeQuery), "utf8") + 9;

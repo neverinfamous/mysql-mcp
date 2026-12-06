@@ -96,6 +96,10 @@ function advanceSlashStarComment(
   return closeIdx === -1 ? null : { nextPos: closeIdx + 2, nextExecDepth: execDepth };
 }
 
+function isAsciiWs(code: number): boolean {
+  return code <= 32;
+}
+
 /**
  * Single-pass SQL lexer: strips standard comments, unwraps MySQL (`/*!`) and
  * MariaDB (`/*M!`) executable comments, and replaces literals with placeholders.
@@ -104,33 +108,36 @@ function normalizeMysqlForReadonlyCheck(sql: string): {
   normalized: string;
   valid: boolean;
 } {
-  const parts: string[] = [];
+  let parts: string[] | null = null;
   let chunkStart = 0;
   let execDepth = 0;
   let i = 0;
   const len = sql.length;
 
   while (i < len) {
-    const ch = sql[i] ?? "";
-    const next = sql[i + 1] ?? "";
+    const code = sql.charCodeAt(i);
 
-    if (ch === "'" || ch === '"' || ch === "`") {
+    if (code === 39 || code === 34 || code === 96) {
+      parts ??= [];
       if (i > chunkStart) parts.push(sql.slice(chunkStart, i));
-      i = skipLiteralEnd(sql, i, ch);
-      parts.push(ch === "`" ? "`__ID__`" : "'__STR__'");
+      i = skipLiteralEnd(sql, i, code === 39 ? "'" : code === 34 ? '"' : "`");
+      parts.push(code === 96 ? "`__ID__`" : "'__STR__'");
       chunkStart = i;
-    } else if (isDashCommentAt(sql, i) || ch === "#") {
+    } else if (code === 35 || (code === 45 && isDashCommentAt(sql, i))) {
+      parts ??= [];
       if (i > chunkStart) parts.push(sql.slice(chunkStart, i));
-      i = findLineCommentEnd(sql, ch === "#" ? i + 1 : i + 2);
+      i = findLineCommentEnd(sql, code === 35 ? i + 1 : i + 2);
       parts.push(" ");
       chunkStart = i;
-    } else if (execDepth > 0 && ch === "*" && next === "/") {
+    } else if (execDepth > 0 && code === 42 && sql.charCodeAt(i + 1) === 47) {
+      parts ??= [];
       if (i > chunkStart) parts.push(sql.slice(chunkStart, i));
       execDepth--;
       i += 2;
       parts.push(" ");
       chunkStart = i;
-    } else if (ch === "/" && next === "*") {
+    } else if (code === 47 && sql.charCodeAt(i + 1) === 42) {
+      parts ??= [];
       if (i > chunkStart) parts.push(sql.slice(chunkStart, i));
       const res = advanceSlashStarComment(sql, i, execDepth);
       if (res === null) return { normalized: "", valid: false };
@@ -146,20 +153,21 @@ function normalizeMysqlForReadonlyCheck(sql: string): {
   if (execDepth !== 0) {
     return { normalized: "", valid: false };
   }
-  const normalized =
-    chunkStart === 0
-      ? sql
-      : (parts.push(sql.slice(chunkStart)), parts.join(""));
-  return { normalized, valid: true };
+  if (parts === null) {
+    return { normalized: sql, valid: true };
+  }
+  if (chunkStart < len) {
+    parts.push(sql.slice(chunkStart));
+  }
+  return { normalized: parts.join(""), valid: true };
 }
 
 /** Trim ASCII whitespace bounds and peel balanced outer parentheses in one O(N) scan. */
 function unwrapOuterParentheses(sql: string): string {
-  const isWs = (code: number): boolean => code <= 32;
   let left = 0;
   let right = sql.length - 1;
-  while (left <= right && isWs(sql.charCodeAt(left))) left++;
-  while (right >= left && isWs(sql.charCodeAt(right))) right--;
+  while (left <= right && isAsciiWs(sql.charCodeAt(left))) left++;
+  while (right >= left && isAsciiWs(sql.charCodeAt(right))) right--;
   if (left > right || sql.charCodeAt(left) !== 40 || sql.charCodeAt(right) !== 41) {
     return sql.slice(left, right + 1);
   }
@@ -172,7 +180,7 @@ function unwrapOuterParentheses(sql: string): string {
     leadingParens++;
     depth++;
     i++;
-    while (i <= right && isWs(sql.charCodeAt(i))) i++;
+    while (i <= right && isAsciiWs(sql.charCodeAt(i))) i++;
   }
   let minDepth = depth;
   for (; i <= right; i++) {
@@ -185,7 +193,7 @@ function unwrapOuterParentheses(sql: string): string {
       if (i < right && depth < minDepth) {
         // Check if remaining tail after i is only whitespace/closing parens
         let j = i + 1;
-        while (j <= right && isWs(sql.charCodeAt(j))) j++;
+        while (j <= right && isAsciiWs(sql.charCodeAt(j))) j++;
         if (j <= right && sql.charCodeAt(j) !== 41) {
           minDepth = depth;
         }
@@ -195,12 +203,12 @@ function unwrapOuterParentheses(sql: string): string {
   if (depth !== 0) return sql.slice(left, right + 1);
   const peelCount = Math.min(leadingParens, minDepth);
   for (let p = 0; p < peelCount; p++) {
-    while (left <= right && isWs(sql.charCodeAt(left))) left++;
+    while (left <= right && isAsciiWs(sql.charCodeAt(left))) left++;
     if (left <= right && sql.charCodeAt(left) === 40) left++;
-    while (left <= right && isWs(sql.charCodeAt(left))) left++;
-    while (right >= left && isWs(sql.charCodeAt(right))) right--;
+    while (left <= right && isAsciiWs(sql.charCodeAt(left))) left++;
+    while (right >= left && isAsciiWs(sql.charCodeAt(right))) right--;
     if (right >= left && sql.charCodeAt(right) === 41) right--;
-    while (right >= left && isWs(sql.charCodeAt(right))) right--;
+    while (right >= left && isAsciiWs(sql.charCodeAt(right))) right--;
   }
   return sql.slice(left, right + 1);
 }

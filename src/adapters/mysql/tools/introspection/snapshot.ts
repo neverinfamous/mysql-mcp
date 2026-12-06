@@ -26,6 +26,7 @@ import {
 } from "../../schemas/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 
 // =============================================================================
 // mysql_schema_snapshot
@@ -72,14 +73,7 @@ function stripNulls(
 ): Record<string, unknown>[] {
   return rows.map((r) => {
     const cleaned = cleanValue(r);
-    if (cleaned !== null && typeof cleaned === "object" && !Array.isArray(cleaned)) {
-      const result: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(cleaned)) {
-        result[k] = v;
-      }
-      return result;
-    }
-    return {};
+    return isRecord(cleaned) ? cleaned : {};
   });
 }
 

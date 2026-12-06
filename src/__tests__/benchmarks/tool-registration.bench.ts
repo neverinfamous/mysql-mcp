@@ -12,16 +12,35 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, test, beforeAll } from "vitest";
-import { parseToolFilter } from "../../filtering/tool-filter.js";
-import { TOOL_GROUPS, META_GROUPS } from "../../filtering/tool-constants.js";
+import { parseToolFilter as parseToolFilterImported } from "../../filtering/tool-filter.js";
+import {
+  TOOL_GROUPS as TOOL_GROUPS_IMPORTED,
+  META_GROUPS as META_GROUPS_IMPORTED,
+} from "../../filtering/tool-constants.js";
 import { SystemDb } from "../../observability/system-db.js";
 import { AuditLogger } from "../../audit/logger.js";
 import { createAuditInterceptor } from "../../audit/interceptor.js";
-import { extractJsonSchema } from "../../server/mcp-server/schema-extractor.js";
-import { buildHelpDirectory } from "../../server/mcp-server/resources.js";
-import { estimateTokens, estimateObjectTokens } from "../../utils/tokens.js";
-import { ExecuteCodeSchema } from "../../adapters/mysql/tools/codemode/schemas.js";
+import { extractJsonSchema as extractJsonSchemaImported } from "../../server/mcp-server/schema-extractor.js";
+import { buildHelpDirectory as buildHelpDirectoryImported } from "../../server/mcp-server/resources.js";
+import {
+  estimateTokens as estimateTokensImported,
+  estimateObjectTokens as estimateObjectTokensImported,
+} from "../../utils/tokens.js";
+import { ExecuteCodeSchema as ExecuteCodeSchemaImported } from "../../adapters/mysql/tools/codemode/schemas.js";
+import { metrics as metricsImported } from "../../observability/metrics/index.js";
 import { logger } from "../../utils/logger.js";
+
+const localParseToolFilter = parseToolFilterImported;
+const localToolGroups = TOOL_GROUPS_IMPORTED;
+const localMetaGroups = META_GROUPS_IMPORTED;
+const localExtractJsonSchema = extractJsonSchemaImported;
+const localBuildHelpDirectory = buildHelpDirectoryImported;
+const localEstimateTokens = estimateTokensImported;
+const localEstimateObjectTokens = estimateObjectTokensImported;
+const localExecuteCodeSchema = ExecuteCodeSchemaImported;
+const localMetrics = metricsImported;
+
+let benchSink: unknown;
 
 describe("Tool Registration, Filtering & Observability Benchmarks", () => {
   beforeAll(() => {
@@ -29,33 +48,39 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
   });
 
   test("parseToolFilter()", async ({ bench }) => {
+    if (localParseToolFilter(undefined).enabledTools.size === 0) {
+      throw new Error("parseToolFilter preflight failed");
+    }
+
     await bench("no filter (all tools)", () => {
-      parseToolFilter(undefined);
+      benchSink = localParseToolFilter(undefined);
     }).run({ iterations: 2000, warmupIterations: 20 });
 
     await bench('simple meta-group ("starter")', () => {
-      parseToolFilter("starter");
+      benchSink = localParseToolFilter("starter");
     }).run({ iterations: 2000, warmupIterations: 20 });
 
     await bench("complex filter expression", () => {
-      parseToolFilter(
+      benchSink = localParseToolFilter(
         "starter,+text,+spatial,-mysql_drop_table,-mysql_drop_schema",
       );
     }).run({ iterations: 2000, warmupIterations: 20 });
 
     await bench('codemode-only filter ("codemode")', () => {
-      parseToolFilter("codemode");
+      benchSink = localParseToolFilter("codemode");
     }).run({ iterations: 2000, warmupIterations: 20 });
 
     await bench("exclusion-mode filter (-cluster,-proxysql,...)", () => {
-      parseToolFilter("-cluster,-proxysql,-router,-shell,-docstore,-spatial");
+      benchSink = localParseToolFilter(
+        "-cluster,-proxysql,-router,-shell,-docstore,-spatial",
+      );
     }).run({ iterations: 2000, warmupIterations: 20 });
   });
 
   test("Lookup Operations & Help Directory", async ({ bench }) => {
     const allToolNames = new Set<string>();
     const toolToGroup = new Map<string, string>();
-    for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+    for (const [group, tools] of Object.entries(localToolGroups)) {
       for (const tool of tools) {
         allToolNames.add(tool);
         toolToGroup.set(tool, group);
@@ -65,34 +90,46 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
       name,
       annotations: { readOnlyHint: name.includes("read") },
     }));
+    const excludedSet = new Set<string>([
+      ...localToolGroups.cluster,
+      ...localToolGroups.proxysql,
+    ]);
 
-    await bench("Set.has() tool name check", () => {
-      allToolNames.has("mysql_read_query");
-      allToolNames.has("mysql_json_extract");
-      allToolNames.has("mysql_execute_code");
-      allToolNames.has("mysql_nonexistent_tool");
-    }).run({ iterations: 5000, warmupIterations: 50 });
+    await bench("Set.has() tool name check (x100)", () => {
+      for (let i = 0; i < 100; i++) {
+        benchSink = allToolNames.has("mysql_read_query");
+        benchSink = allToolNames.has("mysql_json_extract");
+        benchSink = allToolNames.has("mysql_execute_code");
+        benchSink = allToolNames.has("mysql_nonexistent_tool");
+      }
+    }).run({ iterations: 2000, warmupIterations: 20 });
 
-    await bench("Map.get() reverse lookup (tool -> group) x4", () => {
-      toolToGroup.get("mysql_read_query");
-      toolToGroup.get("mysql_json_extract");
-      toolToGroup.get("mysql_spatial_distance");
-      toolToGroup.get("mysql_execute_code");
-    }).run({ iterations: 5000, warmupIterations: 50 });
+    await bench("Map.get() reverse lookup (tool -> group) x400", () => {
+      for (let i = 0; i < 100; i++) {
+        benchSink = toolToGroup.get("mysql_read_query");
+        benchSink = toolToGroup.get("mysql_json_extract");
+        benchSink = toolToGroup.get("mysql_spatial_distance");
+        benchSink = toolToGroup.get("mysql_execute_code");
+      }
+    }).run({ iterations: 2000, warmupIterations: 20 });
 
     await bench("expand meta-group to tool set", () => {
-      const groups = META_GROUPS["starter"];
+      const groups = localMetaGroups["starter"];
       const tools = new Set<string>();
       for (const group of groups) {
-        for (const tool of TOOL_GROUPS[group]) {
+        for (const tool of localToolGroups[group]) {
           tools.add(tool);
         }
       }
-      void tools.size;
+      benchSink = tools.size;
     }).run({ iterations: 2000, warmupIterations: 20 });
 
-    await bench("buildHelpDirectory() full catalog", () => {
-      void buildHelpDirectory(allToolNames, toolSummaries);
+    await bench("buildHelpDirectory() full catalog (cached)", () => {
+      benchSink = localBuildHelpDirectory(allToolNames, toolSummaries);
+    }).run({ iterations: 1000, warmupIterations: 10 });
+
+    await bench("buildHelpDirectory() exclusion filter (cached)", () => {
+      benchSink = localBuildHelpDirectory(allToolNames, toolSummaries, excludedSet);
     }).run({ iterations: 1000, warmupIterations: 10 });
   });
 
@@ -108,17 +145,25 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
     };
     const sampleSql = "SELECT id, email FROM users WHERE active = 1 LIMIT 50";
 
-    await bench("extractJsonSchema() cached Zod 4 schema", () => {
-      void extractJsonSchema(ExecuteCodeSchema);
-    }).run({ iterations: 5000, warmupIterations: 50 });
+    await bench("extractJsonSchema() cached Zod 4 schema (x100)", () => {
+      for (let i = 0; i < 100; i++) {
+        benchSink = localExtractJsonSchema(localExecuteCodeSchema);
+      }
+    }).run({ iterations: 2000, warmupIterations: 20 });
 
-    await bench("estimateTokens() SQL string", () => {
-      void estimateTokens(sampleSql, "sql");
-    }).run({ iterations: 5000, warmupIterations: 50 });
+    await bench("estimateTokens() SQL string (x100)", () => {
+      for (let i = 0; i < 100; i++) {
+        benchSink = localEstimateTokens(sampleSql, "sql");
+      }
+    }).run({ iterations: 2000, warmupIterations: 20 });
 
     await bench("estimateObjectTokens() 50-row object", () => {
-      void estimateObjectTokens(samplePayload);
+      benchSink = localEstimateObjectTokens(samplePayload);
     }).run({ iterations: 2000, warmupIterations: 20 });
+
+    await bench("metrics.toPrometheus() render", () => {
+      benchSink = localMetrics.toPrometheus();
+    }).run({ iterations: 500, warmupIterations: 10 });
 
     const tmpDir = path.join(os.tmpdir(), `mysql-mcp-bench-${crypto.randomUUID()}`);
     const dbPath = path.join(tmpDir, "system.sqlite");
@@ -126,6 +171,27 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
 
     const warmupDb = new SystemDb({ dbPath });
     await warmupDb.init();
+    const rawDb = warmupDb.getDb();
+    const ins = rawDb.prepare(
+      "INSERT INTO audit_logs (timestamp, requestId, tool, category, scope, user, durationMs, success, tokenEstimate, completionTokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    rawDb.transaction(() => {
+      for (let i = 0; i < 100; i++) {
+        ins.run(
+          "2026-12-01T00:00:00.000Z",
+          `seed-${String(i)}`,
+          "mysql_read_query",
+          "read",
+          "read",
+          "bench",
+          5,
+          1,
+          50,
+          100,
+        );
+      }
+    })();
+    rawDb.pragma("optimize");
     warmupDb.close();
 
     const sysDb = new SystemDb({ dbPath });
@@ -141,7 +207,7 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
     const interceptor = createAuditInterceptor(auditLogger);
 
     try {
-      await bench("SystemDb warm init() & close()", async () => {
+      await bench("SystemDb warm init(), prune() & close()", async () => {
         const db = new SystemDb({ dbPath });
         await db.init();
         db.prune();
@@ -151,12 +217,13 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
       let seq = 0;
       await bench("AuditInterceptor.around() read query logging", async () => {
         seq += 1;
-        await interceptor.around(
+        const res = await interceptor.around(
           "mysql_read_query",
           { query: "SELECT 1" },
           `req-${String(seq)}`,
           () => Promise.resolve({ success: true, rows: [{ ok: 1 }] }),
         );
+        benchSink = res;
       }).run({ iterations: 500, warmupIterations: 20 });
 
       await auditLogger.flush();
@@ -165,5 +232,6 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
       sysDb.close();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+    void benchSink;
   });
 });

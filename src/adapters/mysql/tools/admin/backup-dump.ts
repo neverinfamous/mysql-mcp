@@ -5,6 +5,7 @@
  */
 
 import { toRecord } from "../../../../utils/type-guards.js";
+import { copyWithoutAliases } from "../../schemas/preprocess/core.js";
 import { z } from "zod";
 import {
   formatHandlerErrorResponse,
@@ -21,6 +22,16 @@ import {
 } from "../../schemas/index.js";
 import { READ_ONLY, IDEMPOTENT } from "../../../../utils/annotations.js";
 import { coerceStrictBoolean } from "../../../../utils/validators.js";
+
+const CREATE_DUMP_STRIP_SET: ReadonlySet<string> = new Set([
+  "db", "dbName", "schema", "schemaName",
+  "table", "tableName", "name",
+  "no_data", "schemaOnly", "schema_only", "single_transaction",
+]);
+const RESTORE_DUMP_STRIP_SET: ReadonlySet<string> = new Set([
+  "db", "dbName", "schema", "schemaName",
+  "file", "path", "filepath", "dumpFile", "dump_file",
+]);
 
 function coerceScalarToString(value: unknown): unknown {
   return typeof value === "number" ||
@@ -57,6 +68,7 @@ function preprocessCreateDumpInput(input: unknown): unknown {
     const ndAlias = res["no_data"] ?? res["schemaOnly"] ?? res["schema_only"];
     if (ndAlias !== undefined) res["noData"] = ndAlias;
   }
+
   if (res["singleTransaction"] === undefined && res["single_transaction"] !== undefined) {
     res["singleTransaction"] = res["single_transaction"];
   }
@@ -66,21 +78,15 @@ function preprocessCreateDumpInput(input: unknown): unknown {
   if (res["singleTransaction"] !== undefined) {
     res["singleTransaction"] = coerceStrictBoolean(res["singleTransaction"], true);
   }
-  for (const alias of [
-    "db", "dbName", "schema", "schemaName",
-    "table", "tableName", "name",
-    "no_data", "schemaOnly", "schema_only", "single_transaction",
-  ]) {
-    Reflect.deleteProperty(res, alias);
-  }
-  return res;
+  return copyWithoutAliases(res, CREATE_DUMP_STRIP_SET);
 }
 
 function preprocessRestoreDumpInput(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const res = { ...toRecord(input) };
+  const v = toRecord(input);
+  const res = copyWithoutAliases(v, RESTORE_DUMP_STRIP_SET);
   if (res["database"] === undefined) {
-    const dbAlias = res["db"] ?? res["dbName"] ?? res["schema"] ?? res["schemaName"];
+    const dbAlias = v["db"] ?? v["dbName"] ?? v["schema"] ?? v["schemaName"];
     if (dbAlias !== undefined) res["database"] = dbAlias;
   }
   if (res["database"] !== undefined && typeof res["database"] !== "string") {
@@ -88,21 +94,15 @@ function preprocessRestoreDumpInput(input: unknown): unknown {
   }
   if (res["filename"] === undefined) {
     const fnAlias =
-      res["file"] ??
-      res["path"] ??
-      res["filepath"] ??
-      res["dumpFile"] ??
-      res["dump_file"];
+      v["file"] ??
+      v["path"] ??
+      v["filepath"] ??
+      v["dumpFile"] ??
+      v["dump_file"];
     if (fnAlias !== undefined) res["filename"] = fnAlias;
   }
   if (res["filename"] !== undefined && typeof res["filename"] !== "string") {
     res["filename"] = coerceScalarToString(res["filename"]);
-  }
-  for (const alias of [
-    "db", "dbName", "schema", "schemaName",
-    "file", "path", "filepath", "dumpFile", "dump_file",
-  ]) {
-    Reflect.deleteProperty(res, alias);
   }
   return res;
 }

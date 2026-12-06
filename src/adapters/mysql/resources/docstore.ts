@@ -34,8 +34,8 @@ const RESOURCE_CACHE_TTL_MS = 30_000;
 
 interface CachedDocstoreEntry {
   expiresAt: number;
-  data?: Record<string, unknown>;
-  inflight?: Promise<Record<string, unknown>>;
+  data?: Record<string, unknown> | undefined;
+  inflight?: Promise<Record<string, unknown>> | undefined;
   listenerAttached?: boolean;
 }
 
@@ -95,7 +95,7 @@ async function fetchDocstoreOverview(
     entry.listenerAttached = true;
     adapter.on("schemaChanged", () => {
       const current = docstoreCache.get(adapter);
-      if (current) delete current.data;
+      if (current) current.data = undefined;
     });
   }
   const activeEntry = entry;
@@ -104,11 +104,11 @@ async function fetchDocstoreOverview(
       const frozen = Object.freeze(data);
       activeEntry.data = frozen;
       activeEntry.expiresAt = Date.now() + RESOURCE_CACHE_TTL_MS;
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       return frozen;
     },
     (err: unknown) => {
-      delete activeEntry.inflight;
+      activeEntry.inflight = undefined;
       throw err;
     },
   );

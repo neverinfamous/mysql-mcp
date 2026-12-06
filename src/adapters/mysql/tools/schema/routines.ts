@@ -1,4 +1,5 @@
 import { isRecord } from "../../../../utils/type-guards.js";
+import { copyWithoutAliases } from "../../schemas/preprocess/core.js";
 import { z } from "zod";
 
 import {
@@ -43,29 +44,25 @@ const ListObjectsSchemaBase = z.object({
   tables: z.unknown().optional().describe("Anti-hallucination property. Do not use."),
 }).strict();
 
+const LIST_OBJECTS_STRIP_SET: ReadonlySet<string> = new Set([
+  'schema', 'database', 'dbName', 'pattern', 'filter', 'search',
+  'routine', 'name', 'routineName', 'routines', 'procedure', 'procedureName', 'procedures',
+  'function', 'functionName', 'functions', 'table', 'tableName', 'tables',
+]);
+
 const ListObjectsSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
-      const obj = { ...(isRecord(val) ? val : {}) };
-      const schema = (obj['schema'] === "" ? undefined : obj['schema']) ?? (obj['database'] === "" ? undefined : obj['database']) ?? (obj['dbName'] === "" ? undefined : obj['dbName']);
-      const pattern = obj['pattern'] ?? obj['filter'] ?? obj['search'];
-      const routine = obj['routine'] ?? obj['name'] ?? obj['routineName'] ?? obj['routines'] ?? obj['procedure'] ?? obj['procedureName'] ?? obj['procedures'] ?? obj['function'] ?? obj['functionName'] ?? obj['functions'];
-      const table = obj['table'] ?? obj['tableName'] ?? obj['tables'];
-      for (const alias of [
-        'database', 'dbName', 'filter', 'search',
-        'name', 'routineName', 'routines', 'procedure', 'procedureName', 'procedures',
-        'function', 'functionName', 'functions', 'tableName', 'tables',
-      ]) {
-        Reflect.deleteProperty(obj, alias);
-      }
+      const raw = isRecord(val) ? val : {};
+      const schema = (raw['schema'] === "" ? undefined : raw['schema']) ?? (raw['database'] === "" ? undefined : raw['database']) ?? (raw['dbName'] === "" ? undefined : raw['dbName']);
+      const pattern = raw['pattern'] ?? raw['filter'] ?? raw['search'];
+      const routine = raw['routine'] ?? raw['name'] ?? raw['routineName'] ?? raw['routines'] ?? raw['procedure'] ?? raw['procedureName'] ?? raw['procedures'] ?? raw['function'] ?? raw['functionName'] ?? raw['functions'];
+      const table = raw['table'] ?? raw['tableName'] ?? raw['tables'];
+      const obj = copyWithoutAliases(raw, LIST_OBJECTS_STRIP_SET);
       if (schema !== undefined) obj['schema'] = schema;
-      else Reflect.deleteProperty(obj, 'schema');
       if (pattern !== undefined) obj['pattern'] = pattern;
-      else Reflect.deleteProperty(obj, 'pattern');
       if (routine !== undefined) obj['routine'] = routine;
-      else Reflect.deleteProperty(obj, 'routine');
       if (table !== undefined) obj['table'] = table;
-      else Reflect.deleteProperty(obj, 'table');
       return obj;
     }
     return val;

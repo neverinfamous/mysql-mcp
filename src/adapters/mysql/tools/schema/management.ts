@@ -336,6 +336,9 @@ export function createCreateSchemaTool(adapter: MySQLAdapter): ToolDefinition {
 
         try {
           await adapter.executeQuery(sql);
+          if (typeof adapter.clearSchemaCache === "function") {
+            adapter.clearSchemaCache();
+          }
           return withTokenEstimate({
             success: true,
             data: { schemaName: name },
@@ -403,6 +406,9 @@ async function handleDropSchema(
     const ifExistsClause = ifExists ? "IF EXISTS " : "";
     try {
       await adapter.executeQuery(`DROP DATABASE ${ifExistsClause}\`${name}\``);
+      if (typeof adapter.clearSchemaCache === "function") {
+        adapter.clearSchemaCache();
+      }
 
       return withTokenEstimate({
         success: true,

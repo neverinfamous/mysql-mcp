@@ -2,8 +2,11 @@
  * mysql-mcp - Code Mode Result Sanitization (CoW + Byte Size Estimation)
  */
 
-import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
-import { isRecord } from "../utils/type-guards.js";
+import { redactInlineSecrets as redactInlineSecretsImported, sanitizeLogText } from "../utils/log-sanitizer.js";
+import { isRecord as isRecordImported } from "../utils/type-guards.js";
+
+const localRedactInlineSecrets = redactInlineSecretsImported;
+const localIsRecord = isRecordImported;
 
 const RESULT_SENSITIVE_KEY_PATTERN =
   /password|passwd|pwd|authentication_string|secret|token|authorization|apikey|api[_-]key|accesstoken|access[_-]?token|access[_-]?key|accesskey|refreshtoken|refresh[_-]?token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private[_-]key|privatekey|signing[_-]?key|signingkey|master[_-]?key|masterkey|dsn|connectionstring|connection_string|ssl[_-]key|sslkey|passphrase/i;
@@ -75,7 +78,7 @@ function sanitizeLeafOrScalar(
     return { value: str, bytes: computeBytes ? str.length + 2 : 0, omit: false };
   }
   if (typeof v === "string") {
-    const safe = redactInlineSecrets(v);
+    const safe = localRedactInlineSecrets(v);
     return {
       value: safe,
       bytes: computeBytes ? estimateJsonStringBytes(safe) : 0,
@@ -166,7 +169,7 @@ export function sanitizeValueCow(
   }
 
   if (!fromParsedJson) ancestors.add(val);
-  if (!isRecord(val)) {
+  if (!localIsRecord(val)) {
     if (!fromParsedJson) ancestors.delete(val);
     if (budget) budget.bytes += 2;
     return { value: val, bytes: 2, omit: false };
@@ -229,7 +232,8 @@ function sanitizeRecordCow(
   if (budget) budget.bytes += 2;
   let first = true;
   try {
-    for (const key of Object.keys(val)) {
+    for (const key in val) {
+      if (!Object.hasOwn(val, key)) continue;
       if (budget && budget.bytes > budget.maxBytes) {
         return { value: cloned ?? val, bytes, omit: false };
       }
@@ -312,10 +316,11 @@ function appendPreviewValue(val: unknown, state: PreviewBuilder, ancestors: Set<
       pushPreviewChunk(state, "]");
       return;
     }
-    if (!isRecord(val)) { pushPreviewChunk(state, "{}"); return; }
+    if (!localIsRecord(val)) { pushPreviewChunk(state, "{}"); return; }
     pushPreviewChunk(state, "{");
     let first = true;
-    for (const k of Object.keys(val)) {
+    for (const k in val) {
+      if (!Object.hasOwn(val, k)) continue;
       if (state.length >= state.limit) break;
       const v = val[k];
       if (v === undefined || typeof v === "function" || typeof v === "symbol") continue;
@@ -337,7 +342,7 @@ function appendPreviewValue(val: unknown, state: PreviewBuilder, ancestors: Set<
 function buildBoundedJsonPreview(val: unknown, maxChars: number): string {
   const state: PreviewBuilder = { parts: [], length: 0, limit: maxChars };
   appendPreviewValue(val, state, new Set());
-  return redactInlineSecrets(state.parts.join("").slice(0, maxChars));
+  return localRedactInlineSecrets(state.parts.join("").slice(0, maxChars));
 }
 
 function makeTruncatedResult(
@@ -373,7 +378,7 @@ export function sanitizeResultWithBytes(
 ): { value: unknown; byteLength: number } {
   try {
     if (
-      isRecord(result) &&
+      localIsRecord(result) &&
       result["_truncated"] === true &&
       typeof result["_originalSize"] === "number" &&
       Object.keys(result).every((k) => TRUNCATION_ENVELOPE_KEYS.has(k))

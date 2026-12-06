@@ -22,14 +22,15 @@ export async function mapWithConcurrency<T, R>(
   const results = new Array<R>(items.length);
   let nextIndex = 0;
   const workerCount = Math.min(concurrency, items.length);
-  async function runNext(): Promise<void> {
-    if (nextIndex >= items.length) return;
+  function runNext(): Promise<void> {
+    if (nextIndex >= items.length) return Promise.resolve();
     const idx = nextIndex++;
     const item = items[idx];
-    if (item !== undefined) {
-      results[idx] = await fn(item, idx);
-    }
-    await runNext();
+    if (item === undefined) return runNext();
+    return fn(item, idx).then((res) => {
+      results[idx] = res;
+      return runNext();
+    });
   }
   await Promise.all(Array.from({ length: workerCount }, () => runNext()));
   return results;

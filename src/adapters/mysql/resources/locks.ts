@@ -15,7 +15,7 @@ const LOCKS_CACHE_TTL_MS = 2_000;
 interface CachedLocksEntry {
   expiresAt: number;
   data?: Record<string, unknown>;
-  inflight?: Promise<Record<string, unknown>>;
+  inflight?: Promise<Record<string, unknown>> | undefined;
 }
 
 const locksResourceCache = new WeakMap<MySQLAdapter, CachedLocksEntry>();
@@ -117,7 +117,7 @@ export function createLocksResource(adapter: MySQLAdapter): ResourceDefinition {
       }
       const activeEntry = entry;
       const inflight = queryLocksResource(adapter, activeEntry).finally(() => {
-        delete activeEntry.inflight;
+        activeEntry.inflight = undefined;
       });
       activeEntry.inflight = inflight;
       return inflight;

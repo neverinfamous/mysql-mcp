@@ -262,7 +262,11 @@ function createDispatchReference(
       }
       inFlightRpcs++;
       try {
-        if (Buffer.byteLength(argsJson, "utf8") > MAX_RPC_ARGS_BYTES) {
+        if (
+          argsJson.length > MAX_RPC_ARGS_BYTES ||
+          (argsJson.length * 3 > MAX_RPC_ARGS_BYTES &&
+            Buffer.byteLength(argsJson, "utf8") > MAX_RPC_ARGS_BYTES)
+        ) {
           return JSON.stringify({ __isHostError: true, message: `RPC arguments exceed maximum allowed size (${String(MAX_RPC_ARGS_BYTES)} bytes).` });
         }
         if (++rpcCount > MAX_RPC_CALLS) {

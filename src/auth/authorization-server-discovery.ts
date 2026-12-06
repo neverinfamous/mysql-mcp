@@ -77,13 +77,10 @@ export class AuthorizationServerDiscovery {
       const parsedIssuer = new URL(this.config.authServerUrl);
       const allowLoopback = isLoopbackHost(parsedIssuer.hostname);
       const issuerPath = parsedIssuer.pathname.replace(/\/+$/, "");
-      const wellKnownUrl = await validateOutboundUrl(
-        new URL(
-          `/.well-known/oauth-authorization-server${issuerPath}`,
-          parsedIssuer.origin,
-        ).toString(),
-        { allowLoopback },
-      );
+      const wellKnownUrl = new URL(
+        `/.well-known/oauth-authorization-server${issuerPath}`,
+        parsedIssuer.origin,
+      ).toString();
 
       const controller = new AbortController();
       const timeoutId = setTimeout(
@@ -94,7 +91,7 @@ export class AuthorizationServerDiscovery {
       let response: Response;
       try {
         response = await pinnedFetch(
-          wellKnownUrl.toString(),
+          wellKnownUrl,
           {
             method: "GET",
             headers: { Accept: "application/json" },
@@ -115,16 +112,19 @@ export class AuthorizationServerDiscovery {
       const metadata: AuthorizationServerMetadata = MetadataSchema.parse(rawData);
 
       // Validate remote-supplied endpoints against SSRF / scheme downgrade
-      if (metadata.jwks_uri) {
-        await validateOutboundUrl(metadata.jwks_uri, { allowLoopback });
-      }
-      await validateOutboundUrl(metadata.token_endpoint, { allowLoopback });
+      const endpointsToValidate = [metadata.token_endpoint];
+      if (metadata.jwks_uri) endpointsToValidate.push(metadata.jwks_uri);
       if (metadata.authorization_endpoint) {
-        await validateOutboundUrl(metadata.authorization_endpoint, { allowLoopback });
+        endpointsToValidate.push(metadata.authorization_endpoint);
       }
       if (metadata.registration_endpoint) {
-        await validateOutboundUrl(metadata.registration_endpoint, { allowLoopback });
+        endpointsToValidate.push(metadata.registration_endpoint);
       }
+      await Promise.all(
+        endpointsToValidate.map((url) =>
+          validateOutboundUrl(url, { allowLoopback }),
+        ),
+      );
 
       // RFC 8414 §3.3: metadata.issuer MUST match the queried issuer identifier
       const normalizedExpectedIssuer = this.config.authServerUrl.replace(/\/+$/, "");

@@ -286,18 +286,27 @@ async function runPromptHandler(
   };
 }
 
+type PromptArgsZodSchema = z.ZodObject<
+  Record<string, z.ZodString | z.ZodOptional<z.ZodString>>
+>;
+const promptArgsSchemaCache = new WeakMap<PromptDefinition, PromptArgsZodSchema>();
+
 /**
  * Register a single prompt with the MCP server
  */
 export function registerPrompt(adapter: DatabaseAdapter, server: McpServer, prompt: PromptDefinition): void {
   if (prompt.arguments && prompt.arguments.length > 0) {
-    const shape: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
-    for (const arg of prompt.arguments) {
-      shape[arg.name] = arg.required
-        ? z.string().min(1).describe(arg.description)
-        : z.string().optional().describe(arg.description);
+    let argsSchema = promptArgsSchemaCache.get(prompt);
+    if (argsSchema === undefined) {
+      const shape: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
+      for (const arg of prompt.arguments) {
+        shape[arg.name] = arg.required
+          ? z.string().min(1).describe(arg.description)
+          : z.string().optional().describe(arg.description);
+      }
+      argsSchema = z.object(shape);
+      promptArgsSchemaCache.set(prompt, argsSchema);
     }
-    const argsSchema = z.object(shape);
     server.registerPrompt(
       prompt.name,
       {

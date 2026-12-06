@@ -6,6 +6,20 @@
 
 import { z } from "zod";
 import { isRecord, toFiniteNumber } from "../../../../utils/type-guards.js";
+import { copyWithoutAliases } from "../../schemas/preprocess/core.js";
+
+const HYPOTHESIS_STRIP_SET: ReadonlySet<string> = new Set([
+  "table", "tableName", "name", "tbl", "table_name",
+  "column", "col", "columnName", "fieldName", "c",
+  "where", "filter", "condition", "sql", "query",
+  "testType", "test_type", "type",
+  "hypothesizedMean", "hypothesized_mean", "mean",
+  "populationStdDev", "population_stddev", "stddev",
+  "groupBy", "group_by",
+  "groupColumn", "group_column",
+  "group1", "group_1",
+  "group2", "group_2",
+]);
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -66,49 +80,29 @@ export const StatsHypothesisSchemaBase = z.object({
 export const StatsHypothesisSchema = z.preprocess(
   (val: unknown) => {
     if (val === null || typeof val !== "object") return val;
-    const obj = { ...(isRecord(val) ? val : {}) };
-    const table = obj["table"] ?? obj["tableName"] ?? obj["name"] ?? obj["tbl"] ?? obj["table_name"];
-    const column = obj["column"] ?? obj["col"] ?? obj["columnName"] ?? obj["fieldName"] ?? obj["c"];
-    const where = obj["where"] ?? obj["filter"] ?? obj["condition"] ?? obj["sql"] ?? obj["query"];
-    const rawTestType = obj["testType"] ?? obj["test_type"] ?? obj["type"];
+    const raw = isRecord(val) ? val : {};
+    const table = raw["table"] ?? raw["tableName"] ?? raw["name"] ?? raw["tbl"] ?? raw["table_name"];
+    const column = raw["column"] ?? raw["col"] ?? raw["columnName"] ?? raw["fieldName"] ?? raw["c"];
+    const where = raw["where"] ?? raw["filter"] ?? raw["condition"] ?? raw["sql"] ?? raw["query"];
+    const rawTestType = raw["testType"] ?? raw["test_type"] ?? raw["type"];
     const testType = typeof rawTestType === "string" ? rawTestType.replace(/-/g, "_") : rawTestType;
-    const hypothesizedMean = obj["hypothesizedMean"] ?? obj["hypothesized_mean"] ?? obj["mean"];
-    const populationStdDev = obj["populationStdDev"] ?? obj["population_stddev"] ?? obj["stddev"];
-    const groupBy = obj["groupBy"] ?? obj["group_by"];
-    const groupColumn = obj["groupColumn"] ?? obj["group_column"];
-    const group1 = obj["group1"] ?? obj["group_1"];
-    const group2 = obj["group2"] ?? obj["group_2"];
-    for (const alias of [
-      "tableName", "name", "tbl", "table_name",
-      "col", "columnName", "fieldName", "c",
-      "filter", "condition", "sql", "query",
-      "test_type", "type",
-      "hypothesized_mean", "mean",
-      "population_stddev", "stddev",
-      "group_by", "group_column", "group_1", "group_2",
-    ]) {
-      Reflect.deleteProperty(obj, alias);
-    }
+    const hypothesizedMean = raw["hypothesizedMean"] ?? raw["hypothesized_mean"] ?? raw["mean"];
+    const populationStdDev = raw["populationStdDev"] ?? raw["population_stddev"] ?? raw["stddev"];
+    const groupBy = raw["groupBy"] ?? raw["group_by"];
+    const groupColumn = raw["groupColumn"] ?? raw["group_column"];
+    const group1 = raw["group1"] ?? raw["group_1"];
+    const group2 = raw["group2"] ?? raw["group_2"];
+    const obj = copyWithoutAliases(raw, HYPOTHESIS_STRIP_SET);
     if (table !== undefined) obj["table"] = table;
-    else Reflect.deleteProperty(obj, "table");
     if (column !== undefined) obj["column"] = column;
-    else Reflect.deleteProperty(obj, "column");
     if (where !== undefined) obj["where"] = where;
-    else Reflect.deleteProperty(obj, "where");
     if (testType !== undefined) obj["testType"] = testType;
-    else Reflect.deleteProperty(obj, "testType");
     if (hypothesizedMean !== undefined) obj["hypothesizedMean"] = hypothesizedMean;
-    else Reflect.deleteProperty(obj, "hypothesizedMean");
     if (populationStdDev !== undefined) obj["populationStdDev"] = populationStdDev;
-    else Reflect.deleteProperty(obj, "populationStdDev");
     if (groupBy !== undefined) obj["groupBy"] = groupBy;
-    else Reflect.deleteProperty(obj, "groupBy");
     if (groupColumn !== undefined) obj["groupColumn"] = groupColumn;
-    else Reflect.deleteProperty(obj, "groupColumn");
     if (group1 !== undefined) obj["group1"] = group1;
-    else Reflect.deleteProperty(obj, "group1");
     if (group2 !== undefined) obj["group2"] = group2;
-    else Reflect.deleteProperty(obj, "group2");
     return obj;
   },
   z.object({

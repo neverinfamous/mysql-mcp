@@ -181,9 +181,13 @@ export class AuditLogger {
       let rowEntry: AuditInsertRow;
       if (cleanEntry.scopes !== undefined || cleanArgs !== undefined) {
         const stripped: Record<string, unknown> = {};
-        for (const [key, val] of Object.entries(cleanEntry)) {
-          if (key !== "args" && key !== "scopes") {
-            stripped[key] = val;
+        for (const key in cleanEntry) {
+          if (
+            Object.hasOwn(cleanEntry, key) &&
+            key !== "args" &&
+            key !== "scopes"
+          ) {
+            stripped[key] = Reflect.get(cleanEntry, key);
           }
         }
         baseJson = JSON.stringify(stripped);

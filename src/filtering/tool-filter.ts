@@ -37,7 +37,13 @@ let toolToGroupMap: Map<string, ToolGroup> | null = null;
 let cachedMetaGroupTools: Map<MetaGroup, string[]> | null = null;
 
 export { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";
-import { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";
+import {
+  TOOL_GROUPS as TOOL_GROUPS_IMPORTED,
+  META_GROUPS as META_GROUPS_IMPORTED,
+} from "./tool-constants.js";
+
+const localToolGroups = TOOL_GROUPS_IMPORTED;
+const localMetaGroups = META_GROUPS_IMPORTED;
 
 /**
  * Get all tool names from all groups (cached)
@@ -47,7 +53,7 @@ export function getAllToolNames(): string[] {
     return cachedAllToolNames;
   }
   const groups = getToolGroupNames();
-  cachedAllToolNames = groups.flatMap((group) => TOOL_GROUPS[group]);
+  cachedAllToolNames = groups.flatMap((group) => localToolGroups[group]);
   return cachedAllToolNames;
 }
 
@@ -62,7 +68,7 @@ function getToolToGroupMap(): Map<string, ToolGroup> {
   toolToGroupMap = new Map<string, ToolGroup>();
   const groups = getToolGroupNames();
   for (const group of groups) {
-    for (const tool of TOOL_GROUPS[group]) {
+    for (const tool of localToolGroups[group]) {
       toolToGroupMap.set(tool, group);
     }
   }
@@ -86,21 +92,21 @@ export function clearToolFilterCaches(): void {
 }
 
 function getToolGroupNames(): ToolGroup[] {
-  return Object.keys(TOOL_GROUPS).filter(isToolGroup);
+  return Object.keys(localToolGroups).filter(isToolGroup);
 }
 
 /**
  * Check if a name is a valid tool group
  */
 function isToolGroup(name: string): name is ToolGroup {
-  return Object.hasOwn(TOOL_GROUPS, name);
+  return Object.hasOwn(localToolGroups, name);
 }
 
 /**
  * Check if a name is a valid meta-group
  */
 function isMetaGroup(name: string): name is MetaGroup {
-  return Object.hasOwn(META_GROUPS, name);
+  return Object.hasOwn(localMetaGroups, name);
 }
 
 /**
@@ -115,8 +121,8 @@ export function getMetaGroupTools(metaGroup: MetaGroup): string[] {
   }
 
   tools = [];
-  for (const group of META_GROUPS[metaGroup]) {
-    tools.push(...TOOL_GROUPS[group]);
+  for (const group of localMetaGroups[metaGroup]) {
+    tools.push(...localToolGroups[group]);
   }
   
   cachedMetaGroupTools.set(metaGroup, tools);
@@ -175,7 +181,7 @@ function applyToolFilterPart(
   if (isMetaGroup(target)) {
     updateToolSet(enabledTools, getMetaGroupTools(target), isExclude);
   } else if (isToolGroup(target)) {
-    updateToolSet(enabledTools, TOOL_GROUPS[target], isExclude);
+    updateToolSet(enabledTools, localToolGroups[target], isExclude);
   } else if (isExclude) {
     enabledTools.delete(target);
   } else {
@@ -216,7 +222,7 @@ export function parseToolFilter(
   // Auto-inject codemode tools (mysql_execute_code) in whitelist mode unless explicitly excluded.
   if (!startsWithExclude && enabledTools.size > 0) {
     const excluded = getExplicitlyExcludedTools({ raw: filterString, rules, enabledTools });
-    const toInject = TOOL_GROUPS.codemode.filter((t) => !excluded.has(t));
+    const toInject = localToolGroups.codemode.filter((t) => !excluded.has(t));
     if (toInject.length > 0) {
       updateToolSet(enabledTools, toInject, false);
     }
@@ -225,6 +231,11 @@ export function parseToolFilter(
   return { raw: filterString, rules, enabledTools };
 }
 
+const excludedToolsCache = new WeakMap<
+  readonly ToolFilterConfig["rules"][number][],
+  Set<string>
+>();
+
 /**
  * Compute the set of tools explicitly excluded by `-group`/`-tool` filter rules.
  * Used to enforce explicit exclusions across Code Mode `mysql.*` bindings.
@@ -232,6 +243,10 @@ export function parseToolFilter(
 export function getExplicitlyExcludedTools(
   config: ToolFilterConfig,
 ): Set<string> {
+  const cached = excludedToolsCache.get(config.rules);
+  if (cached !== undefined) {
+    return cached;
+  }
   const excluded = new Set<string>();
   const allTools = getAllToolNames();
   for (const rule of config.rules) {
@@ -246,7 +261,7 @@ export function getExplicitlyExcludedTools(
     const targets = isMetaGroup(rule.target)
       ? getMetaGroupTools(rule.target)
       : isToolGroup(rule.target)
-        ? TOOL_GROUPS[rule.target]
+        ? localToolGroups[rule.target]
         : [rule.target];
     if (rule.type === "exclude") {
       for (const tool of targets) {
@@ -258,6 +273,7 @@ export function getExplicitlyExcludedTools(
       }
     }
   }
+  excludedToolsCache.set(config.rules, excluded);
   return excluded;
 }
 
@@ -357,7 +373,7 @@ export function getFilterSummary(config: ToolFilterConfig): string {
 
   const groups = getToolGroupNames();
   for (const group of groups) {
-    const groupTools = TOOL_GROUPS[group];
+    const groupTools = localToolGroups[group];
     const enabledInGroup = groupTools.filter((t) =>
       config.enabledTools.has(t),
     ).length;
@@ -399,8 +415,8 @@ export function getToolGroupInfo(): {
   const groups = getToolGroupNames();
   return groups.map((group) => ({
     group,
-    count: TOOL_GROUPS[group].length,
-    tools: [...TOOL_GROUPS[group]],
+    count: localToolGroups[group].length,
+    tools: [...localToolGroups[group]],
   }));
 }
 
@@ -412,7 +428,7 @@ export function getMetaGroupInfo(): {
   groups: ToolGroup[];
   count: number;
 }[] {
-  return Object.entries(META_GROUPS).flatMap(([metaGroup, groups]) =>
+  return Object.entries(localMetaGroups).flatMap(([metaGroup, groups]) =>
     isMetaGroup(metaGroup)
       ? [{ metaGroup, groups, count: getMetaGroupTools(metaGroup).length }]
       : [],

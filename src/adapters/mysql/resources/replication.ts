@@ -175,7 +175,7 @@ const REPLICATION_CACHE_TTL_MS = 5_000;
 interface CachedReplicationEntry {
   expiresAt: number;
   data?: Record<string, unknown>;
-  inflight?: Promise<Record<string, unknown>>;
+  inflight?: Promise<Record<string, unknown>> | undefined;
 }
 
 const replicationResourceCache = new WeakMap<
@@ -215,7 +215,7 @@ export function createReplicationResource(
       const inflight = handleReplicationResource(adapter).then(
         (data) => {
           const warnings = data["warnings"];
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           if (!Array.isArray(warnings) || warnings.length === 0) {
             const frozen = Object.freeze(data);
             activeEntry.data = frozen;
@@ -225,7 +225,7 @@ export function createReplicationResource(
           return data;
         },
         (err: unknown) => {
-          delete activeEntry.inflight;
+          activeEntry.inflight = undefined;
           throw err;
         },
       );
