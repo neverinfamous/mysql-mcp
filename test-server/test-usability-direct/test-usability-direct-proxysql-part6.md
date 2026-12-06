@@ -109,7 +109,7 @@
 2. **Triage findings**: If issues were found, create an implementation plan, making sure they are consistent with working patterns in other tools/tool groups. If the plan requires no user decisions, proceed directly to implementation.
 3. **Scope of fixes** includes corrections to any of:
    - Handler code
-   - `src/constants/instructions/markdown/*.md` (per-group help files) — run `pnpm run generate:instructions` after editing to regenerate `server-instructions.ts`
+   - `src/constants/instructions/markdown/*.md` (per-group help files) — run `pnpm run generate:instructions` after editing to regenerate `src/constants/instructions/*.ts`
    - Test database (`test-server/test-seed.sql`)
    - Prompt generation logic (`test-server/scripts/test-manifest.ts`, `test-server/scripts/lib/render-template.ts`, or `test-server/scripts/content/*.content.md`) — run `pnpm run generate:tests` after editing.
 
