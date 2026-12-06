@@ -146,7 +146,7 @@ pnpm exec tsx scripts/run-checks.ts
 
 ### `update-code-map.ts`
 
-Regenerates the tool-group inventory tables and counts in `test-server/code-map.md` from `src/filtering/tool-constants.ts`.
+Regenerates the `| Group | Tools |` mapping table in `test-server/code-map.md` from `src/filtering/tool-constants.ts`.
 
 ```bash
 pnpm run generate:code-map

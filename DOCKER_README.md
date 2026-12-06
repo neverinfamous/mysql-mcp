@@ -7,7 +7,7 @@
 
 **[📚 Full Documentation (Wiki)](https://github.com/neverinfamous/mysql-mcp/wiki)** • **[Changelog](https://github.com/neverinfamous/mysql-mcp/blob/main/CHANGELOG.md)** • **[Security](https://github.com/neverinfamous/mysql-mcp/blob/main/SECURITY.md)** • **[Release Article](https://adamic.tech/articles/mysql-mcp-server)**
 
-### Supported Tags & Variants
+## Supported Tags & Variants
 
 Published as multi-architecture (`linux/amd64`, `linux/arm64`) Alpine images:
 

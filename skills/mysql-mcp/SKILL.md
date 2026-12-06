@@ -36,7 +36,7 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 **\[WHEN\]** you need to understand the server architecture, available tool categories, configuration, or Code Mode mechanics -> **\[ALWAYS\]** read the Code Map:
 - `test-server/code-map.md`
 
-**\[WHEN\]** you need specific tool schemas, argument requirements, or usage examples -> **\[ALWAYS\]** read the `mysql://help/{group}` resource (or `src/constants/instructions/markdown/{group}.md`), and check the categorized 242-tool inventory in `test-server/code-map.md`:
+**\[WHEN\]** you need specific tool schemas, argument requirements, or usage examples -> **\[ALWAYS\]** read the `mysql://help/{group}` resource (or `src/constants/instructions/markdown/{group}.md`), and check the categorized tool inventory in `test-server/code-map.md`:
 - `test-server/code-map.md`
 
 **\[WHEN\]** you need project-level overview, build commands, or quality gates -> **\[ALWAYS\]** read the Project README:
@@ -82,7 +82,7 @@ The `mysql-mcp` server operates within a broader skill ecosystem. **Do not guess
 
 - **MySQL Version Awareness**: **\[WHEN\]** using vector tools (`mysql_vector_*`) -> **\[ALWAYS\]** verify the target database is MySQL 9.0+ / 26.10+ (9.1+ required for HNSW indexes). **\[WHEN\]** writing SQL that uses `VECTOR` data type or `VECTOR_DISTANCE()` -> **\[ALWAYS\]** load the **`mysql`** skill for MySQL 9.0+ / 26.10+ syntax rules.
 
-- **Server Instructions & SEP-2640 Bundled Skills**: The server uses a two-tier on-demand instruction system (slim init payload + lazy `mysql://help` directory and `mysql://help/{group}` resources, including `mysql://help/gotchas`) and serves all 8 companion skills over MCP via SEP-2640 (`skills/list`, `skills/get`, `skill://<name>/SKILL.md`). Server instructions own tool-level mechanics (parameter aliases, pagination defaults, error codes); this skill owns orchestration and cross-cutting concerns.
+- **Server Instructions & SEP-2640 Bundled Skills**: The server uses a two-tier on-demand instruction system (slim init payload + lazy `mysql://help` directory and `mysql://help/{group}` resources, including `mysql://help/gotchas`) and serves all 8 bundled skills over MCP via SEP-2640 (`skills/list`, `skills/get`, `skill://<name>/SKILL.md`). Server instructions own tool-level mechanics (parameter aliases, pagination defaults, error codes); this skill owns orchestration and cross-cutting concerns.
 
 ## 5. Telemetry & Observability
 
