@@ -53,7 +53,7 @@
       "id": 7378643571903931,
       "layout": {
         "height": 2,
-        "width": 2,
+        "width": 4,
         "x": 0,
         "y": 0
       }
@@ -104,8 +104,8 @@
       "id": 999999999999991,
       "layout": {
         "height": 2,
-        "width": 2,
-        "x": 2,
+        "width": 4,
+        "x": 4,
         "y": 0
       }
     },
@@ -138,88 +138,6 @@
         "type": "timeseries"
       },
       "id": 7655949397149970,
-      "layout": {
-        "height": 2,
-        "width": 2,
-        "x": 4,
-        "y": 0
-      }
-    },
-    {
-      "definition": {
-        "anomaly_detection": {
-          "detection_sensitivity": "never_detect"
-        },
-        "legend_columns": [
-          "avg",
-          "min",
-          "max",
-          "value",
-          "sum"
-        ],
-        "legend_layout": "auto",
-        "requests": [
-          {
-            "display_type": "line",
-            "queries": [
-              {
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "avg:mysql_mcp.gen_ai_usage_prompt_tokens_per_call{*}.rollup(avg)"
-              }
-            ],
-            "response_format": "timeseries",
-            "style": {
-              "line_type": "solid",
-              "line_width": "normal",
-              "order_by": "values",
-              "palette": "green"
-            }
-          }
-        ],
-        "show_legend": true,
-        "title": "Avg Tokens / Call",
-        "title_align": "left",
-        "title_size": "16",
-        "type": "timeseries"
-      },
-      "id": 4078349398291238,
-      "layout": {
-        "height": 2,
-        "width": 2,
-        "x": 6,
-        "y": 0
-      }
-    },
-    {
-      "definition": {
-        "anomaly_detection": {
-          "detection_sensitivity": "never_detect"
-        },
-        "legend_layout": "auto",
-        "requests": [
-          {
-            "display_type": "line",
-            "queries": [
-              {
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "sum:mysql_mcp.mysql_mcp_tool_calls.count{*}.as_count().rollup(sum)"
-              }
-            ],
-            "response_format": "timeseries",
-            "style": {
-              "line_type": "solid",
-              "line_width": "normal",
-              "palette": "green"
-            }
-          }
-        ],
-        "show_legend": true,
-        "title": "Tool Calls Count",
-        "type": "timeseries"
-      },
-      "id": 4189978919612548,
       "layout": {
         "height": 2,
         "width": 4,
@@ -363,6 +281,89 @@
     },
     {
       "definition": {
+        "anomaly_detection": {
+          "detection_sensitivity": "never_detect"
+        },
+        "legend_columns": [
+          "avg",
+          "min",
+          "max",
+          "value",
+          "sum"
+        ],
+        "legend_layout": "auto",
+        "requests": [
+          {
+            "display_type": "line",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "query1",
+                "query": "avg:mysql_mcp.gen_ai_usage_prompt_tokens_per_call{*}.rollup(avg)"
+              }
+            ],
+            "response_format": "timeseries",
+            "style": {
+              "line_type": "solid",
+              "line_width": "normal",
+              "order_by": "values",
+              "palette": "green"
+            }
+          }
+        ],
+        "show_legend": true,
+        "title": "Avg Tokens / Call",
+        "title_align": "left",
+        "title_size": "16",
+        "type": "timeseries"
+      },
+      "id": 4078349398291238,
+      "layout": {
+        "height": 2,
+        "is_column_break": true,
+        "width": 4,
+        "x": 0,
+        "y": 6
+      }
+    },
+    {
+      "definition": {
+        "anomaly_detection": {
+          "detection_sensitivity": "never_detect"
+        },
+        "legend_layout": "auto",
+        "requests": [
+          {
+            "display_type": "line",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "query1",
+                "query": "sum:mysql_mcp.mysql_mcp_tool_calls.count{*}.as_count().rollup(sum)"
+              }
+            ],
+            "response_format": "timeseries",
+            "style": {
+              "line_type": "solid",
+              "line_width": "normal",
+              "palette": "green"
+            }
+          }
+        ],
+        "show_legend": true,
+        "title": "Tool Calls Count",
+        "type": "timeseries"
+      },
+      "id": 4189978919612548,
+      "layout": {
+        "height": 2,
+        "width": 4,
+        "x": 4,
+        "y": 6
+      }
+    },
+    {
+      "definition": {
         "autoscale": true,
         "description": "Amounts under a penny will show in scientific notation.",
         "precision": 2,
@@ -371,10 +372,10 @@
             "aggregator": "sum",
             "conditional_formats": [
               {
-                "comparator": ">=",
+                "comparator": "\u003e=",
                 "custom_bg_color": "#083f09",
                 "palette": "custom_bg",
-                "value": 0
+                "value": 0.0
               }
             ],
             "formulas": [
@@ -401,10 +402,9 @@
       "id": 3867370951191716,
       "layout": {
         "height": 2,
-        "is_column_break": true,
         "width": 3,
         "x": 0,
-        "y": 6
+        "y": 8
       }
     },
     {
@@ -417,10 +417,10 @@
             "aggregator": "sum",
             "conditional_formats": [
               {
-                "comparator": ">=",
+                "comparator": "\u003e=",
                 "custom_bg_color": "#063c11",
                 "palette": "custom_bg",
-                "value": 0
+                "value": 0.0
               }
             ],
             "formulas": [
@@ -449,7 +449,7 @@
         "height": 2,
         "width": 3,
         "x": 3,
-        "y": 6
+        "y": 8
       }
     },
     {
@@ -462,10 +462,10 @@
             "aggregator": "sum",
             "conditional_formats": [
               {
-                "comparator": ">=",
+                "comparator": "\u003e=",
                 "custom_bg_color": "#0c4008",
                 "palette": "custom_bg",
-                "value": 0
+                "value": 0.0
               }
             ],
             "formulas": [
@@ -494,7 +494,7 @@
         "height": 2,
         "width": 3,
         "x": 6,
-        "y": 6
+        "y": 8
       }
     },
     {
@@ -507,10 +507,10 @@
             "aggregator": "sum",
             "conditional_formats": [
               {
-                "comparator": ">=",
+                "comparator": "\u003e=",
                 "custom_bg_color": "#063d05",
                 "palette": "custom_bg",
-                "value": 0
+                "value": 0.0
               }
             ],
             "formulas": [
@@ -539,7 +539,7 @@
         "height": 2,
         "width": 3,
         "x": 0,
-        "y": 8
+        "y": 10
       }
     },
     {
@@ -552,10 +552,55 @@
             "aggregator": "sum",
             "conditional_formats": [
               {
-                "comparator": ">=",
+                "comparator": "\u003e=",
+                "custom_bg_color": "#063d05",
+                "palette": "custom_bg",
+                "value": 0.0
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "(((default_zero(query1)) / 1000000) * 4)"
+              }
+            ],
+            "queries": [
+              {
+                "aggregator": "sum",
+                "data_source": "metrics",
+                "name": "query1",
+                "query": "sum:mysql_mcp.gen_ai_usage_prompt_tokens.count{*}.as_count().rollup(sum)"
+              }
+            ],
+            "response_format": "scalar"
+          }
+        ],
+        "title": "Total Cost (Gemini 4 Carbon) ($)",
+        "title_align": "left",
+        "title_size": "16",
+        "type": "query_value"
+      },
+      "id": 639607105081726,
+      "layout": {
+        "height": 2,
+        "width": 3,
+        "x": 3,
+        "y": 10
+      }
+    },
+    {
+      "definition": {
+        "autoscale": true,
+        "description": "Amounts under a penny will show in scientific notation.",
+        "precision": 2,
+        "requests": [
+          {
+            "aggregator": "sum",
+            "conditional_formats": [
+              {
+                "comparator": "\u003e=",
                 "custom_bg_color": "#083f0f",
                 "palette": "custom_bg",
-                "value": 0
+                "value": 0.0
               }
             ],
             "formulas": [
@@ -583,52 +628,8 @@
       "layout": {
         "height": 2,
         "width": 3,
-        "x": 3,
-        "y": 8
-      }
-    },
-    {
-      "definition": {
-        "autoscale": true,
-        "description": "Amounts under a penny will show in scientific notation.",
-        "precision": 2,
-        "requests": [
-          {
-            "aggregator": "sum",
-            "conditional_formats": [
-              {
-                "comparator": ">=",
-                "custom_bg_color": "#063d05",
-                "palette": "custom_bg",
-                "value": 0
-              }
-            ],
-            "formulas": [
-              {
-                "formula": "(((default_zero(query1)) / 1000000) * 4)"
-              }
-            ],
-            "queries": [
-              {
-                "aggregator": "sum",
-                "data_source": "metrics",
-                "name": "query1",
-                "query": "sum:mysql_mcp.gen_ai_usage_prompt_tokens.count{*}.as_count().rollup(sum)"
-              }
-            ],
-            "response_format": "scalar"
-          }
-        ],
-        "title": "Total Cost (Gemini 4 Carbon) ($)",
-        "title_align": "left",
-        "title_size": "16",
-        "type": "query_value"
-      },
-      "layout": {
-        "height": 2,
-        "width": 3,
         "x": 6,
-        "y": 8
+        "y": 10
       }
     }
   ]
