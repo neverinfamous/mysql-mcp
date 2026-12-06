@@ -1,6 +1,6 @@
 /** mysql-mcp — Historical Metrics JSONL Fallback Loader */
 import * as fs from "fs";
-import { lstat, open } from "node:fs/promises";
+import { open } from "node:fs/promises";
 function getJsonlReadFlags(): number {
   try { return fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0); } catch { return 0; }
 }
@@ -399,10 +399,9 @@ async function parseJsonlChunkedAsync(
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   let consumedAny = false;
   try {
-    const preStat = await lstat(jsonlPath);
-    if (preStat.isSymbolicLink() || preStat.size <= jsonlState.offset) { if (!preStat.isSymbolicLink() && preStat.size < jsonlState.offset) jsonlState.offset = 0; return false; }
     handle = await open(jsonlPath, getJsonlReadFlags());
     const fileStat = await handle.stat();
+    if (!fileStat.isFile()) return false;
     if (fileStat.size < jsonlState.offset) jsonlState.offset = 0;
     if (fileStat.size <= jsonlState.offset) return false;
     const buffer = Buffer.allocUnsafe(Math.min(MAX_JSONL_CHUNK_BYTES, fileStat.size - jsonlState.offset));

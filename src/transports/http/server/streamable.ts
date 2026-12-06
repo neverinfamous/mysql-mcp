@@ -98,6 +98,27 @@ function isSessionOwnerAuthorized(
   return getSessionOwnerKey(authContext) === session.ownerKey;
 }
 
+function closeAuthorizedSession(
+  res: ServerResponse,
+  sessionManager: SessionManager,
+  sessionId: string,
+  authContext?: AuthenticatedContext,
+  onSessionClose?: (sessionId: string) => void,
+): void {
+  const existing = sessionManager.get(sessionId);
+  if (existing) {
+    if (!isSessionOwnerAuthorized(existing, authContext)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Forbidden: Session belongs to a different principal" }, id: null }));
+      return;
+    }
+    void sessionManager.close(sessionId);
+    onSessionClose?.(sessionId);
+  }
+  res.writeHead(204);
+  res.end();
+}
+
 function handleStreamableDelete(
   res: ServerResponse,
   sessionManager: SessionManager,
@@ -105,27 +126,16 @@ function handleStreamableDelete(
   authContext?: AuthenticatedContext,
   onSessionClose?: (sessionId: string) => void,
 ): void {
-  if (sessionId !== undefined && sessionId !== "") {
-    const existing = sessionManager.get(sessionId);
-    if (existing) {
-      if (!isSessionOwnerAuthorized(existing, authContext)) {
-        res.writeHead(403, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32001, message: "Forbidden: Session belongs to a different principal" }, id: null }));
-        return;
-      }
-      void sessionManager.close(sessionId);
-      onSessionClose?.(sessionId);
-    }
-    res.writeHead(204);
-    res.end();
+  if (sessionId === undefined || sessionId === "") {
+    writeJsonRpcError(
+      res,
+      400,
+      -32000,
+      "Bad Request: No valid session ID provided",
+    );
     return;
   }
-  writeJsonRpcError(
-    res,
-    400,
-    -32000,
-    "Bad Request: No valid session ID provided",
-  );
+  closeAuthorizedSession(res, sessionManager, sessionId, authContext, onSessionClose);
 }
 
 function validatePostSession(

@@ -18,7 +18,7 @@ const JSON_QUOTED_SECRET_RE =
   /"([a-zA-Z0-9_.-]{1,64})"\s*:\s*(?:"((?:[^"\\]|\\.)*)(?:"|$)|(-?\d+(?:\.\d+)?))/g;
 
 const KV_SECRET_RE =
-  /(^|[\s,{;(?&[.@[])(['"`]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|authentication_string|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))(['"`]?)\s*(:=|[=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
+  /(^|[\s,{;(?&[.@])(['"`]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|authentication_string|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))(['"`]?)\s*(:=|[=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
 
 const AUTH_HEADER_SECRET_RE =
   /(^|[\s,{;(?&[])(['"]?)((?:[a-zA-Z0-9-]+-)?authorization)(['"]?)\s*([:=])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|([A-Za-z][A-Za-z0-9_-]{1,31})[ \t]+[^\s,;'"\r\n&][^\r\n,;}&]{0,10000}|([^\s,;'"}\r\n&]{1,10000}))/gi;
@@ -180,14 +180,11 @@ interface ErrorLike {
 
 function isErrorLike(value: unknown): value is ErrorLike {
   if (value instanceof Error) return true;
+  if (!isRecord(value)) return false;
   return (
-    typeof value === "object" &&
-    value !== null &&
     Object.prototype.toString.call(value) === "[object Error]" &&
-    "name" in value &&
-    typeof value.name === "string" &&
-    "message" in value &&
-    typeof value.message === "string"
+    typeof value["name"] === "string" &&
+    typeof value["message"] === "string"
   );
 }
 
@@ -325,7 +322,7 @@ export function escapeSinglePercent(str: string): string {
 }
 
 const SENSITIVE_VAR_NAME_RE =
-  /password|passwd|pwd|authentication_string|credential|secret|token|passphrase|private[_-]?key|api[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|_key$/i;
+  /password|passwd|pwd|authentication_string|credential|secret|token|passphrase|private[_-]?key|api[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key/i;
 
 /**
  * Redact sensitive MySQL global/session configuration variable values.
@@ -336,7 +333,9 @@ export function redactSensitiveVariableMap(
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(vars)) {
     const safeKey = sanitizeLogText(k);
-    const safeVal = SENSITIVE_VAR_NAME_RE.test(k) ? "********" : sanitizeLogText(v);
+    const isSensitive =
+      SENSITIVE_VAR_NAME_RE.test(k) || k.toLowerCase().endsWith("_key");
+    const safeVal = isSensitive ? "********" : sanitizeLogText(v);
     if (safeKey === "__proto__") {
       Object.defineProperty(out, safeKey, {
         value: safeVal,

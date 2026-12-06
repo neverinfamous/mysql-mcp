@@ -16,18 +16,19 @@ function getRouterHttpAgent(
 ): http.Agent | https.Agent | undefined {
   if (isHttps) {
     if (typeof https.Agent !== "function") return undefined;
+    const rejectUnauthorized = !insecure;
     if (insecure) {
       httpsInsecureAgent ??= new https.Agent({
         keepAlive: true,
         maxSockets: 8,
-        rejectUnauthorized: false,
+        rejectUnauthorized,
       });
       return httpsInsecureAgent;
     }
     httpsSecureAgent ??= new https.Agent({
       keepAlive: true,
       maxSockets: 8,
-      rejectUnauthorized: true,
+      rejectUnauthorized,
     });
     return httpsSecureAgent;
   }

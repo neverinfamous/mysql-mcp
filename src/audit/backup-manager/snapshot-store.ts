@@ -1,4 +1,5 @@
-import { readFile, readdir, lstat, unlink } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { open, readdir, lstat, unlink } from "node:fs/promises";
 import { join, basename } from "node:path";
 import type {
   BackupConfig,
@@ -28,17 +29,36 @@ function logUnexpectedIoError(op: string, err: unknown): void {
   });
 }
 
+async function readRegularFileNoFollow(filePath: string): Promise<Buffer | null> {
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(filePath, flags);
+    const stats = await handle.stat();
+    if (!stats.isFile()) {
+      return null;
+    }
+    return await handle.readFile();
+  } catch (err: unknown) {
+    if (err !== null && typeof err === "object" && "code" in err && err.code === "ELOOP") {
+      return null;
+    }
+    throw err;
+  } finally {
+    await handle?.close();
+  }
+}
+
 /** Read and decode a single snapshot file (rejecting symlinks). */
 export async function readSnapshotFile(
   snapshotDir: string,
   filename: string,
 ): Promise<SnapshotContent | null> {
   const filePath = join(snapshotDir, filename);
-  const stats = await lstat(filePath);
-  if (stats.isSymbolicLink()) {
+  const raw = await readRegularFileNoFollow(filePath);
+  if (raw === null) {
     return null;
   }
-  const raw = await readFile(filePath);
   return await decodeSnapshotBuffer(raw);
 }
 
@@ -49,10 +69,9 @@ async function readSnapshotMetadata(
   const filePath = join(snapshotDir, filename);
   const metaPath = getSnapshotMetaPath(filePath);
   try {
-    const metaStats = await lstat(metaPath);
-    if (!metaStats.isSymbolicLink()) {
-      const metaRaw = await readFile(metaPath, "utf-8");
-      const meta = toSnapshotMetadata(JSON.parse(metaRaw));
+    const metaBuf = await readRegularFileNoFollow(metaPath);
+    if (metaBuf !== null) {
+      const meta = toSnapshotMetadata(JSON.parse(metaBuf.toString("utf-8")));
       return { ...meta, filename };
     }
   } catch {

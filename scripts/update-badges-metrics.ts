@@ -183,20 +183,22 @@ export function isPartialPlaywrightRun(
 }
 
 function readOptionalJsonFile(filePath: string): string | null {
-  const st = fs.lstatSync(filePath, { throwIfNoEntry: false });
-  if (st === undefined) return null;
-  if (st.isSymbolicLink() || !st.isFile()) {
-    throw new Error(
-      `Refusing to read symlink or non-regular JSON file: ${filePath}`,
-    );
-  }
-  if (st.size > MAX_BADGE_JSON_BYTES) {
-    throw new Error(
-      `Refusing to read oversized JSON file (${String(st.size)} bytes): ${filePath}`,
-    );
-  }
+  const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+  let fd: number | undefined;
   try {
-    const raw = fs.readFileSync(filePath, "utf-8");
+    fd = fs.openSync(filePath, openFlags);
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) {
+      throw new Error(
+        `Refusing to read symlink or non-regular JSON file: ${filePath}`,
+      );
+    }
+    if (st.size > MAX_BADGE_JSON_BYTES) {
+      throw new Error(
+        `Refusing to read oversized JSON file (${String(st.size)} bytes): ${filePath}`,
+      );
+    }
+    const raw = fs.readFileSync(fd, "utf-8");
     return raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
   } catch (err: unknown) {
     const code =
@@ -204,7 +206,17 @@ function readOptionalJsonFile(filePath: string): string | null {
         ? err.code
         : undefined;
     if (code === "ENOENT") return null;
+    if (code === "ELOOP") {
+      throw new Error(
+        `Refusing to read symlink or non-regular JSON file: ${filePath}`,
+        { cause: err },
+      );
+    }
     throw err;
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
   }
 }
 

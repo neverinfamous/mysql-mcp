@@ -16,7 +16,7 @@ import {
   ShellImportJSONInputSchemaBase,
   ShellImportJSONOutputSchema,
 } from "../../schemas/shell/index.js";
-import { getShellConfig, executeWrappedShellScript, cleanShellStderr, type ExecResult } from "./common.js";
+import { getShellConfig, executeWrappedShellScript, cleanShellStderr, serializeForJS, type ExecResult } from "./common.js";
 import { resolveTransferInputFile, formatDataTransferError } from "./data-transfer-helpers.js";
 
 function mapImportJsonErrorMessage(errorMsg: string): MySQLMcpError {
@@ -103,11 +103,11 @@ export function createShellImportJSONTool(
           parsed.schema && parsed.schema.trim() !== ""
             ? parsed.schema
             : adapter.getDefaultDatabase?.();
-        if (effectiveSchema) options.push(`schema: ${JSON.stringify(effectiveSchema)}`);
+        if (effectiveSchema) options.push(`schema: ${serializeForJS(effectiveSchema)}`);
         if (parsed.tableColumn) {
-          options.push(`table: ${JSON.stringify(parsed.collection)}`, `tableColumn: ${JSON.stringify(parsed.tableColumn)}`);
+          options.push(`table: ${serializeForJS(parsed.collection)}`, `tableColumn: ${serializeForJS(parsed.tableColumn)}`);
         } else {
-          options.push(`collection: ${JSON.stringify(parsed.collection)}`);
+          options.push(`collection: ${serializeForJS(parsed.collection)}`);
         }
         if (parsed.convertBsonTypes) options.push("convertBsonTypes: true");
 

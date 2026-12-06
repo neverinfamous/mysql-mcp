@@ -323,6 +323,35 @@ export class HttpTransport {
     return this.stopPromise;
   }
 
+  private handleMetricsEndpoint(
+    res: ServerResponse,
+    authContext?: AuthenticatedContext,
+  ): void {
+    if (authContext !== undefined) {
+      const scopeResult = authorizeResourceScope(
+        authContext.scopes,
+        "mysql://metrics",
+      );
+      if (!scopeResult.allowed) {
+        const formatted = formatOAuthError(
+          new InsufficientScopeError([scopeResult.requiredScope], scopeResult.reason),
+        );
+        res.writeHead(formatted.status, {
+          "Content-Type": "application/json",
+          ...(formatted.wwwAuthenticate !== undefined
+            ? { "WWW-Authenticate": formatted.wwwAuthenticate }
+            : {}),
+        });
+        res.end(JSON.stringify(formatted.body));
+        return;
+      }
+    }
+    res.writeHead(200, {
+      "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
+    });
+    res.end(metrics.toPrometheus());
+  }
+
   private async dispatchEndpoint(
     req: IncomingMessage,
     res: ServerResponse,
@@ -334,29 +363,7 @@ export class HttpTransport {
       (this.config.metricsExport === "prometheus" ||
         this.config.metricsExport === true)
     ) {
-      if (authContext !== undefined) {
-        const scopeResult = authorizeResourceScope(
-          authContext.scopes,
-          "mysql://metrics",
-        );
-        if (!scopeResult.allowed) {
-          const formatted = formatOAuthError(
-            new InsufficientScopeError([scopeResult.requiredScope], scopeResult.reason),
-          );
-          res.writeHead(formatted.status, {
-            "Content-Type": "application/json",
-            ...(formatted.wwwAuthenticate !== undefined
-              ? { "WWW-Authenticate": formatted.wwwAuthenticate }
-              : {}),
-          });
-          res.end(JSON.stringify(formatted.body));
-          return;
-        }
-      }
-      res.writeHead(200, {
-        "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
-      });
-      res.end(metrics.toPrometheus());
+      this.handleMetricsEndpoint(res, authContext);
       return;
     }
 

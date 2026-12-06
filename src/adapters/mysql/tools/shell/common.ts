@@ -138,10 +138,21 @@ export function mapHostPathToContainer(hostPath: string): string {
 }
 
 /**
+ * Safely serialize any JSON value for embedding inside JavaScript source code,
+ * escaping HTML-significant angle brackets and JS line separators (U+2028/U+2029).
+ */
+export function serializeForJS(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+/**
  * Escape a string for safe embedding in double-quoted JavaScript string literals.
  */
 export function escapeForJS(str: string): string {
-  return JSON.stringify(str).slice(1, -1);
+  return serializeForJS(str).slice(1, -1);
 }
 
 // Subprocess Execution Re-exports (extracted to ./exec.ts)

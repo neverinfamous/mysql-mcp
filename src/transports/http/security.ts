@@ -64,9 +64,18 @@ export function verifyBearerToken(
   if (authHeader === undefined || expectedToken.trim() === "") {
     return false;
   }
-  const match = /^Bearer\s+(.+)$/i.exec(authHeader);
-  const provided = match?.[1];
-  if (provided === undefined || provided.trim() === "") {
+  if (authHeader.length < 8 || authHeader.slice(0, 6).toLowerCase() !== "bearer") {
+    return false;
+  }
+  let idx = 6;
+  while (idx < authHeader.length && /\s/.test(authHeader[idx] ?? "")) {
+    idx++;
+  }
+  if (idx === 6 || idx >= authHeader.length) {
+    return false;
+  }
+  const provided = authHeader.slice(idx);
+  if (provided.trim() === "") {
     return false;
   }
   const providedHash = createHash("sha256").update(provided, "utf8").digest();

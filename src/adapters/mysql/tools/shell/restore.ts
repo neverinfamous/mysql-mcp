@@ -32,6 +32,7 @@ import {
   execMySQLShell,
   mapHostPathToContainer,
   cleanShellStderr,
+  serializeForJS,
 } from "./common.js";
 import {
   mapLoadDumpError,
@@ -48,16 +49,16 @@ function buildLoadDumpJsCode(
   if (parsed.threads) options.push(`threads: ${parsed.threads}`);
   if (parsed.dryRun) options.push("dryRun: true");
   if (parsed.includeSchemas && parsed.includeSchemas.length > 0) {
-    options.push(`includeSchemas: ${JSON.stringify(parsed.includeSchemas)}`);
+    options.push(`includeSchemas: ${serializeForJS(parsed.includeSchemas)}`);
   }
   if (parsed.excludeSchemas && parsed.excludeSchemas.length > 0) {
-    options.push(`excludeSchemas: ${JSON.stringify(parsed.excludeSchemas)}`);
+    options.push(`excludeSchemas: ${serializeForJS(parsed.excludeSchemas)}`);
   }
   if (parsed.includeTables && parsed.includeTables.length > 0) {
-    options.push(`includeTables: ${JSON.stringify(parsed.includeTables)}`);
+    options.push(`includeTables: ${serializeForJS(parsed.includeTables)}`);
   }
   if (parsed.excludeTables && parsed.excludeTables.length > 0) {
-    options.push(`excludeTables: ${JSON.stringify(parsed.excludeTables)}`);
+    options.push(`excludeTables: ${serializeForJS(parsed.excludeTables)}`);
   }
   if (parsed.ignoreExistingObjects) options.push("ignoreExistingObjects: true");
   if (parsed.ignoreVersion) options.push("ignoreVersion: true");

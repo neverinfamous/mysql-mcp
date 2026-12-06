@@ -78,6 +78,36 @@ function checkResourceReadScope(
   return true;
 }
 
+function checkToolCallScope(
+  msg: JsonRpcMessageLike,
+  authContext: AuthenticatedContext,
+  res: ServerResponse,
+  defaultDatabase?: string,
+): boolean {
+  const toolName =
+    typeof msg.params?.name === "string" ? msg.params.name : "";
+  const result = authorizeToolCallScope(
+    authContext.scopes,
+    toolName,
+    msg.params?.arguments,
+    defaultDatabase,
+  );
+  if (!result.allowed) {
+    const error = new InsufficientScopeError(
+      [result.requiredScope],
+      result.reason,
+    );
+    logger.warn(`Insufficient scope for tool: ${toolName}`, {
+      module: "AUTH",
+      operation: "scope-check",
+      entityId: toolName,
+    });
+    writeForbiddenResponse(res, error, { tool: toolName });
+    return false;
+  }
+  return true;
+}
+
 function checkSingleRpcMessage(
   msg: JsonRpcMessageLike,
   authContext: AuthenticatedContext,
@@ -85,29 +115,7 @@ function checkSingleRpcMessage(
   defaultDatabase?: string,
 ): boolean {
   if (msg.method === "tools/call") {
-    const toolName =
-      typeof msg.params?.name === "string" ? msg.params.name : "";
-    if (toolName !== "") {
-      const result = authorizeToolCallScope(
-        authContext.scopes,
-        toolName,
-        msg.params?.arguments,
-        defaultDatabase,
-      );
-      if (!result.allowed) {
-        const error = new InsufficientScopeError(
-          [result.requiredScope],
-          result.reason,
-        );
-        logger.warn(`Insufficient scope for tool: ${toolName}`, {
-          module: "AUTH",
-          operation: "scope-check",
-          entityId: toolName,
-        });
-        writeForbiddenResponse(res, error, { tool: toolName });
-        return false;
-      }
-    }
+    return checkToolCallScope(msg, authContext, res, defaultDatabase);
   } else if (
     msg.method === "resources/read" ||
     msg.method === "resources/directory/read" ||

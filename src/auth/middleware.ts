@@ -48,12 +48,21 @@ export interface AuthMiddlewareConfig {
 export function extractBearerToken(
   authHeader: string | undefined,
 ): string | null {
-  if (!authHeader) {
+  if (!authHeader || authHeader.length < 7) {
     return null;
   }
 
-  const match = /^Bearer\s+(.*)$/i.exec(authHeader);
-  return match?.[1] !== undefined ? match[1].trim() : null;
+  if (authHeader.slice(0, 6).toLowerCase() !== "bearer") {
+    return null;
+  }
+
+  const rest = authHeader.slice(6);
+  const firstChar = rest[0];
+  if (firstChar === undefined || !/\s/.test(firstChar)) {
+    return null;
+  }
+
+  return rest.trim();
 }
 
 /**

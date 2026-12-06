@@ -221,28 +221,27 @@ function updateBadgeTargetFileWithStatus(
   strictOverride?: boolean,
 ): TargetUpdateResult {
   const filePath = path.join(rootDir, file);
-  const fileStat = fs.lstatSync(filePath, { throwIfNoEntry: false });
-  if (fileStat === undefined) {
-    console.warn(`Skipped updating ${file}: File not found.`);
-    return { updated: false, failed: false };
-  }
-  if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
-    console.error(
-      `Failed updating ${file}: target is a symlink or non-regular file.`,
-    );
-    process.exitCode = 1;
-    return { updated: false, failed: true };
-  }
-  if (!metrics.hasCoverage && !metrics.hasE2e) {
-    console.log(`Badges in ${file} are already up-to-date.`);
-    return { updated: false, failed: false };
-  }
-  const isStrict =
-    strictOverride ??
-    (Boolean(process.env["GITHUB_ACTIONS"]) ||
-      process.argv.includes("--strict"));
+  const openFlags = fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW ?? 0);
+  let fd: number | undefined;
   try {
-    const rawContent = fs.readFileSync(filePath, "utf-8");
+    fd = fs.openSync(filePath, openFlags);
+    const fileStat = fs.fstatSync(fd);
+    if (!fileStat.isFile()) {
+      console.error(
+        `Failed updating ${file}: target is a symlink or non-regular file.`,
+      );
+      process.exitCode = 1;
+      return { updated: false, failed: true };
+    }
+    if (!metrics.hasCoverage && !metrics.hasE2e) {
+      console.log(`Badges in ${file} are already up-to-date.`);
+      return { updated: false, failed: false };
+    }
+    const isStrict =
+      strictOverride ??
+      (Boolean(process.env["GITHUB_ACTIONS"]) ||
+        process.argv.includes("--strict"));
+    const rawContent = fs.readFileSync(fd, "utf-8");
     const applied = applyBadgesToContent(rawContent, {
       coverageBadge: metrics.hasCoverage ? metrics.newCovBadge : undefined,
       e2eBadge: metrics.hasE2e ? metrics.newE2eBadge : undefined,
@@ -267,7 +266,8 @@ function updateBadgeTargetFileWithStatus(
     const eol = rawContent.includes("\r\n") ? "\r\n" : "\n";
     const eolRestored =
       eol === "\r\n" ? applied.content.replace(/\n/g, eol) : applied.content;
-    fs.writeFileSync(filePath, eolRestored, "utf-8");
+    fs.ftruncateSync(fd, 0);
+    fs.writeSync(fd, eolRestored, 0, "utf-8");
     console.log(`Updated badges in ${file}`);
     return { updated: true, failed: false };
   } catch (err: unknown) {
@@ -279,11 +279,22 @@ function updateBadgeTargetFileWithStatus(
       console.warn(`Skipped updating ${file}: File not found.`);
       return { updated: false, failed: false };
     }
+    if (code === "ELOOP") {
+      console.error(
+        `Failed updating ${file}: target is a symlink or non-regular file.`,
+      );
+      process.exitCode = 1;
+      return { updated: false, failed: true };
+    }
     console.error(
       `Failed updating ${file}: ${err instanceof Error ? err.message : String(err)}`,
     );
     process.exitCode = 1;
     return { updated: false, failed: true };
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
   }
 }
 
