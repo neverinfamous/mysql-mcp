@@ -30,9 +30,8 @@ function parseJsonObjectFilter(filter: string): {
           `Invalid field name in filter: "${field}". Field names must be valid identifiers.`,
         );
       }
-      const isNumeric = typeof value === "number" && Number.isFinite(value);
       conditions.push(`JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`);
-      params.push(`$.${field}`, isNumeric ? String(value) : String(value));
+      params.push(`$.${field}`, String(value));
     }
     return {
       where: conditions.join(" AND "),

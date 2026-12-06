@@ -253,7 +253,7 @@ export const SpatialColumnSchema = z
       .object({
         table: z.string().max(130).optional(),
         spatialColumn: z.string().max(64).optional(),
-        type: z.unknown().optional(),
+        type: z.string().max(32).optional(),
         srid: z.unknown().optional(),
         nullable: z.unknown().optional(),
       })
@@ -261,7 +261,7 @@ export const SpatialColumnSchema = z
       .transform((data) => ({
         table: data.table ?? "",
         column: data.spatialColumn ?? "",
-        type: typeof data.type === "string" ? data.type : "GEOMETRY",
+        type: data.type ?? "GEOMETRY",
         srid: data.srid !== undefined ? parseSpatialNumber(data.srid) : 4326,
         nullable:
           data.nullable !== undefined

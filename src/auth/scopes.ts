@@ -207,6 +207,7 @@ export function parseScopes(scopeString: string | undefined): string[] {
 }
 
 export interface ScopeProfile {
+  readonly scopes: readonly string[];
   readonly length: number;
   readonly scopeSet: ReadonlySet<string>;
   readonly hasFull: boolean;
@@ -225,7 +226,10 @@ const scopeProfileCache = new WeakMap<readonly string[], ScopeProfile>();
  */
 export function getScopeProfile(grantedScopes: readonly string[]): ScopeProfile {
   const cached = scopeProfileCache.get(grantedScopes);
-  if (cached?.length === grantedScopes.length) {
+  if (
+    cached?.scopes.length === grantedScopes.length &&
+    cached.scopes.every((s, i) => s === grantedScopes[i])
+  ) {
     return cached;
   }
   const scopeSet = new Set<string>(grantedScopes);
@@ -256,6 +260,7 @@ export function getScopeProfile(grantedScopes: readonly string[]): ScopeProfile 
   }
 
   const profile: ScopeProfile = {
+    scopes: grantedScopes.slice(),
     length: grantedScopes.length,
     scopeSet,
     hasFull,

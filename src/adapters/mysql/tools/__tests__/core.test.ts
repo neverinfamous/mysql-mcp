@@ -157,7 +157,7 @@ describe("Handler Execution", () => {
       );
 
       expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-        "SELECT * FROM users LIMIT 50",
+        "SELECT * FROM users LIMIT 51",
         undefined,
         undefined,
       );
@@ -173,7 +173,7 @@ describe("Handler Execution", () => {
       );
 
       expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-        "SELECT * FROM users WHERE id = ? LIMIT 50",
+        "SELECT * FROM users WHERE id = ? LIMIT 51",
         [1],
         undefined,
       );
@@ -188,7 +188,7 @@ describe("Handler Execution", () => {
       );
 
       expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-        "SELECT * FROM users LIMIT 50",
+        "SELECT * FROM users LIMIT 51",
         undefined,
         "txn-123",
       );

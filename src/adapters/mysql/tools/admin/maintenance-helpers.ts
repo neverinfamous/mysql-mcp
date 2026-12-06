@@ -174,26 +174,3 @@ export async function getTableColumnLists(
   );
   return colMap;
 }
-
-export async function getTableColumnList(
-  adapter: MySQLAdapter,
-  qualifiedTable: string,
-): Promise<string> {
-  const { schema, table: tableName } = parseQualifiedTable(qualifiedTable);
-  const res = await adapter.executeReadQuery(
-    `SELECT COLUMN_NAME AS columnName
-     FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?
-     ORDER BY ORDINAL_POSITION`,
-    [schema ?? null, tableName],
-  );
-  const cols = (res.rows ?? [])
-    .map((r) => r["columnName"])
-    .filter((c): c is string => typeof c === "string" && c.length > 0);
-  if (cols.length === 0) {
-    throw new ValidationError(
-      `Cannot update histograms for '${qualifiedTable}': no columns found.`,
-    );
-  }
-  return cols.map((c) => `\`${escapeIdentifier(c)}\``).join(", ");
-}

@@ -53,10 +53,10 @@ function updateCodeMap(argv: readonly string[]): number {
     }
 
     const toolsMd = buildToolsMarkdown()
-    content = content.replace(
-        /<!-- BEGIN: TOOL_MAPPING -->[\s\S]*?<!-- END: TOOL_MAPPING -->/,
-        () => `${startMarker}\n${toolsMd}\n${endMarker}`
-    )
+    content =
+        content.slice(0, startIdx) +
+        `${startMarker}\n${toolsMd}\n${endMarker}` +
+        content.slice(endIdx + endMarker.length)
 
     const normalize = (s: string): string => s.replace(/\r\n/g, '\n')
     const changed = normalize(content) !== normalize(original)

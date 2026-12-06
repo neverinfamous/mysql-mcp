@@ -250,7 +250,11 @@ export class AuditLogger {
     try {
       const db = this.systemDb.getDb();
       const transaction = getInsertTx(db);
-      transaction(batch);
+      if (typeof transaction.immediate === "function") {
+        transaction.immediate(batch);
+      } else {
+        transaction(batch);
+      }
       this.sqliteRetryQueue = [];
     } catch (err) {
       const message = sanitizeLogText(err instanceof Error ? err.message : String(err));

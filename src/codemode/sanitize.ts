@@ -358,6 +358,12 @@ function makeTruncatedResult(
 }
 
 const EMPTY_ANCESTORS_SET = new Set<object>();
+const TRUNCATION_ENVELOPE_KEYS = new Set([
+  "_truncated",
+  "_originalSize",
+  "_maxSize",
+  "preview",
+]);
 
 export function sanitizeResultWithBytes(
   result: unknown,
@@ -369,11 +375,13 @@ export function sanitizeResultWithBytes(
     if (
       isRecord(result) &&
       result["_truncated"] === true &&
-      typeof result["_originalSize"] === "number"
+      typeof result["_originalSize"] === "number" &&
+      Object.keys(result).every((k) => TRUNCATION_ENVELOPE_KEYS.has(k))
     ) {
+      const maxPreviewLen = Math.max(0, Math.min(1000, maxResultSize));
       const sanitizedPreview =
         typeof result["preview"] === "string"
-          ? sanitizeLogText(result["preview"])
+          ? sanitizeLogText(result["preview"]).slice(0, maxPreviewLen)
           : "";
       const envelope = {
         _truncated: true,

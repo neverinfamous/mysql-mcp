@@ -12,7 +12,6 @@
  * automatic no-ops.
  */
 
-import type { Statement, Transaction } from "better-sqlite3";
 import type { SystemDb } from "../system-db.js";
 import type { AuditLogger } from "../../audit/logger.js";
 import { logger } from "../../utils/logger.js";
@@ -22,45 +21,13 @@ import type { Histogram, Counter } from "@opentelemetry/api";
 import { ToolMetric, ResourceMetric, CacheMetric, RedisMetric } from "./models.js";
 import type { JsonlState, PoolStats, MetricSummary, ResourceMetricSummary } from "./types.js";
 import { getAuditJsonlPath, loadHistoricalAsync } from "./historical/index.js";
-import { acknowledgeLocalSnapshotWrite } from "./historical/sqlite-loader.js";
+import { writeMetricSnapshots } from "./registry-flush.js";
 import {
   formatPrometheusHttpBlock,
   formatPrometheusPrefix,
   formatPrometheusRuntimeBlocks,
 } from "./prometheus.js";
 import { createOtelInstruments, recordToolOtelMetrics } from "./otel-instruments.js";
-
-type SnapshotDbHandle = ReturnType<SystemDb["getDb"]>;
-
-interface SnapshotWriteStatements {
-  toolStmt: Statement<[string, string, number, number, number, number, number, number, number, string, string]>;
-  cacheStmt: Statement<[string, number, number]>;
-  resourceStmt: Statement<[string, string, number, number]>;
-}
-
-const snapshotStmtCache = new WeakMap<SnapshotDbHandle, SnapshotWriteStatements>();
-
-function getSnapshotStatements(db: SnapshotDbHandle): SnapshotWriteStatements {
-  let cached = snapshotStmtCache.get(db);
-  if (cached) return cached;
-  cached = {
-    toolStmt: db.prepare(
-      `INSERT INTO metrics_snapshots (timestamp, tool, calls, errors, p50, p95, p99, tokens, completion_tokens, categories_json, errors_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ),
-    cacheStmt: db.prepare(`INSERT INTO cache_metrics_snapshots (timestamp, hits, misses) VALUES (?, ?, ?)`),
-    resourceStmt: db.prepare(`INSERT INTO resource_metrics_snapshots (timestamp, uri, reads, read_bytes) VALUES (?, ?, ?, ?)`),
-  };
-  snapshotStmtCache.set(db, cached);
-  return cached;
-}
-
-function maxRowId(current: number, runRes: unknown): number {
-  if (runRes !== null && typeof runRes === "object" && "lastInsertRowid" in runRes) {
-    const rowId = Number(runRes.lastInsertRowid);
-    if (rowId > current) return rowId;
-  }
-  return current;
-}
 
 export class MetricsRegistry {
   private tools = new Map<string, ToolMetric>();
@@ -206,48 +173,16 @@ export class MetricsRegistry {
 
   private writeSnapshots(timestamp: string): void {
     if (!this.systemDb) return;
-    const db = this.systemDb.getDb();
-    const { toolStmt, cacheStmt, resourceStmt } = getSnapshotStatements(db);
-    const tx: Transaction<() => void> = db.transaction(() => {
-      let maxSnapshotId = 0;
-      let maxCacheId = 0;
-      let maxResourceId = 0;
-      for (const [name, metric] of this.tools.entries()) {
-        if (this.lastFlushedToolVersion.get(name) === metric.version) continue;
-        const summary = metric.getSummary();
-        const totalErrors = Object.values(summary.errors).reduce((sum, val) => sum + val, 0);
-        if (summary.calls === 0 && totalErrors === 0) {
-          this.lastFlushedToolVersion.set(name, metric.version);
-          continue;
-        }
-        this.lastFlushedToolVersion.set(name, metric.version);
-        const catJson = JSON.stringify(metric.errorCategories);
-        const errJson = JSON.stringify(metric.errors);
-        maxSnapshotId = maxRowId(maxSnapshotId, toolStmt.run(
-          timestamp, name, summary.calls, totalErrors,
-          summary.p50, summary.p95, summary.p99,
-          summary.tokens, summary.completionTokens, catJson, errJson,
-        ));
-      }
-      if (this.lastFlushedCacheVersion !== this.cache.version) {
-        this.lastFlushedCacheVersion = this.cache.version;
-        const cacheSummary = this.cache.getSummary();
-        if (cacheSummary.hits > 0 || cacheSummary.misses > 0) {
-          maxCacheId = maxRowId(maxCacheId, cacheStmt.run(timestamp, cacheSummary.hits, cacheSummary.misses));
-        }
-      }
-      for (const [uri, metric] of this.resources.entries()) {
-        if (this.lastFlushedResourceVersion.get(uri) === metric.version) continue;
-        const summary = metric.getSummary();
-        this.lastFlushedResourceVersion.set(uri, metric.version);
-        if (summary.reads === 0 && summary.readBytes === 0) continue;
-        maxResourceId = maxRowId(maxResourceId, resourceStmt.run(timestamp, uri, summary.reads, summary.readBytes));
-      }
-      if (maxSnapshotId > 0 || maxCacheId > 0 || maxResourceId > 0) {
-        acknowledgeLocalSnapshotWrite(db, this.tools, maxSnapshotId, this.resources, maxCacheId, maxResourceId);
-      }
+    this.lastFlushedCacheVersion = writeMetricSnapshots({
+      systemDb: this.systemDb,
+      timestamp,
+      tools: this.tools,
+      resources: this.resources,
+      cache: this.cache,
+      lastFlushedToolVersion: this.lastFlushedToolVersion,
+      lastFlushedResourceVersion: this.lastFlushedResourceVersion,
+      lastFlushedCacheVersion: this.lastFlushedCacheVersion,
     });
-    tx();
   }
 
   private flushToDb(): void {
@@ -280,10 +215,10 @@ export class MetricsRegistry {
     }
 
     if (this.localActivityVersion === this.lastFlushedActivityVersion) return;
-    this.lastFlushedActivityVersion = this.localActivityVersion;
 
     try {
       this.writeSnapshots(new Date().toISOString());
+      this.lastFlushedActivityVersion = this.localActivityVersion;
     } catch (err) {
       logger.warn("Failed to flush metrics to db", {
         error: err instanceof Error ? err.message : String(err),

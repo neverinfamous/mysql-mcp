@@ -127,8 +127,9 @@ function normalizeMultiArg(
   resolved?: ResolvedParamConfig,
 ): unknown {
   const lastArg = args[args.length - 1];
+  const paramMapping = resolved ? resolved.paramMapping : lookupPositionalMapping(methodName, groupName);
 
-  if (Array.isArray(args[0])) {
+  if (Array.isArray(args[0]) && !(Array.isArray(paramMapping) && paramMapping.length > 1)) {
     const wrapKey = resolved ? resolved.arrayWrapKey : lookupArrayWrapKey(methodName, groupName);
     if (wrapKey !== undefined) {
       const result: Record<string, unknown> = { [wrapKey]: args[0] };
@@ -139,7 +140,6 @@ function normalizeMultiArg(
     }
   }
 
-  const paramMapping = resolved ? resolved.paramMapping : lookupPositionalMapping(methodName, groupName);
   if (paramMapping === undefined) {
     return args[0];
   }

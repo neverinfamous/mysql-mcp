@@ -112,6 +112,7 @@ export async function resolveMigrationTargetAndExists(
   | { errorResponse: unknown }
 > {
   if (typeof database === "string") {
+    validateIdentifier(database, "schema");
     const [schemaCheck, tableExists] = await Promise.all([
       adapter.executeReadQuery(
         "SELECT EXISTS(SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?) AS schema_exists",

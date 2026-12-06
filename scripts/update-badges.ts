@@ -172,6 +172,7 @@ export function applyBadgesToContent(
     : rawContent;
   let updated = originalNormalized;
   let missingCoverageAnchor = false;
+  let missingE2eAnchor = false;
 
   if (options.coverageBadge) {
     const covRes = applySingleBadge(
@@ -184,18 +185,21 @@ export function applyBadgesToContent(
   }
 
   if (options.e2eBadge) {
-    updated = applySingleBadge(
+    const e2eRes = applySingleBadge(
       updated,
       E2E_BADGE_RE,
       options.e2eBadge,
       options.coverageBadge,
-    ).content;
+    );
+    updated = e2eRes.content;
+    missingE2eAnchor = e2eRes.missingAnchor;
   }
 
   return {
     content: updated,
     changed: updated !== originalNormalized,
     missingCoverageAnchor,
+    missingE2eAnchor,
   };
 }
 
@@ -243,13 +247,14 @@ function updateBadgeTargetFileWithStatus(
       coverageBadge: metrics.hasCoverage ? metrics.newCovBadge : undefined,
       e2eBadge: metrics.hasE2e ? metrics.newE2eBadge : undefined,
     });
-    if (applied.missingCoverageAnchor) {
+    if (applied.missingCoverageAnchor || applied.missingE2eAnchor) {
+      const missingKind = applied.missingCoverageAnchor ? "coverage" : "E2E";
       console.warn(
-        `Could not find anchor to insert coverage badge in ${file}`,
+        `Could not find anchor to insert ${missingKind} badge in ${file}`,
       );
       if (isStrict) {
         console.error(
-          `Strict mode active: could not find anchor to insert coverage badge in ${file}.`,
+          `Strict mode active: could not find anchor to insert ${missingKind} badge in ${file}.`,
         );
         process.exitCode = 1;
         return { updated: false, failed: true };

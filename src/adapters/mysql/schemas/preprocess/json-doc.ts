@@ -28,6 +28,7 @@ const JSON_PATH_ALIASES = [
   "key",
   "keys",
   "rowId",
+  "id",
   "filter",
   "condition",
   "query",

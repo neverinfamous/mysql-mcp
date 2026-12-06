@@ -273,7 +273,7 @@ async function executeReadQueryTool(
       query,
       offset,
       stream,
-      limit,
+      limit + 1,
     );
 
     const result = await adapter.executeReadQuery(
@@ -287,9 +287,14 @@ async function executeReadQueryTool(
       context.isCodeMode !== true &&
       context.progressToken !== undefined;
 
-    if (result.rows && result.rows.length > 500 && !isStreaming) {
+    const autoPaginated = isLimitable && !hasLimit;
+    const rawRows = result.rows;
+    const hasMore = autoPaginated && (rawRows?.length ?? 0) > limit;
+    const rows = hasMore && rawRows ? rawRows.slice(0, limit) : rawRows;
+
+    if (rows && rows.length > 500 && !isStreaming) {
       throw new ValidationError(
-        `Result set too large (${result.rows.length} rows exceeds maximum of 500).`,
+        `Result set too large (${rows.length} rows exceeds maximum of 500).`,
         {
           suggestion:
             context.progressToken !== undefined
@@ -300,14 +305,14 @@ async function executeReadQueryTool(
     }
 
     let nextCursor: string | undefined;
-    if (isLimitable && !hasLimit && result.rows?.length === limit) {
+    if (hasMore) {
       nextCursor = Buffer.from(
         JSON.stringify({ offset: offset + limit }),
       ).toString("base64");
     }
 
     return await formatReadQueryResponse(
-      result.rows,
+      rows,
       result.executionTimeMs,
       nextCursor,
       isStreaming,

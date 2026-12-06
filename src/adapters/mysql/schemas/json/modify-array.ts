@@ -152,6 +152,8 @@ export const JsonArrayAppendSchema = z
       item: z.unknown().optional(),
       element: z.unknown().optional(),
       document: z.unknown().optional(),
+      doc: z.unknown().optional(),
+      content: z.unknown().optional(),
       where: z.string().max(10_000).optional(),
       filter: z.string().max(10_000).optional(),
       condition: z.string().max(10_000).optional(),
@@ -163,7 +165,7 @@ export const JsonArrayAppendSchema = z
   )
   .transform((data) => {
     let resolvedValue: unknown;
-    for (const k of ["value", "val", "data", "item", "element", "document"] as const) {
+    for (const k of ["value", "val", "data", "item", "element", "document", "doc", "content"] as const) {
       if (data[k] !== undefined) {
         resolvedValue = data[k];
         break;

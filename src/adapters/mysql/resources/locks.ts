@@ -8,6 +8,7 @@ import type {
 } from "../../../types/index.js";
 import { logger } from "../../../utils/logger.js";
 import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
+import { redactSqlCredentials } from "../../../utils/sql-secret-redactor.js";
 
 const LOCKS_CACHE_TTL_MS = 2_000;
 
@@ -56,10 +57,10 @@ async function queryLocksResource(
     const lockWaits = (lockWaitsResult.rows ?? []).map((row) => ({
       ...row,
       ...(typeof row["waiting_query"] === "string"
-        ? { waiting_query: sanitizeLogText(row["waiting_query"]) }
+        ? { waiting_query: sanitizeLogText(redactSqlCredentials(row["waiting_query"])) }
         : {}),
       ...(typeof row["blocking_query"] === "string"
-        ? { blocking_query: sanitizeLogText(row["blocking_query"]) }
+        ? { blocking_query: sanitizeLogText(redactSqlCredentials(row["blocking_query"])) }
         : {}),
     }));
 

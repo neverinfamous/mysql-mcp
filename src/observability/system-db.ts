@@ -205,7 +205,7 @@ export class SystemDb {
       const BetterSqlite3 = (await import("better-sqlite3")).default;
 
       if (this.config.dbPath !== ":memory:") {
-        await mkdir(dirname(this.config.dbPath), { recursive: true });
+        await mkdir(dirname(this.config.dbPath), { recursive: true, mode: 0o700 });
       }
 
       this.db = new BetterSqlite3(this.config.dbPath);

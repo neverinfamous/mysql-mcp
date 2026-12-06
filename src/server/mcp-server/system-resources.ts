@@ -172,16 +172,13 @@ export function registerAuditResource(
 
       let tokenEstimate = 0;
       let errors = 0;
-      const tools: Record<string, number> = {};
+      const tools = new Map<string, number>();
 
       for (const entry of recent) {
-        if (entry.tokenEstimate != null) tokenEstimate += entry.tokenEstimate;
-        if (entry.completionTokens != null)
-          tokenEstimate += entry.completionTokens;
+        tokenEstimate += (entry.tokenEstimate ?? 0) + (entry.completionTokens ?? 0);
         if (!entry.success) errors++;
-
         if (!entry.tool.startsWith("mysql://")) {
-          tools[entry.tool] = (tools[entry.tool] ?? 0) + 1;
+          tools.set(entry.tool, (tools.get(entry.tool) ?? 0) + 1);
         }
       }
 
@@ -189,7 +186,7 @@ export function registerAuditResource(
         entries: recent.length,
         errors,
         tokenEstimate,
-        topTools: Object.entries(tools)
+        topTools: [...tools.entries()]
           .sort((a, b) => b[1] - a[1])
           .slice(0, 5)
           .map(([name, count]) => ({ name, count })),

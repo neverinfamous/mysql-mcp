@@ -12,12 +12,13 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
+import { type ISandboxPool } from "../../../../codemode/sandbox-factory.js";
+import type { CodeModeSecurityManager } from "../../../../codemode/security.js";
 import {
-  createSandboxPool,
-  getDefaultSandboxMode,
-  type ISandboxPool,
-} from "../../../../codemode/sandbox-factory.js";
-import { CodeModeSecurityManager } from "../../../../codemode/security.js";
+  cleanupCodeMode,
+  ensureSandboxPool,
+  getSecurityManager,
+} from "./pool-lifecycle.js";
 import type { AuditInterceptor } from "../../../../audit/interceptor.js";
 import { createMysqlApi } from "../../../../codemode/api/index.js";
 import { createReportProgressBinding } from "../../../../codemode/api/mysql-api/bindings.js";
@@ -35,11 +36,7 @@ import {
   ExecuteCodeOutputSchema,
 } from "./schemas.js";
 
-export { ExecuteCodeSchemaBase, ExecuteCodeSchema, ExecuteCodeOutputSchema };
-
-let sandboxPool: ISandboxPool | null = null;
-let securityManager: CodeModeSecurityManager | null = null;
-let poolInitPromise: Promise<ISandboxPool> | null = null;
+export { ExecuteCodeSchemaBase, ExecuteCodeSchema, ExecuteCodeOutputSchema, cleanupCodeMode };
 
 interface CachedCodemodeEntry {
   toolsRef: ToolDefinition[];
@@ -53,41 +50,6 @@ const codemodeBindingsCache = new WeakMap<
   MySQLAdapter,
   { rw?: CachedCodemodeEntry; ro?: CachedCodemodeEntry }
 >();
-
-function getIsolationMode(): string {
-  const envMode = process.env["CODEMODE_ISOLATION"];
-  if (envMode && envMode !== "isolate") {
-    logger.warning(`Unsupported CODEMODE_ISOLATION=${envMode}. Using default 'isolate' mode.`, { module: "CODEMODE" as const });
-  }
-  return getDefaultSandboxMode();
-}
-
-function getSecurityManager(): CodeModeSecurityManager {
-  securityManager ??= new CodeModeSecurityManager();
-  return securityManager;
-}
-
-let cleanupGeneration = 0;
-
-async function ensureSandboxPool(): Promise<ISandboxPool> {
-  if (sandboxPool) {
-    return sandboxPool;
-  }
-  const gen = cleanupGeneration;
-  poolInitPromise ??= (async () => {
-    const pool = createSandboxPool(getIsolationMode());
-    await pool.initialize();
-    if (gen !== cleanupGeneration) {
-      pool.dispose();
-      throw new Error("Code Mode sandbox pool cleaned up during initialization");
-    }
-    sandboxPool = pool;
-    return pool;
-  })().finally(() => {
-    poolInitPromise = null;
-  });
-  return poolInitPromise;
-}
 
 const TX_BEGIN_METHODS = new Set(["transactionBegin", "begin", "start"]);
 const TX_END_METHODS = new Set([
@@ -346,11 +308,8 @@ async function runExecuteCode(
 
     const claims = getAuthContext()?.claims;
     const sub = typeof claims?.sub === "string" && claims.sub !== "" ? claims.sub : undefined;
-    const azpClient =
-      typeof claims?.client_id === "string" && claims.client_id !== ""
-        ? claims.client_id
-        : undefined;
-    const clientId = sub ?? azpClient ?? "default";
+    const azp = typeof claims?.client_id === "string" && claims.client_id !== "" ? claims.client_id : undefined;
+    const clientId = sub ?? azp ?? "default";
     if (!(await security.checkRateLimit(clientId))) {
       return withZeroMetricsEstimate({
         success: false,
@@ -483,18 +442,4 @@ return results;
 /** Get all Code Mode tools. */
 export function getCodeModeTools(adapter: MySQLAdapter): ToolDefinition[] {
   return [createExecuteCodeTool(adapter)];
-}
-
-/** Cleanup Code Mode resources (call on server shutdown). */
-export function cleanupCodeMode(): void {
-  cleanupGeneration++;
-  poolInitPromise = null;
-  if (sandboxPool) {
-    sandboxPool.dispose();
-    sandboxPool = null;
-  }
-  if (securityManager) {
-    securityManager.destroy();
-    securityManager = null;
-  }
 }

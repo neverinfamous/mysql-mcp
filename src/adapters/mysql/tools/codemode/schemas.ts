@@ -20,6 +20,9 @@ export const ExecuteCodeSchemaBase = z.object({
   eval: z.string().max(50 * 1024).optional().describe("Alias for code"),
   timeout: z
     .number()
+    .int()
+    .min(1)
+    .max(30000)
     .optional()
     .describe("Execution timeout in milliseconds (max 30000, default 30000)"),
   readonly: z

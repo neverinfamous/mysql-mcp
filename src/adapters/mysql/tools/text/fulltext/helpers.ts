@@ -217,7 +217,7 @@ function buildFulltextSql(
       : "*";
   let sql = `WITH cte AS (SELECT ${selectClause}, ${matchClause} as relevance${
     includeFacets ? ", COUNT(*) OVER () AS _total_count" : ""
-  } FROM ${escapeQualifiedTable(table)} WHERE ${matchClause}) SELECT * FROM cte ORDER BY relevance DESC LIMIT ${Math.floor(finalLimit)}`;
+  } FROM ${escapeQualifiedTable(table)} WHERE ${matchClause}) SELECT * FROM cte ORDER BY relevance DESC LIMIT ${Math.floor(finalLimit) + 1}`;
   if (offset > 0) sql += ` OFFSET ${offset}`;
   return { sql, finalLimit };
 }
@@ -278,16 +278,17 @@ function extractFulltextPageData(
   finalLimit: number,
   offset: number,
 ): { data: Record<string, unknown>[]; totalFromWindow: number | null; nextCursor: string | undefined } {
+  const hasMore = rawRows.length > finalLimit;
+  const pageRows = hasMore ? rawRows.slice(0, finalLimit) : rawRows;
   const totalFromWindow =
-    includeFacets && rawRows.length > 0
-      ? toFiniteNumber(rawRows[0]?.["_total_count"])
+    includeFacets && pageRows.length > 0
+      ? toFiniteNumber(pageRows[0]?.["_total_count"])
       : null;
-  const cleanedRows = includeFacets ? stripTotalCountWindowCol(rawRows) : rawRows;
+  const cleanedRows = includeFacets ? stripTotalCountWindowCol(pageRows) : pageRows;
   const data = truncateRowValues(cleanedRows, columns, maxLength ?? 250);
-  const nextCursor =
-    data.length === finalLimit
-      ? Buffer.from(JSON.stringify({ offset: offset + finalLimit })).toString("base64")
-      : undefined;
+  const nextCursor = hasMore
+    ? Buffer.from(JSON.stringify({ offset: offset + finalLimit })).toString("base64")
+    : undefined;
   return { data, totalFromWindow, nextCursor };
 }
 

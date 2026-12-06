@@ -410,24 +410,6 @@ export function stripJsCommentsPreserveStrings(source: string): string {
 }
 
 /**
- * Strip JavaScript comments as well as string, template quasi, and regex literal
- * bodies (while keeping `${...}` expressions intact) for identifier-level scanning.
- */
-export function stripJsCommentsAndLiterals(source: string): string {
-  return scanJsSourcePass(source, false, true).nonLiteral;
-}
-
-/**
- * Single-pass helper returning both `preserveStrings` and `nonLiteral` outputs.
- */
-export function stripJsCommentsBoth(source: string): {
-  preserveStrings: string;
-  nonLiteral: string;
-} {
-  return scanJsSourcePass(source, true, true);
-}
-
-/**
  * Single-pass validation helper returning `preserveStrings` plus whether any
  * non-literal token contains a Unicode/hex escape sequence (`\u...` / `\x...`).
  */

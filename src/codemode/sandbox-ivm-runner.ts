@@ -223,15 +223,6 @@ export function parseIsolateResultWithBytes(
   throw new Error("Invalid isolate execution response");
 }
 
-export function parseIsolateResult(isolateRes: {
-  __isIsolateSuccess?: boolean;
-  message?: string;
-  dataJson?: string;
-  data?: unknown;
-} | null | undefined): unknown {
-  return parseIsolateResultWithBytes(isolateRes).value;
-}
-
 function cloneRecordWithKey(
   record: Record<string, unknown>,
   overrideKey: string,

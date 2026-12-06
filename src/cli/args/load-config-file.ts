@@ -1,5 +1,6 @@
 import { logger } from "../../utils/logger.js";
 import { isRecord } from "../../utils/type-guards.js";
+import { parseMySQLConnectionString } from "../../server/mcp-server/config.js";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -114,7 +115,40 @@ export async function loadConfigFile(configPath: string): Promise<LoadedConfig> 
     if (!isLoadedConfig(validated)) {
       throw new Error("Config file must contain an object");
     }
-    return validated;
+    const loaded: LoadedConfig = { ...validated };
+    if (Array.isArray(validated.databases)) {
+      loaded.databases = validated.databases.map((db): DatabaseConfig => {
+        if (typeof db.connectionString !== "string" || db.connectionString.trim() === "") {
+          const entry: DatabaseConfig = { type: "mysql" };
+          if (db.host !== undefined) entry.host = db.host;
+          if (db.port !== undefined) entry.port = db.port;
+          if (db.username !== undefined) entry.username = db.username;
+          if (db.password !== undefined) entry.password = db.password;
+          if (db.database !== undefined) entry.database = db.database;
+          if (db.pool !== undefined) entry.pool = db.pool;
+          if (db.options !== undefined) entry.options = db.options;
+          return entry;
+        }
+        const parsedConn = parseMySQLConnectionString(db.connectionString);
+        const entry: DatabaseConfig = { type: "mysql" };
+        const host = db.host ?? parsedConn.host;
+        const port = db.port ?? parsedConn.port;
+        const username = db.username ?? parsedConn.username;
+        const password = db.password ?? parsedConn.password;
+        const database = db.database ?? parsedConn.database;
+        if (host !== undefined) entry.host = host;
+        if (port !== undefined) entry.port = port;
+        if (username !== undefined) entry.username = username;
+        if (password !== undefined) entry.password = password;
+        if (database !== undefined) entry.database = database;
+        if (db.pool !== undefined) entry.pool = db.pool;
+        if (parsedConn.options !== undefined || db.options !== undefined) {
+          entry.options = { ...parsedConn.options, ...db.options };
+        }
+        return entry;
+      });
+    }
+    return loaded;
   } catch (error) {
     logger.error(`Failed to load config file: ${configPath}`, {
       error: error instanceof Error ? error : new Error(String(error)),

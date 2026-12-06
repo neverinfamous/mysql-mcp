@@ -193,14 +193,18 @@ export class HttpTransport {
         reject(err);
       });
 
+      this.stopped = false;
       this.server.listen(this.config.port, this.config.host, () => {
+        if (this.stopped) {
+          resolve();
+          return;
+        }
         logger.info(
           `HTTP transport listening on ${this.config.host ?? "localhost"}:${String(this.config.port)} (stateless: ${String(this.config.stateless)})`,
         );
         if (!this.config.stateless) {
           this.sessionManager.startSweep();
         }
-        this.stopped = false;
         this.redisInitPromise = this.initRedisClient();
         resolve();
       });

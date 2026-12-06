@@ -1,3 +1,4 @@
+import type { Transaction } from "better-sqlite3";
 import type { SystemDb } from "../observability/system-db.js";
 import type { AuditCategory } from "./types.js";
 
@@ -27,12 +28,12 @@ export interface BufferedAuditEntry {
 
 const insertTxCache = new WeakMap<
   SystemDbHandle,
-  (entries: BufferedAuditEntry[]) => void
+  Transaction<(entries: BufferedAuditEntry[]) => void>
 >();
 
 export function getInsertTx(
   db: SystemDbHandle,
-): (entries: BufferedAuditEntry[]) => void {
+): Transaction<(entries: BufferedAuditEntry[]) => void> {
   let cached = insertTxCache.get(db);
   if (cached) return cached;
   const stmt = db.prepare(`

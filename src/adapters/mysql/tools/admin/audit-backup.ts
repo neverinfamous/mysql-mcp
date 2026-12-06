@@ -314,7 +314,7 @@ export function createAuditRestoreBackupTool(
           success: true,
           data: {
             restoredFilename: filename,
-            metadata: snapshot.metadata,
+            metadata: sanitizeLogValue(snapshot.metadata),
           }
         });
       } catch (err) {

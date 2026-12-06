@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { redactSqlCredentials } from "../../../../utils/sql-secret-redactor.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -112,8 +113,12 @@ export function cleanSysRow(row: Record<string, unknown>): Record<string, unknow
       value !== "" &&
       value !== null
     ) {
+      const strVal =
+        typeof value === "string" && (key === "waiting_query" || key === "blocking_query")
+          ? redactSqlCredentials(value)
+          : value;
       cleaned[key] =
-        typeof value === "string" ? sanitizeLogText(value) : sanitizeLogValue(value);
+        typeof strVal === "string" ? sanitizeLogText(strVal) : sanitizeLogValue(strVal);
     }
   }
   return cleaned;

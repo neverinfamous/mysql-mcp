@@ -388,7 +388,14 @@ export function buildTraceResponse(
   if (traceBytes > MAX_TRACE_BYTES) {
     let summaryFallback: TraceSummaryResult;
     if (parsedInfo?.hasFirstParsed) {
-      summaryFallback = extractTraceSummaryFromParsed(parsedInfo.firstParsed, safeQuery);
+      try {
+        summaryFallback = extractTraceSummaryFromParsed(parsedInfo.firstParsed, safeQuery);
+      } catch {
+        summaryFallback = {
+          success: true,
+          data: { query: safeQuery, decisions: [] },
+        };
+      }
     } else {
       const traceRows = Array.isArray(rows)
         ? rows.filter(

@@ -77,7 +77,7 @@ export function loadEnvConfig(
   const config: Partial<McpServerConfig> = {};
   const databases: DatabaseConfig[] = [];
 
-  const host = process.env["MCP_HOST"] ?? process.env["HOST"];
+  const host = (process.env["MCP_HOST"] ?? process.env["HOST"])?.trim();
   if (host) config.host = host;
 
   const port = parseBoundedInt(process.env["MYSQLMCP_PORT"] ?? process.env["PORT"], 1, 65535);

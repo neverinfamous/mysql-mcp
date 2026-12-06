@@ -26,7 +26,7 @@ describe("createFulltextBooleanTool", () => {
     expect(result.success).toBe(true);
     expect(result.data.rows).toEqual([{ title: "MySQL", relevance: 1.2 }]);
     expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-      "WITH cte AS (SELECT *, MATCH(`title`) AGAINST(? IN BOOLEAN MODE) as relevance FROM `articles` WHERE MATCH(`title`) AGAINST(? IN BOOLEAN MODE)) SELECT * FROM cte ORDER BY relevance DESC LIMIT 5",
+      "WITH cte AS (SELECT *, MATCH(`title`) AGAINST(? IN BOOLEAN MODE) as relevance FROM `articles` WHERE MATCH(`title`) AGAINST(? IN BOOLEAN MODE)) SELECT * FROM cte ORDER BY relevance DESC LIMIT 6",
       ["+MySQL -Tutorial", "+MySQL -Tutorial"]
     );
   });
@@ -44,7 +44,7 @@ describe("createFulltextBooleanTool", () => {
 
   it("should handle pagination with valid cursor", async () => {
     mockAdapter.executeReadQuery.mockResolvedValueOnce({
-      rows: Array(5).fill({ title: "MySQL", relevance: 1.0 }),
+      rows: Array(6).fill({ title: "MySQL", relevance: 1.0 }),
     });
 
     const cursorData = Buffer.from(JSON.stringify({ offset: 5 })).toString("base64");
