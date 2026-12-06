@@ -144,10 +144,11 @@ export interface ShellJsonLine {
 }
 
 const SHELL_PASSWORD_PROMPT_PREFIX = "Please provide the password for ";
+const ANSI_SGR_REGEX = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 /** Strip optional mysqlsh `--passwords-from-stdin` prompt prefix from a stdout line. */
 export function stripShellPasswordPrompt(line: string): string {
-  const trimmed = line.trim();
+  const trimmed = line.replace(ANSI_SGR_REGEX, "").trim();
   if (!trimmed.startsWith(SHELL_PASSWORD_PROMPT_PREFIX)) {
     return trimmed;
   }

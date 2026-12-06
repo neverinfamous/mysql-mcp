@@ -314,4 +314,19 @@ describe("execShellJS", () => {
 
     await expect(promise).resolves.toEqual({ raw: '{"success":true}' });
   });
+
+  it("should strip ANSI SGR escape sequences around --passwords-from-stdin prompt", async () => {
+    const promise = execShellJS("util.exportTable('missing')");
+
+    const line = `\x1b[1mPlease provide the password for 'cluster_admin@127.0.0.1:3306': \x1b[0m${JSON.stringify({
+      success: false,
+      error: "The requested table `testdb`.`missing` was not found in the database.",
+    })}`;
+    mockChild.stdout.emit("data", Buffer.from(line));
+    mockChild.emit("close", 0);
+
+    await expect(promise).rejects.toThrow(
+      "The requested table `testdb`.`missing` was not found in the database.",
+    );
+  });
 });
