@@ -140,11 +140,11 @@ async function queryFirewallPluginRows(adapter: MySQLAdapter): Promise<{
   return { rawRows: pluginResult.rows, plugins };
 }
 
+const EMPTY_ARGS_SCHEMA = z.object({}).strict();
+
 /**
  * Get MySQL Enterprise Firewall plugin status and variables.
  */
-const EMPTY_ARGS_SCHEMA = z.object({}).strict();
-
 export function createSecurityFirewallStatusTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {

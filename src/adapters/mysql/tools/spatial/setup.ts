@@ -45,8 +45,6 @@ function paramStr(params: unknown, key: string): string {
   return "";
 }
 
-// =============================================================================
-
 function formatSpatialColumnError(error: unknown, params: unknown): unknown {
   if (error instanceof ValidationError) {
     return withTokenEstimate({ success: false, error: error.message, code: "VALIDATION_ERROR", category: "validation", recoverable: false });
