@@ -210,13 +210,18 @@ async function handleInitializePost(
     res.end(MAX_SESSIONS_JSON);
     return;
   }
+  const ownerKey = getSessionOwnerKey(authContext);
+  if (sessionManager.isPrincipalFull(ownerKey)) {
+    writeJsonRpcError(res, 429, -32000, "Too Many Requests: Maximum active sessions per principal reached");
+    return;
+  }
 
   const generatedSessionId = randomUUID();
   const newTransport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: () => generatedSessionId,
   });
   // [INVARIANT]: Register + incrementInFlight before onConnect/handleRequest to prevent sweep races; failed handshakes must evict the slot.
-  sessionManager.register(generatedSessionId, newTransport, getSessionOwnerKey(authContext));
+  sessionManager.register(generatedSessionId, newTransport, ownerKey);
 
   newTransport.onclose = () => {
     const sid = newTransport.sessionId ?? generatedSessionId;

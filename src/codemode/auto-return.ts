@@ -7,6 +7,12 @@
 
 import { copyRegexLiteral } from "./js-comment-stripper.js";
 import {
+  isHtmlCloseCommentAt,
+  isHtmlOpenCommentAt,
+  isJsSpaceCode as isSpaceCode,
+  scanQuotedStringEnd,
+} from "./js-lexer-helpers.js";
+import {
   createJsRegexTracker,
   isBlockEndAtTracker,
   isRegexAtTracker,
@@ -51,28 +57,12 @@ function canContinueWithCallOrIndex(lastToken: string): boolean {
 const MAX_AUTO_RETURN_CACHE = 500;
 const autoReturnCache = new Map<string, string>();
 
-function isSpaceCode(code: number): boolean {
-  return code === 32 || (code >= 9 && code <= 13) || code === 160 || code === 65279 || code === 8232 || code === 8233;
-}
-
 function isIdentStartCode(code: number): boolean {
   return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95 || code === 36;
 }
 
 function skipString(code: string, start: number, quoteCode: number): number {
-  let i = start + 1;
-  while (i < code.length) {
-    const c = code.charCodeAt(i);
-    if (c === 92) {
-      i += 2;
-      continue;
-    }
-    if (c === quoteCode) {
-      return i + 1;
-    }
-    i += 1;
-  }
-  return code.length;
+  return scanQuotedStringEnd(code, start, quoteCode);
 }
 
 function findNextLineBreak(code: string, fromIdx: number): number {
@@ -415,8 +405,8 @@ function findLastStatementStart(code: string): {
       updateHeaderOnToken(hdr, tok, lastToken, depth);
       lastToken = tok;
       trackJsToken(tracker, "_LIT_");
-    } else if (codeUnit === 47 && nextUnit === 47) {
-      const nl = findNextLineBreak(code, i + 2);
+    } else if ((codeUnit === 47 && nextUnit === 47) || isHtmlOpenCommentAt(code, i) || isHtmlCloseCommentAt(code, i)) {
+      const nl = findNextLineBreak(code, i + (codeUnit === 60 ? 4 : codeUnit === 45 ? 3 : 2));
       if (nl === -1) break;
       i = nl;
     } else if (codeUnit === 47 && nextUnit === 42) {

@@ -169,6 +169,7 @@ export class HttpTransport {
       });
 
       this.server.setTimeout(HTTP_REQUEST_TIMEOUT_MS);
+      this.server.requestTimeout = HTTP_REQUEST_TIMEOUT_MS;
       this.server.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
       this.server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
 

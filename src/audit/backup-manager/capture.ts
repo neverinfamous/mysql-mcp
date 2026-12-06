@@ -1,4 +1,4 @@
-import { escapeIdentifier } from "../../utils/validators.js";
+import { escapeIdentifier, escapeSqlStringLiteral } from "../../utils/validators.js";
 import { toFiniteNumber } from "../../utils/type-guards.js";
 import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import type { BackupConfig } from "../types.js";
@@ -14,7 +14,7 @@ function assertValidBackupIdent(name: string, label: string): string {
 function formatSqlSampleValue(v: unknown): string {
   if (v === null || v === undefined) return "NULL";
   if (typeof v === "string") {
-    return `'${v.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+    return `'${escapeSqlStringLiteral(v)}'`;
   }
   if (typeof v === "number" || typeof v === "boolean" || typeof v === "bigint") {
     return String(v);
@@ -25,7 +25,7 @@ function formatSqlSampleValue(v: unknown): string {
   if (v instanceof Date) {
     return `'${v.toISOString().slice(0, 19).replace("T", " ")}'`;
   }
-  return `'${JSON.stringify(v).replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+  return `'${escapeSqlStringLiteral(JSON.stringify(v))}'`;
 }
 
 /**

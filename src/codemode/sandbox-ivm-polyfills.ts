@@ -426,7 +426,15 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       enumerable: true,
     });
     delete globalThis.__bindMysqlManifest;
-    // [INVARIANT]: Wipe globalThis.Proxy post-bind; wrapResult/wrapPromise retain captured NativeProxy.
-    globalThis.Proxy = undefined;
+    // [INVARIANT]: Wipe dangerous V8 intrinsics on globalThis post-bind; wrapResult/wrapPromise retain captured NativeProxy.
+    const wipeIntrinsics = ["Proxy", "SharedArrayBuffer", "WebAssembly", "Atomics", "WeakRef", "FinalizationRegistry"];
+    for (let i = 0; i < wipeIntrinsics.length; i++) {
+      const k = wipeIntrinsics[i];
+      try {
+        nativeDefineProperty(globalThis, k, { value: undefined, writable: false, configurable: false });
+      } catch {
+        globalThis[k] = undefined;
+      }
+    }
   };
 `;

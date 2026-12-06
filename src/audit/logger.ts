@@ -5,117 +5,38 @@
  * isolated SQLite retry queue, and safe tail reading.
  */
 
-import { appendFile, mkdir, open, rename, stat } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { Statement } from "better-sqlite3";
-import type { AuditConfig, AuditEntry, AuditCategory } from "./types.js";
+import type { AuditConfig, AuditEntry } from "./types.js";
 import type { SystemDb } from "../observability/system-db.js";
 import {
   type AuditInsertRow,
   type BufferedAuditEntry,
+  getCachedAuditSearchStmt,
   getInsertTx,
   getRecentStmt,
+  mapRowToAuditEntry,
+  toAuditEntry,
 } from "./logger-db.js";
+import {
+  appendAuditFileNoFollow,
+  lstatAuditNoSymlink,
+  openAuditReadNoFollow,
+  rotateAuditFilesNoFollow,
+} from "./logger-io.js";
 import { sanitizeLogText, sanitizeLogValue } from "../utils/log-sanitizer.js";
 import {
-  getErrorCode,
   getNumber,
-  getOptionalString,
-  getString,
-  isOneOf,
   isRecord,
-  isStringArray,
 } from "../utils/type-guards.js";
-
-const AUDIT_CATEGORIES: readonly AuditCategory[] = [
-  "read",
-  "write",
-  "admin",
-  "auth",
-  "error",
-  "resource",
-];
-
-type AuditDbHandle = ReturnType<SystemDb["getDb"]>;
-const auditSearchStmtCache = new WeakMap<AuditDbHandle, Map<string, Statement>>();
-
-function getCachedAuditStmt(db: AuditDbHandle, sql: string): Statement {
-  let bySql = auditSearchStmtCache.get(db);
-  if (!bySql) {
-    bySql = new Map<string, Statement>();
-    auditSearchStmtCache.set(db, bySql);
-  }
-  let stmt = bySql.get(sql);
-  if (!stmt) {
-    stmt = db.prepare(sql);
-    bySql.set(sql, stmt);
-  }
-  return stmt;
-}
-
-function optionalNumber(rec: Record<string, unknown>, key: string): number | undefined {
-  return typeof rec[key] === "number" ? getNumber(rec, key) : undefined;
-}
-
-/** [BOUNDARY] Narrow an untrusted JSON value into an AuditEntry. */
-function toAuditEntry(val: unknown): AuditEntry {
-  if (!isRecord(val)) throw new Error("Audit entry is not an object");
-  const category = val["category"];
-  const user = val["user"];
-  const args = val["args"];
-  const status = val["status"];
-  const scopes = val["scopes"];
-  return {
-    timestamp: getString(val, "timestamp"),
-    requestId: getString(val, "requestId"),
-    tool: getString(val, "tool"),
-    category: isOneOf(category, AUDIT_CATEGORIES) ? category : "read",
-    scope: getString(val, "scope"),
-    user: typeof user === "string" ? user : null,
-    scopes: isStringArray(scopes) ? scopes : [],
-    durationMs: getNumber(val, "durationMs"),
-    success: val["success"] === true,
-    ...(status === "error" || status === "info" ? { status } : {}),
-    error: getOptionalString(val, "error"),
-    args: isRecord(args) ? args : undefined,
-    backup: getOptionalString(val, "backup"),
-    tokenEstimate: optionalNumber(val, "tokenEstimate"),
-    completionTokens: optionalNumber(val, "completionTokens"),
-  };
-}
-
-/** [BOUNDARY] Narrow an untrusted SQLite row into an AuditEntry. */
-function mapRowToAuditEntry(row: unknown): AuditEntry {
-  if (!isRecord(row)) throw new Error("Audit row is not an object");
-  const scopesJson = getOptionalString(row, "scopesJson");
-  const argsJson = getOptionalString(row, "argsJson");
-  const parsedScopes: unknown = scopesJson ? JSON.parse(scopesJson) : [];
-  const parsedArgs: unknown = argsJson ? JSON.parse(argsJson) : undefined;
-  const category = row["category"];
-  const user = row["user"];
-  return {
-    timestamp: getString(row, "timestamp"),
-    requestId: getString(row, "requestId"),
-    tool: getString(row, "tool"),
-    category: isOneOf(category, AUDIT_CATEGORIES) ? category : "read",
-    scope: getString(row, "scope"),
-    user: typeof user === "string" ? user : null,
-    scopes: isStringArray(parsedScopes) ? parsedScopes : [],
-    durationMs: getNumber(row, "durationMs"),
-    success: row["success"] === 1,
-    tokenEstimate: optionalNumber(row, "tokenEstimate"),
-    completionTokens: optionalNumber(row, "completionTokens"),
-    error: getOptionalString(row, "error"),
-    args: isRecord(parsedArgs) ? parsedArgs : undefined,
-    backup: getOptionalString(row, "backupPath"),
-  };
-}
 
 const BUFFER_HIGH_WATER = 50;
 const FLUSH_INTERVAL_MS = 100;
 const DEFAULT_RECENT_COUNT = 50;
 const STDERR_SENTINEL = "stderr";
 const TAIL_READ_BYTES = 65_536;
+const MAX_AUDIT_ARGS_BYTES = 32_768;
+const MAX_AUDIT_LINE_BYTES = 49_152;
 const MAX_SQLITE_RETRY_LINES = 500;
 
 /** Entry accepted by log(): read-category entries omit user/scopes. */
@@ -136,6 +57,65 @@ function sanitizeAuditEntry(entry: AuditLogInput): AuditLogInput {
     ...(entry.error !== undefined ? { error: sanitizeLogText(entry.error) } : {}),
     ...(entry.args !== undefined ? sanitizedArgs(entry.args) : {}),
   };
+}
+
+function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry {
+  const scopesJson =
+    cleanEntry.scopes !== undefined ? JSON.stringify(cleanEntry.scopes) : null;
+  const cleanArgs = cleanEntry.args;
+  let argsJson: string | null;
+  let baseJson: string;
+  let rowEntry: AuditInsertRow;
+  if (cleanEntry.scopes !== undefined || cleanArgs !== undefined) {
+    const stripped: Record<string, unknown> = {};
+    for (const key in cleanEntry) {
+      if (Object.hasOwn(cleanEntry, key) && key !== "args" && key !== "scopes") {
+        stripped[key] = Reflect.get(cleanEntry, key);
+      }
+    }
+    baseJson = JSON.stringify(stripped);
+    rowEntry = {
+      timestamp: cleanEntry.timestamp,
+      requestId: cleanEntry.requestId,
+      tool: cleanEntry.tool,
+      category: cleanEntry.category,
+      scope: cleanEntry.scope,
+      durationMs: cleanEntry.durationMs,
+      success: cleanEntry.success,
+      ...(cleanEntry.user !== undefined ? { user: cleanEntry.user } : {}),
+      ...(cleanEntry.tokenEstimate !== undefined ? { tokenEstimate: cleanEntry.tokenEstimate } : {}),
+      ...(cleanEntry.completionTokens !== undefined ? { completionTokens: cleanEntry.completionTokens } : {}),
+      ...(cleanEntry.error !== undefined ? { error: cleanEntry.error } : {}),
+      ...(cleanEntry.backup !== undefined ? { backup: cleanEntry.backup } : {}),
+    };
+  } else {
+    baseJson = JSON.stringify(cleanEntry);
+    rowEntry = cleanEntry;
+  }
+  const extras: string[] = [];
+  if (scopesJson !== null) extras.push(`"scopes":${scopesJson}`);
+  try {
+    argsJson = cleanArgs ? JSON.stringify(cleanArgs) : null;
+    if (argsJson !== null) {
+      const argsBytes = Buffer.byteLength(argsJson, "utf-8");
+      if (argsBytes > MAX_AUDIT_ARGS_BYTES) {
+        argsJson = JSON.stringify({ _truncated: true, originalBytes: argsBytes });
+      }
+      extras.push(`"args":${argsJson}`);
+    }
+  } catch {
+    argsJson = '{"error":"Unserializable args"}';
+    extras.push(`"args":${argsJson}`);
+  }
+  let json = extras.length === 0 ? baseJson : `${baseJson.slice(0, -1)},${extras.join(",")}}`;
+  const lineBytes = Buffer.byteLength(json, "utf-8");
+  if (lineBytes > MAX_AUDIT_LINE_BYTES) {
+    const truncArgs = JSON.stringify({ _truncated: true, originalBytes: lineBytes });
+    argsJson = truncArgs;
+    const boundedExtras = scopesJson !== null ? [`"scopes":${scopesJson}`, `"args":${truncArgs}`] : [`"args":${truncArgs}`];
+    json = `${baseJson.slice(0, -1)},${boundedExtras.join(",")}}`;
+  }
+  return { json, entry: rowEntry, scopesJson, argsJson };
 }
 
 export class AuditLogger {
@@ -173,60 +153,7 @@ export class AuditLogger {
 
     try {
       const cleanEntry = sanitizeAuditEntry(entry);
-      const scopesJson =
-        cleanEntry.scopes !== undefined ? JSON.stringify(cleanEntry.scopes) : null;
-      const cleanArgs = cleanEntry.args;
-      let argsJson: string | null = null;
-      let baseJson: string;
-      let rowEntry: AuditInsertRow;
-      if (cleanEntry.scopes !== undefined || cleanArgs !== undefined) {
-        const stripped: Record<string, unknown> = {};
-        for (const key in cleanEntry) {
-          if (
-            Object.hasOwn(cleanEntry, key) &&
-            key !== "args" &&
-            key !== "scopes"
-          ) {
-            stripped[key] = Reflect.get(cleanEntry, key);
-          }
-        }
-        baseJson = JSON.stringify(stripped);
-        rowEntry = {
-          timestamp: cleanEntry.timestamp,
-          requestId: cleanEntry.requestId,
-          tool: cleanEntry.tool,
-          category: cleanEntry.category,
-          scope: cleanEntry.scope,
-          durationMs: cleanEntry.durationMs,
-          success: cleanEntry.success,
-          ...(cleanEntry.user !== undefined ? { user: cleanEntry.user } : {}),
-          ...(cleanEntry.tokenEstimate !== undefined
-            ? { tokenEstimate: cleanEntry.tokenEstimate }
-            : {}),
-          ...(cleanEntry.completionTokens !== undefined
-            ? { completionTokens: cleanEntry.completionTokens }
-            : {}),
-          ...(cleanEntry.error !== undefined ? { error: cleanEntry.error } : {}),
-          ...(cleanEntry.backup !== undefined ? { backup: cleanEntry.backup } : {}),
-        };
-      } else {
-        baseJson = JSON.stringify(cleanEntry);
-        rowEntry = cleanEntry;
-      }
-      const extras: string[] = [];
-      if (scopesJson !== null) extras.push(`"scopes":${scopesJson}`);
-      try {
-        argsJson = cleanArgs ? JSON.stringify(cleanArgs) : null;
-        if (argsJson !== null) extras.push(`"args":${argsJson}`);
-      } catch {
-        argsJson = '{"error":"Unserializable args"}';
-        extras.push(`"args":${argsJson}`);
-      }
-      const json =
-        extras.length === 0
-          ? baseJson
-          : `${baseJson.slice(0, -1)},${extras.join(",")}}`;
-      this.buffer.push({ json, entry: rowEntry, scopesJson, argsJson });
+      this.buffer.push(buildBufferedAuditEntry(cleanEntry));
       if (this.buffer.length >= BUFFER_HIGH_WATER) {
         void this.flush();
       } else {
@@ -302,7 +229,7 @@ export class AuditLogger {
             process.stderr.write(payload);
           } else {
             await this.ensureDirectory();
-            await appendFile(this.config.logPath, payload, { encoding: "utf-8", mode: 0o600 });
+            await appendAuditFileNoFollow(this.config.logPath, payload);
             this.estimatedLogBytes =
               (this.estimatedLogBytes ?? 0) + Buffer.byteLength(payload, "utf-8");
           }
@@ -357,10 +284,7 @@ export class AuditLogger {
     }
 
     try {
-      const fh = await open(this.config.logPath, "r").catch((err: unknown) => {
-        if (getErrorCode(err) === "ENOENT") return null;
-        throw err;
-      });
+      const fh = await openAuditReadNoFollow(this.config.logPath);
       if (fh === null) return [];
 
       try {
@@ -408,28 +332,17 @@ export class AuditLogger {
     if (this.stderrMode || !this.config.maxSizeBytes) return;
     try {
       if (this.estimatedLogBytes === null) {
-        const info = await stat(this.config.logPath).catch(() => null);
+        const info = await lstatAuditNoSymlink(this.config.logPath).catch(() => null);
         this.estimatedLogBytes = info ? info.size : 0;
       }
       if (this.estimatedLogBytes < this.config.maxSizeBytes) return;
-      const info = await stat(this.config.logPath).catch(() => null);
+      const info = await lstatAuditNoSymlink(this.config.logPath);
       if (!info || info.size < this.config.maxSizeBytes) {
         this.estimatedLogBytes = info ? info.size : 0;
         return;
       }
 
-      await [4, 3, 2, 1].reduce(
-        (chain, i) =>
-          chain.then(async () => {
-            const oldFile = `${this.config.logPath}.${String(i)}`;
-            const newFile = `${this.config.logPath}.${String(i + 1)}`;
-            await rename(oldFile, newFile).catch(() => null);
-          }),
-        Promise.resolve(),
-      );
-
-      const rotatedPath = `${this.config.logPath}.1`;
-      await rename(this.config.logPath, rotatedPath);
+      await rotateAuditFilesNoFollow(this.config.logPath);
       this.estimatedLogBytes = 0;
     } catch (err) {
       const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
@@ -474,7 +387,7 @@ export class AuditLogger {
       const limit = filters.limit ?? 50;
       const offset = filters.offset ?? 0;
       const sql = `SELECT *, COUNT(*) OVER() AS __total_count FROM audit_logs${whereClause} ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?`;
-      const rows: unknown[] = getCachedAuditStmt(db, sql).all(...params, limit, offset);
+      const rows: unknown[] = getCachedAuditSearchStmt(db, sql).all(...params, limit, offset);
 
       let totalCount = 0;
       const firstRow = rows[0];
@@ -482,7 +395,7 @@ export class AuditLogger {
         totalCount = firstRow["__total_count"];
       } else if (offset > 0) {
         const countSql = `SELECT COUNT(*) as c FROM audit_logs${whereClause}`;
-        const countRow: unknown = getCachedAuditStmt(db, countSql).get(...params);
+        const countRow: unknown = getCachedAuditSearchStmt(db, countSql).get(...params);
         totalCount = isRecord(countRow) ? getNumber(countRow, "c") : 0;
       }
 

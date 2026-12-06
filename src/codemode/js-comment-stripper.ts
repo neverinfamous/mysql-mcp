@@ -12,28 +12,21 @@ import {
   trackJsToken,
   type JsRegexTracker,
 } from "./js-regex-tracker.js";
+import {
+  isHtmlCloseCommentAt,
+  isHtmlOpenCommentAt,
+  scanQuotedStringEnd,
+} from "./js-lexer-helpers.js";
 
 const localTrackJsPlainSlice = trackJsPlainSliceImported;
 
 function copyQuotedLiteral(
   source: string,
   start: number,
-  quote: string,
   emitText: boolean,
 ): { text: string; nextPos: number } {
-  let i = start + 1;
-  while (i < source.length) {
-    const c = source[i];
-    i++;
-    if (c === "\\" && i < source.length) {
-      i++;
-      continue;
-    }
-    if (c === quote) {
-      break;
-    }
-  }
-  return { text: emitText ? source.slice(start, i) : "", nextPos: i };
+  const nextPos = scanQuotedStringEnd(source, start, source.charCodeAt(start));
+  return { text: emitText ? source.slice(start, nextPos) : "", nextPos };
 }
 
 function copyTemplateBody(
@@ -335,6 +328,24 @@ function emitJsToken(
   return nextPos;
 }
 
+function finalizeJsScanResult(
+  state: JsScanState,
+  emitPreserve: boolean,
+  emitStrip: boolean,
+): { preserveStrings: string; nonLiteral: string; hasUnicodeEscape: boolean } {
+  const preserveStrings = !emitPreserve
+    ? ""
+    : state.chunkStart === 0 && state.preserveParts.length <= 1
+      ? (state.preserveParts[0] ?? "")
+      : state.preserveParts.join("");
+  const nonLiteral = !emitStrip
+    ? ""
+    : state.chunkStart === 0 && state.stripParts.length <= 1
+      ? (state.stripParts[0] ?? "")
+      : state.stripParts.join("");
+  return { preserveStrings, nonLiteral, hasUnicodeEscape: state.hasUnicodeEscape };
+}
+
 function scanJsSourcePass(
   source: string,
   emitPreserve: boolean,
@@ -374,11 +385,15 @@ function scanJsSourcePass(
       }
     }
     if (code === 39 || code === 34) {
-      const res = copyQuotedLiteral(source, i, code === 39 ? "'" : '"', state.emitPreserve);
+      const res = copyQuotedLiteral(source, i, state.emitPreserve);
       i = emitJsToken(state, i, res.nextPos, res.text, " ", "_LIT_", hasSlash);
     } else if (code === 96) {
       const res = copyTemplateBody(source, i + 1, state.braceDepthStack, state.emitPreserve);
       i = emitJsToken(state, i, res.nextPos, state.emitPreserve ? "`" + res.text : "", " ", res.openedExpr ? "(" : "_LIT_", hasSlash);
+    } else if (isHtmlOpenCommentAt(source, i) || isHtmlCloseCommentAt(source, i)) {
+      flushJsPlain(state, i, hasSlash);
+      i = findNextJsLineBreak(source, i + (code === 60 ? 4 : 3));
+      state.chunkStart = i;
     } else if (code === 47) {
       const nextCode = source.charCodeAt(i + 1);
       if (nextCode === 42) {
@@ -403,17 +418,7 @@ function scanJsSourcePass(
     }
   }
   flushJsPlain(state, len, hasSlash);
-  const preserveStrings = !emitPreserve
-    ? ""
-    : state.chunkStart === 0 && state.preserveParts.length <= 1
-      ? (state.preserveParts[0] ?? "")
-      : state.preserveParts.join("");
-  const nonLiteral = !emitStrip
-    ? ""
-    : state.chunkStart === 0 && state.stripParts.length <= 1
-      ? (state.stripParts[0] ?? "")
-      : state.stripParts.join("");
-  return { preserveStrings, nonLiteral, hasUnicodeEscape: state.hasUnicodeEscape };
+  return finalizeJsScanResult(state, emitPreserve, emitStrip);
 }
 
 /**
@@ -421,7 +426,9 @@ function scanJsSourcePass(
  * preserving string literals, regex literals, and `${...}` template expressions.
  */
 export function stripJsCommentsPreserveStrings(source: string): string {
-  if (!source.includes("/")) return source;
+  if (!source.includes("/") && !source.includes("<!--") && !source.includes("-->")) {
+    return source;
+  }
   return scanJsSourcePass(source, true, false).preserveStrings;
 }
 
@@ -433,7 +440,12 @@ export function stripJsCommentsForValidation(source: string): {
   preserveStrings: string;
   hasUnicodeEscape: boolean;
 } {
-  if (!source.includes("/") && !source.includes("\\")) {
+  if (
+    !source.includes("/") &&
+    !source.includes("\\") &&
+    !source.includes("<!--") &&
+    !source.includes("-->")
+  ) {
     return { preserveStrings: source, hasUnicodeEscape: false };
   }
   return scanJsSourcePass(source, true, false, true);

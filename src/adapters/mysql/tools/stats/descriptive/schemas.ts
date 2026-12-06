@@ -99,7 +99,7 @@ export const PercentilesSchema = z.preprocess(
       p =
         trimmed === ""
           ? []
-          : trimmed.split(",").map((s) => coerceStrictNumber(s.trim()));
+          : trimmed.split(",", 101).map((s) => coerceStrictNumber(s.trim()));
     }
 
     const obj = omitDescriptiveAliases(raw, PERCENTILES_ALIASES);

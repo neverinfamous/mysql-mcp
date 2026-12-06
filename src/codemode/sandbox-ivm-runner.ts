@@ -111,7 +111,8 @@ export function releaseIsolateResources(
 }
 
 export function buildIsolateWrappedCode(code: string, maxResultSize: number): string {
-  return `(async () => {
+  return `"use strict";
+(async () => {
       "use strict";
       const __finalize = globalThis.__sandbox_finalize;
       const __finalizeError = globalThis.__sandbox_finalize_error;

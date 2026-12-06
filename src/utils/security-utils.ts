@@ -57,7 +57,7 @@ function validateRawIoPathSyntax(targetPath: string): string[] {
     );
   }
 
-  if (targetPath.startsWith("\\\\") || targetPath.startsWith("//")) {
+  if (/^[\\/]{2}/.test(targetPath)) {
     throw new IoPathError("Security: UNC network paths are not allowed.");
   }
 
@@ -74,6 +74,9 @@ function validateRawIoPathSyntax(targetPath: string): string[] {
   }
 
   const normalized = targetPath.replace(/\\/g, "/");
+  if (normalized.startsWith("//")) {
+    throw new IoPathError("Security: UNC network paths are not allowed.");
+  }
   return normalized.split("/");
 }
 

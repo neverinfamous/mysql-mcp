@@ -66,7 +66,7 @@ Code Mode executes user-provided JavaScript in a hardened `isolated-vm` sandbox.
 
 - ✅ **Strict V8 Isolate Boundary** — executes within a physically separate V8 isolate (`isolated-vm`). Native host objects and prototypes cannot cross the boundary.
 - ✅ **Memory & CPU Constraints** — enforced at the C++ level, including synchronous script timeouts and strict V8 heap limits.
-- ✅ **Private Closure Reference Bridging** — injects `console` and `mysql.*` RPC bridges via `context.evalClosureSync()` private lexical closures so zero `ivm.Reference` handles are exposed on `globalThis`, and nullifies `globalThis.Proxy` after bootstrap.
+- ✅ **Private Closure Reference Bridging** — injects `console` and `mysql.*` RPC bridges via `context.evalClosureSync()` private lexical closures so zero `ivm.Reference` handles are exposed on `globalThis`, and non-configurably wipes `Proxy`, `SharedArrayBuffer`, `WebAssembly`, `Atomics`, `WeakRef`, and `FinalizationRegistry` on `globalThis` after bootstrap.
 
 ### Validate Code Statically
 
@@ -80,9 +80,9 @@ Code Mode executes user-provided JavaScript in a hardened `isolated-vm` sandbox.
 - ✅ **Execution timeout** — clamps `timeout` (`1..30000` ms) and unconditionally calls `isolate.dispose()` on timeout to prevent unbounded isolate leaks.
 - ✅ **Egress boundary enforcement** — caps serialized result payloads and `console.log` host-heap buffers (`maxResultSize`) while redacting sensitive tokens in outputs and error messages.
 - ✅ **Rate limiting** — enforces per-client rate limits (`CODEMODE_RATE_LIMIT_MAX`), backed by Redis with automatic in-memory fallback.
-- ✅ **Fail-closed readonly enforcement & adapter barrier** — when `readonly: true` (or `readOnly: true` / `read_only: true` with fail-safe OR semantics), write methods are derived dynamically from `readOnlyHint !== true` across all canonical methods, `METHOD_ALIASES`, `versioning`, and top-level bindings (verified by a fail-closed function-reference sweep), backed by an independent execution-scoped `AsyncLocalStorage` write barrier in `QueryExecutor` and `TransactionManager`.
+- ✅ **Fail-closed readonly enforcement & adapter barrier** — when `readonly: true` (or `readOnly: true` / `read_only: true` with fail-safe OR semantics), write methods are derived dynamically from `readOnlyHint !== true` across all canonical methods, `METHOD_ALIASES`, `versioning`, and top-level bindings (verified by a fail-closed function-reference sweep), backed by an independent execution-scoped `AsyncLocalStorage` write barrier in `QueryExecutor` and `TransactionManager` (assuming `NO_BACKSLASH_ESCAPES` is disabled, as enforced by `ConnectionPool`).
 - ✅ **Host process protection** — sandbox execution errors and exit shims return structured execution errors and can never invoke `process.exit()` on the host MCP server.
-- ✅ **Audit logging** — logs every execution with UUID, client ID, metrics, and redacted code preview, while inner tool calls flow through `AuditInterceptor`.
+- ✅ **Audit logging** — logs every execution with UUID, client ID, metrics, and redacted code preview, while inner tool calls flow through `AuditInterceptor`; `AuditLogger` enforces `O_NOFOLLOW` on JSONL reads/writes, `lstat()` symlink rejection during rotation, and a `48 KiB` JSONL line cap (`32 KiB` args cap) strictly below `TAIL_READ_BYTES` (`64 KiB`).
 - ✅ **Admin scope** — Code Mode requires `admin` scope when OAuth is enabled.
 - ✅ **Tool-filter parity** — explicit `--tool-filter` exclusions (`-group`, `-tool`) are propagated into `mysql.*` sandbox bindings, while `--tool-filter codemode` and whitelist mode expose enabled/allowed groups (`mysql_execute_code` requires `admin` scope under OAuth).
 
@@ -92,7 +92,7 @@ When running in HTTP mode (`--transport http`), the following security measures 
 
 ### Add Security Headers
 
-- ✅ **DNS Rebinding Protection** — `validateHostHeader()` is actively enforced on incoming HTTP requests
+- ✅ **DNS Rebinding Protection** — `hostHeaderValidation(buildAllowedHosts(...))` is actively enforced on incoming HTTP requests
 - ✅ **X-Content-Type-Options: nosniff** — prevents MIME sniffing
 - ✅ **X-Frame-Options: DENY** — prevents clickjacking
 - ✅ **Content-Security-Policy: default-src 'none'; frame-ancestors 'none'** — prevents XSS and framing
@@ -111,7 +111,8 @@ When running in HTTP mode (`--transport http`), the following security measures 
 - ✅ **Optional credentials support** (`corsAllowCredentials`)
 - ✅ **MCP-specific headers** allowed (`Mcp-Session-Id`, `Mcp-Protocol-Version`, `Last-Event-ID`)
 - ✅ **Returns 429 Too Many Requests** with proper `Retry-After` headers when limits are exceeded
-- ✅ **Slowloris DoS Protection** — strictly enforced timeouts at the transport layer prevent connection exhaustion (120s request, 66s headers, 65s keep-alive)
+- ✅ **Slowloris DoS Protection** — strictly enforced timeouts at the transport layer prevent connection exhaustion (120s request/socket, 66s headers, 65s keep-alive)
+- ✅ **Per-Principal Session & Subscription Quotas** — `SessionManager` enforces `MAX_SESSIONS = 1000` global and `MAX_SESSIONS_PER_PRINCIPAL = 50` per `(sub, client_id)` principal, while `SubscriptionManager` caps `resources/subscribe` at `64` URIs/session (`4096` total) with `{1,64}` identifier bounds
 
 > **Reverse Proxy Note:** The server uses `req.socket.remoteAddress` for rate limiting. All requests may share the same IP behind reverse proxies. Pass `--trust-proxy` or set `TRUST_PROXY=true` to read the rightmost valid proxy-appended IP in `X-Forwarded-For` (falling back to `req.socket.remoteAddress` if invalid). Alternatively, apply rate limiting at the proxy layer instead.
 

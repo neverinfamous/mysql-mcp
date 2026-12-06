@@ -206,8 +206,30 @@ function isDockerDaemonError(code: number | null, stderr: string): boolean {
   );
 }
 
+const SHELL_ENV_ALLOWLIST = [
+  "PATH",
+  "HOME",
+  "USERPROFILE",
+  "SYSTEMROOT",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "TZ",
+  "WSLENV",
+  "COMSPEC",
+  "PATHEXT",
+  "WINDIR",
+] as const;
+
 function buildShellExecEnv(config: ReturnType<typeof getShellConfig>): NodeJS.ProcessEnv {
-  const existingWslEnv = process.env["WSLENV"];
+  const baseEnv: NodeJS.ProcessEnv = {};
+  for (const key of SHELL_ENV_ALLOWLIST) {
+    const val = process.env[key];
+    if (val !== undefined) baseEnv[key] = val;
+  }
+  const existingWslEnv = baseEnv["WSLENV"];
   const wslEnv =
     config.dockerContainer && process.platform === "win32" && config.password
       ? existingWslEnv
@@ -215,7 +237,7 @@ function buildShellExecEnv(config: ReturnType<typeof getShellConfig>): NodeJS.Pr
         : "MYSQL_PWD/u"
       : existingWslEnv;
   return {
-    ...process.env,
+    ...baseEnv,
     ...(config.password ? { MYSQL_PWD: config.password } : {}),
     ...(wslEnv !== undefined ? { WSLENV: wslEnv } : {}),
   };

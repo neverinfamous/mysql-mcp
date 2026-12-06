@@ -121,6 +121,8 @@ function isEmbeddedOrTransitionIpv6(groups: number[]): boolean {
   if (g0 === 0x2001 && (g1 === 0x0000 || g1 === 0x0db8)) return true;
   // 2002::/16 (6to4)
   if (g0 === 0x2002) return true;
+  // RFC 5214 ISATAP (::0:5efe:x.x.x.x or ::200:5efe:x.x.x.x)
+  if ((g4 === 0x0000 || g4 === 0x0200) && g5 === 0x5efe) return true;
   return false;
 }
 

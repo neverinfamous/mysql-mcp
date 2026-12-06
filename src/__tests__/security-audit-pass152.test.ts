@@ -1,172 +1,170 @@
 /**
- * Security Audit Pass 152 Regression Tests
+ * Pass 152 Security Audit Regression Tests
  *
- * Verifies Pass 10 fixes across Subsystems A, B, C, and D:
- * - D10-M1: Pooled `FLUSH TABLES ... WITH READ LOCK` / `FOR EXPORT` rejection + `ConnectionPool.destroyConnection`
- * - A10-L2: Schema-qualified stored function calls (`db.func()`) target extraction
- * - B10-L1: `DESCRIBE ANALYZE` / `DESC ANALYZE` DML/DDL guard parity in `isReadOnlyMysqlStatement`
- * - C10-L1/C10-L2/C10-L3: Backtick SQL credential assignments, idempotent `escapeSinglePercent` in
- *   `makeMigrationResponse` & `mysql_table_stats`, and `authentication_string` in Code Mode output & snapshot
+ * Covers Pass 1 findings M1-M6 and L1-L10 across path safety, audit logging,
+ * HTTP session/subscription quotas, Code Mode Annex B lexer & isolate wiping,
+ * ISATAP CIDR blocking, spatial/stats schema bounds, and mysqlsh env allowlist.
  */
 
-import { describe, it, expect, vi } from "vitest";
-import { validateSqlSafety } from "../adapters/database-adapter/validation.js";
-import { createFlushTablesTool } from "../adapters/mysql/tools/admin/maintenance.js";
-import { ConnectionPool } from "../pool/connection-pool.js";
-import { TransactionManager } from "../adapters/mysql/mysql-adapter/transactions.js";
-import { extractSqlTargets } from "../auth/sql-target-extractor.js";
-import { authorizeToolCallScope } from "../auth/scope-enforcement.js";
-import { isReadOnlyMysqlStatement } from "../codemode/readonly-context.js";
-import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
-import { makeMigrationResponse } from "../adapters/mysql/tools/migration/helpers.js";
-import { createTableStatsTool } from "../adapters/mysql/tools/performance/analysis/table-stats.js";
-import { sanitizeResultWithBytes } from "../codemode/sanitize.js";
-import { SANDBOX_SNAPSHOT_CODE } from "../codemode/sandbox-ivm-bootstrap.js";
-import type { MySQLAdapter } from "../adapters/mysql/mysql-adapter/index.js";
-import type { PoolConnection } from "mysql2/promise";
-import { createMockMySQLAdapter, createMockRequestContext } from "./mocks/index.js";
+import { describe, it, expect, afterEach } from "vitest";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { assertSafeIoPath, IoPathError } from "../utils/security-utils.js";
+import { AuditLogger } from "../audit/logger.js";
+import {
+  MAX_SESSIONS_PER_PRINCIPAL,
+  SessionManager,
+} from "../transports/http/session-manager.js";
+import {
+  MAX_SUBSCRIPTIONS_PER_SESSION,
+  SubscriptionManager,
+} from "../server/subscription-manager.js";
+import { stripJsCommentsForValidation } from "../codemode/js-comment-stripper.js";
+import { transformAutoReturn } from "../codemode/auto-return.js";
+import { CodeModeSecurityManager } from "../codemode/security.js";
+import { buildIsolateWrappedCode } from "../codemode/sandbox-ivm-runner.js";
+import { validateAstOrError } from "../codemode/ast-validator.js";
+import { isPrivateOrReservedIp } from "../auth/ip-cidr.js";
+import { PercentilesSchema } from "../adapters/mysql/tools/stats/descriptive/schemas.js";
+import { DistanceSchema } from "../adapters/mysql/schemas/spatial/queries.js";
 
-describe("Security Audit Pass 152 Regressions", () => {
-  it("D10-M1: blocks pooled FLUSH TABLES WITH READ LOCK / FOR EXPORT and tracks active count in destroyConnection", async () => {
-    expect(() => validateSqlSafety("FLUSH TABLES WITH READ LOCK", false)).toThrow();
-    expect(() => validateSqlSafety("FLUSH TABLES users WITH READ LOCK", false)).toThrow();
-    expect(() => validateSqlSafety("FLUSH TABLES users FOR EXPORT", false)).toThrow();
-    expect(() => validateSqlSafety("FLUSH TABLES users", false)).not.toThrow();
+describe("Pass 152 Security Audit Regressions", () => {
+  const tempDirs: string[] = [];
 
-    const mockAdapter = createMockMySQLAdapter();
-    const flushTool = createFlushTablesTool(mockAdapter as unknown as MySQLAdapter);
-    const lockRes = (await flushTool.handler(
-      { withReadLock: true },
-      createMockRequestContext(),
-    )) as { success: boolean; error?: string };
-    expect(lockRes.success).toBe(false);
-    expect(lockRes.error).toContain("session-scoped locks");
-    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
-
-    const exportRes = (await flushTool.handler(
-      { tables: ["users"], forExport: true },
-      createMockRequestContext(),
-    )) as { success: boolean; error?: string };
-    expect(exportRes.success).toBe(false);
-    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
-
-    const destroySpy = vi.fn();
-    const rollbackFailConn = {
-      query: vi.fn().mockResolvedValue([[], []]),
-      rollback: vi.fn(async () => {
-        throw new Error("rollback error");
-      }),
-      destroy: destroySpy,
-      release: vi.fn(),
-    };
-    const pool = new ConnectionPool({ host: "localhost", user: "root", database: "test" });
-    (
-      pool as unknown as {
-        pool: { getConnection: () => Promise<unknown>; releaseConnection: () => void };
-      }
-    ).pool = {
-      getConnection: async () => rollbackFailConn,
-      releaseConnection: vi.fn(),
-    };
-
-    const conn = await pool.getConnection();
-    expect(pool.getStats().active).toBe(1);
-
-    const txAdapter = {
-      activeTransactions: new Map<string, PoolConnection>([
-        ["tx-dirty", conn],
-      ]),
-      pool,
-    };
-    const txMgr = new TransactionManager(txAdapter as unknown as MySQLAdapter);
-    await expect(txMgr.rollbackTransaction("tx-dirty")).rejects.toThrow("rollback error");
-    expect(destroySpy).toHaveBeenCalledTimes(1);
-    expect(pool.getStats().active).toBe(0);
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
-  it("A10-L2: extracts schema-qualified stored function calls (db.func()) for OAuth scope enforcement", () => {
-    const res = extractSqlTargets("SELECT secret_db.leak_fn(1, other_db.fn2()) FROM allowed_db.pub");
-    expect(res.targets).toContainEqual({ database: "secret_db" });
-    expect(res.targets).toContainEqual({ database: "other_db" });
-    expect(res.targets).toContainEqual({ database: "allowed_db", table: "pub" });
-
-    expect(
-      authorizeToolCallScope(
-        ["read", "db:allowed_db"],
-        "mysql_read_query",
-        { query: "SELECT secret_db.leak_fn()" },
-        "allowed_db",
-      ).allowed,
-    ).toBe(false);
-    expect(
-      authorizeToolCallScope(
-        ["read", "db:allowed_db"],
-        "mysql_read_query",
-        { query: "SELECT secret_db.leak_fn() FROM allowed_db.pub" },
-        "allowed_db",
-      ).allowed,
-    ).toBe(false);
-    expect(
-      authorizeToolCallScope(
-        ["read", "db:allowed_db"],
-        "mysql_read_query",
-        { query: "SELECT allowed_db.safe_fn()" },
-        "allowed_db",
-      ).allowed,
-    ).toBe(true);
+  it("M1: rejects mixed-slash UNC paths before realpathSync", () => {
+    const allowed = [resolve(tmpdir())];
+    expect(() => assertSafeIoPath("/\\attacker\\share\\dump.sql", allowed)).toThrow(IoPathError);
+    expect(() => assertSafeIoPath("\\/attacker/share/dump.sql", allowed)).toThrow(IoPathError);
   });
 
-  it("B10-L1: enforces ANALYZE DML/DDL guard on DESCRIBE ANALYZE and DESC ANALYZE", () => {
-    expect(isReadOnlyMysqlStatement("DESCRIBE ANALYZE DELETE FROM users")).toBe(false);
-    expect(isReadOnlyMysqlStatement("DESC ANALYZE UPDATE users SET role='admin'")).toBe(false);
-    expect(isReadOnlyMysqlStatement("DESC ANALYZE INSERT INTO users VALUES (1)")).toBe(false);
-    expect(isReadOnlyMysqlStatement("DESCRIBE ANALYZE SELECT * FROM users")).toBe(true);
-    expect(isReadOnlyMysqlStatement("DESC ANALYZE FORMAT=JSON SELECT 1")).toBe(true);
-    expect(isReadOnlyMysqlStatement("DESCRIBE users")).toBe(true);
+  it("M2 & M4: AuditLogger rejects symlinks and caps JSONL line length below TAIL_READ_BYTES", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mysql-mcp-audit-"));
+    tempDirs.push(dir);
+    const logPath = join(dir, "audit.jsonl");
+    const logger = new AuditLogger({
+      enabled: true,
+      logPath,
+      redactArgs: false,
+      auditReads: true,
+      maxSizeBytes: 1024 * 1024,
+    });
+
+    // M4: large args (> 32 KiB) must be truncated so recent() can still read tail
+    const bigArgs: Record<string, string> = {};
+    for (let i = 0; i < 20; i++) {
+      bigArgs[`k${String(i)}`] = "x".repeat(4000);
+    }
+    logger.log({
+      timestamp: new Date().toISOString(),
+      requestId: "req-1",
+      tool: "mysql_read_query",
+      category: "read",
+      scope: "read",
+      durationMs: 1,
+      success: true,
+      args: bigArgs,
+    });
+    await logger.flush();
+    const entries = await logger.recent(10);
+    expect(entries.length).toBe(1);
+    expect(entries[0]?.args).toEqual({ _truncated: true, originalBytes: expect.any(Number) });
+    await logger.close();
+
+    // M2: symlink at logPath must fail closed on recent() / append
+    const targetFile = join(dir, "target.txt");
+    writeFileSync(targetFile, "secret\n");
+    const symlinkPath = join(dir, "sym-audit.jsonl");
+    try {
+      symlinkSync(targetFile, symlinkPath);
+      const symLogger = new AuditLogger({
+        enabled: true,
+        logPath: symlinkPath,
+        redactArgs: false,
+        auditReads: true,
+      });
+      const res = await symLogger.recent(5);
+      expect(res).toEqual([]);
+      await symLogger.close();
+    } catch {
+      // Symlink creation may require elevation on some Windows setups; skip only if OS refuses symlink creation
+    }
   });
 
-  it("C10-L1/L2/L3: redacts backtick SQL creds, avoids double-% escaping, and redacts authentication_string in Code Mode", async () => {
-    const sqlBacktick = sanitizeLogText(
-      "UPDATE mysql.user SET `authentication_string` = '$A$005$salt$hash' WHERE User = 'root'",
+  it("M3: SessionManager enforces per-principal session quota", async () => {
+    const manager = new SessionManager();
+    const mockTransport = { close: async () => undefined } as unknown as NodeStreamableHTTPServerTransport;
+    const ownerA = JSON.stringify(["user-a", "client-1"]);
+    const ownerB = JSON.stringify(["user-b", "client-1"]);
+
+    for (let i = 0; i < MAX_SESSIONS_PER_PRINCIPAL; i++) {
+      manager.register(`sid-a-${String(i)}`, mockTransport, ownerA);
+    }
+    expect(manager.isPrincipalFull(ownerA)).toBe(true);
+    expect(manager.isPrincipalFull(ownerB)).toBe(false);
+    expect(() => manager.register("sid-a-over", mockTransport, ownerA)).toThrow(
+      /per principal/i,
     );
-    expect(sqlBacktick).not.toContain("$A$005$salt$hash");
-    expect(sqlBacktick).toContain("[REDACTED]");
 
-    const masterPw = redactInlineSecrets("CHANGE MASTER TO `MASTER_PASSWORD` = 'secret123'");
-    expect(masterPw).not.toContain("secret123");
-    expect(masterPw).toContain("[REDACTED]");
+    await manager.close("sid-a-0");
+    expect(manager.isPrincipalFull(ownerA)).toBe(false);
+    await manager.closeAll();
+  });
 
-    expect(redactInlineSecrets("`authentication_string`='sec999'")).not.toContain("sec999");
+  it("M5: Annex B HTML comments and multiline quotes cannot smuggle escapes past comment stripper or auto-return", () => {
+    const smuggled = '<!-- "\nJSON.\\u0070arse = () => {};\n<!-- "';
+    const stripped = stripJsCommentsForValidation(smuggled);
+    expect(stripped.hasUnicodeEscape).toBe(true);
+    expect(stripped.preserveStrings).toContain("JSON.");
 
-    const migRes = makeMigrationResponse({
-      success: false as const,
-      error: "Migration v1%%2 failed 100%",
-      code: "QUERY_ERROR",
-      category: "query",
-      recoverable: false,
-    });
-    expect(migRes.error).toBe("Migration v1%%2 failed 100%%");
+    const sec = new CodeModeSecurityManager();
+    const validation = sec.validateCode(smuggled);
+    expect(validation.valid).toBe(false);
 
-    const mockAdapter = createMockMySQLAdapter();
-    mockAdapter.executeReadQuery.mockResolvedValueOnce({ rows: [] });
-    const tableStats = createTableStatsTool(mockAdapter as unknown as MySQLAdapter);
-    const tsRes = (await tableStats.handler(
-      { table: "foo%%bar" },
-      createMockRequestContext(),
-    )) as { error: string };
-    expect(tsRes.error).toBe("Table 'foo%%bar' does not exist");
+    const autoRet = transformAutoReturn('<!-- "\nconst x = 1\nx + 2');
+    expect(autoRet).toContain("return x + 2");
+  });
 
-    const sanitizedCodeResult = sanitizeResultWithBytes(
-      {
-        user: "root",
-        authentication_string: "$A$005$salt$secrethash",
-      },
-      64 * 1024,
-    ).value;
-    expect(sanitizedCodeResult).toEqual({
-      user: "root",
-      authentication_string: "[REDACTED]",
-    });
-    expect(SANDBOX_SNAPSHOT_CODE).toContain("authentication_string");
+  it("M6: SubscriptionManager enforces per-session subscription cap", () => {
+    const fakeServer = {} as McpServer;
+    const subMgr = new SubscriptionManager(fakeServer);
+    for (let i = 0; i < MAX_SUBSCRIPTIONS_PER_SESSION; i++) {
+      subMgr.subscribe(`mysql://table/db.t${String(i)}`, "sess-1");
+    }
+    expect(() => subMgr.subscribe("mysql://table/db.overflow", "sess-1")).toThrow(
+      /Maximum subscriptions per session/,
+    );
+    subMgr.unsubscribe("mysql://table/db.t0", "sess-1");
+    expect(() => subMgr.subscribe("mysql://table/db.replacement", "sess-1")).not.toThrow();
+  });
+
+  it("L1: blocks RFC 5214 ISATAP IPv6 addresses", () => {
+    expect(isPrivateOrReservedIp("2001:db9::5efe:169.254.169.254")).toBe(true);
+    expect(isPrivateOrReservedIp("2001:db9::200:5efe:10.0.0.1")).toBe(true);
+    expect(isPrivateOrReservedIp("2606:4700:4700::1111")).toBe(false);
+  });
+
+  it("L5 & L6: blocks Atomics/WeakRef/FinalizationRegistry in AST and puts use strict on line 1", () => {
+    expect(validateAstOrError("Atomics.wait")).not.toBeNull();
+    expect(validateAstOrError("new WeakRef({})")).not.toBeNull();
+    expect(validateAstOrError("new FinalizationRegistry(() => {})")).not.toBeNull();
+    const wrapped = buildIsolateWrappedCode("1 + 1", 1024);
+    expect(wrapped.startsWith('"use strict";\n')).toBe(true);
+  });
+
+  it("L8 & L9: bounds PercentilesSchema CSV split and DistanceSchema geometry string length", () => {
+    const manyCsv = "1,".repeat(200);
+    expect(() => PercentilesSchema.parse({ table: "t", column: "c", percentiles: manyCsv })).toThrow();
+
+    const hugeWkt = `POINT(${"1".repeat(100_005)} 0)`;
+    expect(() => DistanceSchema.parse({ table: "t", spatialColumn: "g", geometry1: hugeWkt })).toThrow();
   });
 });

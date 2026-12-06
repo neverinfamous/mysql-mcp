@@ -25,6 +25,9 @@ const FORBIDDEN_IDENTIFIERS = new Set([
   "Reflect",
   "WebAssembly",
   "SharedArrayBuffer",
+  "Atomics",
+  "WeakRef",
+  "FinalizationRegistry",
   "Symbol",
   "import",
 ]);

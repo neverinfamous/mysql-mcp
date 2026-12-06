@@ -1,5 +1,8 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import { ProtocolError, ProtocolErrorCode, type McpServer } from "@modelcontextprotocol/server";
 import { logger } from "../utils/logger.js";
+
+export const MAX_SUBSCRIPTIONS_PER_SESSION = 64;
+export const MAX_TOTAL_SUBSCRIPTIONS = 4096;
 
 /**
  * Manages MCP resource subscriptions for the server.
@@ -13,6 +16,7 @@ export class SubscriptionManager {
 
   // Reverse index: Session ID -> Set of URIs (for O(k) disconnect cleanup)
   private sessionToUris = new Map<string, Set<string>>();
+  private totalSubscriptions = 0;
 
   // Map of Session ID -> connected SDK McpServer instance (for multi-session HTTP)
   private sessionServers = new Map<string, McpServer>();
@@ -90,22 +94,40 @@ export class SubscriptionManager {
       return;
     }
 
-    let sessions = this.subscriptions.get(uri);
+    const existingSessions = this.subscriptions.get(uri);
+    if (existingSessions?.has(sessionId)) {
+      return;
+    }
+
+    const sessionUris = this.sessionToUris.get(sessionId);
+    if (sessionUris && sessionUris.size >= MAX_SUBSCRIPTIONS_PER_SESSION) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Maximum subscriptions per session reached (${String(MAX_SUBSCRIPTIONS_PER_SESSION)})`,
+      );
+    }
+    if (this.totalSubscriptions >= MAX_TOTAL_SUBSCRIPTIONS) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Maximum total subscriptions reached (${String(MAX_TOTAL_SUBSCRIPTIONS)})`,
+      );
+    }
+
+    let sessions = existingSessions;
     if (!sessions) {
       sessions = new Set<string>();
       this.subscriptions.set(uri, sessions);
     }
 
-    if (!sessions.has(sessionId)) {
-      sessions.add(sessionId);
-      let uris = this.sessionToUris.get(sessionId);
-      if (!uris) {
-        uris = new Set<string>();
-        this.sessionToUris.set(sessionId, uris);
-      }
-      uris.add(uri);
-      logger.debug(`Session ${sessionId} subscribed to resource ${uri}`);
+    sessions.add(sessionId);
+    let uris = sessionUris;
+    if (!uris) {
+      uris = new Set<string>();
+      this.sessionToUris.set(sessionId, uris);
     }
+    uris.add(uri);
+    this.totalSubscriptions++;
+    logger.debug(`Session ${sessionId} subscribed to resource ${uri}`);
   }
 
   /**
@@ -119,6 +141,7 @@ export class SubscriptionManager {
     const sessions = this.subscriptions.get(uri);
     if (sessions?.has(sessionId)) {
       sessions.delete(sessionId);
+      if (this.totalSubscriptions > 0) this.totalSubscriptions--;
       const uris = this.sessionToUris.get(sessionId);
       if (uris) {
         uris.delete(uri);
@@ -146,6 +169,7 @@ export class SubscriptionManager {
       const sessions = this.subscriptions.get(uri);
       if (sessions?.delete(sessionId)) {
         count++;
+        if (this.totalSubscriptions > 0) this.totalSubscriptions--;
         if (sessions.size === 0) {
           this.subscriptions.delete(uri);
         }

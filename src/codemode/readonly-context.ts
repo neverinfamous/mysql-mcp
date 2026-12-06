@@ -38,6 +38,7 @@ function isDashCommentAt(sql: string, i: number): boolean {
   return /\s/.test(ch) || sql.charCodeAt(i + 2) < 32;
 }
 
+// [INVARIANT]: Assumes MySQL server does not enable NO_BACKSLASH_ESCAPES (enforced off by ConnectionPool.initializeConnection).
 function skipLiteralEnd(sql: string, start: number, quote: string): number {
   let i = start + 1;
   while (i < sql.length) {

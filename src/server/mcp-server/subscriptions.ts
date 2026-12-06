@@ -6,7 +6,7 @@ import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeResourceScope } from "../../auth/scope-enforcement.js";
 
 const VALID_TABLE_URI_RE =
-  /^mysql:\/\/table\/(?:[a-zA-Z0-9_$]+\.)?[a-zA-Z0-9_$]+$/;
+  /^mysql:\/\/table\/(?:[a-zA-Z0-9_$]{1,64}\.)?[a-zA-Z0-9_$]{1,64}$/;
 
 function extractSessionId(ctx: {
   sessionId?: string;
