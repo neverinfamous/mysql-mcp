@@ -98,7 +98,18 @@ export function preprocessVectorParams(input: unknown): unknown {
   else delete result["vector"];
 
   result["maxDistance"] ??= result["distance"] ?? result["radius"];
-  result["queryText"] ??= result["query"] ?? result["sql"] ?? result["search"];
+  const textCandidate = result["query"] ?? result["sql"] ?? result["search"];
+  if (result["queryText"] === undefined && typeof textCandidate === "string") {
+    let isVectorArray = false;
+    try {
+      isVectorArray = Array.isArray(safePreprocessJsonParse(textCandidate));
+    } catch {
+      // Not a JSON array string
+    }
+    if (!isVectorArray) {
+      result["queryText"] = textCandidate;
+    }
+  }
   if (typeof result["metric"] === "string") result["metric"] = result["metric"].toUpperCase();
   result["k"] ??= result["limit"];
   result["limit"] ??= result["k"];

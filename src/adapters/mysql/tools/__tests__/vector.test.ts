@@ -272,5 +272,32 @@ describe("Vector Tools", () => {
       expect(result.success).toBe(true);
       expect(result.data.results).toHaveLength(1);
     });
+
+    it("should accept array aliases (query, search) for queryVector without failing queryText validation", async () => {
+      const tool = createVectorHybridSearchTool(adapter);
+      const resQueryVec = await tool.handler({
+        table: "my_table",
+        vectorColumn: "vec",
+        textColumn: "text",
+        query: [0.1, 0.2],
+      }, context) as Record<string, unknown>;
+      expect(resQueryVec.success).toBe(true);
+
+      const resSearchVec = await tool.handler({
+        table: "my_table",
+        vectorColumn: "vec",
+        textColumn: "text",
+        search: [0.1, 0.2],
+      }, context) as Record<string, unknown>;
+      expect(resSearchVec.success).toBe(true);
+
+      const resQueryText = await tool.handler({
+        table: "my_table",
+        vectorColumn: "vec",
+        textColumn: "text",
+        query: "hello",
+      }, context) as Record<string, unknown>;
+      expect(resQueryText.success).toBe(true);
+    });
   });
 });
