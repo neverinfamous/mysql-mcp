@@ -93,7 +93,7 @@ export function createMockHealthStatus(connected = true): HealthStatus {
 class MockMySQLAdapterImpl extends DatabaseAdapter {
   readonly type = "mysql" as const;
   readonly name = "MySQL Adapter";
-  readonly version = "5.1.2";
+  readonly version = "5.2.0";
 
   public pool: null = null;
   public activeTransactions = new Map<string, PoolConnection>();

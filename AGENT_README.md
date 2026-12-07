@@ -83,7 +83,7 @@ If available in your workspace customization roots, load these skills (via slash
 mysql-mcp/
 ├── .github/ (13 files)                     # GitHub Actions CI, Docker, CodeQL, and Dependabot workflows
 ├── examples/ (56 files)                    # Observability, deployment, and client configuration examples
-├── releases/ (18 files)                    # Release notes archive
+├── releases/ (19 files)                    # Release notes archive
 ├── scripts/                                # Verification, generation, and smoke test scripts
 │   ├── generate-server-instructions.ts     # Compiles markdown help into server-instructions.ts
 │   ├── README.md                           # Cluster management and script usage guide
