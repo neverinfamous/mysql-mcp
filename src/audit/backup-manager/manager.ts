@@ -1,15 +1,14 @@
+import { randomUUID } from "node:crypto";
 import {
   writeFile,
-  readFile,
-  readdir,
   mkdir,
-  stat,
   unlink,
   rename,
 } from "node:fs/promises";
-import { join, dirname, basename } from "node:path";
-import { gunzipSync, gzip as gzipCb } from "node:zlib";
+import { join, dirname } from "node:path";
+import { gzip as gzipCb } from "node:zlib";
 import { promisify } from "node:util";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 
 const gzipAsync = promisify(gzipCb);
 
@@ -18,13 +17,11 @@ import type {
   SnapshotMetadata,
   SnapshotContent,
 } from "../types.js";
-
 import {
   SNAPSHOT_TOOL_ARGS,
   SNAPSHOT_EXT,
-  SNAPSHOT_EXT_LEGACY,
+  type SnapshotTargetSpec,
 } from "./constants.js";
-
 import {
   type SnapshotQueryAdapter,
   buildTableDdl,
@@ -32,21 +29,78 @@ import {
   captureTableData,
   captureSchemaDropSnapshot,
 } from "./capture.js";
+import { extractStringOrNested } from "./snapshot-io.js";
+import {
+  getSnapshotMetaPath,
+  listSnapshotsInDir,
+  getSnapshotInDir,
+  cleanupSnapshotsInDir,
+  getSnapshotStatsInDir,
+} from "./snapshot-store.js";
+import { logger } from "../../utils/logger.js";
+import {
+  parseQualifiedTable,
+  validateIdentifier,
+  validateQualifiedIdentifier,
+} from "../../utils/validators.js";
+
+function pickStringArg(
+  args: Record<string, unknown>,
+  keys: string[],
+): string | undefined {
+  for (const key of keys) {
+    const extracted = extractStringOrNested(args[key]);
+    if (extracted !== undefined) {
+      return extracted;
+    }
+  }
+  return undefined;
+}
 
 export class BackupManager {
   readonly config: BackupConfig;
   private readonly snapshotDir: string;
+  private readonly stderrMode: boolean;
   private dirEnsured = false;
   private readonly pendingWrites = new Set<Promise<void>>();
 
   constructor(config: BackupConfig, auditLogPath: string) {
     this.config = config;
+    this.stderrMode = auditLogPath.trim().toLowerCase() === "stderr";
     const logDir = dirname(auditLogPath);
     this.snapshotDir = join(logDir, "snapshots");
   }
 
   shouldSnapshot(toolName: string): boolean {
-    return this.config.enabled && toolName in SNAPSHOT_TOOL_ARGS;
+    return (
+      this.config.enabled &&
+      !this.stderrMode &&
+      Object.hasOwn(SNAPSHOT_TOOL_ARGS, toolName)
+    );
+  }
+
+  private async resolveTargetAndSchema(
+    mapping: SnapshotTargetSpec,
+    args: Record<string, unknown>,
+    adapter: SnapshotQueryAdapter,
+  ): Promise<{ target: string; schema: string }> {
+    const targetKeys = mapping.targetKeys ?? [mapping.targetKey];
+    const target = pickStringArg(args, targetKeys) ?? "unknown";
+    const schemaKeys =
+      mapping.schemaKeys ?? (mapping.schemaKey ? [mapping.schemaKey] : []);
+    let schema =
+      schemaKeys.length > 0 ? pickStringArg(args, schemaKeys) : undefined;
+
+    if (!schema) {
+      try {
+        const dbRes = await adapter.executeQuery("SELECT DATABASE() as db");
+        const dbVal = dbRes.rows?.[0]?.["db"];
+        schema = typeof dbVal === "string" && dbVal !== "" ? dbVal : "mysql";
+      } catch {
+        schema = "mysql";
+      }
+    }
+    return { target, schema };
   }
 
   async createSnapshot(
@@ -62,23 +116,14 @@ export class BackupManager {
       const mapping = SNAPSHOT_TOOL_ARGS[toolName];
       if (!mapping) return undefined;
 
-      const rawTarget = args[mapping.targetKey];
-      const target = typeof rawTarget === "string" ? rawTarget : "unknown";
-      const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
-      let schema: string | undefined =
-        typeof rawSchema === "string" ? rawSchema : undefined;
-
-      if (!schema) {
-        try {
-          const dbRes = await adapter.executeQuery("SELECT DATABASE() as db");
-          const dbVal = dbRes.rows?.[0]?.["db"];
-          schema = typeof dbVal === "string" ? dbVal : "mysql";
-        } catch {
-          schema = "mysql";
-        }
-      }
+      const { target, schema } = await this.resolveTargetAndSchema(
+        mapping,
+        args,
+        adapter,
+      );
 
       if (toolName === "mysql_drop_schema") {
+        validateIdentifier(target, "schema");
         const ddl = await captureSchemaDropSnapshot(target, adapter);
         return await this.writeSnapshot(
           logAs ?? toolName,
@@ -89,6 +134,9 @@ export class BackupManager {
         );
       }
 
+      validateQualifiedIdentifier(target, "table");
+      validateIdentifier(schema, "schema");
+
       return await this.captureObjectSnapshot(
         logAs ?? toolName,
         target,
@@ -97,102 +145,27 @@ export class BackupManager {
         adapter,
       );
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
       process.stderr.write(
-        `[AUDIT-BACKUP] Snapshot failed for ${toolName}: ${message}\n`,
+        `[AUDIT-BACKUP] Snapshot failed for ${sanitizeLogText(toolName)}: ${message}\n`,
       );
       return undefined;
     }
   }
 
   async listSnapshots(): Promise<SnapshotMetadata[]> {
-    try {
-      await this.ensureDirectory();
-      const files = await readdir(this.snapshotDir);
-      const snapshots: SnapshotMetadata[] = [];
-
-      for (const file of files) {
-        if (!file.endsWith(SNAPSHOT_EXT) && !file.endsWith(SNAPSHOT_EXT_LEGACY))
-          continue;
-        try {
-          const parsed = await this.readSnapshotFile(file);
-          if (parsed) {
-            snapshots.push({ ...parsed.metadata, filename: file });
-          }
-        } catch {
-          // Skip corrupt
-        }
-      }
-
-      snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-      return snapshots;
-    } catch {
-      return [];
-    }
+    if (this.stderrMode) return [];
+    return listSnapshotsInDir(this.snapshotDir, () => this.ensureDirectory());
   }
 
   async getSnapshot(filename: string): Promise<SnapshotContent | null> {
-    try {
-      const safe = basename(filename);
-      return await this.readSnapshotFile(safe);
-    } catch {
-      return null;
-    }
+    if (this.stderrMode) return null;
+    return getSnapshotInDir(this.snapshotDir, filename);
   }
 
   async cleanup(): Promise<number> {
-    if (!this.config.enabled) return 0;
-
-    try {
-      const files = await readdir(this.snapshotDir);
-      const snapshotFiles = files.filter(
-        (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
-      );
-
-      if (snapshotFiles.length === 0) return 0;
-
-      const fileInfos: { name: string; mtime: Date; path: string }[] = [];
-      for (const file of snapshotFiles) {
-        const filePath = join(this.snapshotDir, file);
-        try {
-          const stats = await stat(filePath);
-          fileInfos.push({ name: file, mtime: stats.mtime, path: filePath });
-        } catch {
-          // skip inaccessible
-        }
-      }
-
-      fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
-
-      let deleted = 0;
-      const now = Date.now();
-      const maxAgeMs = this.config.maxAgeDays * 24 * 60 * 60 * 1000;
-
-      for (const info of fileInfos) {
-        const age = now - info.mtime.getTime();
-        const overAge = age > maxAgeMs;
-        const overCount = fileInfos.length - deleted > this.config.maxCount;
-
-        if (overAge || overCount) {
-          try {
-            await unlink(info.path);
-            deleted++;
-          } catch {
-            // skip undeletable
-          }
-        }
-      }
-
-      if (deleted > 0) {
-        process.stderr.write(
-          `[AUDIT-BACKUP] Cleaned up ${String(deleted)} snapshot(s)\n`,
-        );
-      }
-
-      return deleted;
-    } catch {
-      return 0;
-    }
+    if (!this.config.enabled || this.stderrMode) return 0;
+    return cleanupSnapshotsInDir(this.snapshotDir, this.config);
   }
 
   async flush(): Promise<void> {
@@ -206,34 +179,8 @@ export class BackupManager {
     oldestAge?: string;
     totalSizeKB: number;
   }> {
-    try {
-      const files = await readdir(this.snapshotDir);
-      const snapshotFiles = files.filter(
-        (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
-      );
-      let totalSize = 0;
-      let oldestMtime: Date | undefined;
-
-      for (const file of snapshotFiles) {
-        try {
-          const stats = await stat(join(this.snapshotDir, file));
-          totalSize += stats.size;
-          if (!oldestMtime || stats.mtime < oldestMtime) {
-            oldestMtime = stats.mtime;
-          }
-        } catch {
-          // skip
-        }
-      }
-
-      return {
-        count: snapshotFiles.length,
-        ...(oldestMtime && { oldestAge: oldestMtime.toISOString() }),
-        totalSizeKB: Math.round(totalSize / 1024),
-      };
-    } catch {
-      return { count: 0, totalSizeKB: 0 };
-    }
+    if (this.stderrMode) return { count: 0, totalSizeKB: 0 };
+    return getSnapshotStatsInDir(this.snapshotDir);
   }
 
   private async captureObjectSnapshot(
@@ -243,22 +190,17 @@ export class BackupManager {
     requestId: string,
     adapter: SnapshotQueryAdapter,
   ): Promise<string | undefined> {
-    let tableName = target;
-    let schemaName = schema;
-    if (target.includes(".")) {
-      const parts = target.split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        schemaName = parts[0];
-        tableName = parts[1];
-      }
-    }
+    const parsed = parseQualifiedTable(target);
+    const tableName = parsed.table || target;
+    const schemaName =
+      parsed.schema !== undefined && parsed.schema !== ""
+        ? parsed.schema
+        : schema;
 
-    const ddl = await buildTableDdl(tableName, schemaName, adapter);
-    const { rowCount, totalSizeBytes } = await captureVolumeMetadata(
-      tableName,
-      schemaName,
-      adapter,
-    );
+    const [ddl, { rowCount, totalSizeBytes }] = await Promise.all([
+      buildTableDdl(tableName, schemaName, adapter),
+      captureVolumeMetadata(tableName, schemaName, adapter),
+    ]);
     const { data, dataSkipped, dataSkippedReason } = await captureTableData(
       tableName,
       schemaName,
@@ -281,6 +223,21 @@ export class BackupManager {
         ...(dataSkippedReason !== undefined && { dataSkippedReason }),
       },
     );
+  }
+
+  private serializeSnapshotContent(
+    content: SnapshotContent,
+  ): { finalJson: string; metaJson: string } {
+    const initialJson = JSON.stringify(content, null, 2);
+    const sizeBytes = Buffer.byteLength(initialJson, "utf-8");
+    content.metadata.sizeBytes = sizeBytes;
+    const sizeNeedle = '"sizeBytes": 0';
+    const sizeIdx = initialJson.indexOf(sizeNeedle);
+    const finalJson =
+      sizeIdx !== -1
+        ? `${initialJson.slice(0, sizeIdx)}"sizeBytes": ${String(sizeBytes)}${initialJson.slice(sizeIdx + sizeNeedle.length)}`
+        : JSON.stringify(content, null, 2);
+    return { finalJson, metaJson: JSON.stringify(content.metadata) };
   }
 
   private async writeSnapshot(
@@ -328,55 +285,54 @@ export class BackupManager {
       data,
     };
 
-    const json = JSON.stringify(content, null, 2);
-    const sizeBytes = Buffer.byteLength(json, "utf-8");
-    const finalJson = json.replace(
-      '"sizeBytes": 0',
-      `"sizeBytes": ${String(sizeBytes)}`,
-    );
-
-    const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
+    const { finalJson, metaJson } = this.serializeSnapshotContent(content);
+    const compressed = await gzipAsync(finalJson);
     const filePath = join(this.snapshotDir, filename);
+    const tmpPath = `${filePath}.${randomUUID()}.tmp`;
+    const metaPath = getSnapshotMetaPath(filePath);
+    const tmpMetaPath = `${metaPath}.${randomUUID()}.tmp`;
 
-    const tmpPath = `${filePath}.tmp`;
-    const writePromise = writeFile(tmpPath, compressed)
-      .then(() => rename(tmpPath, filePath))
-      .catch((err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        process.stderr.write(
-          `[AUDIT-BACKUP] Async write failed for ${filename}: ${msg}\n`,
-        );
-        void unlink(tmpPath).catch(() => null);
-      });
+    const writePromise = (async (): Promise<void> => {
+      try {
+        await Promise.all([
+          writeFile(tmpPath, compressed, { flag: "wx", mode: 0o600 }),
+          writeFile(tmpMetaPath, metaJson, { flag: "wx", mode: 0o600 }),
+        ]);
+        await Promise.all([
+          rename(tmpPath, filePath),
+          rename(tmpMetaPath, metaPath),
+        ]);
+      } catch (err: unknown) {
+        await Promise.all([
+          unlink(tmpPath).catch(() => null),
+          unlink(tmpMetaPath).catch(() => null),
+        ]);
+        throw err;
+      }
+    })();
+
     this.pendingWrites.add(writePromise);
-    void writePromise.finally(() => {
+    try {
+      await writePromise;
+    } finally {
       this.pendingWrites.delete(writePromise);
-    });
-
-    return filename;
-  }
-
-  private async readSnapshotFile(
-    filename: string,
-  ): Promise<SnapshotContent | null> {
-    const filePath = join(this.snapshotDir, filename);
-    const raw = await readFile(filePath);
-
-    if (raw[0] === 0x1f && raw[1] === 0x8b) {
-      const decompressed = gunzipSync(raw);
-      return JSON.parse(decompressed.toString("utf-8")) as SnapshotContent;
     }
 
-    return JSON.parse(raw.toString("utf-8")) as SnapshotContent;
+    return filename;
   }
 
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
     try {
-      await mkdir(this.snapshotDir, { recursive: true });
+      await mkdir(this.snapshotDir, { recursive: true, mode: 0o700 });
       this.dirEnsured = true;
-    } catch {
-      this.dirEnsured = true;
+    } catch (err) {
+      logger.error("Failed to create backup snapshot directory", {
+        module: "SERVER",
+        snapshotDir: this.snapshotDir,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
     }
   }
 }

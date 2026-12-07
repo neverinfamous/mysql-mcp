@@ -1,24 +1,22 @@
 import { z } from "zod";
+import { coerceStrictInt } from "../../../utils/validators.js";
 import { BaseOutputSchema } from "./output-schemas.js";
 import { preprocessBinlogEventsParams } from "./preprocess-utils.js";
 
-// =============================================================================
-// Replication Schemas
-// =============================================================================
 
 export const BinlogEventsSchemaBase = z.object({
-  logFile: z.string().optional().describe("Binlog file name"),
-  file: z.string().optional().describe("Alias for logFile"),
-  filename: z.string().optional().describe("Alias for logFile"),
-  fileName: z.string().optional().describe("Alias for logFile"),
-  binlog: z.string().optional().describe("Alias for logFile"),
-  log_file: z.string().optional().describe("Alias for logFile"),
-  name: z.string().optional().describe("Alias for logFile"),
-  position: z.unknown().optional().describe("Starting position"),
-  pos: z.unknown().optional().describe("Alias for position"),
-  start: z.unknown().optional().describe("Alias for position"),
+  logFile: z.string().max(255).optional().describe("Binlog file name"),
+  file: z.string().max(255).optional().describe("Alias for logFile"),
+  filename: z.string().max(255).optional().describe("Alias for logFile"),
+  fileName: z.string().max(255).optional().describe("Alias for logFile"),
+  binlog: z.string().max(255).optional().describe("Alias for logFile"),
+  log_file: z.string().max(255).optional().describe("Alias for logFile"),
+  name: z.string().max(255).optional().describe("Alias for logFile"),
+  position: z.union([z.number(), z.string().max(32)]).optional().describe("Starting position"),
+  pos: z.union([z.number(), z.string().max(32)]).optional().describe("Alias for position"),
+  start: z.union([z.number(), z.string().max(32)]).optional().describe("Alias for position"),
   limit: z
-    .unknown()
+    .union([z.number(), z.string().max(32)])
     .optional()
     .describe(
       "Maximum events to return (default: 5). Set higher for more events.",
@@ -31,21 +29,28 @@ export const BinlogEventsSchema = z.preprocess(
     logFile: z
       .string()
       .min(1, "Invalid logFile: cannot be an empty string")
+      .max(255)
       .optional()
       .describe("Binlog file name (aliases: file, filename, fileName, binlog)"),
     position: z
-      .coerce
-      .number()
-      .int("Invalid position: must be an integer")
-      .nonnegative("Invalid position: must be greater than or equal to 0")
+      .preprocess(
+        coerceStrictInt,
+        z
+          .number()
+          .int("Invalid position: must be an integer")
+          .nonnegative("Invalid position: must be greater than or equal to 0"),
+      )
       .optional()
       .describe("Starting position (alias: pos)"),
     limit: z
-      .coerce
-      .number()
-      .int("Invalid limit: must be an integer")
-      .nonnegative()
-      .max(50, "Limit capped at 50 to prevent payload exhaustion")
+      .preprocess(
+        coerceStrictInt,
+        z
+          .number()
+          .int("Invalid limit: must be an integer")
+          .nonnegative()
+          .max(50, "Limit capped at 50 to prevent payload exhaustion"),
+      )
       .optional()
       .default(5)
       .describe(

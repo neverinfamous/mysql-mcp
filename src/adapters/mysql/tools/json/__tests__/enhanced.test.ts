@@ -240,16 +240,12 @@ describe("JSON Enhanced Tools", () => {
 
   describe("createJsonNormalizeTool", () => {
     it("should normalize JSON keys", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ key_name: "k1" }, { key_name: "k2" }]),
-        ) // Keys
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "INTEGER", count: 10 }]),
-        ) // k1 types
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "STRING", count: 5 }]),
-        ); // k2 types
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([
+          { key_name: "k1", value_type: "INTEGER", count: 10 },
+          { key_name: "k2", value_type: "STRING", count: 5 },
+        ]),
+      );
 
       const tool = createJsonNormalizeTool(
         mockAdapter,
@@ -263,16 +259,16 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       )) as { data: { uniqueKeys: string[] } };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
       expect(result.data.uniqueKeys).toEqual(["k1", "k2"]);
     });
 
     it("should include where clause in queries", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ key_name: "k1" }]))
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "STRING", count: 1 }]),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([
+          { key_name: "k1", value_type: "STRING", count: 1 },
+        ]),
+      );
 
       const tool = createJsonNormalizeTool(
         mockAdapter,
@@ -287,23 +283,19 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       );
 
-      const keysQuery = mockAdapter.executeQuery.mock.calls[0][0];
-      expect(keysQuery).toContain("WHERE active = 1");
+      const keysQuery = mockAdapter.executeReadQuery.mock.calls[0][0];
+      expect(keysQuery).toContain("WHERE (active = 1)");
     });
 
     it("should set truncated flag when more than 20 keys", async () => {
-      const manyKeys = Array.from({ length: 25 }, (_, i) => ({
+      const manyRows = Array.from({ length: 25 }, (_, i) => ({
         key_name: `key${i}`,
+        value_type: "STRING",
+        count: 1,
       }));
-      mockAdapter.executeQuery.mockResolvedValueOnce(
-        createMockQueryResult(manyKeys),
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult(manyRows),
       );
-      // Mock type queries for first 20 keys
-      for (let i = 0; i < 20; i++) {
-        mockAdapter.executeQuery.mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "STRING", count: 1 }]),
-        );
-      }
 
       const tool = createJsonNormalizeTool(
         mockAdapter,
@@ -324,7 +316,7 @@ describe("JSON Enhanced Tools", () => {
 
   describe("createJsonStatsTool", () => {
     it("should calculate JSON stats", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             total_rows: 100,
@@ -343,12 +335,12 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       )) as { data: { totalSampled: number } };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result.data.totalSampled).toBe(100);
     });
 
     it("should include where clause in stats query", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             total_rows: 50,
@@ -367,23 +359,19 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       );
 
-      const query = mockAdapter.executeQuery.mock.calls[0][0];
-      expect(query).toContain('WHERE status = "active"');
+      const query = mockAdapter.executeReadQuery.mock.calls[0][0];
+      expect(query).toContain('WHERE (status = "active")');
     });
   });
 
   describe("createJsonIndexSuggestTool", () => {
     it("should suggest indexes for high cardinality keys", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ key_name: "id" }, { key_name: "type" }]),
-        ) // Keys
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "INTEGER", cardinality: 50 }]),
-        ) // id card
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "STRING", cardinality: 5 }]),
-        ); // type card
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([
+          { key_name: "type", value_type: "STRING", cardinality: 5 },
+          { key_name: "id", value_type: "INTEGER", cardinality: 50 },
+        ]),
+      );
 
       const tool = createJsonIndexSuggestTool(
         mockAdapter,
@@ -396,18 +384,18 @@ describe("JSON Enhanced Tools", () => {
         mockContext,
       )) as { data: { suggestions: any[] } };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
       expect(result.data.suggestions).toHaveLength(2);
       expect(result.data.suggestions[0].path).toBe('$."id"'); // higher cardinality first
       expect(result.data.suggestions[0].indexDdl).toContain("SIGNED");
     });
 
     it("should use DOUBLE for double value types", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ key_name: "price" }]))
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "DOUBLE", cardinality: 100 }]),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([
+          { key_name: "price", value_type: "DOUBLE", cardinality: 100 },
+        ]),
+      );
 
       const tool = createJsonIndexSuggestTool(
         mockAdapter,
@@ -424,11 +412,11 @@ describe("JSON Enhanced Tools", () => {
     });
 
     it("should use TINYINT(1) for boolean value types", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ key_name: "active" }]))
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "BOOLEAN", cardinality: 2 }]),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([
+          { key_name: "active", value_type: "BOOLEAN", cardinality: 2 },
+        ]),
+      );
 
       const tool = createJsonIndexSuggestTool(
         mockAdapter,
@@ -445,13 +433,11 @@ describe("JSON Enhanced Tools", () => {
     });
 
     it("should skip keys with cardinality <= 1", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ key_name: "constant" }]),
-        )
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "STRING", cardinality: 1 }]),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([
+          { key_name: "constant", value_type: "STRING", cardinality: 1 },
+        ]),
+      );
 
       const tool = createJsonIndexSuggestTool(
         mockAdapter,
@@ -468,9 +454,9 @@ describe("JSON Enhanced Tools", () => {
     });
 
     it("should handle UNKNOWN type for undefined valueType", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ key_name: "mystery" }]))
-        .mockResolvedValueOnce(createMockQueryResult([{ cardinality: 10 }])); // No value_type
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ key_name: "mystery", cardinality: 10 }]),
+      );
 
       const tool = createJsonIndexSuggestTool(
         mockAdapter,
@@ -488,19 +474,14 @@ describe("JSON Enhanced Tools", () => {
     });
 
     it("should limit suggestions to top 5", async () => {
-      const keys = Array.from({ length: 10 }, (_, i) => ({
+      const rows = Array.from({ length: 10 }, (_, i) => ({
         key_name: `key${i}`,
+        value_type: "STRING",
+        cardinality: 100 - i * 10,
       }));
-      mockAdapter.executeQuery.mockResolvedValueOnce(
-        createMockQueryResult(keys),
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult(rows),
       );
-      for (let i = 0; i < 10; i++) {
-        mockAdapter.executeQuery.mockResolvedValueOnce(
-          createMockQueryResult([
-            { value_type: "STRING", cardinality: 100 - i * 10 },
-          ]),
-        );
-      }
 
       const tool = createJsonIndexSuggestTool(
         mockAdapter,
@@ -517,11 +498,11 @@ describe("JSON Enhanced Tools", () => {
     });
 
     it("should produce valid DDL for qualified table names", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ key_name: "email" }]))
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ value_type: "STRING", cardinality: 50 }]),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([
+          { key_name: "email", value_type: "STRING", cardinality: 50 },
+        ]),
+      );
 
       const tool = createJsonIndexSuggestTool(
         mockAdapter,
@@ -558,6 +539,7 @@ describe("JSON Enhanced Tools", () => {
       tableTests.forEach(({ name, toolFn, args }) => {
         it(`${name} should return exists: false for nonexistent table`, async () => {
           mockAdapter.executeQuery.mockRejectedValue(tableError);
+          mockAdapter.executeReadQuery.mockRejectedValue(tableError);
           const tool = toolFn(mockAdapter);
           const result = await tool.handler(args as any, mockContext);
           expect(result).toMatchObject({
@@ -582,6 +564,41 @@ describe("JSON Enhanced Tools", () => {
             error: expect.stringContaining("json1 must be a valid JSON string or object"),
           });
         });
+      });
+
+      it("json_diff should still compare shared keys when key lists are truncated", async () => {
+        const keys1 = Array.from({ length: 105 }, (_, i) => `k${i}`);
+        const keys2 = [...keys1, "extra_added"];
+        mockAdapter.executeReadQuery
+          .mockResolvedValueOnce(
+            createMockQueryResult([
+              {
+                identical: 0,
+                json1_contains_json2: 0,
+                json2_contains_json1: 0,
+                json1_length: 105,
+                json2_length: 106,
+                json1_keys: JSON.stringify(keys1),
+                json2_keys: JSON.stringify(keys2),
+                json1_type: "OBJECT",
+                json2_type: "OBJECT",
+              },
+            ]),
+          )
+          .mockResolvedValueOnce(
+            createMockQueryResult([{ v1_0: "a", v2_0: "b" }]),
+          )
+          .mockResolvedValue(createMockQueryResult([{}]));
+
+        const tool = createJsonDiffTool(mockAdapter);
+        const result = (await tool.handler(
+          { json1: { k0: "a" }, json2: { k0: "b", extra_added: 1 } },
+          mockContext,
+        )) as { success: boolean; data: { differences: unknown[]; truncated?: boolean } };
+
+        expect(result.success).toBe(true);
+        expect(result.data.truncated).toBe(true);
+        expect(result.data.differences.length).toBeGreaterThan(0);
       });
     });
   });

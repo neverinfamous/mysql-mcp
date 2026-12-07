@@ -15,6 +15,7 @@ import {
   ProxySQLCommandsOutputSchema,
 } from "../../schemas/proxysql.js";
 import { proxySQLQuery } from "./utils.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
 export function createProxySQLQueryRulesTool(): ToolDefinition {
   return {
@@ -38,9 +39,28 @@ export function createProxySQLQueryRulesTool(): ToolDefinition {
         const { limit } = ProxySQLLimitInputSchema.parse(params);
         const maxRows = Math.max(0, Math.floor(limit ?? 20));
         const rows = await proxySQLQuery(
-          `SELECT * FROM mysql_query_rules LIMIT ${maxRows}`,
+          `SELECT * FROM mysql_query_rules LIMIT ?`,
+          undefined,
+          [maxRows],
         );
-        const parsedRows = rows.map(r => ProxySQLQueryRuleSchema.parse(r));
+        const parsedRows = rows.map((r) => {
+          const parsed = ProxySQLQueryRuleSchema.parse(r);
+          return {
+            ...parsed,
+            ...(typeof parsed.match_pattern === "string"
+              ? { match_pattern: sanitizeLogText(parsed.match_pattern) }
+              : {}),
+            ...(typeof parsed.replace_pattern === "string"
+              ? { replace_pattern: sanitizeLogText(parsed.replace_pattern) }
+              : {}),
+            ...(typeof parsed.error_msg === "string"
+              ? { error_msg: sanitizeLogText(parsed.error_msg) }
+              : {}),
+            ...(typeof parsed.comment === "string"
+              ? { comment: sanitizeLogText(parsed.comment) }
+              : {}),
+          };
+        });
         return withTokenEstimate({
           success: true,
           data: {
@@ -77,9 +97,16 @@ export function createProxySQLQueryDigestTool(): ToolDefinition {
         const { limit } = ProxySQLLimitInputSchema.parse(params);
         const maxRows = Math.max(0, Math.floor(limit ?? 20));
         const rows = await proxySQLQuery(
-          `SELECT hostgroup, schemaname, username, digest, digest_text, count_star, first_seen, last_seen, sum_time, min_time, max_time FROM stats_mysql_query_digest ORDER BY count_star DESC LIMIT ${maxRows}`,
+          `SELECT hostgroup, schemaname, username, digest, digest_text, count_star, first_seen, last_seen, sum_time, min_time, max_time FROM stats_mysql_query_digest ORDER BY count_star DESC LIMIT ?`,
+          undefined,
+          [maxRows],
         );
-        const parsedRows = rows.map(r => ProxySQLQueryDigestSchema.parse(r));
+        const parsedRows = rows.map((r) => {
+          const parsed = ProxySQLQueryDigestSchema.parse(r);
+          return typeof parsed.digest_text === "string"
+            ? { ...parsed, digest_text: sanitizeLogText(parsed.digest_text) }
+            : parsed;
+        });
         return withTokenEstimate({
           success: true,
           data: {

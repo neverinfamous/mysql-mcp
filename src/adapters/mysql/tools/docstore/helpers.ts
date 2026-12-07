@@ -1,3 +1,5 @@
+import { isRecord, getString } from "../../../../utils/type-guards.js";
+import { escapeLikeLiteral } from "../../../../utils/validators.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { ValidationError } from "../../../../types/modules/errors.js";
 
@@ -7,11 +9,46 @@ export const IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 export const JSON_PATH_RE =
   /^(\$)((\.([a-zA-Z_][a-zA-Z0-9_]*))|((\[\d+\])|(\[\*\])))*$/;
 
+function parseJsonObjectFilter(filter: string): {
+  where: string;
+  params: unknown[];
+} | null {
+  try {
+    const parsed: unknown = JSON.parse(filter);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const entries = Object.entries(parsed);
+    if (entries.length === 0) {
+      return null;
+    }
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+    for (const [field, value] of entries) {
+      if (!IDENTIFIER_RE.test(field)) {
+        throw new ValidationError(
+          `Invalid field name in filter: "${field}". Field names must be valid identifiers.`,
+        );
+      }
+      conditions.push(`JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`);
+      params.push(`$.${field}`, String(value));
+    }
+    return {
+      where: conditions.join(" AND "),
+      params,
+    };
+  } catch (e) {
+    if (e instanceof ValidationError) throw e;
+    return null;
+  }
+}
+
 /**
  * Parse filter string into a WHERE clause.
  * Supports:
  * - JSON path existence: $.name, $.address.city
- * - _id match: direct _id value (32-char hex string)
+ * - _id match: direct _id value (32-char hex string or fallback `$._id` equality)
+ * - Stringified JSON object: {"name":"Alice"}
  * - Field equality: name=Alice, age=30
  */
 export function parseDocFilter(filter: string): {
@@ -25,45 +62,9 @@ export function parseDocFilter(filter: string): {
 
   // Check if it's a stringified JSON object (e.g. from criteria: {"name":"Alice"})
   if (filter.trim().startsWith("{") && filter.trim().endsWith("}")) {
-    try {
-      const parsed: unknown = JSON.parse(filter);
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        !Array.isArray(parsed)
-      ) {
-        const keys = Object.keys(parsed);
-        if (keys.length > 0) {
-          const conditions: string[] = [];
-          const params: unknown[] = [];
-          for (const field of keys) {
-            const value = (parsed as Record<string, unknown>)[field];
-            if (!IDENTIFIER_RE.test(field)) {
-              throw new ValidationError(`Invalid field name in filter: "${field}". Field names must be valid identifiers.`);
-            }
-            const numVal = Number(value);
-            if (
-              typeof value === "number" ||
-              (typeof value === "string" &&
-                !isNaN(numVal) &&
-                value.trim() !== "")
-            ) {
-              conditions.push(`JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`);
-              params.push(`$.${field}`, String(numVal));
-            } else {
-              conditions.push(`JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`);
-              params.push(`$.${field}`, String(value));
-            }
-          }
-          return {
-            where: conditions.join(" AND "),
-            params,
-          };
-        }
-      }
-    } catch (e) {
-      if (e instanceof ValidationError) throw e;
-      // Ignore parse error and fall through
+    const jsonFilter = parseJsonObjectFilter(filter);
+    if (jsonFilter !== null) {
+      return jsonFilter;
     }
   }
 
@@ -74,26 +75,30 @@ export function parseDocFilter(filter: string): {
     let value = eqMatch[2] ?? "";
     
     // Strip surrounding quotes if present
+    let wasQuoted = false;
     if (
       (value.startsWith("'") && value.endsWith("'")) ||
       (value.startsWith('"') && value.endsWith('"'))
     ) {
       value = value.slice(1, -1);
+      wasQuoted = true;
     }
-    
+
     // Defense-in-depth: validate field name against identifier regex
     if (!IDENTIFIER_RE.test(field)) {
       throw new ValidationError(
         `Invalid field name in filter: "${field}". Field names must be valid identifiers.`,
       );
     }
-    // Try to parse as number
-    const numVal = Number(value);
-    if (!isNaN(numVal) && value.trim() !== "") {
-      return {
-        where: `JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`,
-        params: [`$.${field}`, String(numVal)],
-      };
+    // Try to parse as strict decimal number only when unquoted
+    if (!wasQuoted && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value.trim())) {
+      const numVal = Number(value.trim());
+      if (Number.isFinite(numVal)) {
+        return {
+          where: `JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`,
+          params: [`$.${field}`, String(numVal)],
+        };
+      }
     }
     return {
       where: `JSON_UNQUOTE(JSON_EXTRACT(doc, ?)) = ?`,
@@ -101,7 +106,7 @@ export function parseDocFilter(filter: string): {
     };
   }
 
-  // Default: treat as JSON path existence check
+  // Fallback for non-`$` filters: treat as exact `$._id` match (rejecting comparison operators)
   if (!filter.startsWith("$")) {
     if (/[><!]=?|==/.test(filter)) {
       throw new ValidationError(
@@ -113,13 +118,37 @@ export function parseDocFilter(filter: string): {
       params: [`$._id`, filter],
     };
   }
-  // Validate JSON path against allowlist regex to prevent injection
+  // Treat `$`-prefixed filter as JSON path existence check; validate against allowlist regex to prevent injection
   if (!JSON_PATH_RE.test(filter)) {
     throw new ValidationError(
       `Invalid JSON path: "${filter}". Only alphanumeric field names, array indices, and dot notation are allowed.`,
     );
   }
   return { where: `JSON_EXTRACT(doc, ?) IS NOT NULL`, params: [filter] };
+}
+
+function inspectCollectionColumns(
+  rows: Record<string, unknown>[] | undefined,
+  collection: string,
+):
+  | { exists: true }
+  | { exists: false; reason: "collection" | "not_a_collection"; name: string } {
+  if (!rows || rows.length === 0) {
+    return { exists: false, reason: "collection", name: collection };
+  }
+  let hasDoc = false;
+  let hasId = false;
+  for (const row of rows) {
+    if (isRecord(row)) {
+      const field = getString(row, "Field");
+      const type = getString(row, "Type").toLowerCase();
+      if (field === "doc" && type === "json") hasDoc = true;
+      if (field === "_id") hasId = true;
+    }
+  }
+  return hasDoc && hasId
+    ? { exists: true }
+    : { exists: false, reason: "not_a_collection", name: collection };
 }
 
 /**
@@ -135,41 +164,18 @@ export async function checkCollectionExists(
   | { exists: false; reason: "schema" | "collection" | "not_a_collection"; name: string }
 > {
   if (schema) {
-    const schemaCheck = await adapter.executeQuery(
-      `SHOW SCHEMAS LIKE '${schema}'`
+    const schemaCheck = await adapter.executeReadQuery(
+      `SHOW SCHEMAS LIKE '${escapeLikeLiteral(schema)}'`,
     );
     if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
       return { exists: false, reason: "schema", name: schema };
     }
   }
 
-
   const tableRef = escapeTableRef(collection, schema);
   try {
-    const result = await adapter.executeQuery(`SHOW COLUMNS FROM ${tableRef}`);
-    if (!result.rows || result.rows.length === 0) {
-      return { exists: false, reason: "collection", name: collection };
-    }
-    
-    let hasDoc = false;
-    let hasId = false;
-    for (const row of result.rows) {
-      if (typeof row === 'object' && row !== null) {
-        const field = row['Field'] as string;
-        const type = (row['Type'] as string)?.toLowerCase();
-        if (field === 'doc' && type === 'json') {
-          hasDoc = true;
-        }
-        if (field === '_id') {
-          hasId = true;
-        }
-      }
-    }
-    
-    if (hasDoc && hasId) {
-      return { exists: true };
-    }
-    return { exists: false, reason: "not_a_collection", name: collection };
+    const result = await adapter.executeReadQuery(`SHOW COLUMNS FROM ${tableRef}`);
+    return inspectCollectionColumns(result.rows, collection);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     if (message.toLowerCase().includes("doesn't exist") || message.toLowerCase().includes("unknown table")) {

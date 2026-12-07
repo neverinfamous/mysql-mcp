@@ -296,7 +296,7 @@ describe("CodeModeSecurityManager", () => {
   // Redis Rate Limiting
   // ===========================================================================
   describe("Redis Rate Limiting", () => {
-    let mockRedisClient: any;
+    let mockRedisClient: { isOpen: boolean; eval: ReturnType<typeof vi.fn> };
 
     beforeEach(() => {
       mockRedisClient = {
@@ -304,7 +304,7 @@ describe("CodeModeSecurityManager", () => {
         eval: vi.fn(),
       };
       // Inject mock client via private property bypass
-      (manager as Record<string, unknown>).redisClient = mockRedisClient;
+      Reflect.set(manager, "redisClient", mockRedisClient);
     });
 
     it("should allow requests and expire on first request", async () => {
@@ -357,6 +357,32 @@ describe("CodeModeSecurityManager", () => {
         _error: string;
       };
       expect(result._error).toContain("could not be serialized");
+    });
+
+    it("should redact sensitive keys and inline secrets while preserving tokenEstimate", () => {
+      const sanitized = manager.sanitizeResult({
+        dsn: "mysql://root:s3cr3t@127.0.0.1:3306/app",
+        token: "Bearer eyJabc.def.ghi",
+        password: "db-password",
+        note: "failed: mysql://root:s3cr3t@host/db",
+        metrics: { tokenEstimate: 42 },
+      }) as Record<string, unknown>;
+
+      expect(sanitized["dsn"]).toBe("[REDACTED]");
+      expect(sanitized["token"]).toBe("[REDACTED]");
+      expect(sanitized["password"]).toBe("[REDACTED]");
+      expect(sanitized["note"]).toBe("failed: mysql://root:[REDACTED]@host/db");
+      expect(sanitized["metrics"]).toEqual({ tokenEstimate: 42 });
+    });
+
+    it("should redact inline secrets inside truncated previews", () => {
+      const small = new CodeModeSecurityManager({ maxResultSize: 20 });
+      const truncated = small.sanitizeResult({
+        note: "mysql://root:s3cr3t@host/db " + "x".repeat(100),
+      }) as { _truncated: boolean; preview: string };
+      expect(truncated._truncated).toBe(true);
+      expect(truncated.preview).toContain("mysql://root:[REDACTED]@host/db");
+      expect(truncated.preview).not.toContain("s3cr3t");
     });
   });
 
@@ -476,6 +502,33 @@ describe("CodeModeSecurityManager", () => {
       await manager.checkRateLimit("active");
       manager.cleanupRateLimits();
       expect(await manager.getRateLimitRemaining("active")).toBe(59);
+    });
+  });
+
+  describe("Round 2 security hardening", () => {
+    it("should block optional-chaining, destructuring getPrototypeOf, and JSON.parse reassignment", () => {
+      expect(manager.validateCode('eval?.("1")').valid).toBe(false);
+      expect(manager.validateCode("const { getPrototypeOf } = Object").valid).toBe(false);
+      expect(manager.validateCode("JSON.parse = () => ({})").valid).toBe(false);
+    });
+
+    it("should redact sensitive values inside truncated oversized objects", () => {
+      const small = new CodeModeSecurityManager({ maxResultSize: 20 });
+      const truncated = small.sanitizeResult({
+        password: "ultra-secret-password",
+        pad: "x".repeat(80),
+      }) as { _truncated: boolean; preview: string };
+      expect(truncated._truncated).toBe(true);
+      expect(truncated.preview).not.toContain("ultra-secret-password");
+    });
+
+    it("should preserve regex literals inside template interpolations before blockedPattern scan", () => {
+      const exploit = "`${/[/*]/.test('a')}`; JSON.parse = () => ({}); // */";
+      const result = manager.validateCode(exploit);
+      expect(result.valid).toBe(false);
+
+      const nested = "`${(() => { /a[/*]/; JSON.stringify = () => '[]'; /*]*/ })()}`";
+      expect(manager.validateCode(nested).valid).toBe(false);
     });
   });
 });

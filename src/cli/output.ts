@@ -5,6 +5,7 @@
  * for MCP stdio transport.
  */
 import pc from "picocolors";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 
 /** Print a red error message with an optional hint on the next line. */
 export function cliError(message: string, hint?: string): void {
@@ -35,11 +36,11 @@ export function cliVersion(version: string): void {
  * Optionally includes the underlying error details if provided.
  */
 export function cliFatal(message: string, error?: unknown): never {
-  cliError(message);
+  cliError(sanitizeLogText(message));
   if (error instanceof Error) {
-    process.stderr.write(`  ${pc.dim(error.message)}\n`);
+    process.stderr.write(`  ${pc.dim(sanitizeLogText(error.message))}\n`);
   } else if (typeof error === "string" || typeof error === "number") {
-    process.stderr.write(`  ${pc.dim(String(error))}\n`);
+    process.stderr.write(`  ${pc.dim(sanitizeLogText(String(error)))}\n`);
   }
   process.exit(1);
 }

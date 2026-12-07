@@ -178,17 +178,26 @@ export class AuthorizationError extends MySQLMcpError {
  * Validation error for input parameters
  */
 export class ValidationError extends MySQLMcpError {
+  readonly field: string | undefined;
+
   constructor(
     message: string,
-    details?: Record<string, unknown>,
+    detailsOrField?: Record<string, unknown> | string,
     options?: { cause?: Error; suggestion?: string },
   ) {
+    const field =
+      typeof detailsOrField === "string" ? detailsOrField : undefined;
+    const details =
+      typeof detailsOrField === "string"
+        ? { field: detailsOrField }
+        : detailsOrField;
     super(message, "VALIDATION_ERROR", ErrorCategory.VALIDATION, {
       suggestion: options?.suggestion,
       details,
       recoverable: false,
       cause: options?.cause,
     });
+    this.field = field;
   }
 }
 

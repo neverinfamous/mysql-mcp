@@ -1,9 +1,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
 
-// =============================================================================
-// Output Schemas
-// =============================================================================
 
 export const RegexpMatchOutputSchema = BaseOutputSchema.extend({
   data: z.object({
@@ -41,6 +38,7 @@ export const FulltextSearchOutputSchema = BaseOutputSchema.extend({
     rows: z.array(z.record(z.string(), z.unknown())).optional(),
     count: z.number().optional(),
     facets: z.record(z.string(), z.number()).optional(),
+    warnings: z.array(z.string()).optional(),
     nextCursor: z.string().optional(),
     hasMore: z.boolean().optional(),
   }).optional(),
@@ -59,6 +57,7 @@ export const FulltextBooleanOutputSchema = BaseOutputSchema.extend({
     rows: z.array(z.record(z.string(), z.unknown())).optional(),
     count: z.number().optional(),
     facets: z.record(z.string(), z.number()).optional(),
+    warnings: z.array(z.string()).optional(),
     nextCursor: z.string().optional(),
     hasMore: z.boolean().optional(),
   }).optional(),
@@ -69,6 +68,7 @@ export const FulltextExpandOutputSchema = BaseOutputSchema.extend({
     rows: z.array(z.record(z.string(), z.unknown())).optional(),
     count: z.number().optional(),
     facets: z.record(z.string(), z.number()).optional(),
+    warnings: z.array(z.string()).optional(),
     nextCursor: z.string().optional(),
     hasMore: z.boolean().optional(),
   }).optional(),

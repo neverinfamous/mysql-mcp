@@ -4,8 +4,10 @@ import { logger } from "../../utils/logger.js";
 
 vi.mock("../../utils/logger.js", () => ({
   logger: {
+    debug: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
+    isLevelEnabled: vi.fn().mockReturnValue(true),
   },
 }));
 
@@ -183,7 +185,7 @@ describe("metrics", () => {
       expect(summary.p50).toBe(15);
       expect(summary.p95).toBe(35);
       expect(summary.p99).toBe(45);
-      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("Loaded historical metrics for 1 tools"));
+      expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining("Loaded historical metrics for 1 tools"));
     });
 
     it("should handle error when loading historical metrics", () => {

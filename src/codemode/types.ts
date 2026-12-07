@@ -4,11 +4,16 @@
  * Type definitions for the sandboxed code execution environment.
  */
 
-import type { ToolGroup } from "../types/index.js";
-
-// =============================================================================
-// Sandbox Configuration
-// =============================================================================
+function parsePositiveIntEnv(
+  raw: string | undefined,
+  fallback: number,
+): number {
+  if (raw === undefined || !/^\d+$/.test(raw)) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  return parsed > 0 ? parsed : fallback;
+}
 
 /**
  * Options for sandbox execution
@@ -34,31 +39,18 @@ export interface PoolOptions {
   idleTimeoutMs?: number;
 }
 
-/**
- * Default sandbox configuration
- */
 export const DEFAULT_SANDBOX_OPTIONS: Required<SandboxOptions> = {
   memoryLimitMb: 128,
   timeoutMs: 30000,
   cpuLimitMs: 10000,
 };
 
-/**
- * Default pool configuration
- */
 export const DEFAULT_POOL_OPTIONS: Required<PoolOptions> = {
   minInstances: 2,
   maxInstances: 10,
   idleTimeoutMs: 60000,
 };
 
-// =============================================================================
-// Execution Results
-// =============================================================================
-
-/**
- * Metrics collected during sandbox execution
- */
 export interface ExecutionMetrics {
   /** Wall clock time in milliseconds */
   wallTimeMs: number;
@@ -68,189 +60,82 @@ export interface ExecutionMetrics {
   memoryUsedMb: number;
 }
 
-/**
- * Result of sandbox code execution
- */
 export interface SandboxResult {
-  /** Whether execution completed successfully */
   success: boolean;
-  /** Return value from the code (if successful) */
   result?: unknown;
-  /** Error message (if failed) */
+  resultBytes?: number;
   error?: string | undefined;
-  /** Error code */
   code?: string | undefined;
-  /** Error category */
   category?: string | undefined;
-  /** Whether the error is recoverable */
   recoverable?: boolean | undefined;
-  /** Stack trace (if failed) */
   stack?: string | undefined;
-  /** Captured console logs */
   logs?: string[];
-  /** Execution metrics */
   metrics: ExecutionMetrics;
 }
 
-// =============================================================================
-// Security Configuration
-// =============================================================================
-
-/**
- * Security configuration for code validation
- */
 export interface SecurityConfig {
-  /** Maximum code length in bytes (default: 50KB) */
   maxCodeLength: number;
-  /** Maximum executions per minute per client (default: 60) */
   maxExecutionsPerMinute: number;
-  /** Maximum result size in bytes (default: 10MB) */
   maxResultSize: number;
-  /** Patterns to block in code */
   blockedPatterns: RegExp[];
 }
 
-/**
- * Default security configuration
- */
 export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
-  maxCodeLength: 50 * 1024, // 50KB
-  maxExecutionsPerMinute: process.env["CODEMODE_RATE_LIMIT_MAX"] ? parseInt(process.env["CODEMODE_RATE_LIMIT_MAX"], 10) : 60,
-  maxResultSize: process.env["CODEMODE_MAX_RESULT_SIZE"] ? parseInt(process.env["CODEMODE_MAX_RESULT_SIZE"], 10) : 100 * 1024, // 100KB
+  maxCodeLength: 50 * 1024,
+  maxExecutionsPerMinute: parsePositiveIntEnv(
+    process.env["CODEMODE_RATE_LIMIT_MAX"],
+    60,
+  ),
+  maxResultSize: parsePositiveIntEnv(
+    process.env["CODEMODE_MAX_RESULT_SIZE"],
+    100 * 1024,
+  ),
   blockedPatterns: [
-    /\brequire\s*\(/,
+    /\brequire\s*(?:\?\.\s*)?\(/,
     /\bimport\s*\(/,
-    /\bprocess\./,
-    /\bglobal\./,
-    /\bglobalThis\./,
-    /\beval\s*\(/,
-    /\bFunction\s*\(/,
+    /\bprocess\s*(?:\?\s*)?(?:\.|\[)/,
+    /\bglobal\s*(?:\?\s*)?(?:\.|\[)/,
+    /\bglobalThis\s*(?:\?\s*)?(?:\.|\[)/,
+    /\beval\s*(?:\?\.\s*)?\(/,
+    /\bFunction\s*(?:\?\.\s*)?\(/,
     /\b__proto__\b/,
-    /\bconstructor\.constructor/,
-    /\[['"]constructor['"]\]/i,
-    /\[.*(?:constructor|proto).*\]/i,
+    /(?:\?\s*)?\.\s*constructor\b/,
+    /\bconstructor\s*\.\s*constructor/,
+    /\[['"`]constructor['"`]\]/i,
+    /\[\s*['"`](?:__proto__|prototype)['"`]\s*\]/i,
     /\bWebAssembly\b/,
     /\bSharedArrayBuffer\b/,
-    /\bReflect\s*\./i,
+    /\bReflect\s*(?:\?\s*)?(?:\.|\[)/i,
     /\bSymbol\b/i,
     /\bnew\s+Proxy\s*\(/i,
     /\bchild_process/,
-    /\bfs\./,
-    /\bnet\./,
-    /\bhttp\./,
-    /\bhttps\./,
-    /\bfetch\s*\(/,
+    /\bfs\s*(?:\?\s*)?\./,
+    /\bnet\s*(?:\?\s*)?\./,
+    /\bhttp\s*(?:\?\s*)?\./,
+    /\bhttps\s*(?:\?\s*)?\./,
+    /\bfetch\s*(?:\?\.\s*)?\(/,
     /\bWebSocket\b/,
-    /\bObject\.getPrototypeOf/,
-    /\bObject\.setPrototypeOf/,
+    /\bObject(?:\?\s*)?\.\s*getPrototypeOf/,
+    /\bObject(?:\?\s*)?\.\s*setPrototypeOf/,
     /\b__defineGetter__/,
-    /\bObject\.defineProperty/,
-    /\bObject\.defineProperties/,
+    /\bObject(?:\?\s*)?\.\s*defineProperty/,
+    /\bObject(?:\?\s*)?\.\s*defineProperties/,
+    /\bObject(?:\?\s*)?\[\s*['"`](?:getPrototypeOf|setPrototypeOf|defineProperty|defineProperties)['"`]\s*\]/,
+    /\bJSON\s*\.\s*(?:parse|stringify)\s*=/,
   ],
 };
 
-/**
- * Validation result from security checks
- */
 export interface ValidationResult {
-  /** Whether the code passed validation */
   valid: boolean;
-  /** Validation errors (if any) */
   errors: string[];
+  normalizedCode?: string;
 }
 
-/**
- * Execution record for audit logging
- */
 export interface ExecutionRecord {
-  /** Unique execution ID */
   id: string;
-  /** Client identifier (for rate limiting) */
   clientId?: string | undefined;
-  /** Timestamp of execution start */
   timestamp: Date;
-  /** Code that was executed (truncated for logging) */
   codePreview: string;
-  /** Execution result */
   result: SandboxResult;
-  /** Whether code was in readonly mode */
   readonly: boolean;
-}
-
-// =============================================================================
-// API Types
-// =============================================================================
-
-/**
- * Tool group API interface - each group exposes its tools as methods
- */
-export interface GroupApi {
-  /** Tool group name */
-  readonly groupName: ToolGroup;
-}
-
-/**
- * Options passed to mysql_execute_code tool
- */
-export interface ExecuteCodeOptions {
-  /** TypeScript code to execute */
-  code: string;
-  /** Timeout in milliseconds (max 30000) */
-  timeout?: number;
-  /** Restrict to read-only operations */
-  readonly?: boolean;
-}
-
-/**
- * Result returned by mysql_execute_code tool
- */
-export interface ExecuteCodeResult {
-  /** Whether execution succeeded */
-  success: boolean;
-  /** Return value from the code */
-  result?: unknown;
-  /** Error message (if failed) */
-  error?: string;
-  /** Error code */
-  code?: string;
-  /** Error category */
-  category?: string;
-  /** Whether the error is recoverable */
-  recoverable?: boolean;
-  /** Captured console logs */
-  logs?: string[];
-  /** Execution metrics */
-  metrics: ExecutionMetrics;
-}
-
-// =============================================================================
-// Worker RPC Types
-// =============================================================================
-
-/**
- * RPC request from worker thread to main thread.
- * Sent over the MessagePort to invoke API methods on the main thread.
- */
-export interface RpcRequest {
-  /** Unique request ID for correlating responses */
-  id: number;
-  /** API group name (e.g., "core", "json") */
-  group: string;
-  /** Method name within the group (e.g., "readQuery") */
-  method: string;
-  /** Arguments to pass to the method */
-  args: unknown[];
-}
-
-/**
- * RPC response from main thread to worker thread.
- * Sent back over the MessagePort with the result or error.
- */
-export interface RpcResponse {
-  /** Matching request ID */
-  id: number;
-  /** Return value from the method (if successful) */
-  result?: unknown;
-  /** Error message (if failed) */
-  error?: string;
 }

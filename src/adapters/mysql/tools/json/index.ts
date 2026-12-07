@@ -2,13 +2,12 @@
  * MySQL JSON Tools
  *
  * JSON operations using MySQL's native JSON functions (5.7+).
- * 13 tools total (8 core + 4 helpers + 5 enhanced).
+ * 17 tools total (8 core + 4 helpers + 5 enhanced).
  */
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type { ToolDefinition } from "../../../../types/index.js";
 
-// Import from submodules
 import {
   createJsonExtractTool,
   createJsonSetTool,

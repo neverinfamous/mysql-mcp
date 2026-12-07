@@ -4,8 +4,43 @@ import type {
   RequestContext,
 } from "../../../../../types/index.js";
 import { ReplicationStatusSchema, ReplicationStatusSchemaBase, ReplicationStatusOutputSchema } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { isMysqlSyntaxError, isRecord } from "../../../../../utils/type-guards.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../../utils/log-sanitizer.js";
+
+function buildReplicationResult(
+  rows: Record<string, unknown>[] | undefined,
+  summary: boolean,
+  extractSummary: (row: Record<string, unknown>) => Record<string, unknown>,
+): Record<string, unknown> {
+  const first = rows?.[0];
+  if (!first) {
+    return withTokenEstimate({
+      success: true,
+      data: {
+        configured: false,
+        message: "Replication is not configured on this server",
+      },
+    });
+  }
+  const sanitizedFirst: Record<string, unknown> = { ...first };
+  for (const k of ["Last_Error", "Last_SQL_Error", "Last_IO_Error", "last_error", "last_sql_error"] as const) {
+    if (typeof sanitizedFirst[k] === "string") {
+      sanitizedFirst[k] = sanitizeLogText(sanitizedFirst[k]);
+    }
+  }
+  const sanitized = sanitizeLogValue(sanitizedFirst);
+  const safeRow = isRecord(sanitized) ? sanitized : sanitizedFirst;
+  return withTokenEstimate({
+    success: true,
+    data: {
+      configured: true,
+      status: summary ? extractSummary(safeRow) : safeRow,
+      ...(summary ? { summary: true } : {}),
+    },
+  });
+}
 
 export function createReplicationStatusTool(
   adapter: MySQLAdapter,
@@ -58,104 +93,20 @@ export function createReplicationStatusTool(
       try {
         const { summary } = ReplicationStatusSchema.parse(params);
 
-        // Try both old and new syntax
+        let result;
         try {
-          const result = await adapter.executeQuery("SHOW REPLICA STATUS");
-          if (!result.rows || result.rows.length === 0) {
-            const response = {
-              success: true,
-              data: {
-                configured: false,
-                message: "Replication is not configured on this server",
-              },
-            };
-            const tokenEstimate = Math.ceil(
-              Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-            );
-            return { ...response, metrics: { tokenEstimate } };
+          result = await adapter.executeReadQuery("SHOW REPLICA STATUS");
+        } catch (err: unknown) {
+          if (!isMysqlSyntaxError(err)) {
+            throw err;
           }
-          const first = result.rows[0];
-          if (!first) {
-            const response = {
-              success: true,
-              data: {
-                configured: false,
-                message: "Replication is not configured on this server",
-              },
-            };
-            const tokenEstimate = Math.ceil(
-              Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-            );
-            return { ...response, metrics: { tokenEstimate } };
-          }
-          const response = {
-            success: true,
-            data: {
-              configured: true,
-              status: summary ? extractReplicationSummary(first) : first,
-              ...(summary ? { summary: true } : {}),
-            },
-          };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-          );
-          return { ...response, metrics: { tokenEstimate } };
-        } catch {
-          try {
-            const result = await adapter.executeQuery("SHOW SLAVE STATUS");
-            if (!result.rows || result.rows.length === 0) {
-              const response = {
-                success: true,
-                data: {
-                  configured: false,
-                  message: "Replication is not configured on this server",
-                },
-              };
-              const tokenEstimate = Math.ceil(
-                Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-              );
-              return { ...response, metrics: { tokenEstimate } };
-            }
-            const first = result.rows[0];
-            if (!first) {
-              const response = {
-                success: true,
-                data: {
-                  configured: false,
-                  message: "Replication is not configured on this server",
-                },
-              };
-              const tokenEstimate = Math.ceil(
-                Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-              );
-              return { ...response, metrics: { tokenEstimate } };
-            }
-            const response = {
-              success: true,
-              data: {
-                configured: true,
-                status: summary ? extractReplicationSummary(first) : first,
-                ...(summary ? { summary: true } : {}),
-              },
-            };
-            const tokenEstimate = Math.ceil(
-              Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-            );
-            return { ...response, metrics: { tokenEstimate } };
-          } catch {
-            const response = {
-              success: true,
-              data: {
-                configured: false,
-                message: "Replication is not configured on this server",
-              },
-            };
-            const tokenEstimate = Math.ceil(
-              Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-            );
-            return { ...response, metrics: { tokenEstimate } };
-          }
+          result = await adapter.executeReadQuery("SHOW SLAVE STATUS");
         }
+        return buildReplicationResult(
+          result.rows,
+          summary,
+          extractReplicationSummary,
+        );
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

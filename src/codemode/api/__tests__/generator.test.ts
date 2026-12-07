@@ -142,6 +142,36 @@ describe("generator", () => {
       expect(mockHandler).toHaveBeenCalledWith({ id: 1 }, expect.any(Object));
     });
 
+    it("should preserve unknown keys on strip-mode inputSchema so strict handlers can reject them", async () => {
+      const strictHandlerSchema = z.object({ id: z.number() }).strict();
+      const mockHandler = vi.fn().mockImplementation((params: unknown) => {
+        strictHandlerSchema.parse(params);
+        return Promise.resolve({ success: true });
+      });
+      const tools = [
+        {
+          name: "mysql_test_tool",
+          // Default strip-mode ZodObject (matches *SchemaBase pattern)
+          inputSchema: z.object({ id: z.number() }),
+          handler: mockHandler,
+        },
+      ] as unknown[];
+
+      const api = createGroupApi(mockAdapter, "test", tools);
+
+      const result = (await api.tool({
+        id: 1,
+        hallucinatedKey: "unexpected",
+      })) as { success: boolean; code?: string; error?: string };
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("VALIDATION_ERROR");
+      expect(mockHandler).toHaveBeenCalledWith(
+        { id: 1, hallucinatedKey: "unexpected" },
+        expect.any(Object),
+      );
+    });
+
     it("should expose a help method", async () => {
       const api = createGroupApi(mockAdapter, "test", []);
       expect(api).toHaveProperty("help");

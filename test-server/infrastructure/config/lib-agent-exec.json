@@ -27,7 +27,7 @@
             ],
             "formulas": [
               {
-                "formula": "(query1 / query2) * 100",
+                "formula": "(default_zero(query1) / (default_zero(query2) + 0.0000001)) * 100",
                 "number_format": {
                   "unit": {
                     "label": "%",

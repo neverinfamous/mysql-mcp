@@ -36,7 +36,7 @@ describe("Sys Schema Error Paths", () => {
   // ===========================================================================
   describe("activity error paths", () => {
     it("should handle database error in user summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("DB connection lost"),
       );
       const tool = createSysUserSummaryTool(
@@ -51,7 +51,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle non-Error thrown in user summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue("string error");
+      mockAdapter.executeReadQuery.mockRejectedValue("string error");
       const tool = createSysUserSummaryTool(
         mockAdapter,
       );
@@ -64,7 +64,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle database error in host summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("DB timeout"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("DB timeout"));
       const tool = createSysHostSummaryTool(
         mockAdapter,
       );
@@ -77,7 +77,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle non-Error thrown in host summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(42);
+      mockAdapter.executeReadQuery.mockRejectedValue(42);
       const tool = createSysHostSummaryTool(
         mockAdapter,
       );
@@ -95,7 +95,7 @@ describe("Sys Schema Error Paths", () => {
   // ===========================================================================
   describe("performance error paths", () => {
     it("should handle database error in statement summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Query failed"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Query failed"));
       const tool = createSysStatementSummaryTool(
         mockAdapter,
       );
@@ -108,7 +108,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle database error in wait summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Wait query error"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Wait query error"));
       const tool = createSysWaitSummaryTool(
         mockAdapter,
       );
@@ -121,7 +121,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle database error in IO summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("IO query error"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("IO query error"));
       const tool = createSysIOSummaryTool(
         mockAdapter,
       );
@@ -134,7 +134,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle non-Error thrown in statement summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue("raw string");
+      mockAdapter.executeReadQuery.mockRejectedValue("raw string");
       const tool = createSysStatementSummaryTool(
         mockAdapter,
       );
@@ -152,7 +152,7 @@ describe("Sys Schema Error Paths", () => {
   // ===========================================================================
   describe("resources error paths", () => {
     it("should handle database error in schema stats", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Schema error"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Schema error"));
       const tool = createSysSchemaStatsTool(
         mockAdapter,
       );
@@ -165,7 +165,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle database error in innodb lock waits", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Lock error"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Lock error"));
       const tool = createSysInnoDBLockWaitsTool(
         mockAdapter,
       );
@@ -178,7 +178,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle database error in memory summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Memory error"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Memory error"));
       const tool = createSysMemorySummaryTool(
         mockAdapter,
       );
@@ -191,7 +191,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle non-Error thrown in lock waits", async () => {
-      mockAdapter.executeQuery.mockRejectedValue({ code: "UNKNOWN" });
+      mockAdapter.executeReadQuery.mockRejectedValue({ code: "UNKNOWN" });
       const tool = createSysInnoDBLockWaitsTool(
         mockAdapter,
       );
@@ -203,7 +203,7 @@ describe("Sys Schema Error Paths", () => {
     });
 
     it("should handle non-Error thrown in memory summary", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(undefined);
+      mockAdapter.executeReadQuery.mockRejectedValue(undefined);
       const tool = createSysMemorySummaryTool(
         mockAdapter,
       );

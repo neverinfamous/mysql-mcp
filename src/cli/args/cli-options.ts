@@ -1,8 +1,8 @@
 /**
  * CLI Option Definitions — Single Source of Truth
  *
- * Every CLI flag is declared once here. Downstream consumers
- * (parseArgs config, help text, Zod schema) all derive from this.
+ * Every CLI flag is declared once here. `PARSE_ARGS_CONFIG` and
+ * `print-help.ts` derive from this (`cli-schema.ts` is maintained separately).
  */
 
 /** A single CLI option definition. */
@@ -177,7 +177,7 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
   },
   "log-level": {
     long: "log-level", type: "string",
-    description: "Log level: debug, info, warn, error", defaultValue: "info", envVar: "LOG_LEVEL",
+    description: "Log level: debug, info, notice, warning (warn), error, critical, alert, emergency", defaultValue: "info", envVar: "LOG_LEVEL",
     group: "security",
   },
   "metrics-export": {
@@ -267,3 +267,74 @@ export const PARSE_ARGS_CONFIG: Record<
     return [key, entry];
   }),
 );
+
+const LONG_OPTION_TYPES: ReadonlyMap<string, "string" | "boolean"> = new Map(
+  Object.values(CLI_OPTIONS).map((opt) => [opt.long, opt.type] as const),
+);
+const SHORT_OPTION_TYPES: ReadonlyMap<string, "string" | "boolean"> = new Map(
+  Object.values(CLI_OPTIONS)
+    .filter((opt): opt is typeof opt & { short: string } => opt.short !== undefined)
+    .map((opt) => [opt.short, opt.type] as const),
+);
+
+function scanShortCluster(
+  arg: string,
+  nextArg: string | undefined,
+  bareShort: string | undefined,
+): { matched?: { present: boolean; value?: string }; consumedNext: boolean } {
+  for (let j = 1; j < arg.length; j++) {
+    const ch = arg[j];
+    if (ch === undefined) break;
+    if (SHORT_OPTION_TYPES.get(ch) === "string") {
+      if (ch === bareShort) {
+        const value = j + 1 < arg.length ? arg.slice(j + 1) : nextArg;
+        return {
+          matched: value !== undefined ? { present: true, value } : { present: true },
+          consumedNext: false,
+        };
+      }
+      return { consumedNext: j + 1 === arg.length };
+    }
+    if (ch === bareShort) {
+      return { matched: { present: true }, consumedNext: false };
+    }
+  }
+  return { consumedNext: false };
+}
+
+/**
+ * Scan top-level CLI arguments (before `--`) with option-arity awareness so
+ * values passed to preceding string flags are never misidentified as flags.
+ */
+export function scanCliFlag(
+  argv: readonly string[],
+  longFlag: string,
+  shortFlag?: string,
+): { present: boolean; value?: string } {
+  const bareLong = longFlag.startsWith("--") ? longFlag.slice(2) : longFlag;
+  const bareShort =
+    shortFlag?.startsWith("-") ? shortFlag.slice(1) : shortFlag;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === undefined || arg === "--") break;
+    if (arg === `--${bareLong}`) {
+      const value = LONG_OPTION_TYPES.get(bareLong) === "string" ? argv[i + 1] : undefined;
+      return value !== undefined ? { present: true, value } : { present: true };
+    }
+    if (arg.startsWith(`--${bareLong}=`)) {
+      return { present: true, value: arg.slice(bareLong.length + 3) };
+    }
+    if (arg.startsWith("--")) {
+      if (!arg.includes("=") && LONG_OPTION_TYPES.get(arg.slice(2)) === "string") {
+        i++;
+      }
+      continue;
+    }
+    if (arg.startsWith("-") && arg.length > 1) {
+      const res = scanShortCluster(arg, argv[i + 1], bareShort);
+      if (res.matched) return res.matched;
+      if (res.consumedNext) i++;
+    }
+  }
+  return { present: false };
+}

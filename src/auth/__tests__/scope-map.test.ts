@@ -17,8 +17,8 @@ describe("scope-map", () => {
       expect(getRequiredScope("mysql_optimize_table")).toBe(SCOPES.ADMIN);
     });
 
-    it("should return read as default for unknown tools", () => {
-      expect(getRequiredScope("nonexistent_tool")).toBe(SCOPES.READ);
+    it("should fail closed with admin as default for unknown tools", () => {
+      expect(getRequiredScope("nonexistent_tool")).toBe(SCOPES.ADMIN);
     });
   });
 

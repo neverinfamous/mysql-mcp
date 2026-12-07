@@ -2,16 +2,14 @@ export const GOTCHAS_HELP = `# Critical Gotchas & Always-Available Reference
 
 ## Server Identity
 
-- **Server Name**: This primary server is identified as \`user-mysql\` in MCP client configurations.
-- **Ecosystem Server**: Ecosystem tools (Cluster, ProxySQL, Router, Shell) require the \`mysql-ecosystem\` server connection. If you are targeting these specific tools, use \`mysql-ecosystem\` instead of \`user-mysql\`.
-- **Tool Invocation**: When calling tools via MCP, they are prefixed with the server name (e.g., \`user-mysql-mysql_json_extract\`, \`mysql-ecosystem-mysqlsh_version\`).
+- **Primary vs. Ecosystem Tools**: Use \`--tool-filter\` to expose the database toolsets you need (for example \`starter\` for core SQL/schema operations or adding \`cluster\`, \`proxysql\`, \`router\`, \`shell\` for ecosystem administration).
 - **Resources**:
-  - Resources use the \`mysql://\` URI scheme (e.g., \`mysql://capabilities\`, \`mysql://schema\`).
-  - When listing or fetching resources, use the corresponding server name (e.g., \`fetch_mcp_resource(server: "user-mysql", uri: "mysql://schema")\`).
+  - Resources use the \`mysql://\` URI scheme (e.g., \`mysql://capabilities\`, \`mysql://schema\`, \`mysql://help\`).
+  - Read \`mysql://help/gotchas\` for critical gotchas, \`mysql://help\` for the tool-group directory, or \`mysql://help/{group}\` for per-group tool guidance.
 
 ## Code Mode
 
-- **Code Mode Execution**: Advanced tool interactions, testing, and script executions are verified via \`mysql_execute_code\` (Code Mode), which evaluates logic inside an isolated Node.js VM.
+- **Code Mode Execution**: Advanced tool interactions, testing, and script executions are verified via \`mysql_execute_code\` (Code Mode), which evaluates logic inside an isolated V8 isolate (\`isolated-vm\`).
 
 ## Parameter Aliases
 
@@ -27,7 +25,7 @@ Many tools accept **alternative parameter names** (aliases) for commonly used fi
 - **Substring constraints**: \`start\` accepts \`pos\` or \`position\`. \`length\` accepts \`len\` — accepted by \`mysql_substring\`.
 - **Process ID**: \`processId\` or \`id\` — accepted by \`mysql_kill_query\`.
 - **Script Path**: \`path\` or \`scriptPath\` — accepted by \`mysqlsh_run_script\`.
-- **Input/Output Path**: \`path\`, \`url\`, \`file\`, \`filepath\` — accepted by Backup and Shell tools.
+- **Input/Output Path**: \`path\`, \`url\`, \`file\`, \`filepath\` — accepted by Shell tools (\`mysql_export_table\` and \`mysql_import_data\` return/accept payload data directly and reject file paths).
 - **Router targets**: \`routeName\`, \`metadataName\`, \`poolName\`, or simply \`name\` — accepted by all Router REST API tools.
 - **Admin tables array**: Admin maintenance tools accept a singular \`table\` (or \`tableName\`/\`name\`) as an alias for the \`tables\` array parameter, automatically wrapping it in an array.
 

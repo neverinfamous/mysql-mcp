@@ -5,6 +5,7 @@ import { createShellVersionTool } from "../info.js";
 
 vi.mock("child_process", () => ({
   spawn: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 describe("Shell Info Tools", () => {

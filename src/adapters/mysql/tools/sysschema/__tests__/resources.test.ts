@@ -34,10 +34,10 @@ describe("Sys Schema Resource Tools", () => {
 
     it("should query schema stats (tables, indexes, auto-inc)", async () => {
       // Mock SELECT DATABASE()
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ db: "testdb" }]),
       );
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ table_name: "t1" }])) // Tables
         .mockResolvedValueOnce(createMockQueryResult([{ index_name: "idx1" }])) // Indexes
         .mockResolvedValueOnce(createMockQueryResult([{ column_name: "id" }])); // Auto-inc
@@ -57,7 +57,7 @@ describe("Sys Schema Resource Tools", () => {
         };
       };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(4);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(4);
       expect(result.data.tableStatistics).toHaveLength(1);
       expect(result.data.indexStatistics).toHaveLength(1);
       expect(result.data.autoIncrementStatus).toHaveLength(1);
@@ -69,10 +69,10 @@ describe("Sys Schema Resource Tools", () => {
 
     it("should use default limit of 5", async () => {
       // Mock SELECT DATABASE()
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ db: "testdb" }]),
       );
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysSchemaStatsTool(
         mockAdapter,
@@ -80,16 +80,16 @@ describe("Sys Schema Resource Tools", () => {
       await tool.handler({}, mockContext);
 
       // First call is SELECT DATABASE(), second is table stats
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("LIMIT 5");
     });
 
     it("should filter by schema with existence check", async () => {
       // Mock schema existence check
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ SCHEMA_NAME: "test_db" }]),
       );
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysSchemaStatsTool(
         mockAdapter,
@@ -97,19 +97,19 @@ describe("Sys Schema Resource Tools", () => {
       await tool.handler({ schema: "test_db" }, mockContext);
 
       // First call is schema existence check
-      const schemaCheck = mockAdapter.executeQuery.mock.calls[0][0];
+      const schemaCheck = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(schemaCheck).toContain("SELECT schema_name FROM information_schema.schemata");
       // Second call is table stats with schema param
-      const args = mockAdapter.executeQuery.mock.calls[1][1];
+      const args = mockAdapter.executeReadQuery.mock.calls[1][1];
       expect(args).toContain("test_db");
     });
 
     it("should handle null/undefined rows", async () => {
       // Mock SELECT DATABASE()
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ db: "test_db" }]),
       );
-      mockAdapter.executeQuery.mockResolvedValue({
+      mockAdapter.executeReadQuery.mockResolvedValue({
         fields: [],
         rows: undefined });
 
@@ -137,7 +137,7 @@ describe("Sys Schema Resource Tools", () => {
 
     it("should return structured error for nonexistent schema (P154)", async () => {
       // Mock schema existence check returning empty
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createSysSchemaStatsTool(
         mockAdapter,
@@ -153,15 +153,15 @@ describe("Sys Schema Resource Tools", () => {
           error: "Schema 'nonexistent_db' does not exist" }),
       );
       // Should only call the schema check, not the 3 stats queries
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
     });
 
     it("should resolve actual database name when schema not provided", async () => {
       // Mock SELECT DATABASE()
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ db: "real_db_name" }]),
       );
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysSchemaStatsTool(
         mockAdapter,
@@ -180,7 +180,7 @@ describe("Sys Schema Resource Tools", () => {
       expect(result.data?.indexStatisticsCount).toBe(0);
       expect(result.data?.autoIncrementStatusCount).toBe(0);
       // First call should be SELECT DATABASE()
-      const firstCall = mockAdapter.executeQuery.mock.calls[0][0];
+      const firstCall = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(firstCall).toContain("SELECT DATABASE()");
     });
   });
@@ -194,7 +194,7 @@ describe("Sys Schema Resource Tools", () => {
     });
 
     it("should query lock waits", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             blocking_trx_id: "1235",
@@ -211,14 +211,14 @@ describe("Sys Schema Resource Tools", () => {
         };
       };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("sys.innodb_lock_waits");
       expect(result.data?.hasContention).toBe(true);
     });
 
     it("should handle empty result (no contention)", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysInnoDBLockWaitsTool(
         mockAdapter,
@@ -233,7 +233,7 @@ describe("Sys Schema Resource Tools", () => {
     });
 
     it("should handle null rows", async () => {
-      mockAdapter.executeQuery.mockResolvedValue({
+      mockAdapter.executeReadQuery.mockResolvedValue({
         fields: [],
         rows: undefined });
 
@@ -263,7 +263,7 @@ describe("Sys Schema Resource Tools", () => {
     });
 
     it("should query memory stats (global and user)", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(
           createMockQueryResult([{ event_name: "memory/innodb/buf_buf_pool" }]),
         ) // Global
@@ -281,7 +281,7 @@ describe("Sys Schema Resource Tools", () => {
         };
       };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
       expect(result.data.globalMemory).toHaveLength(1);
       expect(result.data.memoryByUser).toHaveLength(1);
       expect(result.data?.globalMemoryCount).toBe(1);
@@ -289,7 +289,7 @@ describe("Sys Schema Resource Tools", () => {
     });
 
     it("should handle null rows", async () => {
-      mockAdapter.executeQuery.mockResolvedValue({
+      mockAdapter.executeReadQuery.mockResolvedValue({
         fields: [],
         rows: undefined });
 

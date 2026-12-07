@@ -1,7 +1,8 @@
+import fs from 'fs';
 import { CONFIG, splitLines, MYSQL_PWD_ENV, MYSQL_USER_FLAG } from './core-config.mjs';
 
 export function runMcpMetricsSection(ctx) {
-    const { dockerExec, datadogUnifiedNode, execCommand, dockerCmd, statSync } = ctx;
+    const { runningContainers, dockerExec, datadogUnifiedNode, execCommand, dockerCmd, statSync } = ctx;
     let up = true;
     
     console.log('\n7. MCP Server Metrics:');
@@ -16,7 +17,7 @@ export function runMcpMetricsSection(ctx) {
         while ((match = helpRegex.exec(mcpMetrics)) !== null) seen.add(match[1]);
         console.log(`✅ MCP Exporter         : Responding, exporting ${seen.size} metric families`);
 
-        const uptimeLine = mcpMetrics.match(/^mysql_mcp_server_uptime_seconds\s+([0-9.]+)/m);
+        const uptimeLine = mcpMetrics.match(/^mysql_mcp_uptime_seconds\s+([0-9.]+)/m);
         const uptime = uptimeLine ? parseFloat(uptimeLine[1]) : 0;
         const toolLines = mcpMetrics.match(/^mysql_mcp_tool_calls_total\{.+\}\s+\d+/gm) || [];
         const nonZeroTools = toolLines.filter(l => !l.endsWith(' 0'));
@@ -45,10 +46,14 @@ export function runMcpMetricsSection(ctx) {
     }
 
     if (ctx.ddStatus) {
+        const mysqlChecks = ctx.ddStatus.match(/Instance ID: openmetrics:mysql_mcp/g) || [];
         const openmetricsMatch = ctx.ddStatus.match(/Instance ID: openmetrics:mysql_mcp.*?\n[\s\S]*?Metric Samples: Last Run: ([\d,]+)/);
-        const hasOpenmetricsCheck = ctx.ddStatus.includes('Instance ID: openmetrics:mysql_mcp');
+        const hasOpenmetricsCheck = mysqlChecks.length > 0;
         
-        if (openmetricsMatch) {
+        if (mysqlChecks.length > 1) {
+            console.log(`❌ Datadog openmetrics  : Duplicate mysql_mcp checks detected (${mysqlChecks.length} instances — remove static openmetrics.d/conf.yaml)`);
+            up = false;
+        } else if (openmetricsMatch) {
             const metricsCount = parseInt(openmetricsMatch[1].replace(/,/g, ''), 10);
             if (metricsCount > 0) {
                 console.log(`✅ Datadog openmetrics  : Ingesting ${metricsCount} metrics from exporter`);
@@ -62,11 +67,23 @@ export function runMcpMetricsSection(ctx) {
             console.log(`❌ Datadog openmetrics  : Not configured to scrape mysql-mcp-exporter`);
             up = false;
         }
+
+        const hasSiblingMonitoring = runningContainers?.['db-mcp-monitoring']?.state === 'running';
+        const siblingChecks = ctx.ddStatus.match(/Instance ID: openmetrics:db_mcp/g) || [];
+        if (siblingChecks.length > 1) {
+            console.log(`❌ Datadog openmetrics  : Duplicate db_mcp checks detected (${siblingChecks.length} instances — remove static openmetrics.d/conf.yaml)`);
+            up = false;
+        } else if (hasSiblingMonitoring && siblingChecks.length === 1) {
+            console.log(`✅ Datadog openmetrics  : Single db_mcp instance active`);
+        } else if (hasSiblingMonitoring) {
+            console.log(`⚠️  Datadog openmetrics  : db-mcp-monitoring container is running without an openmetrics:db_mcp check`);
+            up = false;
+        }
     } else {
         console.log(`⚠️  Datadog openmetrics  : Skipped (Datadog agent is down)`);
     }
 
-    const containerCreatedStr = execCommand(dockerCmd, dockerCmd === 'wsl' ? ['docker', 'inspect', '--format', '{{.Created}}', 'mysql-mcp-exporter'] : ['inspect', '--format', '{{.Created}}', 'mysql-mcp-exporter'], true);
+    const containerCreatedStr = execCommand(dockerCmd, dockerCmd === 'wsl' ? ['--exec', 'docker', 'inspect', '--format', '{{.Created}}', 'mysql-mcp-exporter'] : ['inspect', '--format', '{{.Created}}', 'mysql-mcp-exporter'], true);
     if (containerCreatedStr && !containerCreatedStr.includes('No such object')) {
         const containerTime = Date.parse(containerCreatedStr.trim());
         try {
@@ -142,10 +159,7 @@ export async function runFilesystemBoundariesSection(ctx) {
     console.log('----------------------------------------');
     
     if (runningContainers[firstMysqlNode] && runningContainers[firstMysqlNode].state === 'running') {
-        const [workspaceCheck, scratchCheck] = await Promise.all([
-            dockerExecAsync(firstMysqlNode, ['ls', CONFIG.workspace.mcpPackageJson]),
-            dockerExecAsync(firstMysqlNode, ['ls', '-d', CONFIG.workspace.scratchDir]),
-        ]);
+        const workspaceCheck = await dockerExecAsync(firstMysqlNode, ['ls', CONFIG.workspace.mcpPackageJson]);
 
         if (workspaceCheck && !workspaceCheck.includes('No such file')) {
             console.log('✅ /workspace/mysql-mcp : Mounted successfully');
@@ -154,10 +168,12 @@ export async function runFilesystemBoundariesSection(ctx) {
             up = false;
         }
 
-        if (scratchCheck && !scratchCheck.includes('No such file')) {
-            console.log('✅ /workspace/scratch   : Mounted successfully');
+        const scratchCheck = await dockerExecAsync(firstMysqlNode, ['sh', '-c', `test -d "${CONFIG.workspace.scratchDir}" && test -w "${CONFIG.workspace.scratchDir}" && echo ok`]);
+
+        if (scratchCheck && scratchCheck.trim() === 'ok') {
+            console.log('✅ /workspace/scratch   : Mounted and writable');
         } else {
-            console.log('❌ /workspace/scratch   : Missing or unreadable');
+            console.log('❌ /workspace/scratch   : Missing or not writable (configure MYSQLSH_SCRATCH_HOST_DIR)');
             up = false;
         }
     } else {
@@ -268,19 +284,26 @@ export async function runRoutingValidationSection(ctx) {
 }
 
 export async function runObservabilityStackSection(ctx) {
-    const { datadogUnifiedNode, prometheusNode, dockerExecAsync, settled, safeParse } = ctx;
+    const { runningContainers, datadogUnifiedNode, prometheusNode, dockerExecAsync, settled, safeParse } = ctx;
     let up = true;
 
     console.log("\n5. Observability Stack:");
     console.log("----------------------------------------");
 
     const { curlSec } = CONFIG.timeouts;
+    const hasSiblingMonitoring = runningContainers?.['db-mcp-monitoring']?.state === 'running';
 
-    const [promHealthResult, grafanaHealthResult, lokiReadyResult, alloyReadyResult] = await Promise.allSettled([
+    const [promHealthResult, grafanaHealthResult, lokiReadyResult, alloyReadyResult, dbMcpMetricsResult, dbMcpHostFallbackResult] = await Promise.allSettled([
         dockerExecAsync(prometheusNode, ["wget", "-qO-", "http://localhost:9090/-/healthy"]),
         dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, `http://grafana:${CONFIG.ports.grafana}/api/health`]),
         dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, `http://loki:${CONFIG.ports.loki}/ready`]),
         dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, `http://alloy:${CONFIG.ports.alloy}/-/ready`]),
+        hasSiblingMonitoring
+            ? dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, "http://db-mcp-monitoring:3100/metrics"])
+            : Promise.resolve(null),
+        hasSiblingMonitoring
+            ? dockerExecAsync(datadogUnifiedNode, ["curl", "-s", "--connect-timeout", curlSec, "http://host.docker.internal:3120/metrics"])
+            : Promise.resolve(null),
     ]);
 
     const promHealth = settled(promHealthResult);
@@ -327,6 +350,16 @@ export async function runObservabilityStackSection(ctx) {
         }
     } else {
         console.log("❌ Grafana              : Not responding");
+        up = false;
+    }
+
+    const dbMcpMetrics = settled(dbMcpMetricsResult) || settled(dbMcpHostFallbackResult);
+    if (!hasSiblingMonitoring) {
+        console.log("ℹ️  db-mcp-monitoring    : Not running (optional sibling container)");
+    } else if (dbMcpMetrics && dbMcpMetrics.includes("db_mcp_")) {
+        console.log("✅ db-mcp-monitoring    : Metrics endpoint responding");
+    } else {
+        console.log("❌ db-mcp-monitoring    : Not responding or no metrics");
         up = false;
     }
 

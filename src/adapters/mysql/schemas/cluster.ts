@@ -4,10 +4,9 @@
 
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
+import { toRecord } from "../../../utils/type-guards.js";
 
-// =============================================================================
 // Input Schemas
-// =============================================================================
 
 export const MemberSchemaBase = z.object({
   memberId: z.string().regex(/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/, "Invalid UUID format").optional().describe("Filter by specific member UUID"),
@@ -22,7 +21,7 @@ export const MemberSchema = z.preprocess(
       return { memberId: val };
     }
     if (val !== null && typeof val === "object") {
-      const v = val as Record<string, unknown>;
+      const v = toRecord(val);
       let resultMemberId = v["memberId"];
       if (resultMemberId === undefined || resultMemberId === null || resultMemberId === "") {
         if ("id" in v) resultMemberId = v["id"];
@@ -46,22 +45,27 @@ export const MemberSchema = z.preprocess(
 );
 
 export const LimitSchemaBase = z.object({
-  limit: z.any().optional().describe("Maximum number of results"),
-  count: z.any().optional().describe("Alias for limit"),
+  limit: z.unknown().optional().describe("Maximum number of results"),
+  count: z.unknown().optional().describe("Alias for limit"),
 }).strict();
 
 export const SummarySchemaBase = z.object({
-  summary: z.preprocess((val) => {
-    if (typeof val === 'boolean') return val;
-    if (val === 'true') return true;
-    if (val === 'false') return false;
-    return val;
-  }, z.boolean().optional()).describe("If true, return condensed output without configuration blobs"),
+  summary: z
+    .union([z.boolean(), z.enum(["true", "false"])])
+    .optional()
+    .describe("If true, return condensed output without configuration blobs"),
 }).strict();
 
-// =============================================================================
+export const SummarySchema = z.object({
+  summary: z.preprocess((val) => {
+    if (typeof val === "boolean") return val;
+    if (val === "true") return true;
+    if (val === "false") return false;
+    return val;
+  }, z.boolean().optional()),
+}).strict();
+
 // Output Schemas
-// =============================================================================
 
 export const GRStatusOutputSchema = BaseOutputSchema.extend({
   data: z.object({

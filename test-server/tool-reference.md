@@ -27,8 +27,8 @@ For the complete and authoritative list of tools, please refer to:
 
 ## Review See Also
 
-- [[Tool-Filtering]] - Reduce tool count for IDE limits
-- [[Configuration]] - MCP client configuration
+- [Tool Filtering](https://github.com/neverinfamous/mysql-mcp/wiki/Tool-Filtering) - Reduce tool count for IDE limits
+- [Configuration](https://github.com/neverinfamous/mysql-mcp/wiki/Configuration) - MCP client configuration
 
 ---
 

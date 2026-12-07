@@ -9,7 +9,6 @@ import type { ToolDefinition } from "../types/index.js";
  * Generate a compact index of all tools grouped by category
  */
 export function generateCompactIndex(tools: ToolDefinition[]): string {
-  // Group tools by category
   const groups: Record<string, ToolDefinition[]> = {};
 
   for (const tool of tools) {
@@ -18,7 +17,6 @@ export function generateCompactIndex(tools: ToolDefinition[]): string {
     groups[group].push(tool);
   }
 
-  // Generate compact format
   const lines: string[] = [];
   for (const [group, groupTools] of Object.entries(groups)) {
     lines.push(`### ${group} (${String(groupTools.length)} tools)`);
@@ -36,7 +34,7 @@ export function generateCompactIndex(tools: ToolDefinition[]): string {
  * Generate a discovery prompt with common use cases
  */
 export function generateDiscoveryPrompt(tools: ToolDefinition[]): string {
-  // Find commonly used tools based on tags
+  // Find commonly used tools based on name substrings
   const queryTools = tools
     .filter(
       (t) =>

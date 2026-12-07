@@ -105,6 +105,39 @@ describe("CodeModeSandbox", () => {
       expect(result.metrics.wallTimeMs).toBeGreaterThanOrEqual(0);
       expect(result.metrics.memoryUsedMb).toBeGreaterThanOrEqual(0);
     });
+
+    it("should truncate oversized console logs inside the isolate before host transfer", async () => {
+      const result = await sandbox.execute(
+        'console.log("A".repeat(10000)); return "ok"',
+        {},
+      );
+      expect(result.success).toBe(true);
+      expect(result.logs).toHaveLength(1);
+      expect(result.logs?.[0]).toContain("...[TRUNCATED]");
+      expect((result.logs?.[0] ?? "").length).toBeLessThan(4200);
+    });
+
+    it("should cap isolate return payloads exceeding DEFAULT_SECURITY_CONFIG.maxResultSize", async () => {
+      const result = await sandbox.execute(
+        'return { payload: "X".repeat(150000) }',
+        {},
+      );
+      expect(result.success).toBe(true);
+      expect(result.result).toMatchObject({
+        _truncated: true,
+        _maxSize: 102400,
+      });
+    });
+
+    it("should redact inline credentials in isolate error messages", async () => {
+      const result = await sandbox.execute(
+        'throw new Error("Failed: mysql://root:s3cr3t@127.0.0.1:3306/app")',
+        {},
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("mysql://root:[REDACTED]@127.0.0.1:3306/app");
+      expect(result.error).not.toContain("s3cr3t");
+    });
   });
 
   // ===========================================================================
@@ -302,6 +335,42 @@ describe("SandboxPool", () => {
       // Ensure one is created and idle
       await pool.execute("return 1", {});
       pool.dispose();
+    });
+
+    it("should pre-warm minInstances and evict excess idle sandboxes after idleTimeoutMs", async () => {
+      vi.useFakeTimers();
+      const timedPool = new SandboxPool(
+        { minInstances: 1, maxInstances: 3, idleTimeoutMs: 500 },
+        { memoryLimitMb: 64, timeoutMs: 5000, cpuLimitMs: 5000 },
+      );
+      try {
+        await timedPool.initialize();
+        expect(timedPool.getStats().idle).toBe(1);
+
+        const r1 = await timedPool.execute("return 7", {});
+        expect(r1.success).toBe(true);
+        const s2 = CodeModeSandbox.create({ memoryLimitMb: 64, timeoutMs: 5000, cpuLimitMs: 5000 });
+        ((timedPool as unknown) as { idlePool: CodeModeSandbox[]; scheduleIdleEviction: (s: CodeModeSandbox) => void }).idlePool.push(s2);
+        ((timedPool as unknown) as { scheduleIdleEviction: (s: CodeModeSandbox) => void }).scheduleIdleEviction(s2);
+        expect(timedPool.getStats().idle).toBe(2);
+
+        vi.advanceTimersByTime(600);
+        expect(timedPool.getStats().idle).toBe(1);
+      } finally {
+        timedPool.dispose();
+        vi.useRealTimers();
+      }
+    });
+
+    it("should reject ObjectPattern prototype destructuring and computed bracket prototype access", async () => {
+      await pool.initialize();
+      const destructure = await pool.execute("const { getPrototypeOf } = Object; return getPrototypeOf({})", {});
+      expect(destructure.success).toBe(false);
+      expect(destructure.code).toBe("VALIDATION_ERROR");
+
+      const concatBracket = await pool.execute('const x = {}; return x["const" + "ructor"]', {});
+      expect(concatBracket.success).toBe(false);
+      expect(concatBracket.code).toBe("VALIDATION_ERROR");
     });
   });
 });

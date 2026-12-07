@@ -18,6 +18,10 @@ import {
   AuditRestoreBackupSchema,
   AuditDiffBackupSchema,
 } from "../admin.js";
+import { JsonSearchSchema } from "../json/search.js";
+import { JsonRemoveSchema, JsonArrayAppendSchema } from "../json/modify-array.js";
+import { RegexpMatchSchema } from "../text/basic.js";
+import { OptimizerTraceOutputSchema } from "../performance-outputs.js";
 
 describe("Admin Schemas", () => {
   describe("OptimizeTableSchema", () => {
@@ -62,7 +66,8 @@ describe("Admin Schemas", () => {
       expect(FlushTablesSchema.parse({ tables: ["t1"] })).toMatchObject({ tables: ["t1"] });
     });
     it("should handle missing tables", () => {
-      expect(FlushTablesSchema.parse({})).toMatchObject({ tables: undefined });
+      const parsed = FlushTablesSchema.parse({});
+      expect("tables" in parsed).toBe(false);
     });
   });
 
@@ -95,11 +100,17 @@ describe("Admin Schemas", () => {
     it("should handle limit", () => {
       expect(ShowProcesslistSchema.parse({ limit: "50" })).toMatchObject({ full: false, limit: 50 });
     });
+    it("should reject non-boolean full strings and non-safe integer limits", () => {
+      expect(() => ShowProcesslistSchema.parse({ full: "not-a-bool" })).toThrow();
+      expect(() => ShowProcesslistSchema.parse({ limit: "9007199254740993" })).toThrow();
+    });
   });
 
   describe("ShowStatusSchema", () => {
     it("should default correctly", () => {
-      expect(ShowStatusSchema.parse({})).toMatchObject({ like: undefined, global: true, limit: 10 });
+      const parsed = ShowStatusSchema.parse({});
+      expect(parsed).toMatchObject({ global: true, limit: 10 });
+      expect("like" in parsed).toBe(false);
     });
     it("should handle aliases for like", () => {
       expect(ShowStatusSchema.parse({ pattern: "abc%" })).toMatchObject({ like: "abc%", global: true, limit: 10 });
@@ -111,7 +122,9 @@ describe("Admin Schemas", () => {
 
   describe("ShowVariablesSchema", () => {
     it("should default correctly", () => {
-      expect(ShowVariablesSchema.parse({})).toMatchObject({ like: undefined, global: true, limit: 10 });
+      const parsed = ShowVariablesSchema.parse({});
+      expect(parsed).toMatchObject({ global: true, limit: 10 });
+      expect("like" in parsed).toBe(false);
     });
     it("should handle aliases for like", () => {
       expect(ShowVariablesSchema.parse({ pattern: "abc%" })).toMatchObject({ like: "abc%", global: true, limit: 10 });
@@ -213,6 +226,70 @@ describe("Admin Schemas", () => {
     });
     it("should fail if no filename", () => {
       expect(() => AuditDiffBackupSchema.parse({})).toThrow();
+    });
+  });
+
+  describe("Round 3 ServerConfig & Strict Int Regressions", () => {
+    it("infers set action from val alias with key alias", () => {
+      expect(ServerConfigSchema.parse({ key: "logLevel", val: "debug" })).toMatchObject({
+        action: "set",
+        setting: "logLevel",
+        value: "debug",
+      });
+    });
+
+    it("rejects get action combined with a value", () => {
+      expect(() =>
+        ServerConfigSchema.parse({ action: "get", setting: "logLevel", value: "debug" }),
+      ).toThrow();
+    });
+
+    it("rejects loose booleans and empty strings in AuditListBackupsSchema.limit", () => {
+      expect(() => AuditListBackupsSchema.parse({ limit: true })).toThrow();
+      expect(() => AuditListBackupsSchema.parse({ limit: "" })).toThrow();
+    });
+  });
+
+  describe("Pass 3 Schema Validation & Output Regressions", () => {
+    it("rejects object inputs for JSON searchValue aliases and RegexpMatch pattern", () => {
+      expect(() =>
+        JsonSearchSchema.parse({ table: "t", column: "doc", searchString: { bad: 1 } }),
+      ).toThrow();
+      expect(() =>
+        RegexpMatchSchema.parse({ table: "t", column: "c", pattern: { bad: 1 } }),
+      ).toThrow();
+    });
+
+    it("rejects wildcard and malformed JSON paths via key/keys in modification schemas", () => {
+      expect(() =>
+        JsonArrayAppendSchema.parse({
+          table: "t",
+          column: "doc",
+          key: "a.*",
+          value: 1,
+          where: "id = 1",
+        }),
+      ).toThrow();
+      expect(() =>
+        JsonRemoveSchema.parse({
+          table: "t",
+          column: "doc",
+          keys: ["$.a", "$.bad[path"],
+          where: "id = 1",
+        }),
+      ).toThrow();
+    });
+
+    it("accepts truncated trace object payloads in OptimizerTraceOutputSchema", () => {
+      const parsed = OptimizerTraceOutputSchema.parse({
+        success: true,
+        data: {
+          query: "SELECT 1",
+          trace: { _truncated: true, maxBytes: 262144, summary: [] },
+          _truncated: true,
+        },
+      });
+      expect(parsed.success).toBe(true);
     });
   });
 });

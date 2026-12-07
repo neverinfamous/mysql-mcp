@@ -145,11 +145,58 @@ describe("Admin Maintenance Tools", () => {
       await tool.handler({ tables: ["table1", "table2"] }, mockContext);
 
       expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
-        "ANALYZE TABLE `table1`",
+        "ANALYZE TABLE `table1`, `table2`",
+      );
+    });
+
+    it("should deduplicate repeated table names case-insensitively", async () => {
+      mockAdapter.rawQuery.mockResolvedValue(createMockQueryResult([]));
+
+      const tool = createAnalyzeTableTool(
+        mockAdapter,
+      );
+      await tool.handler({ tables: ["products", "PRODUCTS"] }, mockContext);
+
+      expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
+        "ANALYZE TABLE `products`",
+      );
+    });
+
+    it("should exclude single-part unique index columns when updating histograms", async () => {
+      mockAdapter.executeReadQuery
+        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "products" }]))
+        .mockResolvedValueOnce(
+          createMockQueryResult([
+            { tableName: "products", columnName: "price" },
+            { tableName: "products", columnName: "category" },
+          ]),
+        );
+      mockAdapter.rawQuery.mockResolvedValue(
+        createMockQueryResult([
+          {
+            Table: "testdb.products",
+            Op: "histogram",
+            Msg_type: "status",
+            Msg_text: "Histogram statistics created for column 'price'.",
+          },
+        ]),
+      );
+
+      const tool = createAnalyzeTableTool(mockAdapter);
+      const result = (await tool.handler(
+        { tables: ["products"], update_histograms: true },
+        mockContext,
+      )) as Record<string, unknown>;
+
+      expect(mockAdapter.executeReadQuery).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining("information_schema.STATISTICS"),
+        ["products"],
       );
       expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
-        "ANALYZE TABLE `table2`",
+        "ANALYZE TABLE `products` UPDATE HISTOGRAM ON `price`, `category`",
       );
+      expect(result.success).toBe(true);
     });
   });
 
@@ -213,10 +260,7 @@ describe("Admin Maintenance Tools", () => {
       );
 
       expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
-        "CHECK TABLE `t1` MEDIUM",
-      );
-      expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
-        "CHECK TABLE `t2` MEDIUM",
+        "CHECK TABLE `t1`, `t2` MEDIUM",
       );
     });
 

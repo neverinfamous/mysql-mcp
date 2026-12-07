@@ -8,7 +8,10 @@ import {
   ExplainSchemaBase,
   ExplainOutputSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 import { optimizeExplainJson } from "./helpers.js";
 
@@ -34,19 +37,11 @@ export function createExplainTool(adapter: MySQLAdapter): ToolDefinition {
           if (typeof jsonStr === "string") {
             const parsed: unknown = JSON.parse(jsonStr);
             const optimizedPlan = optimizeExplainJson(parsed);
-            const response = { success: true, data: { plan: optimizedPlan } };
-            const tokenEstimate = Math.ceil(
-              Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-            );
-            return { ...response, metrics: { tokenEstimate } };
+            return withTokenEstimate({ success: true, data: { plan: optimizedPlan } });
           }
         }
 
-        const response = { success: true, data: { plan: result.rows } };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
+        return withTokenEstimate({ success: true, data: { plan: result.rows } });
       } catch (error) {
         return formatHandlerErrorResponse(error);
       }

@@ -29,25 +29,58 @@ import {
     runFilesystemBoundariesSection
 } from './check-status-sections.mjs';
 
-/** Synchronous command execution with optional error suppression */
+/** Synchronous command execution with optional error suppression and transient WSL retry */
 const execCommand = (cmd, args, ignoreError = false) => {
-    try {
-        return execFileSync(cmd, args, { encoding: 'utf-8', stdio: 'pipe', cwd: ECOSYSTEM_ROOT, env: EXEC_ENV });
-    } catch (e) {
-        if (!ignoreError) {
-            console.error(`Error: ${e.message}`);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+            return execFileSync(cmd, args, { encoding: 'utf-8', stdio: 'pipe', cwd: ECOSYSTEM_ROOT, env: EXEC_ENV });
+        } catch (e) {
+            if (attempt < 2) {
+                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+                continue;
+            }
+            if (!ignoreError) {
+                console.error(`Error: ${e.message}`);
+            }
+            return null;
         }
-        return null;
     }
+    return null;
 };
 
-/** Async command execution (promise-based) with error suppression */
+/** Limit concurrent wsl.exe spawns on Windows to prevent Hyper-V vsock drops (WSAETIMEDOUT) */
+const MAX_WSL_CONCURRENCY = process.platform === 'win32' ? 2 : 8;
+let activeAsyncProcs = 0;
+const asyncWaitQueue = [];
+const acquireSlot = () => {
+    if (activeAsyncProcs < MAX_WSL_CONCURRENCY) {
+        activeAsyncProcs++;
+        return Promise.resolve();
+    }
+    return new Promise(resolve => asyncWaitQueue.push(resolve));
+};
+const releaseSlot = () => {
+    const next = asyncWaitQueue.shift();
+    if (next) next();
+    else activeAsyncProcs--;
+};
+
+/** Async command execution (promise-based) with WSL concurrency throttle and transient retry */
 const execCommandAsync = async (cmd, args) => {
+    await acquireSlot();
     try {
-        const { stdout } = await execFileAsync(cmd, args, { encoding: 'utf-8', cwd: ECOSYSTEM_ROOT, env: EXEC_ENV });
-        return stdout;
-    } catch {
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+                const { stdout } = await execFileAsync(cmd, args, { encoding: 'utf-8', cwd: ECOSYSTEM_ROOT, env: EXEC_ENV });
+                return stdout;
+            } catch {
+                if (attempt === 2) return null;
+                await new Promise(r => setTimeout(r, 300));
+            }
+        }
         return null;
+    } finally {
+        releaseSlot();
     }
 };
 
@@ -69,7 +102,7 @@ if (servicesRaw) {
 const buildDockerExecArgs = (container, envPairs, cmdArgs) => {
     const envArgs = envPairs.flatMap(pair => ['-e', pair]);
     return dockerCmd === 'wsl'
-        ? ['docker', 'exec', ...envArgs, container, ...cmdArgs]
+        ? ['--exec', 'docker', 'exec', ...envArgs, container, ...cmdArgs]
         : ['exec', ...envArgs, container, ...cmdArgs];
 };
 
@@ -141,7 +174,7 @@ runSection('Container Status', () => {
     console.log(`1. Container Status (${containers.length} services):`);
     console.log(SEPARATOR);
 
-    const psOutput = execCommand(dockerCmd, dockerCmd === 'wsl' ? ['docker', 'ps', '-a', '--format', '{{.Names}}\t{{.State}}\t{{.Status}}'] : ['ps', '-a', '--format', '{{.Names}}\t{{.State}}\t{{.Status}}'], false);
+    const psOutput = execCommand(dockerCmd, [...dockerBaseArgs, 'ps', '-a', '--format', '{{.Names}}|{{.State}}|{{.Status}}'], false);
     if (!psOutput) {
         console.error(`Error: Failed to execute docker ps. Docker daemon might not be running.`);
         process.exit(1);
@@ -149,7 +182,7 @@ runSection('Container Status', () => {
 
     const runningContainersMap = {};
     for (const line of splitLines(psOutput.trim()).filter(Boolean)) {
-        const parts = line.split('\t');
+        const parts = line.split('|');
         if (parts.length < 3) continue;
         const [name, state, status] = parts;
         if (name) {
@@ -289,7 +322,7 @@ await runSectionAsync('Routing & Proxy Validation', async () => {
 // ============================================================
 await runSectionAsync('Observability Stack', async () => {
     const up = await runObservabilityStackSection({
-        datadogUnifiedNode, prometheusNode, dockerExecAsync, settled, safeParse
+        runningContainers, datadogUnifiedNode, prometheusNode, dockerExecAsync, settled, safeParse
     });
     if (!up) allUp = false;
 });
@@ -310,7 +343,7 @@ runSection('Datadog Integration Status', () => {
 // ============================================================
 runSection('MCP Server Metrics', () => {
     const up = runMcpMetricsSection({
-        dockerExec, datadogUnifiedNode, execCommand, dockerCmd, statSync: fs.statSync, ddStatus
+        runningContainers, dockerExec, datadogUnifiedNode, execCommand, dockerCmd, statSync: fs.statSync, ddStatus
     });
     if (!up) allUp = false;
 });

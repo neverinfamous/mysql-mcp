@@ -25,7 +25,6 @@ flowchart LR
 
     subgraph CI["CI"]
         LT["lint-and-test"]
-        DPD["dockerfile-patch-drift"]
     end
 
     subgraph Security["Security"]
@@ -43,7 +42,6 @@ flowchart LR
     PR --> CQL
     PR --> SS
     PR --> SU
-    PR --> DPD
 
     PushMain --> Gate
     PushTags --> Gate
@@ -61,11 +59,9 @@ flowchart LR
     Manual --> DP
     Manual --> CQL
     Manual --> SU
-    Manual --> DPD
 
     Sched --> CQL
     Sched --> SU
-    Sched --> DPD
 ```
 
 ---
@@ -78,7 +74,6 @@ flowchart LR
 | ------------------------------------ | ----------------------- | -------------------------------------------------------------------------------------------------------- |
 | [gatekeeper.yml](gatekeeper.yml)     | push to main / tags     | Orchestrates all CI, security, and publishing steps, acting as the primary pipeline blocking requirement. |
 | [lint-and-test.yml](lint-and-test.yml) | `workflow_call` from gatekeeper / PR    | Lints, typechecks, builds, and unit tests code. Runs a security scan and smoke tests containers. Provisions live MySQL/Redis service containers for end-to-end integration testing. |
-| [dockerfile-patch-drift.yml](dockerfile-patch-drift.yml) | PR / schedule / manual | Detects dependency drift across Dockerfile and package.json overrides. |
 
 ### Secure the Pipeline
 

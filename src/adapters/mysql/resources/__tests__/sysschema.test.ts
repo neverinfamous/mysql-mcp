@@ -19,7 +19,7 @@ describe("SysSchema Resource", () => {
 
   it("should return sys schema diagnostics when available", async () => {
     // Mock top users query
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         {
           user: "root",
@@ -30,7 +30,7 @@ describe("SysSchema Resource", () => {
       ]),
     );
     // Mock slow statements query
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         {
           query_preview: "SELECT * FROM large_table",
@@ -40,7 +40,7 @@ describe("SysSchema Resource", () => {
       ]),
     );
     // Mock lock waits query
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ lock_wait_count: 0 }]),
     );
 
@@ -59,7 +59,7 @@ describe("SysSchema Resource", () => {
   });
 
   it("should handle sys schema not available", async () => {
-    mockAdapter.executeQuery.mockRejectedValueOnce(
+    mockAdapter.executeReadQuery.mockRejectedValueOnce(
       new Error("sys schema not found"),
     );
 
@@ -76,12 +76,12 @@ describe("SysSchema Resource", () => {
   });
 
   it("should handle null query results", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult(null ),
     ); // Users
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult(null ),
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult(null ),
     ); // Statements
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult(null ),
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult(null ),
     ); // Locks
 
     const resource = createSysSchemaResource(

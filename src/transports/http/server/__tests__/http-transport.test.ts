@@ -1,16 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { HttpTransport } from "../http-transport.js";
+import { authenticateRequest } from "../request-pipeline.js";
+import { OAuthResourceServer } from "../../../../auth/oauth-resource-server.js";
 import * as http from "node:http";
 import { handleStreamableRequest } from "../streamable.js";
 
 vi.mock("../streamable.js", () => ({
   handleStreamableRequest: vi.fn(),
   handleStatelessRequest: vi.fn(),
-}));
-
-vi.mock("../sse.js", () => ({
-  handleLegacySSERequest: vi.fn(),
-  handleLegacyMessageRequest: vi.fn(),
 }));
 
 vi.mock("node:http", () => {
@@ -41,14 +38,22 @@ vi.mock("redis", () => ({
 
 describe("HttpTransport", () => {
   let transport: HttpTransport;
+  let savedRedisUrl: string | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    savedRedisUrl = process.env["REDIS_URL"];
+    delete process.env["REDIS_URL"];
     transport = new HttpTransport({ port: 8080 });
   });
 
   afterEach(async () => {
     await transport.stop();
+    if (savedRedisUrl === undefined) {
+      delete process.env["REDIS_URL"];
+    } else {
+      process.env["REDIS_URL"] = savedRedisUrl;
+    }
   });
 
   describe("lifecycle", () => {
@@ -67,15 +72,42 @@ describe("HttpTransport", () => {
       await t.start();
       
       const { createClient } = await import("redis");
-      expect(createClient).toHaveBeenCalledWith({ 
-        url: "redis://localhost",
-        disableOfflineQueue: true
-      });
+      expect(createClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "redis://localhost",
+          disableOfflineQueue: true,
+        }),
+      );
       
       if (origUrl === undefined) delete process.env["REDIS_URL"];
       else process.env["REDIS_URL"] = origUrl;
       
       await t.stop();
+    });
+
+    it("should resolve start() without blocking when REDIS_URL connect is unreachable", async () => {
+      const origUrl = process.env["REDIS_URL"];
+      process.env["REDIS_URL"] = "redis://127.0.0.1:6399";
+      const { createClient } = await import("redis");
+      const mockCreateClient = vi.mocked(createClient);
+      const prevImpl = mockCreateClient.getMockImplementation();
+      mockCreateClient.mockImplementation((() => ({
+        connect: vi.fn(() => new Promise<void>(() => {})),
+        destroy: vi.fn(),
+        quit: vi.fn().mockResolvedValue(undefined),
+        isOpen: false,
+        on: vi.fn(),
+      })) as never);
+
+      const t = new HttpTransport({ port: 8081 });
+      try {
+        await expect(t.start()).resolves.toBeUndefined();
+      } finally {
+        if (origUrl === undefined) delete process.env["REDIS_URL"];
+        else process.env["REDIS_URL"] = origUrl;
+        if (prevImpl) mockCreateClient.mockImplementation(prevImpl);
+        await t.stop();
+      }
     });
 
     it("should stop the server gracefully", async () => {
@@ -94,7 +126,7 @@ describe("HttpTransport", () => {
       req = {
         method: "GET",
         url: "/",
-        headers: {},
+        headers: { host: "localhost" },
         socket: { remoteAddress: "127.0.0.1" },
         on: vi.fn(),
       };
@@ -148,9 +180,11 @@ describe("HttpTransport", () => {
       const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
       
       req.url = "/metrics";
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      });
       expect((res as any)._endSpy).toHaveBeenCalledWith(expect.stringContaining(""));
       await metricsTransport.stop();
     });
@@ -161,9 +195,11 @@ describe("HttpTransport", () => {
       
       req.url = "/";
       req.method = "GET";
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(200, expect.any(Object));
+      });
     });
 
     it("should handle /mcp", async () => {
@@ -172,9 +208,11 @@ describe("HttpTransport", () => {
       
       req.url = "/mcp";
       req.method = "POST";
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(handleStreamableRequest).toHaveBeenCalled();
+      await vi.waitFor(() => {
+        expect(handleStreamableRequest).toHaveBeenCalled();
+      });
     });
 
     it("should handle 404 for unknown paths", async () => {
@@ -183,9 +221,11 @@ describe("HttpTransport", () => {
       
       req.url = "/unknown-path";
       req.method = "GET";
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(res.writeHead).toHaveBeenCalledWith(404);
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(404);
+      });
       expect((res as any)._endSpy).toHaveBeenCalledWith(expect.stringContaining("Not found"));
     });
 
@@ -195,9 +235,11 @@ describe("HttpTransport", () => {
       
       req.url = "/mcp";
       req.headers["content-length"] = "10000000"; // Exceeds default limit
-      await requestHandler(req, res);
+      requestHandler(req, res);
       
-      expect(res.writeHead).toHaveBeenCalledWith(413, expect.any(Object));
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(413, expect.any(Object));
+      });
     });
 
     describe("Simple Bearer Token auth", () => {
@@ -215,9 +257,11 @@ describe("HttpTransport", () => {
         const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
         
         req.url = "/mcp";
-        await requestHandler(req, res);
+        requestHandler(req, res);
         
-        expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+        await vi.waitFor(() => {
+          expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+        });
         expect((res as any)._endSpy).toHaveBeenCalledWith(expect.stringContaining("Bearer token required"));
       });
 
@@ -227,9 +271,11 @@ describe("HttpTransport", () => {
         
         req.url = "/mcp";
         req.headers.authorization = "Bearer wrong-token";
-        await requestHandler(req, res);
+        requestHandler(req, res);
         
-        expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+        await vi.waitFor(() => {
+          expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+        });
         expect((res as any)._endSpy).toHaveBeenCalledWith(expect.stringContaining("Invalid bearer token"));
       });
 
@@ -239,30 +285,87 @@ describe("HttpTransport", () => {
         
         req.url = "/mcp";
         req.headers.authorization = "Bearer secret-token";
-        await requestHandler(req, res);
+        requestHandler(req, res);
         
         // After auth, it continues to handleStreamableRequest since we mocked it
-        expect(handleStreamableRequest).toHaveBeenCalled();
+        await vi.waitFor(() => {
+          expect(handleStreamableRequest).toHaveBeenCalled();
+        });
+      });
+
+      it("should allow GET / without token when auth is enabled", async () => {
+        await authTransport.start();
+        const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
+
+        req.url = "/";
+        req.method = "GET";
+        requestHandler(req, res);
+
+        await vi.waitFor(() => {
+          expect(res.writeHead).toHaveBeenCalledWith(200, {
+            "Content-Type": "application/json",
+          });
+        });
+      });
+
+      it("should still require token for GET /metrics when auth is enabled", async () => {
+        const metricsAuthTransport = new HttpTransport({
+          port: 8080,
+          authToken: "secret-token",
+          metricsExport: "prometheus",
+        });
+        await metricsAuthTransport.start();
+        try {
+          const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
+
+          req.url = "/metrics";
+          req.method = "GET";
+          requestHandler(req, res);
+
+          await vi.waitFor(() => {
+            expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
+          });
+        } finally {
+          await metricsAuthTransport.stop();
+        }
       });
     });
 
-    it("should handle /sse and /messages", async () => {
+    it("should return 404 for removed legacy /sse and /messages endpoints", async () => {
       await transport.start();
       const requestHandler = (http.createServer as Record<string, unknown>).mock.calls[0][0];
-      
-      // Test /sse
+
       req.url = "/sse";
-      await requestHandler(req, res);
-      try { await requestHandler(req, res); } catch {
-        // ignore
-      }
-      
+      req.method = "GET";
+      requestHandler(req, res);
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(404);
+      });
+
+      (res.writeHead as ReturnType<typeof vi.fn>).mockClear();
       req.url = "/messages";
-      try { await requestHandler(req, res); } catch {
-        // ignore
-      }
+      req.method = "POST";
+      requestHandler(req, res);
+      await vi.waitFor(() => {
+        expect(res.writeHead).toHaveBeenCalledWith(404);
+      });
     });
 
+    it("should fail closed with 500 in authenticateRequest when resourceServer lacks tokenValidator", async () => {
+      const resourceServer = new OAuthResourceServer({
+        resource: "https://mcp.example.com",
+        authorizationServers: ["https://auth.example.com"],
+        scopesSupported: ["read"],
+      });
+      const result = await authenticateRequest(req, res, "/mcp", {
+        port: 8080,
+        resourceServer,
+      });
+      expect(result).toEqual({ ok: false });
+      expect(res.writeHead).toHaveBeenCalledWith(500, {
+        "Content-Type": "application/json",
+      });
+    });
 
   });
 
@@ -270,6 +373,19 @@ describe("HttpTransport", () => {
     it("should return transports from session manager", () => {
       const transports = transport.getTransports();
       expect(transports).toBeDefined();
+    });
+  });
+
+  describe("fail-closed resourceServer guard", () => {
+    it("should reject construction when resourceServer lacks tokenValidator", () => {
+      const resourceServer = new OAuthResourceServer({
+        resource: "https://mcp.example.com",
+        authorizationServers: ["https://auth.example.com"],
+        scopesSupported: ["read"],
+      });
+      expect(
+        () => new HttpTransport({ port: 8080, resourceServer }),
+      ).toThrow(/tokenValidator/);
     });
   });
 });

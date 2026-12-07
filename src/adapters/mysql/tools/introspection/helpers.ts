@@ -7,6 +7,19 @@
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { ValidationError } from "../../../../types/index.js";
+import { getAuthContext } from "../../../../auth/auth-context.js";
+import { hasTableScope } from "../../../../auth/scopes.js";
+import { hasResourceScopeRestrictions } from "../../../../auth/scope-enforcement.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
+
+/** Return true when `schema.table` is permitted by active resource-scoped OAuth claims. */
+export function isTableAllowedByAuthScope(schema: string, table: string): boolean {
+  const authCtx = getAuthContext();
+  if (authCtx === undefined || !hasResourceScopeRestrictions(authCtx.scopes)) {
+    return true;
+  }
+  return hasTableScope(authCtx.scopes, schema, table);
+}
 
 // =============================================================================
 // Internal types
@@ -34,6 +47,42 @@ export interface TableNode {
 // =============================================================================
 // Shared queries
 // =============================================================================
+
+function appendFkEdgeRow(
+  edgeMap: Map<string, FkEdge>,
+  row: Record<string, unknown>,
+): void {
+  const constraintName = typeof row["constraint_name"] === "string" ? row["constraint_name"] : "";
+  const fromSchema = typeof row["from_schema"] === "string" ? row["from_schema"] : "";
+  const fromTable = typeof row["from_table"] === "string" ? row["from_table"] : "";
+  const toSchema = typeof row["to_schema"] === "string" ? row["to_schema"] : "";
+  const toTable = typeof row["to_table"] === "string" ? row["to_table"] : "";
+  const finalToSchema = toSchema || fromSchema;
+  const key = `${fromSchema}.${fromTable}.${constraintName}`;
+
+  if (!edgeMap.has(key)) {
+    edgeMap.set(key, {
+      constraintName,
+      fromSchema,
+      fromTable,
+      fromColumns: [],
+      toSchema: finalToSchema,
+      toTable,
+      toColumns: [],
+      onDelete: (typeof row["on_delete"] === "string" ? row["on_delete"] : "") || "NO ACTION",
+      onUpdate: (typeof row["on_update"] === "string" ? row["on_update"] : "") || "NO ACTION",
+    });
+  }
+
+  const edge = edgeMap.get(key);
+  if (!edge) return;
+  if (row["from_column"] != null && typeof row["from_column"] === "string") {
+    edge.fromColumns.push(row["from_column"]);
+  }
+  if (row["to_column"] != null && typeof row["to_column"] === "string") {
+    edge.toColumns.push(row["to_column"]);
+  }
+}
 
 /**
  * Fetch all foreign key relationships across user schemas
@@ -77,44 +126,15 @@ export async function fetchForeignKeys(
   );
 
   const edgeMap = new Map<string, FkEdge>();
-
   for (const row of result.rows ?? []) {
-    const constraintName = typeof row["constraint_name"] === "string" ? row["constraint_name"] : "";
-    const fromSchema = typeof row["from_schema"] === "string" ? row["from_schema"] : "";
-    const fromTable = typeof row["from_table"] === "string" ? row["from_table"] : "";
-    const toSchema = typeof row["to_schema"] === "string" ? row["to_schema"] : "";
-    const toTable = typeof row["to_table"] === "string" ? row["to_table"] : "";
-
-    // Fallback schema if UNIQUE_CONSTRAINT_SCHEMA is null (sometimes happens in older MySQL versions)
-    const finalToSchema = toSchema || fromSchema;
-
-    const key = `${fromSchema}.${fromTable}.${constraintName}`;
-
-    if (!edgeMap.has(key)) {
-      edgeMap.set(key, {
-        constraintName,
-        fromSchema,
-        fromTable,
-        fromColumns: [],
-        toSchema: finalToSchema,
-        toTable,
-        toColumns: [],
-        onDelete: (typeof row["on_delete"] === "string" ? row["on_delete"] : "") || "NO ACTION",
-        onUpdate: (typeof row["on_update"] === "string" ? row["on_update"] : "") || "NO ACTION",
-      });
-    }
-
-    const edge = edgeMap.get(key);
-    if (!edge) continue;
-    if (row["from_column"] != null && typeof row["from_column"] === "string") {
-      edge.fromColumns.push(row["from_column"]);
-    }
-    if (row["to_column"] != null && typeof row["to_column"] === "string") {
-      edge.toColumns.push(row["to_column"]);
-    }
+    appendFkEdgeRow(edgeMap, row);
   }
 
-  return Array.from(edgeMap.values());
+  return Array.from(edgeMap.values()).filter(
+    (fk) =>
+      isTableAllowedByAuthScope(fk.fromSchema, fk.fromTable) &&
+      isTableAllowedByAuthScope(fk.toSchema, fk.toTable),
+  );
 }
 
 /**
@@ -145,18 +165,14 @@ export async function fetchTableNodes(
     params.length > 0 ? params : undefined,
   );
 
-  return (result.rows ?? []).map((row) => ({
-    schema: typeof row["schema_name"] === "string" ? row["schema_name"] : "",
-    table: typeof row["table_name"] === "string" ? row["table_name"] : "",
-    rowCount:
-      typeof row["row_count"] === "number"
-        ? row["row_count"]
-        : parseInt(typeof row["row_count"] === "string" ? row["row_count"] : "0", 10) || 0,
-    sizeBytes:
-      typeof row["size_bytes"] === "number"
-        ? row["size_bytes"]
-        : parseInt(typeof row["size_bytes"] === "string" ? row["size_bytes"] : "0", 10) || 0,
-  }));
+  return (result.rows ?? [])
+    .map((row) => ({
+      schema: typeof row["schema_name"] === "string" ? row["schema_name"] : "",
+      table: typeof row["table_name"] === "string" ? row["table_name"] : "",
+      rowCount: toFiniteNumber(row["row_count"]) ?? 0,
+      sizeBytes: toFiniteNumber(row["size_bytes"]) ?? 0,
+    }))
+    .filter((node) => isTableAllowedByAuthScope(node.schema, node.table));
 }
 
 // =============================================================================
@@ -201,20 +217,20 @@ export async function checkTableExists(
 ): Promise<void> {
   if (!tableFilter) return;
 
-  let currentSchema = schemaFilter;
-  if (!currentSchema) {
-    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
-      .rows?.[0];
-    currentSchema = typeof dbRow?.["db"] === "string" ? dbRow["db"] : "mysql";
-  }
-
   const result = await adapter.executeReadQuery(
-    `SELECT 1 FROM information_schema.TABLES WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?`,
-    [tableFilter, currentSchema],
+    `SELECT 1 FROM information_schema.TABLES WHERE TABLE_NAME = ? AND TABLE_SCHEMA = COALESCE(?, DATABASE()) LIMIT 1`,
+    [tableFilter, schemaFilter ?? null],
   );
   if (!result.rows || result.rows.length === 0) {
+    let resolvedSchema = schemaFilter;
+    if (!resolvedSchema) {
+      const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
+        .rows?.[0];
+      resolvedSchema =
+        typeof dbRow?.["db"] === "string" ? dbRow["db"] : "mysql";
+    }
     throw new ValidationError(
-      `Table '${currentSchema}.${tableFilter}' does not exist. Use mysql_list_tables to verify.`,
+      `Table '${resolvedSchema}.${tableFilter}' does not exist. Use mysql_list_tables to verify.`,
     );
   }
 }

@@ -8,7 +8,10 @@ import {
   ExplainAnalyzeSchemaBase,
   ExplainAnalyzeOutputSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
 export function createExplainAnalyzeTool(
@@ -31,11 +34,7 @@ export function createExplainAnalyzeTool(
 
         const sql = `EXPLAIN ANALYZE FORMAT=${format} ${query}`;
         const result = await adapter.executeReadQuery(sql);
-        const response = { success: true, data: { analysis: result.rows } };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
+        return withTokenEstimate({ success: true, data: { analysis: result.rows ?? [] } });
       } catch (error) {
         return formatHandlerErrorResponse(error);
       }

@@ -9,6 +9,12 @@ import * as utils from "../utils.js";
 
 vi.mock("../../security.js", () => ({
   readBody: vi.fn(),
+  PayloadTooLargeError: class PayloadTooLargeError extends Error {
+    constructor(message = "Payload too large") {
+      super(message);
+      this.name = "PayloadTooLargeError";
+    }
+  },
 }));
 
 vi.mock("../utils.js", () => ({
@@ -116,9 +122,7 @@ describe("streamable", () => {
     it("should reject expired sessions", async () => {
       req.method = "POST";
       req.headers = { "mcp-session-id": "test-session" };
-      
-      vi.mocked(security.readBody).mockResolvedValueOnce({ method: "ping" });
-      
+
       const transport = new NodeStreamableHTTPServerTransport({});
       sessionManager.get = vi.fn().mockReturnValue({ 
         transport,
@@ -127,6 +131,7 @@ describe("streamable", () => {
       
       await handleStreamableRequest(req as IncomingMessage, res as ServerResponse, sessionManager);
       
+      expect(security.readBody).not.toHaveBeenCalled();
       expect(res.writeHead).toHaveBeenCalledWith(401, expect.any(Object));
       expect(res.end).toHaveBeenCalledWith(expect.stringContaining("TTL expired"));
     });
@@ -218,7 +223,7 @@ describe("streamable", () => {
       const getSpy = vi.spyOn(sessionManager, "get");
       await handleStreamableRequest(req as IncomingMessage, res as ServerResponse, sessionManager, authContext);
       
-      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res);
+      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res, undefined);
       // It should return early because checkToolScope returned false
       expect(getSpy).not.toHaveBeenCalled();
     });
@@ -226,12 +231,12 @@ describe("streamable", () => {
     it("should reject POST with invalid session id (not found)", async () => {
       req.method = "POST";
       req.headers = { "mcp-session-id": "test-session" };
-      
-      vi.mocked(security.readBody).mockResolvedValueOnce({ method: "ping" });
+
       sessionManager.get = vi.fn().mockReturnValue(undefined);
       
       await handleStreamableRequest(req as IncomingMessage, res as ServerResponse, sessionManager);
       
+      expect(security.readBody).not.toHaveBeenCalled();
       expect(res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
       expect(res.end).toHaveBeenCalledWith(expect.stringContaining("Session not found"));
     });
@@ -295,6 +300,43 @@ describe("streamable", () => {
       
       handleRequestSpy.mockRestore();
     });
+
+    it("should close session and omit Mcp-Session-Id when initialize fails with HTTP 400/406 without throwing", async () => {
+      req.method = "POST";
+      req.headers = {};
+
+      vi.mocked(security.readBody).mockResolvedValueOnce({
+        jsonrpc: "2.0",
+        method: "initialize",
+        params: {
+          protocolVersion: "2024-11-05",
+          capabilities: {},
+          clientInfo: { name: "test", version: "1.0.0" },
+        },
+      });
+      const closeSpy = vi.spyOn(sessionManager, "close");
+      const handleRequestSpy = vi
+        .spyOn(NodeStreamableHTTPServerTransport.prototype, "handleRequest")
+        .mockImplementation(async (_req, mockRes) => {
+          (mockRes as { statusCode: number; headersSent: boolean }).statusCode = 406;
+          (mockRes as { headersSent: boolean }).headersSent = true;
+        });
+
+      await handleStreamableRequest(
+        req as IncomingMessage,
+        res as ServerResponse,
+        sessionManager,
+      );
+
+      expect(res.setHeader).not.toHaveBeenCalledWith(
+        "Mcp-Session-Id",
+        expect.anything(),
+      );
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(sessionManager.size).toBe(0);
+
+      handleRequestSpy.mockRestore();
+    });
   });
 
   describe("handleStatelessRequest", () => {
@@ -348,7 +390,7 @@ describe("streamable", () => {
       const authContext = { token: "test", user: "test", scopes: [] };
       await handleStatelessRequest(req as IncomingMessage, res as ServerResponse, authContext, onConnect);
       
-      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res);
+      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res, undefined);
       expect(onConnect).toHaveBeenCalled();
       expect(handleRequestSpy).toHaveBeenCalled();
       expect(closeSpy).toHaveBeenCalled();
@@ -385,7 +427,7 @@ describe("streamable", () => {
       
       await handleStatelessRequest(req as IncomingMessage, res as ServerResponse, authContext);
       
-      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res);
+      expect(utils.checkToolScope).toHaveBeenCalledWith(body, authContext, res, undefined);
       expect(handleRequestSpy).not.toHaveBeenCalled();
       
       handleRequestSpy.mockRestore();

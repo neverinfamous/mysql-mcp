@@ -8,11 +8,21 @@ import {
   IndexRecommendationSchemaBase,
   IndexRecommendationOutputSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  withTokenEstimate,
+} from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { getAuthContext } from "../../../../../auth/auth-context.js";
+import {
+  hasResourceScopeRestrictions,
+  isTableAllowedByAuthScope,
+} from "../../../../../auth/scope-enforcement.js";
+import { parseQualifiedTable } from "../../../../../utils/validators.js";
 import type { IndexFinding } from "./types.js";
 import {
   validateTable,
+  bulkFetchDatabaseMetadata,
   getAllUserIndexes,
   detectRedundantIndexes,
   detectMissingFkIndexes,
@@ -20,6 +30,175 @@ import {
   analyzeQueriesWithExplain,
   heuristicColumnRecommendations,
 } from "./helpers.js";
+
+function buildIndexRecommendationResponse(
+  table: string | undefined,
+  indexesByTable: Map<
+    string,
+    { name: string; columns: string[]; unique: boolean; type: string }[]
+  >,
+  findings: IndexFinding[],
+  warnings: string[] = [],
+): unknown {
+  const existingIndexes = table
+    ? Array.from(indexesByTable.values())
+        .flat()
+        .map((i) => ({
+          name: i.name,
+          columns: i.columns,
+          unique: i.unique,
+          type: i.type,
+        }))
+    : [];
+
+  const legacyRecommendations: { column: string; reason: string }[] = [];
+  for (const f of findings) {
+    if (f.column != null && f.type === "heuristic") {
+      legacyRecommendations.push({ column: f.column, reason: f.rationale });
+    }
+  }
+
+  let redundant = 0;
+  let missingFk = 0;
+  let unindexedLarge = 0;
+  let composite = 0;
+  let heuristic = 0;
+  for (const f of findings) {
+    if (f.type === "redundant") redundant++;
+    else if (f.type === "missing_fk_index") missingFk++;
+    else if (f.type === "unindexed_large_table") unindexedLarge++;
+    else if (f.type === "composite") composite++;
+    else if (f.type === "heuristic") heuristic++;
+  }
+
+  const response = {
+    success: true,
+    data: {
+      table,
+      existingIndexes,
+      findings,
+      summary: {
+        redundant,
+        missingFk,
+        unindexedLarge,
+        composite,
+        heuristic,
+        total: findings.length,
+      },
+      recommendations: legacyRecommendations,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    },
+  };
+  return withTokenEstimate(response);
+}
+
+function isScopedTableEntryAllowed(
+  scopes: string[],
+  fallbackDb: string,
+  tableName: string,
+): boolean {
+  const parsed = parseQualifiedTable(tableName);
+  return isTableAllowedByAuthScope(
+    scopes,
+    parsed.schema ?? fallbackDb,
+    parsed.table,
+  );
+}
+
+function filterScopedMap<V>(
+  source: Map<string, V>,
+  scopes: string[],
+  fallbackDb: string,
+): Map<string, V> {
+  const out = new Map<string, V>();
+  for (const [key, val] of source) {
+    if (isScopedTableEntryAllowed(scopes, fallbackDb, key)) {
+      out.set(key, val);
+    }
+  }
+  return out;
+}
+
+async function executeIndexRecommendation(
+  adapter: MySQLAdapter,
+  params: unknown,
+  context: RequestContext,
+): Promise<unknown> {
+  try {
+    const { table, queries, includeRedundant, includeUnindexed } =
+      IndexRecommendationSchema.parse(params);
+
+    let singleTableColumns: Map<string, string[]> | undefined;
+    if (table) {
+      try {
+        const colNames = await validateTable(adapter, table);
+        singleTableColumns = new Map([[table, colNames]]);
+      } catch (err: unknown) {
+        return formatHandlerErrorResponse(err);
+      }
+    }
+
+    const authCtx = getAuthContext();
+    const restrictedScopes =
+      !table && authCtx !== undefined && hasResourceScopeRestrictions(authCtx.scopes)
+        ? authCtx.scopes
+        : undefined;
+    let restrictedDb = "";
+    if (restrictedScopes !== undefined) {
+      const dbRes = await adapter.executeReadQuery("SELECT DATABASE() AS db");
+      const rawDb = dbRes.rows?.[0]?.["db"];
+      restrictedDb = typeof rawDb === "string" ? rawDb : "";
+    }
+
+    const bulkMeta = !table ? await bulkFetchDatabaseMetadata(adapter) : null;
+    const rawIndexesByTable = bulkMeta
+      ? bulkMeta.indexesByTable
+      : await getAllUserIndexes(adapter, table);
+    const indexesByTable =
+      restrictedScopes !== undefined
+        ? filterScopedMap(rawIndexesByTable, restrictedScopes, restrictedDb)
+        : rawIndexesByTable;
+    const scopedColumnsByTable =
+      restrictedScopes !== undefined && bulkMeta?.columnsByTable
+        ? filterScopedMap(bulkMeta.columnsByTable, restrictedScopes, restrictedDb)
+        : (bulkMeta?.columnsByTable ?? singleTableColumns);
+    const warnings: string[] = [];
+    const findings: IndexFinding[] = [];
+
+    if (includeRedundant !== false) {
+      findings.push(...detectRedundantIndexes(indexesByTable));
+    }
+    const [fkFindings, unindexedFindings, queryOrHeuristicFindings] =
+      await Promise.all([
+        detectMissingFkIndexes(adapter, indexesByTable, table, warnings),
+        includeUnindexed !== false
+          ? detectUnindexedTables(adapter, indexesByTable, table, warnings)
+          : Promise.resolve([]),
+        queries && queries.length > 0
+          ? analyzeQueriesWithExplain(adapter, queries, context.progressToken)
+          : heuristicColumnRecommendations(
+              adapter,
+              indexesByTable,
+              table,
+              warnings,
+              scopedColumnsByTable,
+            ),
+      ]);
+    const scopedFk =
+      restrictedScopes !== undefined
+        ? fkFindings.filter((f) => isScopedTableEntryAllowed(restrictedScopes, restrictedDb, f.table))
+        : fkFindings;
+    const scopedUnindexed =
+      restrictedScopes !== undefined
+        ? unindexedFindings.filter((f) => isScopedTableEntryAllowed(restrictedScopes, restrictedDb, f.table))
+        : unindexedFindings;
+    findings.push(...scopedFk, ...scopedUnindexed, ...queryOrHeuristicFindings);
+
+    return buildIndexRecommendationResponse(table, indexesByTable, findings, warnings);
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
 
 export function createIndexRecommendationTool(
   adapter: MySQLAdapter,
@@ -34,96 +213,7 @@ export function createIndexRecommendationTool(
     outputSchema: IndexRecommendationOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, queries, includeRedundant, includeUnindexed } =
-          IndexRecommendationSchema.parse(params);
-
-        if (table) {
-          // P154: Validate table exists before proceeding
-          try {
-            await validateTable(adapter, table);
-          } catch (err: unknown) {
-            return formatHandlerErrorResponse(err);
-          }
-        }
-
-        const indexesByTable = await getAllUserIndexes(adapter, table);
-        const findings: IndexFinding[] = [];
-
-        // Run Check 1: Redundant Indexes
-        if (includeRedundant !== false) {
-          findings.push(...detectRedundantIndexes(indexesByTable));
-        }
-
-        // Run Check 2: Missing FKs
-        findings.push(...(await detectMissingFkIndexes(adapter, indexesByTable, table)));
-
-        // Run Check 3: Unindexed large tables
-        if (includeUnindexed !== false) {
-          findings.push(...(await detectUnindexedTables(adapter, indexesByTable, table)));
-        }
-
-        // Run Check 4: Query Analysis via EXPLAIN
-        if (queries && queries.length > 0) {
-          findings.push(...(await analyzeQueriesWithExplain(adapter, queries, _context.progressToken)));
-        } else {
-          // Fallback Check 5: Heuristic column names (only if no queries provided)
-          findings.push(
-            ...(await heuristicColumnRecommendations(
-              adapter,
-              indexesByTable,
-              table,
-            )),
-          );
-        }
-
-        // Build flat existing indexes array
-        const existingIndexes = table ? Array.from(indexesByTable.values())
-          .flat()
-          .map((i) => ({
-            name: i.name,
-            columns: i.columns,
-            unique: i.unique,
-            type: i.type,
-          })) : [];
-
-        // Build legacy recommendations array for backwards compatibility
-        const legacyRecommendations: { column: string; reason: string }[] = [];
-        for (const f of findings) {
-          if (f.column != null && f.type === "heuristic") {
-            legacyRecommendations.push({
-              column: f.column,
-              reason: f.rationale,
-            });
-          }
-        }
-
-        const response = {
-          success: true,
-          data: {
-            table,
-            existingIndexes,
-            findings,
-            summary: {
-              redundant: findings.filter((f) => f.type === "redundant").length,
-              missingFk: findings.filter((f) => f.type === "missing_fk_index").length,
-              unindexedLarge: findings.filter((f) => f.type === "unindexed_large_table").length,
-              composite: findings.filter((f) => f.type === "composite").length,
-              heuristic: findings.filter((f) => f.type === "heuristic").length,
-              total: findings.length,
-            },
-            recommendations: legacyRecommendations,
-          },
-        };
-
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: async (params: unknown, context: RequestContext) =>
+      executeIndexRecommendation(adapter, params, context),
   };
 }

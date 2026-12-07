@@ -22,9 +22,22 @@ vi.mock('../../observability/metrics/index.js', () => ({
   },
 }));
 
+const { mockFindSuggestion, mockHeuristicCategorize } = vi.hoisted(() => ({
+  mockFindSuggestion: vi.fn(),
+  mockHeuristicCategorize: vi.fn(),
+}));
+
 vi.mock('../../utils/error-suggestions.js', () => ({
-  findSuggestion: vi.fn(),
-  heuristicCategorize: vi.fn(),
+  findSuggestion: mockFindSuggestion,
+  heuristicCategorize: mockHeuristicCategorize,
+  classifyErrorMessage: (raw: string) => {
+    const match = mockFindSuggestion(raw);
+    const fallback = !match?.category || !match?.code ? mockHeuristicCategorize(raw) : undefined;
+    return {
+      category: match?.category ?? fallback?.category ?? 'unknown',
+      type: match?.code ?? fallback?.type ?? 'unknown',
+    };
+  },
 }));
 
 import { getAuthContext } from '../../auth/auth-context.js';

@@ -35,7 +35,6 @@ describe("Spatial Queries Tools", () => {
 
     it("should query distance with defaults", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "geometry", SRS_ID: 4326 }]);
         if (sql.includes("st_spatial_reference_systems")) return createMockQueryResult([{ SRS_ID: 4326 }]);
         return createMockQueryResult([{ id: 1, distance: 100 }]);
@@ -62,7 +61,6 @@ describe("Spatial Queries Tools", () => {
 
     it("should filter by maxDistance and use custom SRID", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "geometry", SRS_ID: 3857 }]);
         if (sql.includes("st_spatial_reference_systems")) return createMockQueryResult([{ SRS_ID: 3857 }]);
         return createMockQueryResult([]);
@@ -122,13 +120,12 @@ describe("Spatial Queries Tools", () => {
 
       expect(result).toMatchObject({
         success: false,
-        error: "Invalid column name" });
+        error: expect.stringContaining("Invalid column name") });
     });
 
     it("should handle undefined rows result", async () => {
       // Mock executeQuery returning no rows property potentially, or null rows
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "geometry", SRS_ID: 4326 }]);
         if (sql.includes("st_spatial_reference_systems")) return createMockQueryResult([{ SRS_ID: 4326 }]);
         return { fields: [], rows: null } as any;
@@ -160,7 +157,6 @@ describe("Spatial Queries Tools", () => {
 
     it("should query spherical distance", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "geometry", SRS_ID: 4326 }]);
         if (sql.includes("st_spatial_reference_systems")) return createMockQueryResult([{ SRS_ID: 4326 }]);
         return createMockQueryResult([]);
@@ -183,7 +179,6 @@ describe("Spatial Queries Tools", () => {
 
     it("should support optional maxDistance", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "geometry", SRS_ID: 4326 }]);
         if (sql.includes("st_spatial_reference_systems")) return createMockQueryResult([{ SRS_ID: 4326 }]);
         return createMockQueryResult([]);
@@ -219,7 +214,7 @@ describe("Spatial Queries Tools", () => {
 
       expect(result).toMatchObject({
         success: false,
-        error: "Invalid column name" });
+        error: expect.stringContaining("Invalid column name") });
     });
   });
 
@@ -233,7 +228,6 @@ describe("Spatial Queries Tools", () => {
 
     it("should query for contained geometries with default SRID", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "geometry", SRS_ID: 4326 }]);
         if (sql.includes("st_spatial_reference_systems")) return createMockQueryResult([{ SRS_ID: 4326 }]);
         return createMockQueryResult([]);
@@ -258,7 +252,6 @@ describe("Spatial Queries Tools", () => {
 
     it("should support custom SRID for contains query", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "geometry", SRS_ID: 3857 }]);
         if (sql.includes("st_spatial_reference_systems")) return createMockQueryResult([{ SRS_ID: 3857 }]);
         return createMockQueryResult([]);
@@ -308,7 +301,6 @@ describe("Spatial Queries Tools", () => {
 
     it("should query for geometries within shape with default SRID", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "geometry", SRS_ID: 4326 }]);
         if (sql.includes("st_spatial_reference_systems")) return createMockQueryResult([{ SRS_ID: 4326 }]);
         return createMockQueryResult([]);
@@ -333,7 +325,6 @@ describe("Spatial Queries Tools", () => {
 
     it("should support custom SRID for within query", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (sql) => {
-        if (sql.includes("information_schema.tables")) return createMockQueryResult([{ TABLE_NAME: "test" }]);
         if (sql.includes("information_schema.columns")) return createMockQueryResult([{ DATA_TYPE: "geometry", SRS_ID: 3857 }]);
         if (sql.includes("st_spatial_reference_systems")) return createMockQueryResult([{ SRS_ID: 3857 }]);
         return createMockQueryResult([]);
@@ -369,7 +360,7 @@ describe("Spatial Queries Tools", () => {
 
       expect(result).toMatchObject({
         success: false,
-        error: "Invalid column name" });
+        error: expect.stringContaining("Invalid column name") });
     });
   });
 });

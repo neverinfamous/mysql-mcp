@@ -82,7 +82,7 @@ describe("Admin Backup Tools", () => {
         mockContext,
       )) as { data: { csv: string; rowCount: number } };
 
-      expect(result.data.csv).toContain("id,name,active");
+      expect(result.data.csv).toContain('"id","name","active"');
       expect(result.data.csv).toContain("Alice");
       expect(result.data.csv).toContain("Bob");
       expect(result.data.rowCount).toBe(2);
@@ -125,7 +125,7 @@ describe("Admin Backup Tools", () => {
       );
 
       const call = mockAdapter.executeReadQuery.mock.calls[1][0];
-      expect(call).toContain('WHERE status = "active"');
+      expect(call).toContain('WHERE (status = "active")');
     });
 
     it("should handle NULL values in SQL export", async () => {
@@ -685,6 +685,25 @@ describe("Admin Backup Tools", () => {
       expect(result.data.command).toContain("--no-data");
       expect(result.data.command).toContain("--single-transaction");
       expect(result.data.command).toContain("users");
+    });
+
+    it("should preserve no_data and single_transaction aliases after MCP inputSchema parsing", async () => {
+      mockAdapter.executeReadQuery.mockResolvedValue(
+        createMockQueryResult([{ SCHEMA_NAME: "mydb" }]),
+      );
+      const tool = createCreateDumpTool(mockAdapter);
+      const schema = tool.inputSchema as { parse: (v: unknown) => unknown };
+      const sdkParsed = schema.parse({
+        database: "mydb",
+        no_data: true,
+        single_transaction: true,
+      });
+      const result = (await tool.handler(sdkParsed, mockContext)) as {
+        data: { command: string };
+      };
+
+      expect(result.data.command).toContain("--no-data");
+      expect(result.data.command).toContain("--single-transaction");
     });
   });
 

@@ -32,10 +32,10 @@ After making any changes to the manifest, templates, or partials, you MUST regen
 
 ```bash
 pnpm run generate:tests
-# or
-bun test-server/scripts/generate-tests.ts
 ```
 
 ## Validation
 
 The test suite includes `generate-tests.test.ts`, which statically verifies that the test manifest does not contain any hallucinated tools, guaranteeing it stays strictly synchronized with `src/filtering/tool-constants.ts`.
+
+Filter-aware server instructions and `mysql://help` group membership are covered by `src/server/mcp-server/__tests__/filter-instructions.test.ts`. That Vitest replaces `test-filter-instructions.mjs`. Do not reintroduce a standalone script that boots `dist/cli.js` for the same check.

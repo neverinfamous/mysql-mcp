@@ -21,11 +21,11 @@ import type {
   PromptDefinition,
   ToolGroup,
 } from "../../../types/index.js";
-import { ConnectionError } from "../../../types/index.js";
+import { ConnectionError } from "../../../types/modules/errors.js";
 import { logger } from "../../../utils/logger.js";
 import { VERSION } from "../../../version.js";
 import { metrics } from "../../../observability/metrics/index.js";
-import { execSync } from "node:child_process";
+import { resolveWslHostIp, invalidateWslHostIpCache } from "../../../utils/wsl-host.js";
 
 import { SchemaManager } from "../schema-manager.js";
 import { TransactionManager } from "./transactions.js";
@@ -42,12 +42,13 @@ export class MySQLAdapter extends DatabaseAdapter {
 
   public pool: ConnectionPool | null = null;
   public activeTransactions = new Map<string, PoolConnection>();
-  public origIsolationLevels = new Map<string, string>();
 
   private config: DatabaseConfig | null = null;
-  private isConnecting = false;
+  private connectPromise: Promise<void> | null = null;
 
-  private schemaManager = new SchemaManager(this);
+  private schemaManager = new SchemaManager(this, () =>
+    this.getDefaultDatabase(),
+  );
   private transactions = new TransactionManager(this);
   private executor = new QueryExecutor(this);
   private registry = new ToolRegistry(this);
@@ -64,6 +65,14 @@ export class MySQLAdapter extends DatabaseAdapter {
     252: "BLOB", 253: "VARCHAR", 254: "CHAR", 255: "GEOMETRY",
   };
 
+  /**
+   * Return the configured default database name, or undefined if unset/empty.
+   */
+  override getDefaultDatabase(): string | undefined {
+    const db = this.config?.database;
+    return db !== undefined && db !== "" ? db : undefined;
+  }
+
   // =========================================================================
   // Connection Lifecycle
   // =========================================================================
@@ -75,75 +84,88 @@ export class MySQLAdapter extends DatabaseAdapter {
     }
 
     this.config = config;
+    if (this.connectPromise !== null) {
+      await this.connectPromise;
+      return;
+    }
 
-    const poolConfig = {
+    this.connectPromise = this.performConnect(config).finally(() => {
+      this.connectPromise = null;
+    });
+    await this.connectPromise;
+  }
+
+  private async performConnect(config: DatabaseConfig): Promise<void> {
+    const poolConfig: ConstructorParameters<typeof ConnectionPool>[0] = {
       host: config.host ?? "localhost",
       port: config.port ?? 3306,
       user: config.username ?? "root",
       password: config.password ?? "",
       database: config.database ?? "",
-      pool: config.pool,
-      ssl: config.options?.ssl as boolean | undefined,
+      ...(config.pool !== undefined ? { pool: config.pool } : {}),
+      ...(config.options?.ssl !== undefined ? { ssl: config.options.ssl } : {}),
+      ...(config.options?.allowPublicKeyRetrieval !== undefined
+        ? { allowPublicKeyRetrieval: config.options.allowPublicKeyRetrieval }
+        : {}),
       charset: config.options?.charset ?? "utf8mb4",
       timezone: config.options?.timezone ?? "local",
       dateStrings: config.options?.dateStrings ?? true,
       connectTimeout: config.options?.connectTimeout ?? 30000,
     };
 
-    const attemptHosts = [poolConfig.host];
+    const result = await this.tryConnectHosts(poolConfig, [poolConfig.host], 0);
+    if (result.connected) return;
 
-    // Windows native WSL fallback: If host is localhost/127.0.0.1 and we are on Windows,
-    // we may encounter ECONNREFUSED due to WSL2 port forwarding issues.
-    if (
-      process.platform === "win32" &&
-      (poolConfig.host === "127.0.0.1" || poolConfig.host === "localhost")
-    ) {
-      try {
-        const output = execSync("wsl hostname -I", { encoding: "utf8" });
-        const ip = output.trim().split(/\s+/)[0];
-        if (ip && /^\d+\.\d+\.\d+\.\d+$/.test(ip)) {
-          attemptHosts.push(ip);
-          logger.debug(`Added WSL native fallback IP: ${ip}`);
-        }
-      } catch {
-        // Ignore error if wsl is not available
+    throw new ConnectionError(`Failed to connect: ${String(result.lastError)}`);
+  }
+
+  private async tryConnectHosts(
+    poolConfig: ConstructorParameters<typeof ConnectionPool>[0],
+    attemptHosts: string[],
+    index: number,
+  ): Promise<{ connected: boolean; lastError?: unknown }> {
+    if (index >= attemptHosts.length) return { connected: false };
+    const host = attemptHosts[index];
+    if (host === undefined) return { connected: false };
+    this.pool = new ConnectionPool({ ...poolConfig, host });
+    try {
+      await this.pool.initialize();
+      const pool = this.pool;
+      metrics.setPoolStatsProvider(() => {
+        if (pool === null) return { total: 0, active: 0, idle: 0, waiting: 0, totalQueries: 0 };
+        return pool.getStats();
+      });
+      this.connected = true;
+
+      logger.info("MySQL adapter connected", {
+        host,
+        originalHost: poolConfig.host !== host ? poolConfig.host : undefined,
+        port: poolConfig.port,
+        database: poolConfig.database,
+      });
+      return { connected: true };
+    } catch (error) {
+      if (index > 0) invalidateWslHostIpCache();
+      this.pool = null;
+      const errMessage = String(error);
+      if (!errMessage.includes("ECONNREFUSED") && !errMessage.includes("connect ETIMEDOUT")) {
+        return { connected: false, lastError: error };
       }
-    }
-
-    let lastError: unknown;
-
-    for (const host of attemptHosts) {
-      this.pool = new ConnectionPool({ ...poolConfig, host });
-
-      try {
-        await this.pool.initialize();
-        const pool = this.pool;
-        metrics.setPoolStatsProvider(() => {
-          if (pool === null) return { total: 0, active: 0, idle: 0, waiting: 0, totalQueries: 0 };
-          return pool.getStats();
-        });
-        this.connected = true;
-        
-        logger.info("MySQL adapter connected", {
-          host: host,
-          originalHost: poolConfig.host !== host ? poolConfig.host : undefined,
-          port: poolConfig.port,
-          database: poolConfig.database,
-        });
-        return; // Success
-      } catch (error) {
-        lastError = error;
-        this.pool = null; // Reset for next attempt
-        
-        // Only try the next host if it was a connection refusal
-        const errMessage = String(error);
-        if (!errMessage.includes("ECONNREFUSED") && !errMessage.includes("connect ETIMEDOUT")) {
-          break;
+      if (
+        index === 0 &&
+        attemptHosts.length === 1 &&
+        process.platform === "win32" &&
+        (poolConfig.host === "127.0.0.1" || poolConfig.host === "localhost")
+      ) {
+        const wslIp = await resolveWslHostIp();
+        if (wslIp !== null) {
+          logger.debug(`Added WSL native fallback IP: ${wslIp}`);
+          attemptHosts.push(wslIp);
         }
       }
+      const next = await this.tryConnectHosts(poolConfig, attemptHosts, index + 1);
+      return next.connected ? next : { connected: false, lastError: next.lastError ?? error };
     }
-
-    throw new ConnectionError(`Failed to connect: ${String(lastError)}`);
   }
 
   /**
@@ -153,25 +175,13 @@ export class MySQLAdapter extends DatabaseAdapter {
     if (this.pool && this.connected) return;
     if (!this.config) throw new ConnectionError("No configuration available for reconnection");
 
-    if (this.isConnecting) {
-      // Wait for the active connection attempt to finish
-      let attempts = 0;
-      while (this.isConnecting && attempts < 50) {
-        await new Promise((r) => setTimeout(r, 100));
-        attempts++;
-      }
-      if (this.pool && this.connected) return;
-      throw new ConnectionError("Reconnection failed");
-    }
-
-    this.isConnecting = true;
     try {
       await this.connect(this.config);
+      if (this.pool && this.connected) return;
+      throw new ConnectionError("Reconnection failed");
     } catch (err) {
       logger.error("Lazy reconnection failed", { error: String(err) });
       throw err;
-    } finally {
-      this.isConnecting = false;
     }
   }
 
@@ -180,28 +190,43 @@ export class MySQLAdapter extends DatabaseAdapter {
       return;
     }
 
-    for (const [id, conn] of this.activeTransactions) {
-      try {
-        await conn.rollback();
-        logger.warn(`Rolled back orphaned transaction: ${id}`);
-      } catch (error) {
-        logger.warn(
-          `Failed to rollback orphaned transaction ${id}: ${String(error)}`,
-        );
-      } finally {
+    await Promise.allSettled(
+      [...this.activeTransactions.entries()].map(async ([id, conn]) => {
         try {
-          conn.release();
-        } catch {
-          // Ignore release errors
+          await conn.rollback();
+          logger.warn(`Rolled back orphaned transaction: ${id}`);
+        } catch (error) {
+          logger.warn(
+            `Failed to rollback orphaned transaction ${id}: ${String(error)}`,
+          );
+        } finally {
+          try {
+            if (typeof this.pool?.releaseConnection === "function") {
+              this.pool.releaseConnection(conn);
+            } else {
+              conn.release();
+            }
+          } catch {
+            // Ignore release errors
+          }
         }
-      }
-    }
+      }),
+    );
+    this.transactions.stopReaper();
     this.activeTransactions.clear();
+    this.schemaManager.clearCache();
 
     await this.pool.shutdown();
     this.pool = null;
     this.connected = false;
     this.config = null;
+    metrics.setPoolStatsProvider(() => ({
+      total: 0,
+      active: 0,
+      idle: 0,
+      waiting: 0,
+      totalQueries: 0,
+    }));
     logger.info("MySQL adapter disconnected");
   }
 
@@ -272,6 +297,15 @@ export class MySQLAdapter extends DatabaseAdapter {
 
   getTransactionConnection(transactionId: string): PoolConnection | undefined {
     return this.activeTransactions.get(transactionId);
+  }
+
+  touchTransaction(transactionId: string): void {
+    this.transactions.touchTransaction(transactionId);
+  }
+
+  getMaxConcurrentTransactions(): number {
+    const limit = this.config?.pool?.connectionLimit ?? 10;
+    return Math.max(2, limit - 2);
   }
 
   // =========================================================================

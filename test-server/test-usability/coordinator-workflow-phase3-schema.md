@@ -31,7 +31,7 @@ Follow the rules in `coordinator-workflow-phase3-schema.md`, subject to these st
 
 2. **Environment Immutability:** DO NOT modify `mcp_config.json` manually to change ports or environment variables (e.g., bypassing the router). You must test against the default environment provided.
 
-3. **No Full Validation:** DO NOT run `pnpm run check` or `pnpm run test` manually. The restart script handles all necessary compilation.
+3. **No Full Validation:** DO NOT run `pnpm run check` or `pnpm run test` manually during intermediate test passes.
 
 4. **Code Fixes & TDD Verification:** If you make a code fix to resolve a hallucination, you MUST verify it. First, run `pnpm run lint` and `pnpm run typecheck` to ensure your code is clean and will not crash the server. Then, PAUSE and ask the user to manually click the "Refresh" button in the IDE UI to restart the server before you continue testing. DO NOT attempt to run any scripts like `restart-mcp.ts` as they will not work.
 
@@ -41,44 +41,37 @@ Follow the rules in `coordinator-workflow-phase3-schema.md`, subject to these st
 
 7. **Database Locks:** If a test requires DDL operations and fails due to `super_read_only`, you MUST toggle the lock using `run_command` to execute `node test-server/infrastructure/scripts/toggle-super-read.mjs OFF` before the test, and `ON` after. Do not attempt to use `docker exec` or `mysql-node1`.
 
-8. **DO NOT Edit the Test Markdown File:** The `{test_file}` is strictly read-only. DO NOT check the `[ ]` task boxes or fill out the markdown tables inside it, as your manual edits will be wiped out by the generator script. Track all your findings, fuzzed payloads, and results strictly via `mj_execute_code` in your `memory-journal-mcp` entry and your final summary.
-
-* Note: mysql-mcp is project #9 in the memory-journal-mcp system/database.
-
-When creating memory journal entries via `mj_execute_code`, use this exact format to ensure success:
-```javascript
-mj.core.createEntry({
-  content: "Your concise summary of findings/bug fixes here...",
-  entry_type: "bug_fix", // or "decision", "architecture" (do NOT use "retrospective")
-  tags: ["testing", "mysql-mcp"],
-  project_number: 9
-});
-```
+8. **DO NOT Edit the Test Markdown File:** The `{test_file}` is strictly read-only. DO NOT check the `[ ]` task boxes or fill out the markdown tables inside it, as your manual edits will be wiped out by the generator script. Track all your findings, fuzzed payloads, and results in your internal task checklist and final summary.
 
 </instructions>
 </subagent_prompt>
 
 ## Test Sequence Queue (Phase 3: Schema)
 
-1. `test-usability-schema-part1.md`
-2. `test-usability-schema-part2.md`
-3. `test-usability-schema-part3.md`
-4. `test-usability-schema-part4.md`
-5. `test-usability-schema-part5.md`
-6. `test-usability-schema-part6.md`
-7. `test-usability-stats-part1.md`
-8. `test-usability-stats-part2.md`
-9. `test-usability-stats-part3.md`
-10. `test-usability-stats-part4.md`
-11. `test-usability-stats-part5.md`
-12. `test-usability-stats-part6.md`
-13. `test-usability-stats-part7.md`
-14. `test-usability-stats-part8.md`
-15. `test-usability-stats-part9.md`
-16. `test-usability-stats-part10.md`
-17. `test-usability-events-part1.md`
-18. `test-usability-events-part2.md`
-19. `test-usability-events-part3.md`
+1. `test-usability-partitioning-part1.md`
+2. `test-usability-partitioning-part2.md`
+3. `test-usability-schema-part1.md`
+4. `test-usability-schema-part2.md`
+5. `test-usability-schema-part3.md`
+6. `test-usability-schema-part4.md`
+7. `test-usability-schema-part5.md`
+8. `test-usability-schema-part6.md`
+9. `test-usability-stats-part1.md`
+10. `test-usability-stats-part2.md`
+11. `test-usability-stats-part3.md`
+12. `test-usability-stats-part4.md`
+13. `test-usability-stats-part5.md`
+14. `test-usability-stats-part6.md`
+15. `test-usability-stats-part7.md`
+16. `test-usability-stats-part8.md`
+17. `test-usability-stats-part9.md`
+18. `test-usability-stats-part10.md`
+19. `test-usability-introspection-part1.md`
+20. `test-usability-introspection-part2.md`
+21. `test-usability-introspection-part3.md`
+22. `test-usability-migration-part1.md`
+23. `test-usability-migration-part2.md`
+24. `test-usability-migration-part3.md`
 
 ## Completion
 

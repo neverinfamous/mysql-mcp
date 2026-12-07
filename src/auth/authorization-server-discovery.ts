@@ -10,6 +10,12 @@ import type {
 } from "./types.js";
 import { AuthServerDiscoveryError } from "./errors.js";
 import { logger } from "../utils/logger.js";
+import {
+  isLoopbackHost,
+  pinnedFetch,
+  readBoundedJson,
+  validateOutboundUrl,
+} from "./outbound-fetch.js";
 import { z } from "zod";
 
 const MetadataSchema = z.object({
@@ -32,6 +38,7 @@ export class AuthorizationServerDiscovery {
   private readonly config: AuthServerDiscoveryConfig;
   private metadataCache: AuthorizationServerMetadata | null = null;
   private cacheTime = 0;
+  private pendingDiscovery: Promise<AuthorizationServerMetadata> | null = null;
 
   constructor(config: AuthServerDiscoveryConfig) {
     this.config = {
@@ -48,17 +55,32 @@ export class AuthorizationServerDiscovery {
     const now = Date.now();
     const cacheTtlMs = (this.config.cacheTtl ?? 3600) * 1000;
 
-    // Check cache
     if (this.metadataCache && now - this.cacheTime < cacheTtlMs) {
       return this.metadataCache;
     }
 
+    if (this.pendingDiscovery !== null) {
+      return this.pendingDiscovery;
+    }
+
+    this.pendingDiscovery = this.fetchAndValidateMetadata(now).finally(() => {
+      this.pendingDiscovery = null;
+    });
+    return this.pendingDiscovery;
+  }
+
+  private async fetchAndValidateMetadata(
+    startedAt: number,
+  ): Promise<AuthorizationServerMetadata> {
     try {
-      // RFC 8414: well-known endpoint
+      // RFC 8414 §3: insert well-known suffix before any issuer path component
+      const parsedIssuer = new URL(this.config.authServerUrl);
+      const allowLoopback = isLoopbackHost(parsedIssuer.hostname);
+      const issuerPath = parsedIssuer.pathname.replace(/\/+$/, "");
       const wellKnownUrl = new URL(
-        "/.well-known/oauth-authorization-server",
-        this.config.authServerUrl,
-      );
+        `/.well-known/oauth-authorization-server${issuerPath}`,
+        parsedIssuer.origin,
+      ).toString();
 
       const controller = new AbortController();
       const timeoutId = setTimeout(
@@ -66,24 +88,55 @@ export class AuthorizationServerDiscovery {
         this.config.timeout,
       );
 
-      const response = await fetch(wellKnownUrl.toString(), {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
+      let response: Response;
+      try {
+        response = await pinnedFetch(
+          wellKnownUrl,
+          {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          },
+          { allowLoopback },
+        );
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!response.ok) {
+        await response.body?.cancel();
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
 
-      const rawData = await response.json();
+      const rawData = await readBoundedJson(response);
       const metadata: AuthorizationServerMetadata = MetadataSchema.parse(rawData);
 
-      // Cache the metadata
+      // Validate remote-supplied endpoints against SSRF / scheme downgrade
+      const endpointsToValidate = [metadata.token_endpoint];
+      if (metadata.jwks_uri) endpointsToValidate.push(metadata.jwks_uri);
+      if (metadata.authorization_endpoint) {
+        endpointsToValidate.push(metadata.authorization_endpoint);
+      }
+      if (metadata.registration_endpoint) {
+        endpointsToValidate.push(metadata.registration_endpoint);
+      }
+      await Promise.all(
+        endpointsToValidate.map((url) =>
+          validateOutboundUrl(url, { allowLoopback }),
+        ),
+      );
+
+      // RFC 8414 §3.3: metadata.issuer MUST match the queried issuer identifier
+      const normalizedExpectedIssuer = this.config.authServerUrl.replace(/\/+$/, "");
+      const normalizedActualIssuer = metadata.issuer.replace(/\/+$/, "");
+      if (normalizedActualIssuer !== normalizedExpectedIssuer) {
+        throw new Error(
+          `Issuer mismatch: expected ${normalizedExpectedIssuer}, got ${normalizedActualIssuer}`,
+        );
+      }
+
       this.metadataCache = metadata;
-      this.cacheTime = now;
+      this.cacheTime = startedAt;
 
       logger.debug("Auth server metadata discovered", {
         issuer: metadata.issuer,

@@ -23,20 +23,13 @@ describe("Outliers Tool", () => {
     });
 
     it("should detect outliers using Z-score", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
-        if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1 }]);
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+        if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1, DATA_TYPE: "int" }]);
         if (query.includes("DATA_TYPE")) return createMockQueryResult([{ DATA_TYPE: "int" }]);
         if (query.includes("AVG(")) {
           return createMockQueryResult([
-            { mean: 10, stddev: 2, total_count: 100 },
+            { mean: 10, stddev: 2, total_count: 100, outlier_value: 20 },
           ]);
-        }
-        if (query.includes("COUNT(")) {
-          return createMockQueryResult([{ cnt: 100 }]);
-        }
-        if (query.includes("ABS")) {
-          // Mock finding 1 outlier
-          return createMockQueryResult([{ value: 20 }]);
         }
         return createMockQueryResult([]);
       });
@@ -56,16 +49,13 @@ describe("Outliers Tool", () => {
     });
 
     it("should handle z-score with zero stddev", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
-        if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1 }]);
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+        if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1, DATA_TYPE: "int" }]);
         if (query.includes("DATA_TYPE")) return createMockQueryResult([{ DATA_TYPE: "int" }]);
         if (query.includes("AVG(")) {
           return createMockQueryResult([
-            { mean: 10, stddev: 0, total_count: 100 },
+            { mean: 10, stddev: 0, total_count: 100, outlier_value: null },
           ]);
-        }
-        if (query.includes("COUNT(")) {
-          return createMockQueryResult([{ cnt: 100 }]);
         }
         return createMockQueryResult([]);
       });
@@ -80,24 +70,13 @@ describe("Outliers Tool", () => {
     });
 
     it("should detect outliers using IQR", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
-        if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1 }]);
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+        if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1, DATA_TYPE: "int" }]);
         if (query.includes("DATA_TYPE")) return createMockQueryResult([{ DATA_TYPE: "int" }]);
-        if (query.includes("COUNT(")) {
-          return createMockQueryResult([{ cnt: 100, total_count: 100 }]);
-        }
-        if (query.includes("LIMIT 1 OFFSET")) {
-          // Return q1 and q3 sequentially if mock doesn't inspect offset,
-          // but we can just use a simple state to return different values
-          if (query.includes("OFFSET 24"))
-            return createMockQueryResult([{ value: 10 }]); // Q1
-          if (query.includes("OFFSET 74"))
-            return createMockQueryResult([{ value: 20 }]); // Q3
-          return createMockQueryResult([{ value: 15 }]);
-        }
-        if (query.includes("OR")) {
-          // Outlier results
-          return createMockQueryResult([{ value: 40 }]);
+        if (query.includes("ROW_NUMBER()")) {
+          return createMockQueryResult([
+            { total_count: 100, q1: 10, q3: 20, outlier_value: 40 },
+          ]);
         }
         return createMockQueryResult([]);
       });
@@ -120,11 +99,11 @@ describe("Outliers Tool", () => {
     });
 
     it("should handle empty tables for IQR", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
-        if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1 }]);
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+        if (query.includes("information_schema.TABLES")) return createMockQueryResult([{ 1: 1, DATA_TYPE: "int" }]);
         if (query.includes("DATA_TYPE")) return createMockQueryResult([{ DATA_TYPE: "int" }]);
-        if (query.includes("COUNT(")) {
-          return createMockQueryResult([{ cnt: 0, total_count: 0 }]);
+        if (query.includes("ROW_NUMBER()")) {
+          return createMockQueryResult([{ total_count: 0, q1: null, q3: null, outlier_value: null }]);
         }
         return createMockQueryResult([]);
       });

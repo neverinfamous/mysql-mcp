@@ -155,7 +155,20 @@ describe("McpLogger", () => {
     it("should include additional data in message", () => {
       McpLogger.info("message with data", { key: "value", count: 42 });
 
-      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('"data":{"message":"message with data","key":"value","count":42}'));
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('"data":{"key":"value","count":42,"message":"message with data"}'));
+    });
+
+    it("should redact credentials and strip control characters in MCP logs", () => {
+      McpLogger.info("auth failed: mysql://root:s3cr3t@127.0.0.1/app\nline2", {
+        password: "secret",
+        count: 1n,
+      });
+
+      const logged = String(consoleErrorSpy.mock.calls[0]?.[0] ?? "");
+      expect(logged).toContain("[REDACTED]");
+      expect(logged).not.toContain("s3cr3t");
+      expect(logged).not.toContain("secret");
+      expect(logged).toContain('"count":"1"');
     });
   });
 

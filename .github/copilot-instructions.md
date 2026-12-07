@@ -5,8 +5,9 @@ Ensure PRs adhere to these SSoT architectural rules:
 - **Tool filtering** skips MySQL connections when using exclusively router, proxysql, or shell tools.
 - **Code Mode** (`mysql_execute_code`) significantly reduces token usage.
 - **Cache**: `METADATA_CACHE_TTL_MS` controls the cache TTL (default 30000).
-- **Transports**: Supports `stdio` and streamable `http` (MCP v2 stateless architecture via `NodeStreamableHTTPServerTransport`).
-- **Validation**: Ensure parameter alias validation at the MCP boundary (via the Dual-Schema Pattern).
+- **Transports**: Supports `stdio` and Streamable `http` (MCP v2 stateless/session architecture via `NodeStreamableHTTPServerTransport`), enforcing per-tool `scope-map.ts` parity (fail-closed default for unknown tools), JSON-RPC 2.0 batch-array scope checks, and live `runWithAuthContext` request scoping.
+- **SQL & Readonly Security**: `adapters/database-adapter/validation.ts` and `codemode/readonly-context.ts` use single-pass state-machine SQL lexers (no multi-pass comment/quote regexes).
+- **Validation**: Ensure parameter alias validation at the MCP boundary (via the Dual-Schema Pattern), SSoT parity (`verify-ssot.ts`), and Zod validation checks (`pnpm run test:zod` / `src/__tests__/zod-boundary.test.ts` catching top-level `-32602` JSON-RPC errors).
 - **Authentication**: Secure connections with Bearer Tokens or OAuth.
 - **Features**: Tool filtering, token logging, and ecosystem integrations for MySQL Router, ProxySQL, and Shell.
 
@@ -112,6 +113,9 @@ src/
 When reviewing PRs, check for:
 
 - [ ] Missing barrel exports in `src/types/index.ts` when new types are added
+- [ ] Per-tool `scope-map.ts` parity (matching `ToolDefinition.requiredScopes`, fail-closed unknown-tool default, JSON-RPC batch-array `checkToolScope`, and live `runWithAuthContext`)
+- [ ] Single-pass state-machine SQL lexing in `validation.ts` and `readonly-context.ts` (preserving `/*! ... */` and `-- ` whitespace without multi-pass regex desync)
+- [ ] SSoT parity (`verify-ssot.ts`) and Zod contract checks (`pnpm run test:zod` / `src/__tests__/zod-boundary.test.ts` catching top-level `-32602` JSON-RPC errors)
 - [ ] `eslint-disable` usage — always forbidden
 - [ ] No `@ts-ignore`, `@ts-expect-error`, or `as` assertions (use `satisfies` or type guards).
 - [ ] Raw exceptions from tool handlers — must use structured error responses

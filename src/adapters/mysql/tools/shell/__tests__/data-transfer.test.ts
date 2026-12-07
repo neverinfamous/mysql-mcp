@@ -13,10 +13,15 @@ import {
 
 vi.mock("child_process", () => ({
   spawn: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 vi.mock("fs", () => ({
   existsSync: vi.fn().mockReturnValue(true),
+}));
+
+vi.mock("node:fs/promises", () => ({
+  access: vi.fn().mockResolvedValue(undefined),
 }));
 
 describe("Shell Data Transfer Tools", () => {
@@ -82,7 +87,7 @@ describe("Shell Data Transfer Tools", () => {
       expect(result.success).toBe(true);
       expect(result.data.result).toEqual({ rows: 100 });
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const spawnArgs = mockSpawn.mock.calls[0][1]; const jsArg = Array.isArray(spawnArgs) && spawnArgs.includes("/dev/stdin") ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : Array.isArray(spawnArgs) ? spawnArgs[spawnArgs.indexOf("-e") + 1] : undefined;
       expect(jsArg).toContain('util.exportTable("test.users"');
       expect(jsArg).toContain('fieldsTerminatedBy: ","');
       expect(jsArg).toContain('fieldsEnclosedBy: \'"\'');
@@ -102,7 +107,7 @@ describe("Shell Data Transfer Tools", () => {
         mockContext,
       );
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const spawnArgs = mockSpawn.mock.calls[0][1]; const jsArg = Array.isArray(spawnArgs) && spawnArgs.includes("/dev/stdin") ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : Array.isArray(spawnArgs) ? spawnArgs[spawnArgs.indexOf("-e") + 1] : undefined;
       // TSV is the default for util.exportTable(), no fieldsTerminatedBy option should be set
       expect(jsArg).not.toContain("fieldsTerminatedBy");
     });
@@ -122,7 +127,7 @@ describe("Shell Data Transfer Tools", () => {
         mockContext,
       );
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const spawnArgs = mockSpawn.mock.calls[0][1]; const jsArg = Array.isArray(spawnArgs) && spawnArgs.includes("/dev/stdin") ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : Array.isArray(spawnArgs) ? spawnArgs[spawnArgs.indexOf("-e") + 1] : undefined;
       expect(jsArg).toContain('where: "age > 18"');
     });
 
@@ -140,7 +145,7 @@ describe("Shell Data Transfer Tools", () => {
         mockContext,
       );
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const spawnArgs = mockSpawn.mock.calls[0][1]; const jsArg = Array.isArray(spawnArgs) && spawnArgs.includes("/dev/stdin") ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : Array.isArray(spawnArgs) ? spawnArgs[spawnArgs.indexOf("-e") + 1] : undefined;
       expect(jsArg).toContain("/tmp/dump/with/backslashes.csv");
     });
     it("should return structured error for privilege errors", async () => {
@@ -205,7 +210,7 @@ describe("Shell Data Transfer Tools", () => {
       );
 
       expect(result.success).toBe(true);
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const spawnArgs = mockSpawn.mock.calls[0][1]; const jsArg = Array.isArray(spawnArgs) && spawnArgs.includes("/dev/stdin") ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : Array.isArray(spawnArgs) ? spawnArgs[spawnArgs.indexOf("-e") + 1] : undefined;
       expect(jsArg).toContain(`util.importTable("/tmp/data.csv"`);
       expect(jsArg).toContain("threads: 4");
       expect(jsArg).toContain("skipRows: 1");
@@ -235,8 +240,36 @@ describe("Shell Data Transfer Tools", () => {
       expect(result.success).toBe(true);
       expect(result.data.localInfileEnabled).toBe(true);
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const spawnArgs = mockSpawn.mock.calls[0][1]; const jsArg = Array.isArray(spawnArgs) && spawnArgs.includes("/dev/stdin") ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : Array.isArray(spawnArgs) ? spawnArgs[spawnArgs.indexOf("-e") + 1] : undefined;
       expect(jsArg).toContain("SET GLOBAL local_infile = ON");
+    });
+
+    it("should reject updateServerSettings when OAuth token lacks admin scope", async () => {
+      const { runWithAuthContext } = await import("../../../../../auth/auth-context.js");
+      const tool = createShellImportTableTool(mockAdapter);
+
+      const result = await runWithAuthContext(
+        {
+          authenticated: true,
+          scopes: ["write"],
+          claims: { sub: "writer", scopes: ["write"], raw: {} },
+        },
+        () =>
+          tool.handler(
+            {
+              schema: "test",
+              table: "users",
+              inputPath: "/tmp/data.csv",
+              updateServerSettings: true,
+            },
+            mockContext,
+          ),
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("AUTHORIZATION_ERROR");
+      expect(result.error).toContain("admin");
+      expect(mockSpawn).not.toHaveBeenCalled();
     });
 
     it("should return structured error when local_infile is disabled", async () => {
@@ -314,7 +347,7 @@ describe("Shell Data Transfer Tools", () => {
       expect(result.success).toBe(true);
       expect(result.data.protocol).toBe("X Protocol");
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const spawnArgs = mockSpawn.mock.calls[0][1]; const jsArg = Array.isArray(spawnArgs) && spawnArgs.includes("/dev/stdin") ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : Array.isArray(spawnArgs) ? spawnArgs[spawnArgs.indexOf("-e") + 1] : undefined;
       expect(jsArg).toContain('collection: "docs"');
     });
 
@@ -340,7 +373,7 @@ describe("Shell Data Transfer Tools", () => {
         mockContext,
       );
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const spawnArgs = mockSpawn.mock.calls[0][1]; const jsArg = Array.isArray(spawnArgs) && spawnArgs.includes("/dev/stdin") ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : Array.isArray(spawnArgs) ? spawnArgs[spawnArgs.indexOf("-e") + 1] : undefined;
       expect(jsArg).toContain('table: "my_table"');
       expect(jsArg).toContain('tableColumn: "data_col"');
       expect(jsArg).toContain("convertBsonTypes: true");
@@ -529,6 +562,40 @@ describe("Shell Data Transfer Tools", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("stdout error message only");
+    });
+
+    it("A10-L1: forwards adapter.getDefaultDatabase() as schema when schema arg is omitted", async () => {
+      setupMockSpawn(
+        JSON.stringify({ success: true, result: { imported: 1 } }),
+        "",
+        0,
+      );
+      mockAdapter.getDefaultDatabase = vi.fn().mockReturnValue("appdb");
+
+      const importTable = createShellImportTableTool(mockAdapter);
+      await importTable.handler(
+        { inputPath: "/tmp/users.csv", table: "users" },
+        mockContext,
+      );
+      const tableArgs = mockSpawn.mock.calls[0]?.[1] as string[] | undefined;
+      const tableStdinCalls = (mockSpawn.mock.results[0]?.value?.stdin?.write?.mock?.calls ?? []) as Array<[string]>;
+      const tableStdin = tableStdinCalls.map((c) => c[0]).join("\n");
+      expect(`${tableArgs?.join(" ") ?? ""} ${tableStdin}`).toContain('schema: "appdb"');
+
+      setupMockSpawn(
+        JSON.stringify({ success: true, result: { imported: 1 } }),
+        "",
+        0,
+      );
+      const importJson = createShellImportJSONTool(mockAdapter);
+      await importJson.handler(
+        { inputPath: "/tmp/docs.json", collection: "docs" },
+        mockContext,
+      );
+      const jsonStdinCalls = (mockSpawn.mock.results[1]?.value?.stdin?.write?.mock?.calls ?? []) as Array<[string]>;
+      const jsonStdin = jsonStdinCalls.map((c) => c[0]).join("\n");
+      const jsonArgs = mockSpawn.mock.calls[1]?.[1] as string[] | undefined;
+      expect(`${jsonArgs?.join(" ") ?? ""} ${jsonStdin}`).toContain('schema: "appdb"');
     });
   });
 });

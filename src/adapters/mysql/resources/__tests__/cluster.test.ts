@@ -19,7 +19,7 @@ describe("Cluster Resource", () => {
 
   it("should return cluster status when group replication is enabled", async () => {
     // Mock group_replication_group_name
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         {
           Variable_name: "group_replication_group_name",
@@ -28,8 +28,8 @@ describe("Cluster Resource", () => {
       ]),
     );
 
-    // Mock replication_group_members
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    // Mock replication_group_members (primary derived directly from members)
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         {
           id: "1",
@@ -50,11 +50,6 @@ describe("Cluster Resource", () => {
       ]),
     );
 
-    // Mock primary member query
-    mockAdapter.executeQuery.mockResolvedValueOnce(
-      createMockQueryResult([{ host: "host1", port: 3306 }]),
-    );
-
     const resource = createClusterResource(
       mockAdapter as unknown as MySQLAdapter,
     );
@@ -71,7 +66,7 @@ describe("Cluster Resource", () => {
 
   it("should return disabled status if group name is empty", async () => {
     // Mock group_replication_group_name with empty value
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "group_replication_group_name", Value: "" },
       ]),
@@ -91,7 +86,7 @@ describe("Cluster Resource", () => {
 
   it("should return disabled status if variable query returns empty", async () => {
     // Mock group_replication_group_name with no rows
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const resource = createClusterResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -106,7 +101,7 @@ describe("Cluster Resource", () => {
 
   it("should handle undefined rows gracefully", async () => {
     // Mock empty result with undefined rows
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const resource = createClusterResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -121,19 +116,16 @@ describe("Cluster Resource", () => {
 
   it("should handle missing primary member", async () => {
     // Mock group_replication_group_name
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "group_replication_group_name", Value: "uuid" },
       ]),
     );
 
     // Mock members (no primary)
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ id: "1", role: "SECONDARY" }]),
     );
-
-    // Mock primary query (empty)
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const resource = createClusterResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -148,7 +140,7 @@ describe("Cluster Resource", () => {
   });
 
   it("should handle errors gracefully", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(new Error("DB Error"));
+    mockAdapter.executeReadQuery.mockRejectedValue(new Error("DB Error"));
 
     const resource = createClusterResource(
       mockAdapter as unknown as MySQLAdapter,

@@ -6,93 +6,135 @@ import type {
   OAuthConfig,
 } from "../../types/index.js";
 
+export function parseBoundedInt(
+  raw: string | undefined,
+  min: number,
+  max: number,
+): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= min && parsed <= max
+    ? parsed
+    : undefined;
+}
+
+export function parseMetricsExportValue(
+  raw: string,
+  sourceLabel = "--metrics-export",
+): "prometheus" | false {
+  const norm = raw.trim().toLowerCase();
+  if (norm === "prometheus" || norm === "true" || norm === "1") return "prometheus";
+  if (norm === "false" || norm === "0" || norm === "no" || norm === "off" || norm === "") {
+    return false;
+  }
+  const prefix = sourceLabel === "--metrics-export" ? "CRITICAL ERROR: " : "";
+  throw new Error(
+    `${prefix}Invalid ${sourceLabel} value '${raw}'. Expected 'prometheus', 'true', or 'false'.`,
+  );
+}
+
+function parseEnvBoolean(raw: string | undefined): boolean | undefined {
+  if (raw === undefined) return undefined;
+  const norm = raw.trim().toLowerCase();
+  if (norm === "true" || norm === "1") return true;
+  if (norm === "false" || norm === "0") return false;
+  return undefined;
+}
+
+function loadOauthEnvConfig(): Partial<OAuthConfig> | undefined {
+  const oauthEnabled = parseEnvBoolean(process.env["OAUTH_ENABLED"]);
+  const oauthIssuer = process.env["OAUTH_ISSUER"];
+  const oauthAudience = process.env["OAUTH_AUDIENCE"];
+  const oauthJwksUri = process.env["OAUTH_JWKS_URI"];
+  const oauthClockTolerance = parseBoundedInt(process.env["OAUTH_CLOCK_TOLERANCE"], 0, 86400);
+  if (
+    oauthEnabled === undefined &&
+    oauthIssuer === undefined &&
+    oauthAudience === undefined &&
+    oauthJwksUri === undefined &&
+    oauthClockTolerance === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    ...(oauthEnabled !== undefined ? { enabled: oauthEnabled } : {}),
+    ...(oauthIssuer !== undefined ? { authorizationServerUrl: oauthIssuer, issuer: oauthIssuer } : {}),
+    ...(oauthAudience !== undefined ? { audience: oauthAudience } : {}),
+    ...(oauthJwksUri !== undefined ? { jwksUri: oauthJwksUri } : {}),
+    ...(oauthClockTolerance !== undefined ? { clockTolerance: oauthClockTolerance } : {}),
+  };
+}
+
 /**
  * Load configuration from environment variables
  */
-export function loadEnvConfig(poolConfig: PoolConfig): { config: Partial<McpServerConfig>; databases: DatabaseConfig[]; oauth?: OAuthConfig } {
+export function loadEnvConfig(
+  poolConfig: PoolConfig,
+  cliPoolSizeExplicit = false,
+): { config: Partial<McpServerConfig>; databases: DatabaseConfig[]; oauth?: Partial<OAuthConfig> } {
   const config: Partial<McpServerConfig> = {};
   const databases: DatabaseConfig[] = [];
-  let oauth: OAuthConfig | undefined;
 
-  // Check for server host in environment
-  const host = process.env["MCP_HOST"] ?? process.env["HOST"];
+  const host = (process.env["MCP_HOST"] ?? process.env["HOST"])?.trim();
   if (host) config.host = host;
 
-  // Check for server port in environment
-  const port = process.env["MYSQLMCP_PORT"] ?? process.env["PORT"];
-  if (port) config.port = parseInt(port, 10);
+  const port = parseBoundedInt(process.env["MYSQLMCP_PORT"] ?? process.env["PORT"], 1, 65535);
+  if (port !== undefined) config.port = port;
 
-  // Check for allowed IO roots in environment
   const allowedIoRoots = process.env["ALLOWED_IO_ROOTS"];
   if (allowedIoRoots) {
-    config.allowedIoRoots = parseAllowedIoRoots(allowedIoRoots);
+    const parsedRoots = parseAllowedIoRoots(allowedIoRoots);
+    if (parsedRoots !== undefined) config.allowedIoRoots = parsedRoots;
   }
 
-  // Check trust proxy environment variable
-  if (process.env["TRUST_PROXY"] === "true") {
-    config.trustProxy = true;
-  }
+  const trustProxy = parseEnvBoolean(process.env["TRUST_PROXY"]);
+  if (trustProxy !== undefined) config.trustProxy = trustProxy;
+  const enableHsts = parseEnvBoolean(process.env["MCP_ENABLE_HSTS"]);
+  if (enableHsts !== undefined) config.enableHSTS = enableHsts;
 
-  // Check HSTS environment variable
-  if (process.env["MCP_ENABLE_HSTS"] === "true") {
-    config.enableHSTS = true;
-  }
-
-  // Check for tool filter in environment
   const toolFilter = process.env["TOOL_FILTER"];
-  if (toolFilter) {
-    config.toolFilter = toolFilter;
-  }
+  if (toolFilter) config.toolFilter = toolFilter;
 
-  // Check auth token environment variable
   const authToken = process.env["MCP_AUTH_TOKEN"];
-  if (authToken) {
-    config.authToken = authToken;
+  if (authToken !== undefined) {
+    const trimmedAuthToken = authToken.trim();
+    if (trimmedAuthToken === "") {
+      throw new Error("MCP_AUTH_TOKEN must not be blank or whitespace-only");
+    }
+    config.authToken = trimmedAuthToken;
   }
 
-  // Check metrics export environment variable
-  const metricsExport = process.env["MCP_METRICS_EXPORT"];
-  if (metricsExport) {
-    config.metricsExport = metricsExport === "prometheus" ? "prometheus" : (metricsExport === "true");
+  const metricsExportRaw = process.env["MCP_METRICS_EXPORT"];
+  if (metricsExportRaw !== undefined) {
+    config.metricsExport = parseMetricsExportValue(metricsExportRaw, "MCP_METRICS_EXPORT");
   }
 
-  // Check OAuth environment variables
-  if (process.env["OAUTH_ENABLED"] === "true") {
-    oauth = {
-      enabled: true,
-      authorizationServerUrl: process.env["OAUTH_ISSUER"],
-      issuer: process.env["OAUTH_ISSUER"],
-      audience: process.env["OAUTH_AUDIENCE"],
-      jwksUri: process.env["OAUTH_JWKS_URI"],
-      clockTolerance: process.env["OAUTH_CLOCK_TOLERANCE"] ? parseInt(process.env["OAUTH_CLOCK_TOLERANCE"], 10) : undefined,
-    };
-  }
+  const oauth = loadOauthEnvConfig();
 
-
-
-  // Check database environment variables as fallback
   const envHost = process.env["MYSQL_HOST"];
   const envUser = process.env["MYSQL_USER"];
   const envPassword = process.env["MYSQL_PASSWORD"];
   const envDatabase = process.env["MYSQL_DATABASE"];
-  const envPort = process.env["MYSQL_PORT"];
-  const envPoolSize = process.env["MYSQL_POOL_SIZE"];
+  const envPort = parseBoundedInt(process.env["MYSQL_PORT"], 1, 65535) ?? 3306;
+  const envPoolSize = parseBoundedInt(process.env["MYSQL_POOL_SIZE"], 1, 10000);
 
   if (envHost && envUser && envDatabase) {
     const envPoolConfig = { ...poolConfig };
-    if (envPoolSize) {
-      envPoolConfig.connectionLimit = parseInt(envPoolSize, 10);
+    if (envPoolSize !== undefined && !cliPoolSizeExplicit) {
+      envPoolConfig.connectionLimit = envPoolSize;
     }
     databases.push({
       type: "mysql",
       host: envHost,
-      port: envPort ? parseInt(envPort, 10) : 3306,
+      port: envPort,
       username: envUser,
-      password: envPassword,
+      ...(envPassword !== undefined ? { password: envPassword } : {}),
       database: envDatabase,
       pool: envPoolConfig,
     });
   }
 
-  return { config, databases, oauth };
+  return { config, databases, ...(oauth !== undefined ? { oauth } : {}) };
 }

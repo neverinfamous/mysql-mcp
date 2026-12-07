@@ -15,6 +15,7 @@ import {
   type Mock,
 } from "vitest";
 import { logger } from "../logger.js";
+import { redactInlineSecrets, sanitizeLogValue } from "../log-sanitizer.js";
 
 describe("Logger", () => {
   let originalConsoleError: typeof console.error;
@@ -30,6 +31,27 @@ describe("Logger", () => {
 
   afterEach(() => {
     console.error = originalConsoleError;
+  });
+
+  describe("Round 3 Log Sanitizer Regressions", () => {
+    it("redacts empty-username URLs, @ in passwords, URL instances, and Unicode line separators", () => {
+      const redis = redactInlineSecrets("redis://:s3cr3tPass@cache.internal:6379/0");
+      expect(redis).not.toContain("s3cr3tPass");
+      expect(redis).toContain("cache.internal:6379/0");
+
+      const withAt = redactInlineSecrets("mysql://admin:p@ssword!@localhost:3306/appdb");
+      expect(withAt).not.toContain("p@ssword!");
+      expect(withAt).toContain("@localhost:3306/appdb");
+
+      const urlSanitized = sanitizeLogValue(
+        new URL("mysql://root:s3cr3t@localhost:3306/db"),
+      );
+      expect(String(urlSanitized)).not.toContain("s3cr3t");
+
+      const lineSep = sanitizeLogValue("line1\u2028line2\u2029line3");
+      expect(String(lineSep)).not.toContain("\u2028");
+      expect(String(lineSep)).not.toContain("\u2029");
+    });
   });
 
   describe("log level control", () => {
@@ -429,6 +451,37 @@ describe("Logger", () => {
       logger.info("Test", { password: undefined });
       // undefined values should not appear in output
       expect(consoleErrorSpy).toHaveBeenCalled();
+    });
+
+    it("should redact '='-delimited secrets containing ':' without leaking secret prefix", () => {
+      expect(
+        redactInlineSecrets("auth failed: password=TopSecretValue:42"),
+      ).toBe("auth failed: password=[REDACTED]");
+      expect(
+        redactInlineSecrets("auth failed: password: TopSecretValue=42"),
+      ).toBe("auth failed: password:[REDACTED]");
+    });
+
+    it("should redact JSON-quoted secrets, underscore keys, Authorization Basic, and credentialed URLs while keeping token metrics", () => {
+      const jsonSecret = '{"api_secret":"supersecret123","tokenEstimate":42}';
+      const redactedJson = redactInlineSecrets(jsonSecret);
+      expect(redactedJson).not.toContain("supersecret123");
+      expect(redactedJson).toContain('"tokenEstimate":42');
+
+      const authHeader = "Header Authorization: Basic dXNlcjpwYXNz";
+      expect(redactInlineSecrets(authHeader)).not.toContain("dXNlcjpwYXNz");
+
+      const truncUrl = "mysql://admin:secretPass123@db.internal:3306/prod...";
+      expect(redactInlineSecrets(truncUrl)).not.toContain("secretPass123");
+    });
+
+    it("should safely sanitize invalid Dates and reused DAG objects", () => {
+      const invalidDate = new Date("invalid-date");
+      expect(sanitizeLogValue(invalidDate)).toBe("[Invalid Date]");
+
+      const shared = { ok: true };
+      const dag = { a: shared, b: shared };
+      expect(sanitizeLogValue(dag)).toEqual({ a: { ok: true }, b: { ok: true } });
     });
   });
 });

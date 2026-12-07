@@ -52,7 +52,7 @@ describe("JSON Core Tools", () => {
 
       expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       const call = mockAdapter.executeReadQuery.mock.calls[0][0];
-      expect(call).toContain("JSON_EXTRACT(CAST(`json_col` AS CHAR), '$.key')");
+      expect(call).toContain("JSON_EXTRACT(`json_col`, '$.key')");
       expect(result.data.rows).toHaveLength(1);
     });
   });
@@ -159,7 +159,7 @@ describe("JSON Core Tools", () => {
         createMockQueryResult([{ existing_paths: 1, total_rows: 1 }]),
       );
       mockAdapter.executeWriteQuery.mockResolvedValue({
-        rowsAffected: 1,
+        rowsAffected: 0,
         insertId: 0,
       });
 
@@ -358,7 +358,7 @@ describe("JSON Core Tools", () => {
     const errorTests = [
       { name: "json_extract", toolFn: createJsonExtractTool, readQuery: true, args: { table: "nonexistent", column: "doc", path: "$.x" } },
       { name: "json_set", toolFn: createJsonSetTool, readQuery: false, args: { table: "nonexistent", column: "doc", path: "$.x", value: "1", where: "id = 1" } },
-      { name: "json_insert", toolFn: createJsonInsertTool, readQuery: true, args: { table: "nonexistent", column: "doc", path: "$.x", value: "1", where: "id = 1" } },
+      { name: "json_insert", toolFn: createJsonInsertTool, readQuery: false, args: { table: "nonexistent", column: "doc", path: "$.x", value: "1", where: "id = 1" } },
       { name: "json_replace", toolFn: createJsonReplaceTool, readQuery: false, args: { table: "nonexistent", column: "doc", path: "$.x", value: "1", where: "id = 1" } },
       { name: "json_remove", toolFn: createJsonRemoveTool, readQuery: false, args: { table: "nonexistent", column: "doc", paths: ["$.x"], where: "id = 1" } },
       { name: "json_contains", toolFn: createJsonContainsTool, readQuery: true, args: { table: "nonexistent", column: "doc", value: "1" } },
@@ -396,6 +396,33 @@ describe("JSON Core Tools", () => {
       expect(result).toEqual(
         expect.objectContaining({ success: false, error: expect.stringContaining("Connection lost") }),
       );
+    });
+
+    it("json_replace should accept JSON null value", async () => {
+      mockAdapter.executeWriteQuery.mockResolvedValue({
+        rowsAffected: 1,
+        affectedRows: 1,
+        insertId: 0,
+        executionTimeMs: 1,
+      });
+      const tool = createJsonReplaceTool(mockAdapter);
+      const result = await tool.handler(
+        {
+          table: "data",
+          column: "doc",
+          path: "$.user.role",
+          value: null,
+          where: "id = 1",
+        },
+        mockContext,
+      );
+      expect(result).toMatchObject({
+        success: true,
+        data: { rowsAffected: 1, changed: true },
+      });
+      const call = mockAdapter.executeWriteQuery.mock.calls[0]?.[0];
+      expect(call).toContain("JSON_REPLACE");
+      expect(call).toContain("'null'");
     });
   });
 });

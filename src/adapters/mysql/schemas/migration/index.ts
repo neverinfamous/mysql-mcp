@@ -1,24 +1,25 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
+import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 // Migration Tracking Input Schemas
-// =============================================================================
 
 /**
  * mysql_migration_init input
  */
 export const MigrationInitSchemaBase = z.object({
   database: z
-    .union([z.string(), z.boolean(), z.number()])
+    .union([z.string().max(64), z.boolean(), z.number()])
     .optional()
     .describe("Database to create the tracking table in (default: active database)"),
-  db: z.union([z.string(), z.boolean(), z.number()]).optional().describe("Alias for database"),
-  schema: z.union([z.string(), z.boolean(), z.number()]).optional().describe("Alias for database"),
-});
+  db: z.union([z.string().max(64), z.boolean(), z.number()]).optional().describe("Alias for database"),
+  schema: z.union([z.string().max(64), z.boolean(), z.number()]).optional().describe("Alias for database"),
+}).strict();
 
 export const MigrationInitSchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
     
     const stringFields = ["database", "db", "schema"];
@@ -29,12 +30,14 @@ export const MigrationInitSchema = z.preprocess((input: unknown) => {
     
     if (out["db"] !== undefined && out["database"] === undefined) out["database"] = out["db"];
     if (out["schema"] !== undefined && out["database"] === undefined) out["database"] = out["schema"];
+    Reflect.deleteProperty(out, "db");
+    Reflect.deleteProperty(out, "schema");
     return out;
   }
   return input;
 }, z.object({
   database: z.string().regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").max(64, "Database name cannot exceed 64 characters").optional()
-}).default({}));
+}).strict().default({}));
 
 /**
  * mysql_migration_record input
@@ -84,10 +87,11 @@ const MigrationRecordParseSchema = z.object({
     .describe("Version identifier (e.g., '1.0.0', '2024-01-15-add-users')"),
   description: z
     .string()
+    .max(2048)
     .optional()
     .describe("Human-readable description of the migration"),
-  migrationSql: z.string().trim().min(1, "Migration SQL cannot be empty").describe("The DDL/SQL statements applied"),
-  rollbackSql: z.string().optional().describe("SQL to reverse this migration"),
+  migrationSql: z.string().trim().min(1, "Migration SQL cannot be empty").max(100_000, "Migration SQL cannot exceed 100000 characters").describe("The DDL/SQL statements applied"),
+  rollbackSql: z.string().max(100_000, "Rollback SQL cannot exceed 100000 characters").optional().describe("SQL to reverse this migration"),
   sourceSystem: z
     .string()
     .max(50, "Origin system cannot exceed 50 characters")
@@ -108,7 +112,7 @@ const MigrationRecordParseSchema = z.object({
 
 export const MigrationRecordSchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
 
     const stringFields = ["version", "migrationName", "migration", "description", "name", "migrationSql", "sql", "query", "rollbackSql", "sourceSystem", "appliedBy", "database", "db", "schema"];
@@ -132,18 +136,21 @@ export const MigrationRecordSchema = z.preprocess((input: unknown) => {
     }
     if (out["db"] !== undefined && out["database"] === undefined) out["database"] = out["db"];
     if (out["schema"] !== undefined && out["database"] === undefined) out["database"] = out["schema"];
+    for (const alias of ["migrationName", "migration", "name", "sql", "query", "db", "schema"]) {
+      Reflect.deleteProperty(out, alias);
+    }
     return out;
   }
   return input;
-}, MigrationRecordParseSchema);
+}, MigrationRecordParseSchema.strict());
 
 /**
  * mysql_migration_apply input
- * Same fields as mysql_migration_record — version and migrationSql required.
+ * Same fields as mysql_migration_record — migrationSql is required; version defaults to a timestamp.
  */
 export const MigrationApplySchemaBase = MigrationRecordSchemaBase;
 
-// Internal parse schema — version and migrationSql are required
+// Exported parse schema — migrationSql is required; version defaults to Date.now().toString()
 export const MigrationApplySchema = MigrationRecordSchema;
 
 /**
@@ -179,7 +186,7 @@ export const MigrationRollbackSchemaBase = z.object({
 
 export const MigrationRollbackSchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
 
     if (out["migrationId"] !== undefined && out["id"] === undefined) out["id"] = out["migrationId"];
@@ -195,9 +202,16 @@ export const MigrationRollbackSchema = z.preprocess((input: unknown) => {
       delete out["transactionId"];
     }
 
-    if (typeof out["id"] === "string" && isNaN(parseInt(out["id"], 10)) && out["version"] === undefined) {
-      out["version"] = out["id"];
-      delete out["id"];
+    if (typeof out["id"] === "string" && out["version"] === undefined) {
+      const idStr = out["id"].trim();
+      const parsedId = /^[1-9]\d*$/.test(idStr) ? Number(idStr) : NaN;
+      if (!Number.isSafeInteger(parsedId)) {
+        out["version"] = out["id"];
+        delete out["id"];
+      }
+    }
+    for (const alias of ["migrationId", "transactionId", "migrationVersion", "migration", "name", "db", "schema"]) {
+      Reflect.deleteProperty(out, alias);
     }
     return out;
   }
@@ -205,14 +219,19 @@ export const MigrationRollbackSchema = z.preprocess((input: unknown) => {
 }, z.object({
   id: z
     .preprocess((val) => {
-      if (typeof val === "string") return parseInt(val, 10);
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        if (!/^[1-9]\d*$/.test(trimmed)) return NaN;
+        const parsed = Number(trimmed);
+        return Number.isSafeInteger(parsed) ? parsed : NaN;
+      }
       return val;
-    }, z.number().optional())
+    }, z.number().int().positive().optional())
     .optional(),
-  version: z.string().optional(),
+  version: z.string().max(50).optional(),
   dryRun: z.boolean().optional(),
-  database: z.string().regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
-}));
+  database: z.string().max(64).regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
+}).strict());
 
 /**
  * mysql_migration_history input
@@ -246,7 +265,7 @@ export const MigrationHistorySchemaBase = z.object({
 
 export const MigrationHistorySchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
 
     const stringFields = ["database", "db", "schema", "status", "state", "filter", "sourceSystem", "source", "system"];
@@ -271,11 +290,15 @@ export const MigrationHistorySchema = z.preprocess((input: unknown) => {
     if (out["db"] !== undefined && out["database"] === undefined) out["database"] = out["db"];
     if (out["schema"] !== undefined && out["database"] === undefined) out["database"] = out["schema"];
 
-    if (typeof out["limit"] === "string" && isNaN(parseInt(out["limit"], 10))) {
-      if (["applied", "recorded", "rolled_back", "failed"].includes(out["limit"])) {
-        if (out["status"] === undefined) out["status"] = out["limit"];
-        delete out["limit"];
-      }
+    if (
+      typeof out["limit"] === "string" &&
+      ["applied", "recorded", "rolled_back", "failed"].includes(out["limit"])
+    ) {
+      if (out["status"] === undefined) out["status"] = out["limit"];
+      delete out["limit"];
+    }
+    for (const alias of ["state", "filter", "source", "system", "count", "max", "take", "skip", "db", "schema"]) {
+      Reflect.deleteProperty(out, alias);
     }
 
     return out;
@@ -283,21 +306,15 @@ export const MigrationHistorySchema = z.preprocess((input: unknown) => {
   return input;
 }, z.object({
     status: z.enum(["applied", "recorded", "rolled_back", "failed"]).optional(),
-    sourceSystem: z.string().optional(),
+    sourceSystem: z.string().max(50).optional(),
     limit: z
-      .preprocess((val) => {
-        if (typeof val === "string") return parseInt(val, 10);
-        return val;
-      }, z.number().int().min(1).optional())
+      .preprocess(coerceStrictInt, z.number().int().min(1).max(1000).optional())
       .optional(),
     offset: z
-      .preprocess((val) => {
-        if (typeof val === "string") return parseInt(val, 10);
-        return val;
-      }, z.number().int().min(0).optional())
+      .preprocess(coerceStrictInt, z.number().int().min(0).max(1_000_000).optional())
       .optional(),
-    database: z.string().regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
-  })
+    database: z.string().max(64).regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional(),
+  }).strict()
   .default({}));
 
 /**
@@ -314,7 +331,7 @@ export const MigrationStatusSchemaBase = z.object({
 
 export const MigrationStatusSchema = z.preprocess((input: unknown) => {
   if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+    const obj = toRecord(input);
     const out = { ...obj };
     const stringFields = ["database", "db", "schema"];
     for (const field of stringFields) {
@@ -323,15 +340,16 @@ export const MigrationStatusSchema = z.preprocess((input: unknown) => {
     }
     if (out["db"] !== undefined && out["database"] === undefined) out["database"] = out["db"];
     if (out["schema"] !== undefined && out["database"] === undefined) out["database"] = out["schema"];
+    Reflect.deleteProperty(out, "db");
+    Reflect.deleteProperty(out, "schema");
     return out;
   }
   return input;
 }, z.object({
-  database: z.string().regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional()
-}).default({}));
+  database: z.string().max(64).regex(/^[a-zA-Z0-9_]+$/, "Invalid database name").optional()
+}).strict().default({}));
 
 // Output Schemas
-// =============================================================================
 
 export const MigrationInitOutputSchema = BaseOutputSchema.extend({
   data: z.object({
@@ -381,5 +399,3 @@ export const MigrationStatusOutputSchema = BaseOutputSchema.extend({
     sourceSystems: z.array(z.string())
   }).optional()
 });
-
-// =============================================================================

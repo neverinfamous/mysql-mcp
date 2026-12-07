@@ -49,22 +49,22 @@ export type ToolGroup =
  * These are shortcuts that expand to multiple ToolGroups
  */
 export type MetaGroup =
-  | "starter" // Recommended default (Core, JSON, Trans, Text) ~38 tools
-  | "essential" // Minimal footprint (Core, Trans) ~15 tools
-  | "dev-power" // Power Developer (Core, Schema, Perf, Fulltext) ~47 tools
-  | "dev-analytics" // Developer Analytics (Core, Stats, Perf) ~44 tools
-  | "ai-data-nosql" // AI Data NoSQL (Core, JSON, DocStore) ~39 tools
-  | "ai-search" // AI Search (Core, Text, Fulltext, Vector) ~35 tools
-  | "ai-spatial" // AI Spatial Analyst (Core, Spatial) ~32 tools
-  | "ai-vector" // AI Vector Analyst (Core, Vector, Fulltext) ~29 tools
-  | "dba-monitor" // DBA Monitoring (Core, Monitor, Perf, SysSchema, Opt) ~43 tools
-  | "dba-manage" // DBA Management (Core, Admin, Backup, Repl, Parts, Events) ~44 tools
-  | "dba-secure" // DBA Security (Core, Security, Roles) ~37 tools
-  | "dba-schema" // DBA Schema (Core, Schema, Introspection, Migration) ~36 tools
-  | "base-relational" // Base: Relational (Core, Trans, Text, Schema) ~37 tools
-  | "base-analytics" // Base: Analytics (Stats, Events) ~27 tools
-  | "base-nosql" // Base: NoSQL (DocStore, Spatial, Vector) ~33 tools
-  | "ecosystem"; // External Tools + Cluster ~41 tools
+  | "starter" // Recommended default (Core, JSON, Trans, Text, Code Mode) 43 tools
+  | "essential" // Minimal footprint (Core, Trans, Code Mode) 20 tools
+  | "dev-power" // Power Developer (Core, Schema, Perf, Fulltext, Trans, Code Mode) 48 tools
+  | "dev-analytics" // Developer Analytics (Core, Stats, Perf, Code Mode) 44 tools
+  | "ai-data-nosql" // AI Data NoSQL (Core, JSON, DocStore, Code Mode) 39 tools
+  | "ai-search" // AI Search (Core, Text, Fulltext, Vector, Code Mode) 35 tools
+  | "ai-spatial" // AI Spatial Analyst (Core, Spatial, Trans, Code Mode) 32 tools
+  | "ai-vector" // AI Vector Analyst (Core, Vector, Fulltext, Code Mode) 29 tools
+  | "dba-monitor" // DBA Monitoring (Core, Monitor, Perf, SysSchema, Opt, Code Mode) 43 tools
+  | "dba-manage" // DBA Management (Core, Admin, Backup, Repl, Parts, Events, Code Mode) 44 tools
+  | "dba-secure" // DBA Security (Core, Security, Roles, Trans, Code Mode) 37 tools
+  | "dba-schema" // DBA Schema (Core, Schema, Introspection, Migration, Code Mode) 37 tools
+  | "base-relational" // Base: Relational (Core, Trans, Text, Schema, Code Mode) 38 tools
+  | "base-analytics" // Base: Analytics (Stats, Events, Code Mode) 27 tools
+  | "base-nosql" // Base: NoSQL (DocStore, Spatial, Vector, Code Mode) 33 tools
+  | "ecosystem"; // External Tools + Cluster + Code Mode 41 tools
 
 /**
  * MySQL Router REST API configuration
@@ -233,6 +233,8 @@ export interface ToolDefinition {
 
   /** Behavioral hints for AI clients */
   annotations?: ToolAnnotations;
+  /** True when the handler itself runs full Zod validation (skips duplicate outer validation in Code Mode) */
+  selfValidating?: boolean;
 }
 
 /**

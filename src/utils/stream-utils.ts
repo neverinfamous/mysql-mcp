@@ -1,7 +1,38 @@
-import { progressFactory, type ProgressToken } from "../progress/index.js";
+import {
+  progressFactory,
+  type ProgressReporter,
+  type ProgressToken,
+} from "../progress/index.js";
 
 /** Default number of rows per streaming chunk */
 export const STREAM_CHUNK_SIZE = 10;
+
+function emitResultChunks(
+  progressToken: ProgressToken,
+  rows: Record<string, unknown>[],
+  chunkSize: number,
+): { totalChunks: number; reporter: ProgressReporter | null } {
+  if (rows.length === 0) {
+    return { totalChunks: 0, reporter: null };
+  }
+
+  const effectiveChunkSize = Math.max(1, chunkSize);
+  const totalChunks = Math.ceil(rows.length / effectiveChunkSize);
+
+  const reporter = progressFactory.create(progressToken);
+  if (!reporter) return { totalChunks: 0, reporter: null };
+
+  for (let i = 0; i < totalChunks; i++) {
+    const start = i * effectiveChunkSize;
+    const end = Math.min(start + effectiveChunkSize, rows.length);
+    const chunk = rows.slice(start, end);
+
+    // Send the chunk as the progress message payload
+    reporter.report(i + 1, totalChunks, JSON.stringify(chunk));
+  }
+
+  return { totalChunks, reporter };
+}
 
 /**
  * Stream query result rows to the client via MCP progress notifications.
@@ -17,24 +48,25 @@ export function streamResultRows(
   rows: Record<string, unknown>[],
   chunkSize: number = STREAM_CHUNK_SIZE,
 ): number {
-  if (rows.length === 0) {
-    return 0;
+  return emitResultChunks(progressToken, rows, chunkSize).totalChunks;
+}
+
+/**
+ * Stream query result rows via MCP progress notifications and flush all
+ * in-flight notification writes before the tool returns its final response.
+ */
+export async function streamResultRowsAsync(
+  progressToken: ProgressToken,
+  rows: Record<string, unknown>[],
+  chunkSize: number = STREAM_CHUNK_SIZE,
+): Promise<number> {
+  const { totalChunks, reporter } = emitResultChunks(
+    progressToken,
+    rows,
+    chunkSize,
+  );
+  if (reporter !== null) {
+    await reporter.flush();
   }
-
-  const effectiveChunkSize = Math.max(1, chunkSize);
-  const totalChunks = Math.ceil(rows.length / effectiveChunkSize);
-  
-  const reporter = progressFactory.create(progressToken);
-  if (!reporter) return 0;
-
-  for (let i = 0; i < totalChunks; i++) {
-    const start = i * effectiveChunkSize;
-    const end = Math.min(start + effectiveChunkSize, rows.length);
-    const chunk = rows.slice(start, end);
-
-    // Send the chunk as the progress message payload
-    reporter.report(i + 1, totalChunks, JSON.stringify(chunk));
-  }
-
   return totalChunks;
 }

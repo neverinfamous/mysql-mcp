@@ -86,7 +86,7 @@ describe("Resource Handler Smoke Tests", () => {
   });
 
   it("mysql://variables handler should execute query", async () => {
-    mockAdapter.executeQuery.mockResolvedValue(
+    mockAdapter.executeReadQuery.mockResolvedValue(
       createMockQueryResult([{ Variable_name: "version", Value: "8.0.35" }]),
     );
 
@@ -94,13 +94,13 @@ describe("Resource Handler Smoke Tests", () => {
     expect(resource).toBeDefined();
 
     await resource!.handler("mysql://variables", mockContext);
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+    expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
       expect.stringContaining("SHOW"),
     );
   });
 
   it("mysql://status handler should execute query", async () => {
-    mockAdapter.executeQuery.mockResolvedValue(
+    mockAdapter.executeReadQuery.mockResolvedValue(
       createMockQueryResult([{ Variable_name: "Uptime", Value: "86400" }]),
     );
 
@@ -108,13 +108,13 @@ describe("Resource Handler Smoke Tests", () => {
     expect(resource).toBeDefined();
 
     await resource!.handler("mysql://status", mockContext);
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+    expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
       expect.stringContaining("SHOW"),
     );
   });
 
   it("mysql://processlist handler should execute processlist query", async () => {
-    mockAdapter.executeQuery.mockResolvedValue(
+    mockAdapter.executeReadQuery.mockResolvedValue(
       createMockQueryResult([{ Id: 1, User: "root", Command: "Query" }]),
     );
 
@@ -122,7 +122,7 @@ describe("Resource Handler Smoke Tests", () => {
     expect(resource).toBeDefined();
 
     await resource!.handler("mysql://processlist", mockContext);
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+    expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
       expect.stringContaining("PROCESSLIST"),
     );
   });

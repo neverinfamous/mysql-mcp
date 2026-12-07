@@ -6,8 +6,6 @@ import pc from "picocolors";
 import { CLI_OPTIONS, type CliOptionGroup } from "./cli-options.js";
 import type { CliOptionDef } from "./cli-options.js";
 
-// ── Group display order and labels ─────────────────────────────
-
 const GROUP_ORDER: readonly CliOptionGroup[] = [
   "connection",
   "pool",
@@ -30,8 +28,6 @@ const GROUP_LABELS: Record<CliOptionGroup, string> = {
   other: "Other",
 };
 
-// ── Additional env vars not backed by CLI flags ────────────────
-
 const EXTRA_ENV_VARS: readonly (readonly [string, string])[] = [
   ["MYSQL_ROUTER_URL", "MySQL Router URL"],
   ["MYSQL_ROUTER_USER", "MySQL Router user"],
@@ -46,14 +42,9 @@ const EXTRA_ENV_VARS: readonly (readonly [string, string])[] = [
   ["CODEMODE_ISOLATION", "Code mode isolation level"],
   ["CODEMODE_MAX_RESULT_SIZE", "Max Code Mode result payload in bytes"],
   ["METADATA_CACHE_TTL_MS", "Cache TTL for schema metadata"],
-  ["MYSQLMCP_PORT", "Port for mysql-mcp"],
 ];
 
-// ── Alignment constant ────────────────────────────────────────
-
 const LEFT_COL_WIDTH = 30;
-
-// ── Helpers ────────────────────────────────────────────────────
 
 /** Derive a metavar hint from the option definition. */
 function getMetavar(key: string, def: CliOptionDef): string {
@@ -109,8 +100,6 @@ function optionsForGroup(group: CliOptionGroup): [string, CliOptionDef][] {
   return Object.entries(CLI_OPTIONS).filter(([, def]) => def.group === group);
 }
 
-// ── Public API ─────────────────────────────────────────────────
-
 /**
  * Print CLI help text to stderr.
  */
@@ -122,7 +111,6 @@ export function printHelp(): void {
   lines.push("");
   lines.push(`Usage: mysql-mcp [options]`);
 
-  // ── Option groups ──────────────────────────────────────────
   for (const group of GROUP_ORDER) {
     const opts = optionsForGroup(group);
     if (opts.length === 0) continue;
@@ -134,7 +122,6 @@ export function printHelp(): void {
     }
   }
 
-  // ── Environment Variables ──────────────────────────────────
   lines.push("");
   lines.push(`${pc.bold("Environment Variables")}:`);
 

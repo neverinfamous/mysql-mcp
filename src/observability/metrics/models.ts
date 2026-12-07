@@ -12,20 +12,24 @@
 import { MAX_SAMPLES } from "./types.js";
 import type { MetricSummary, ResourceMetricSummary } from "./types.js";
 
-// ---------------------------------------------------------------------------
-// ToolMetric
-// ---------------------------------------------------------------------------
-
 export class ToolMetric {
   public calls = 0;
   public errors: Record<string, number> = {};
   public errorCategories: Record<string, number> = {};
   public tokens = 0;
   public completionTokens = 0;
-  // Circular buffer for latency samples
-  private samples: number[] = new Array<number>(MAX_SAMPLES).fill(0);
+  public version = 0;
+  // Circular buffer for latency samples (grown lazily up to MAX_SAMPLES)
+  private samples: number[] = [];
   private sampleIndex = 0;
   private sampleCount = 0;
+  private cachedPercentiles: {
+    sampleIndex: number;
+    sampleCount: number;
+    p50: number;
+    p95: number;
+    p99: number;
+  } | null = null;
 
   /** True if this process has recorded at least one tool call into the buffer. */
   hasLocalActivity(): boolean {
@@ -49,12 +53,18 @@ export class ToolMetric {
     }
     this.tokens += tokens;
     this.completionTokens += completionTokens;
+    this.version++;
 
-    this.samples[this.sampleIndex] = durationMs;
+    if (this.samples.length < MAX_SAMPLES) {
+      this.samples.push(durationMs);
+    } else {
+      this.samples[this.sampleIndex] = durationMs;
+    }
     this.sampleIndex = (this.sampleIndex + 1) % MAX_SAMPLES;
     if (this.sampleCount < MAX_SAMPLES) {
       this.sampleCount++;
     }
+    this.cachedPercentiles = null;
   }
 
   // Historical loaded percentiles for stdio-based background export
@@ -75,19 +85,46 @@ export class ToolMetric {
       };
     }
 
+    if (
+      this.cachedPercentiles !== null &&
+      this.cachedPercentiles.sampleIndex === this.sampleIndex &&
+      this.cachedPercentiles.sampleCount === this.sampleCount
+    ) {
+      return {
+        calls: this.calls,
+        errors: this.errors,
+        tokens: this.tokens,
+        completionTokens: this.completionTokens,
+        p50: this.cachedPercentiles.p50,
+        p95: this.cachedPercentiles.p95,
+        p99: this.cachedPercentiles.p99,
+      };
+    }
+
     // Sort active samples to calculate percentiles
     const activeSamples = this.samples
       .slice(0, this.sampleCount)
       .sort((a, b) => a - b);
+
+    const p50 = this.getPercentile(activeSamples, 0.5);
+    const p95 = this.getPercentile(activeSamples, 0.95);
+    const p99 = this.getPercentile(activeSamples, 0.99);
+    this.cachedPercentiles = {
+      sampleIndex: this.sampleIndex,
+      sampleCount: this.sampleCount,
+      p50,
+      p95,
+      p99,
+    };
 
     return {
       calls: this.calls,
       errors: this.errors,
       tokens: this.tokens,
       completionTokens: this.completionTokens,
-      p50: this.getPercentile(activeSamples, 0.5),
-      p95: this.getPercentile(activeSamples, 0.95),
-      p99: this.getPercentile(activeSamples, 0.99),
+      p50,
+      p95,
+      p99,
     };
   }
 
@@ -107,19 +144,17 @@ export class ToolMetric {
   }
 }
 
-// ---------------------------------------------------------------------------
-// ResourceMetric
-// ---------------------------------------------------------------------------
-
 export class ResourceMetric {
   public reads = 0;
   public readBytes = 0;
+  public version = 0;
   private localReads = 0;
 
   record(bytes = 0): void {
     this.reads++;
     this.readBytes += bytes;
     this.localReads++;
+    this.version++;
   }
 
   hasLocalActivity(): boolean {
@@ -131,22 +166,21 @@ export class ResourceMetric {
   }
 }
 
-// ---------------------------------------------------------------------------
-// CacheMetric
-// ---------------------------------------------------------------------------
-
 export class CacheMetric {
   public hits = 0;
   public misses = 0;
   public items = 0;
   public evictions = 0;
+  public version = 0;
 
   recordHit(): void {
     this.hits++;
+    this.version++;
   }
 
   recordMiss(): void {
     this.misses++;
+    this.version++;
   }
 
   getSummary(): { hits: number; misses: number; items: number; evictions: number } {
@@ -154,19 +188,17 @@ export class CacheMetric {
   }
 }
 
-// ---------------------------------------------------------------------------
-// RedisMetric
-// ---------------------------------------------------------------------------
-
 export class RedisMetric {
   public rateLimitExceeded = 0;
   public fallbackToMemory = 0;
   public connected = false;
 
-  // Circular buffer for Lua eval latency samples
-  private samples: number[] = new Array<number>(MAX_SAMPLES).fill(0);
+  // Circular buffer for Lua eval latency samples (grown lazily up to MAX_SAMPLES)
+  private samples: number[] = [];
   private sampleIndex = 0;
   private sampleCount = 0;
+  private cachedP95 = 0;
+  private dirtyP95 = false;
 
   recordRateLimitExceeded(): void {
     this.rateLimitExceeded++;
@@ -177,11 +209,16 @@ export class RedisMetric {
   }
 
   recordLuaEvalLatency(durationMs: number): void {
-    this.samples[this.sampleIndex] = durationMs;
+    if (this.samples.length < MAX_SAMPLES) {
+      this.samples.push(durationMs);
+    } else {
+      this.samples[this.sampleIndex] = durationMs;
+    }
     this.sampleIndex = (this.sampleIndex + 1) % MAX_SAMPLES;
     if (this.sampleCount < MAX_SAMPLES) {
       this.sampleCount++;
     }
+    this.dirtyP95 = true;
   }
 
   setConnected(state: boolean): void {
@@ -190,11 +227,15 @@ export class RedisMetric {
 
   getLuaEvalP95(): number {
     if (this.sampleCount === 0) return 0;
-    const active = this.samples
-      .slice(0, this.sampleCount)
-      .sort((a, b) => a - b);
-    const idx = Math.floor((active.length - 1) * 0.95);
-    return active[idx] ?? 0;
+    if (this.dirtyP95) {
+      const active = this.samples
+        .slice(0, this.sampleCount)
+        .sort((a, b) => a - b);
+      const idx = Math.floor((active.length - 1) * 0.95);
+      this.cachedP95 = active[idx] ?? 0;
+      this.dirtyP95 = false;
+    }
+    return this.cachedP95;
   }
 
   getSummary(): {

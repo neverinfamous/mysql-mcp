@@ -4,7 +4,7 @@ import type {
   RequestContext,
 } from "../../../../../types/index.js";
 import { PoolStatsSchema, PoolStatsSchemaBase, PoolStatsOutputSchema } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { MySQLMcpError } from "../../../../../types/modules/errors.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
@@ -29,17 +29,13 @@ export function createPoolStatsTool(adapter: MySQLAdapter): ToolDefinition {
           );
         }
         const stats = pool.getStats();
-        const response = {
+        return withTokenEstimate({
           success: true,
           data: { 
             poolStats: summary ? { total: stats.total, active: stats.active } : stats,
             ...(summary ? { summary: true } : {})
           },
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-        );
-        return { ...response, metrics: { tokenEstimate } };
+        });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

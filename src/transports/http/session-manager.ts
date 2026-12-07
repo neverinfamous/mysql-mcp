@@ -23,14 +23,34 @@ export interface ManagedSession {
   createdAt: number;
   lastActivity: number;
   inFlightRequests: number;
+  ownerKey?: string;
 }
+
+const MAX_SESSIONS = 1000;
+export const MAX_SESSIONS_PER_PRINCIPAL = 50;
 
 /**
  * Manages HTTP session lifecycle
  */
 export class SessionManager {
   private readonly sessions = new Map<string, ManagedSession>();
+  private readonly ownerCounts = new Map<string, number>();
   private sweepTimer: NodeJS.Timeout | null = null;
+
+  /**
+   * Check whether the active session table has reached capacity
+   */
+  isFull(): boolean {
+    return this.sessions.size >= MAX_SESSIONS;
+  }
+
+  /**
+   * Check whether a principal has reached its per-principal session quota
+   */
+  isPrincipalFull(ownerKey: string | undefined): boolean {
+    if (ownerKey === undefined) return false;
+    return (this.ownerCounts.get(ownerKey) ?? 0) >= MAX_SESSIONS_PER_PRINCIPAL;
+  }
 
   /**
    * Register a new session
@@ -38,7 +58,23 @@ export class SessionManager {
   register(
     sessionId: string,
     transport: NodeStreamableHTTPServerTransport,
+    ownerKey?: string,
   ): void {
+    const isNew = !this.sessions.has(sessionId);
+    if (isNew && this.sessions.size >= MAX_SESSIONS) {
+      throw new Error(`Maximum active HTTP sessions reached (${String(MAX_SESSIONS)})`);
+    }
+    if (isNew && ownerKey !== undefined && this.isPrincipalFull(ownerKey)) {
+      throw new Error(`Maximum active HTTP sessions per principal reached (${String(MAX_SESSIONS_PER_PRINCIPAL)})`);
+    }
+    if (!isNew) {
+      const prev = this.sessions.get(sessionId);
+      if (prev?.ownerKey !== undefined) {
+        const count = this.ownerCounts.get(prev.ownerKey) ?? 0;
+        if (count <= 1) this.ownerCounts.delete(prev.ownerKey);
+        else this.ownerCounts.set(prev.ownerKey, count - 1);
+      }
+    }
     const now = Date.now();
     this.sessions.set(sessionId, {
       sessionId,
@@ -46,7 +82,11 @@ export class SessionManager {
       createdAt: now,
       lastActivity: now,
       inFlightRequests: 0,
+      ...(ownerKey !== undefined ? { ownerKey } : {}),
     });
+    if (ownerKey !== undefined) {
+      this.ownerCounts.set(ownerKey, (this.ownerCounts.get(ownerKey) ?? 0) + 1);
+    }
     logger.debug("HTTP session registered", { sessionId });
   }
 
@@ -94,6 +134,11 @@ export class SessionManager {
     const session = this.sessions.get(sessionId);
     if (session) {
       this.sessions.delete(sessionId);
+      if (session.ownerKey !== undefined) {
+        const count = this.ownerCounts.get(session.ownerKey) ?? 0;
+        if (count <= 1) this.ownerCounts.delete(session.ownerKey);
+        else this.ownerCounts.set(session.ownerKey, count - 1);
+      }
       try {
         await session.transport.close();
       } catch (error: unknown) {
@@ -156,7 +201,7 @@ export class SessionManager {
           reason: idleMs > SESSION_IDLE_TIMEOUT_MS ? "idle" : "ttl",
         });
 
-        // Fire and forget close (removes from map when complete or handles internally)
+        // Fire and forget close (close() removes sessionId synchronously before awaiting transport.close())
         void this.close(sessionId);
       }
     }
@@ -175,6 +220,7 @@ export class SessionManager {
     
     await Promise.allSettled(closePromises);
     this.sessions.clear();
+    this.ownerCounts.clear();
   }
 
   /**

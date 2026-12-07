@@ -1,6 +1,57 @@
 import { z } from "zod";
-import { BaseOutputSchema } from "./output-schemas.js";
 import { preprocessVectorParams } from "./preprocess-utils.js";
+import { isRecord } from "../../../utils/type-guards.js";
+
+const VECTOR_KNOWN_SHARED_KEYS = [
+  "table",
+  "tableName",
+  "name",
+  "tbl",
+  "table_name",
+  "column",
+  "vectorColumn",
+  "col",
+  "id",
+  "rowId",
+  "recordId",
+  "idColumn",
+  "idCol",
+  "primaryKey",
+  "vector",
+  "queryVector",
+  "query",
+  "sql",
+  "search",
+  "queryText",
+  "textColumn",
+  "maxDistance",
+  "distance",
+  "radius",
+  "metric",
+  "k",
+  "limit",
+  "rrfK",
+  "vectorWeight",
+  "textWeight",
+  "filter",
+  "select",
+  "items",
+] as const;
+
+function preprocessForVectorSchema(allowedKeys: readonly string[]): (input: unknown) => unknown {
+  const allowed = new Set(allowedKeys);
+  return (input: unknown) => {
+    const processed = preprocessVectorParams(input);
+    if (!isRecord(processed)) return processed;
+    const obj = { ...processed };
+    for (const key of VECTOR_KNOWN_SHARED_KEYS) {
+      if (!allowed.has(key)) {
+        Reflect.deleteProperty(obj, key);
+      }
+    }
+    return obj;
+  };
+}
 
 /**
  * Common schema fragments
@@ -63,12 +114,13 @@ const filterParamBase = z
   .optional()
   .describe("Optional SQL WHERE clause fragment to filter results (e.g., 'status = \"active\"')");
 
-const tableParam = z.string().min(1, "Table name cannot be empty").describe("Target table name (Note: Pass table, not tableName)");
-const columnParam = z.string().min(1, "Column name cannot be empty").optional().describe("Vector column name (optional if table has only one)");
-const idParam = z.union([z.string(), z.number()]).describe("Row identifier (primary key value)");
+const tableParam = z.string().min(1, "Table name cannot be empty").max(130).describe("Target table name (Note: Pass table, not tableName)");
+const columnParam = z.string().min(1, "Column name cannot be empty").max(64).optional().describe("Vector column name (optional if table has only one)");
+const idParam = z.union([z.string().max(256), z.number()]).describe("Row identifier (primary key value)");
 const idColumnParam = z
   .string()
   .min(1, "ID column name cannot be empty")
+  .max(64)
   .optional()
   .default("id")
   .describe("Primary key column name (default: 'id')");
@@ -79,6 +131,7 @@ const metricParam = z
   .describe("Distance metric: 'COSINE', 'EUCLIDEAN', or 'DOT' (default: 'COSINE')");
 const filterParam = z
   .string()
+  .max(10_000)
   .optional()
   .describe("Optional SQL WHERE clause fragment to filter results");
 
@@ -96,14 +149,14 @@ export const VectorStoreSchemaBase = z.object({
 
 export const VectorStoreSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "column", "id", "vector", "idColumn"]),
     z.object({
   table: tableParam,
   column: columnParam,
   id: idParam,
   vector: z.array(z.number()).min(1, "Vector cannot be empty").max(16383, "Maximum vector dimensions is 16383").describe("Vector embedding as an array of numbers"),
   idColumn: idColumnParam,
-})
+}).strict()
   );
 
 export const VectorBatchStoreSchemaBase = z.object({
@@ -124,16 +177,16 @@ export const VectorBatchStoreSchemaBase = z.object({
 
 export const VectorBatchStoreSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "column", "items", "idColumn"]),
     z.object({
   table: tableParam,
   column: columnParam,
   items: z.array(z.object({
     id: idParam,
     vector: z.array(z.number()).min(1, "Vector cannot be empty").max(16383, "Maximum vector dimensions is 16383")
-  })).min(1, "Items array cannot be empty").max(1000, "Maximum batch size is 1000").describe("Array of objects with 'id' and 'vector' fields"),
+  }).strict()).min(1, "Items array cannot be empty").max(1000, "Maximum batch size is 1000").describe("Array of objects with 'id' and 'vector' fields"),
   idColumn: idColumnParam,
-})
+}).strict()
   );
 
 export const VectorDeleteSchemaBase = z.object({
@@ -144,12 +197,12 @@ export const VectorDeleteSchemaBase = z.object({
 
 export const VectorDeleteSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "id", "idColumn"]),
     z.object({
   table: tableParam,
   id: idParam,
   idColumn: idColumnParam,
-})
+}).strict()
   );
 
 export const VectorGetSchemaBase = z.object({
@@ -161,13 +214,13 @@ export const VectorGetSchemaBase = z.object({
 
 export const VectorGetSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "id", "column", "idColumn"]),
     z.object({
   table: tableParam,
   id: idParam,
-  column: z.string().min(1).optional().describe("Specific vector column to return"),
+  column: z.string().min(1).max(64).optional().describe("Specific vector column to return"),
   idColumn: idColumnParam,
-})
+}).strict()
   );
 
 /**
@@ -187,16 +240,16 @@ export const VectorSearchSchemaBase = z.object({
 
 export const VectorSearchSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "column", "queryVector", "k", "metric", "filter", "select"]),
     z.object({
   table: tableParam,
-  column: z.string().min(1).optional().describe("Vector column name (optional if table has only one)"),
+  column: z.string().min(1).max(64).optional().describe("Vector column name (optional if table has only one)"),
   queryVector: z.array(z.number()).min(1, "Query vector cannot be empty").max(16383, "Maximum vector dimensions is 16383"),
   k: z.number().int().positive().max(1000).optional().default(10),
   metric: metricParam,
   filter: filterParam,
-  select: z.array(z.string().min(1)).optional(),
-})
+  select: z.array(z.string().min(1).max(64)).max(100).optional(),
+}).strict()
   );
 
 export const VectorRangeSearchSchemaBase = z.object({
@@ -213,17 +266,17 @@ export const VectorRangeSearchSchemaBase = z.object({
 
 export const VectorRangeSearchSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "column", "queryVector", "maxDistance", "metric", "limit", "filter", "select"]),
     z.object({
   table: tableParam,
-  column: z.string().min(1).optional().describe("Vector column name (optional if table has only one)"),
+  column: z.string().min(1).max(64).optional().describe("Vector column name (optional if table has only one)"),
   queryVector: z.array(z.number()).min(1, "Query vector cannot be empty").max(16383, "Maximum vector dimensions is 16383"),
   maxDistance: z.number().nonnegative("Distance threshold must be non-negative"),
   metric: metricParam,
   limit: z.number().int().positive().max(1000).optional().default(50),
   filter: filterParam,
-  select: z.array(z.string().min(1)).optional(),
-})
+  select: z.array(z.string().min(1).max(64)).max(100).optional(),
+}).strict()
   );
 
 export const VectorHybridSearchSchemaBase = z.object({
@@ -246,24 +299,24 @@ export const VectorHybridSearchSchemaBase = z.object({
 
 export const VectorHybridSearchSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "vectorColumn", "textColumn", "queryVector", "queryText", "k", "metric", "rrfK", "vectorWeight", "textWeight", "select", "filter"]),
     z.object({
   table: tableParam,
-  vectorColumn: z.string().min(1).optional().describe("Vector column name (optional if table has only one)"),
-  textColumn: z.string().min(1, "Text column name cannot be empty"),
+  vectorColumn: z.string().min(1).max(64).optional().describe("Vector column name (optional if table has only one)"),
+  textColumn: z.string().min(1, "Text column name cannot be empty").max(64),
   queryVector: z.array(z.number()).min(1, "Query vector cannot be empty").max(16383, "Maximum vector dimensions is 16383").optional(),
-  queryText: z.string().optional(),
+  queryText: z.string().max(10_000).optional(),
   k: z.number().int().positive().max(1000).optional().default(10),
   metric: metricParam,
   rrfK: z.number().int().min(1).max(1000).optional().default(60),
   vectorWeight: z.number().min(0).max(1).optional().default(0.5),
   textWeight: z.number().min(0).max(1).optional().default(0.5),
-  select: z.array(z.string().min(1)).optional(),
+  select: z.array(z.string().min(1).max(64)).max(100).optional(),
   filter: filterParam,
-})
+}).strict()
   )
   .refine(data => data.queryVector !== undefined || data.queryText !== undefined, {
-  message: "At least one of queryVector or queryText must be provided",
+  error: "At least one of queryVector or queryText must be provided",
   path: ["queryVector"],
 });
 
@@ -278,11 +331,11 @@ export const VectorInfoSchemaBase = z.object({
 
 export const VectorInfoSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "column"]),
     z.object({
   table: tableParam,
-  column: z.string().min(1).optional(),
-})
+  column: z.string().min(1).max(64).optional(),
+}).strict()
   );
 
 export const VectorCreateIndexSchemaBase = z.object({
@@ -292,11 +345,11 @@ export const VectorCreateIndexSchemaBase = z.object({
 
 export const VectorCreateIndexSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "column"]),
     z.object({
   table: tableParam,
-  column: z.string().min(1).optional().describe("Vector column name (optional if table has only one)"),
-})
+  column: z.string().min(1).max(64).optional().describe("Vector column name (optional if table has only one)"),
+}).strict()
   );
 
 export const VectorOptimizeSchemaBase = z.object({
@@ -305,10 +358,10 @@ export const VectorOptimizeSchemaBase = z.object({
 
 export const VectorOptimizeSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table"]),
     z.object({
   table: tableParam,
-})
+}).strict()
   );
 
 export const VectorStatsSchemaBase = z.object({
@@ -318,128 +371,25 @@ export const VectorStatsSchemaBase = z.object({
 
 export const VectorStatsSchema = z
   .preprocess(
-    preprocessVectorParams,
+    preprocessForVectorSchema(["table", "column"]),
     z.object({
   table: tableParam,
-  column: z.string().min(1).optional().describe("Vector column name (optional if table has only one)"),
-})
+  column: z.string().min(1).max(64).optional().describe("Vector column name (optional if table has only one)"),
+}).strict()
   );
 
-// =============================================================================
 // Output Schemas
-// =============================================================================
 
-export const VectorStoreOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    stored: z.boolean(),
-    table: z.string(),
-    id: z.unknown(),
-    affectedRows: z.number().optional(),
-  }).loose().optional(),
-});
-
-export const VectorBatchStoreOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    stored: z.boolean(),
-    table: z.string(),
-    count: z.number(),
-    affectedRows: z.number().optional(),
-  }).loose().optional(),
-});
-
-export const VectorDeleteOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    deleted: z.boolean(),
-    table: z.string(),
-    id: z.unknown(),
-  }).loose().optional(),
-});
-
-export const VectorGetOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    exists: z.boolean(),
-    table: z.string(),
-    column: z.string().optional(),
-    id: z.unknown(),
-    vector: z.array(z.number()).nullable().optional(),
-  }).loose().optional(),
-});
-
-export const VectorSearchOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    table: z.string(),
-    metric: z.string(),
-    results: z.array(z.record(z.string(), z.unknown())),
-    count: z.number(),
-  }).loose().optional(),
-});
-
-export const VectorRangeSearchOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    table: z.string(),
-    metric: z.string(),
-    maxDistance: z.number(),
-    results: z.array(z.record(z.string(), z.unknown())),
-    count: z.number(),
-  }).loose().optional(),
-});
-
-export const VectorHybridSearchOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    table: z.string(),
-    results: z.array(z.record(z.string(), z.unknown())),
-    count: z.number(),
-    weights: z.object({
-      vector: z.number(),
-      text: z.number(),
-    }),
-  }).loose().optional(),
-});
-
-export const VectorInfoOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    table: z.string(),
-    columns: z.array(
-      z.object({
-        name: z.string(),
-        dimensions: z.number().nullable(),
-        isNullable: z.boolean(),
-        default: z.unknown(),
-      })
-    ),
-  }).loose().optional(),
-});
-
-export const VectorCreateIndexOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    created: z.boolean(),
-    table: z.string(),
-    column: z.string(),
-    indexName: z.string(),
-  }).loose().optional(),
-});
-
-export const VectorOptimizeOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    optimized: z.boolean(),
-    table: z.string(),
-    result: z.array(z.record(z.string(), z.unknown())).optional(),
-  }).loose().optional(),
-});
-
-export const VectorStatsOutputSchema = BaseOutputSchema.extend({
-  data: z.object({
-    table: z.string(),
-    column: z.string(),
-    totalRows: z.number(),
-    stats: z.object({
-      nonNullCount: z.number(),
-      nullCount: z.number(),
-      dimensions: z.object({
-        consistent: z.boolean(),
-        min: z.number(),
-        max: z.number(),
-      }),
-    }).nullable(),
-  }).loose().optional(),
-});
+export {
+  VectorStoreOutputSchema,
+  VectorBatchStoreOutputSchema,
+  VectorDeleteOutputSchema,
+  VectorGetOutputSchema,
+  VectorSearchOutputSchema,
+  VectorRangeSearchOutputSchema,
+  VectorHybridSearchOutputSchema,
+  VectorInfoOutputSchema,
+  VectorCreateIndexOutputSchema,
+  VectorOptimizeOutputSchema,
+  VectorStatsOutputSchema,
+} from "./vector-output.js";

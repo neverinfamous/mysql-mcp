@@ -2,8 +2,10 @@ import type { ToolDefinition } from "../../../../types/modules/tools.js";
 import type { RequestContext } from "../../../../types/index.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-helpers.js";
+import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 import { READ_ONLY, WRITE, ADMIN } from "../../../../utils/annotations.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import { MySQLMcpError } from "../../../../types/modules/errors.js";
 import {
   VectorInfoSchemaBase,
@@ -20,7 +22,13 @@ import {
   VectorStatsOutputSchema,
 } from "../../schemas/vector.js";
 import { ensureVectorSupport, ensureVectorIndexSupport, sanitizeIdentifier, resolveVectorColumn } from "./helpers.js";
-import { escapeQualifiedTable } from "../../../../utils/validators.js";
+import {
+  escapeIdentifier,
+  escapeQualifiedTable,
+  parseQualifiedTable,
+  validateIdentifier,
+  validateQualifiedIdentifier,
+} from "../../../../utils/validators.js";
 
 export function createVectorInfoTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -35,10 +43,16 @@ export function createVectorInfoTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const validated = VectorInfoSchema.parse(params);
+        const table = sanitizeIdentifier(validated.table);
+        validateQualifiedIdentifier(table, "table");
 
-        const tableInfo = await adapter.describeTable(sanitizeIdentifier(validated.table));
-
-        await ensureVectorSupport(adapter);
+        const [tableOutcome, supportOutcome] = await Promise.allSettled([
+          adapter.describeTable(table),
+          ensureVectorSupport(adapter),
+        ]);
+        if (tableOutcome.status === "rejected") throw tableOutcome.reason;
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+        const tableInfo = tableOutcome.value;
 
         const columns = (tableInfo.columns ?? [])
           .filter((col) => {
@@ -109,30 +123,37 @@ export function createVectorCreateIndexTool(adapter: MySQLAdapter): ToolDefiniti
         const validated = VectorCreateIndexSchema.parse(params);
 
         const table = sanitizeIdentifier(validated.table);
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
+        const [colOutcome, indexSupportOutcome] = await Promise.allSettled([
+          resolveVectorColumn(adapter, validated.table, validated.column),
+          // HNSW indexes were added in MySQL 9.1
+          ensureVectorIndexSupport(adapter),
+        ]);
+        if (colOutcome.status === "rejected") throw colOutcome.reason;
+        if (indexSupportOutcome.status === "rejected") throw indexSupportOutcome.reason;
+        const targetColumn = colOutcome.value;
         const column = sanitizeIdentifier(targetColumn);
         
-        // Table existence pre-check is handled inside resolveVectorColumn
-
-        // HNSW indexes were added in MySQL 9.1
-        await ensureVectorIndexSupport(adapter);
-        
-        const indexName = `idx_${table}_${column}_vec`;
+        const bareTable = parseQualifiedTable(table).table || table;
+        const rawIndexName = `idx_${bareTable}_${column}_vec`;
+        const indexName =
+          rawIndexName.length > 64 ? rawIndexName.slice(0, 64) : rawIndexName;
+        validateIdentifier(indexName, "index");
 
         // Syntax: ALTER TABLE t1 ADD VECTOR INDEX idx_t1_c1_vec (c1)
         const query = `
           ALTER TABLE ${escapeQualifiedTable(table)} 
-          ADD VECTOR INDEX \`${indexName}\` (\`${column}\`)
+          ADD VECTOR INDEX \`${escapeIdentifier(indexName)}\` (\`${escapeIdentifier(column)}\`)
         `;
 
         await adapter.executeQuery(query);
+        adapter.clearSchemaCache();
 
         return withTokenEstimate({
           success: true,
           data: {
             created: true,
             table: validated.table,
-            column: validated.column,
+            column: targetColumn,
             indexName
           }
         });
@@ -169,9 +190,15 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
         const validated = VectorOptimizeSchema.parse(params);
 
         const table = sanitizeIdentifier(validated.table);
+        validateQualifiedIdentifier(table, "table");
         
         // Pre-check table existence and ensure it has a vector column to satisfy P154
-        const tableInfo = await adapter.describeTable(table);
+        const [tableOutcome, supportOutcome] = await Promise.allSettled([
+          adapter.describeTable(table),
+          ensureVectorSupport(adapter),
+        ]);
+        if (tableOutcome.status === "rejected") throw tableOutcome.reason;
+        const tableInfo = tableOutcome.value;
         const hasVector = tableInfo.columns?.some(c => typeof c.type === 'string' && c.type.toLowerCase().startsWith('vector'));
         
         if (!hasVector) {
@@ -184,7 +211,7 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
           );
         }
 
-        await ensureVectorSupport(adapter);
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
         
         const query = `ANALYZE TABLE ${escapeQualifiedTable(table)}`;
         const result = await adapter.rawQuery(query);
@@ -200,7 +227,6 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
             error: String(errorRow["Msg_text"]),
             code: "MAINTENANCE_ERROR",
             category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
             recoverable: false,
             details: { results: rows },
           });
@@ -211,7 +237,7 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
           data: {
             optimized: true,
             table: validated.table,
-            result: rows
+            result: sanitizeLogValue(rows),
           }
         });
       } catch (e) {
@@ -219,6 +245,82 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
       }
     },
   };
+}
+
+function toNumericValue(val: unknown): number {
+  return toFiniteNumber(val) ?? 0;
+}
+
+async function handleVectorStats(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const validated = VectorStatsSchema.parse(params);
+    const table = sanitizeIdentifier(validated.table);
+    validateQualifiedIdentifier(table, "table");
+    const [colOutcome, supportOutcome] = await Promise.allSettled([
+      resolveVectorColumn(adapter, validated.table, validated.column),
+      ensureVectorSupport(adapter),
+    ]);
+    if (colOutcome.status === "rejected") throw colOutcome.reason;
+    if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+    const targetColumn = colOutcome.value;
+    const column = sanitizeIdentifier(targetColumn);
+    validateIdentifier(column, "column");
+
+    const safeCol = escapeIdentifier(column);
+    const query = `(
+      SELECT 
+        COUNT(*) as total_rows,
+        COUNT(\`${safeCol}\`) as non_null_count,
+        COUNT(*) - COUNT(\`${safeCol}\`) as null_count,
+        MIN(VECTOR_DIM(\`${safeCol}\`)) as min_dimensions,
+        MAX(VECTOR_DIM(\`${safeCol}\`)) as max_dimensions
+      FROM ${escapeQualifiedTable(table)}
+    )`;
+
+    const result = await adapter.executeReadQuery(query);
+    const firstRow = result.rows?.[0];
+    if (firstRow === undefined || firstRow === null) {
+      return withTokenEstimate({
+        success: true,
+        data: { table, column, totalRows: 0, stats: null },
+      });
+    }
+
+    const totalRows = toNumericValue(firstRow["total_rows"]);
+    const nonNullCount = toNumericValue(firstRow["non_null_count"]);
+    if (totalRows === 0 || nonNullCount === 0) {
+      return withTokenEstimate({
+        success: true,
+        data: { table, column: targetColumn, totalRows, stats: null },
+      });
+    }
+
+    const minDim = toNumericValue(firstRow["min_dimensions"]);
+    const maxDim = toNumericValue(firstRow["max_dimensions"]);
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        table,
+        column: targetColumn,
+        totalRows,
+        stats: {
+          nonNullCount,
+          nullCount: toNumericValue(firstRow["null_count"]),
+          dimensions: {
+            consistent: minDim === maxDim,
+            min: minDim,
+            max: maxDim,
+          },
+        },
+      },
+    });
+  } catch (e) {
+    return formatHandlerErrorResponse(e);
+  }
 }
 
 export function createVectorStatsTool(adapter: MySQLAdapter): ToolDefinition {
@@ -231,94 +333,7 @@ export function createVectorStatsTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: VectorStatsOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const validated = VectorStatsSchema.parse(params);
-
-        const table = sanitizeIdentifier(validated.table);
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        const column = sanitizeIdentifier(targetColumn);
-
-        // Table existence pre-check is handled inside resolveVectorColumn
-
-        await ensureVectorSupport(adapter);
-
-
-        const query = `(
-          SELECT 
-            COUNT(*) as total_rows,
-            COUNT(\`${column}\`) as non_null_count,
-            COUNT(*) - COUNT(\`${column}\`) as null_count,
-            MIN(VECTOR_DIM(\`${column}\`)) as min_dimensions,
-            MAX(VECTOR_DIM(\`${column}\`)) as max_dimensions
-          FROM ${escapeQualifiedTable(table)}
-        )`;
-
-        const result = await adapter.executeQuery(query);
-        
-        if (!result.rows || result.rows.length === 0) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              table,
-              column,
-              totalRows: 0,
-              stats: null
-            }
-          });
-        }
-
-        const firstRow = result.rows[0];
-        if (firstRow === undefined || firstRow === null) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              table,
-              column,
-              totalRows: 0,
-              stats: null
-            }
-          });
-        }
-        const r = firstRow;
-        const totalRows = Number(typeof r['total_rows'] === "number" || typeof r['total_rows'] === "string" ? r['total_rows'] : 0);
-        const nonNullCount = Number(typeof r['non_null_count'] === "number" || typeof r['non_null_count'] === "string" ? r['non_null_count'] : 0);
-
-        if (totalRows === 0 || nonNullCount === 0) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              table,
-              column: targetColumn,
-              totalRows,
-              stats: null
-            }
-          });
-        }
-
-        const minDim = Number(typeof r['min_dimensions'] === "number" || typeof r['min_dimensions'] === "string" ? r['min_dimensions'] : 0);
-        const maxDim = Number(typeof r['max_dimensions'] === "number" || typeof r['max_dimensions'] === "string" ? r['max_dimensions'] : 0);
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            table,
-            column: targetColumn,
-            totalRows,
-            stats: {
-              nonNullCount: Number(typeof r['non_null_count'] === "number" || typeof r['non_null_count'] === "string" ? r['non_null_count'] : 0),
-              nullCount: Number(typeof r['null_count'] === "number" || typeof r['null_count'] === "string" ? r['null_count'] : 0),
-              dimensions: {
-                consistent: minDim === maxDim,
-                min: minDim,
-                max: maxDim
-              }
-            }
-          }
-        });
-      } catch (e) {
-        return formatHandlerErrorResponse(e);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleVectorStats(adapter, params),
   };
 }

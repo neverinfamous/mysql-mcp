@@ -7,11 +7,95 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../../types/index.js";
-import { ValidationError } from "../../../../../types/index.js";
-import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, parseQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
+import { assertNumericColumn } from "../numeric-column.js";
+import { validateQualifiedIdentifier, validateIdentifier, escapeQualifiedTable, validateWhereClause } from "../../../../../utils/validators.js";
 import { PercentilesOutputSchema } from "../../../schemas/stats.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
+import { sanitizeLogValue } from "../../../../../utils/log-sanitizer.js";
 import { PercentilesSchemaBase, PercentilesSchema } from "./schemas.js";
+
+async function handlePercentiles(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { table, column, percentiles, where } =
+      PercentilesSchema.parse(params);
+    validateQualifiedIdentifier(table, "table");
+    validateIdentifier(column, "column");
+    validateWhereClause(where);
+
+    const baseWhere = where ? `(${where}) AND ` : "";
+    const whereClause = `WHERE ${baseWhere}\`${column}\` IS NOT NULL`;
+
+    await Promise.all([
+      adapter.executeReadQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`),
+      assertNumericColumn(adapter, table, column),
+    ]);
+
+    const uniquePercentiles = Array.from(new Set(percentiles));
+    const rnExpressions = uniquePercentiles
+      .map((p) => `FLOOR((${String(p)} * (total_count - 1)) / 100) + 1`)
+      .join(", ");
+    const query = `
+      WITH ordered AS (
+        SELECT \`${column}\` AS value,
+               ROW_NUMBER() OVER (ORDER BY \`${column}\`) AS rn,
+               COUNT(*) OVER () AS total_count
+        FROM ${escapeQualifiedTable(table)}
+        ${whereClause}
+      )
+      SELECT rn, value, total_count
+      FROM ordered
+      WHERE rn IN (${rnExpressions})
+    `;
+    const result = await adapter.executeReadQuery(query);
+    const resultRows = result.rows ?? [];
+    const totalCount =
+      toFiniteNumber(resultRows[0]?.["total_count"]) ??
+      toFiniteNumber(resultRows[0]?.["cnt"]) ??
+      0;
+
+    if (resultRows.length === 0 || totalCount === 0) {
+      return withTokenEstimate({
+        success: true,
+        data: { column, totalCount: 0, percentiles: {} },
+      });
+    }
+
+    const targetRows = percentiles.map((p) => ({
+      key: `p${String(p)}`,
+      rn: Math.floor((p * (totalCount - 1)) / 100) + 1,
+    }));
+    const byRn = new Map<number, unknown>();
+    for (const row of resultRows) {
+      const rnVal = toFiniteNumber(row["rn"]);
+      if (rnVal !== null) {
+        byRn.set(rnVal, row["value"] ?? null);
+      }
+    }
+    const fallbackValue =
+      byRn.size === 0 && resultRows.length === 1
+        ? (resultRows[0]?.["value"] ?? null)
+        : null;
+    const entries: [string, unknown][] = targetRows.map(({ key, rn }) => [
+      key,
+      byRn.size > 0 ? (byRn.get(rn) ?? null) : fallbackValue,
+    ]);
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        column,
+        totalCount,
+        percentiles: sanitizeLogValue(Object.fromEntries(entries)),
+      },
+    });
+  } catch (error) {
+    return formatHandlerErrorResponse(error);
+  }
+}
 
 /**
  * Calculate percentiles
@@ -26,96 +110,7 @@ export function createPercentilesTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: PercentilesOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, column, percentiles, where } =
-          PercentilesSchema.parse(params);
-        // Validate identifiers
-        validateQualifiedIdentifier(table, "table");
-        validateIdentifier(column, "column");
-        validateWhereClause(where);
-
-        const baseWhere = where ? `(${where}) AND ` : "";
-        const whereClause = `WHERE ${baseWhere}\`${column}\` IS NOT NULL`;
-
-        // Ensure table exists to trigger ER_NO_SUCH_TABLE for P154 object existence compliance
-        await adapter.executeQuery(`SELECT 1 FROM ${escapeQualifiedTable(table)} LIMIT 1`);
-
-        const { schema, table: parsedTableName } = parseQualifiedTable(table);
-
-        const colCheck = await adapter.executeQuery(
-          `SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ${schema ? '?' : 'DATABASE()'} AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
-          schema ? [schema, parsedTableName, column] : [parsedTableName, column],
-        );
-        const dataTypeVal = colCheck.rows?.[0]?.["DATA_TYPE"];
-        const dataType =
-          typeof dataTypeVal === "string" ? dataTypeVal.toLowerCase() : "";
-        // Empty result means column does not exist; non-empty result with non-numeric type means wrong type
-        if (!colCheck.rows || colCheck.rows.length === 0) {
-          throw new ValidationError(`Column '${column}' not found on table ${escapeQualifiedTable(table)}`);
-        }
-        if (
-          ![
-            "tinyint",
-            "smallint",
-            "mediumint",
-            "int",
-            "bigint",
-            "decimal",
-            "numeric",
-            "float",
-            "double",
-          ].includes(dataType)
-        ) {
-          throw new ValidationError(`Column type mismatch: '${column}' is not a numeric column (type: ${dataType})`);
-        }
-
-        // Get total count
-        const countResult = await adapter.executeQuery(
-          `SELECT COUNT(*) as cnt FROM ${escapeQualifiedTable(table)} ${whereClause}`,
-        );
-        const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
-
-        if (totalCount === 0) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              column,
-              totalCount: 0,
-              percentiles: {},
-            },
-          });
-        }
-
-        // Calculate each percentile
-        const percentileResults: Record<string, unknown> = {};
-
-        for (const p of percentiles) {
-          const offset = Math.floor((p / 100) * (totalCount - 1));
-          const query = `
-                    SELECT \`${column}\` as value
-                    FROM ${escapeQualifiedTable(table)}
-                    ${whereClause}
-                    ORDER BY \`${column}\`
-                    LIMIT 1 OFFSET ${String(offset)}
-                `;
-
-          const result = await adapter.executeQuery(query);
-          const valueRow = result.rows?.[0];
-          percentileResults[`p${String(p)}`] = valueRow?.["value"] ?? null;
-        }
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            column,
-            totalCount,
-            percentiles: percentileResults,
-          },
-        });
-      } catch (error) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handlePercentiles(adapter, params),
   };
 }

@@ -118,7 +118,7 @@ describe("Performance Analysis Tools", () => {
         mockContext,
       )) as { data: { plan: unknown } };
 
-      expect(result.data.plan).toBe(mockRows);
+      expect(result.data.plan).toEqual(mockRows);
     });
 
     it("should return success false for nonexistent table", async () => {

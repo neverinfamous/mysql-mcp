@@ -9,12 +9,12 @@ import {
 
 describe("Group Replication Tools", () => {
   let mockAdapter: MySQLAdapter;
-  let mockExecuteQuery: Mock;
+  let mockExecuteReadQuery: Mock;
 
   beforeEach(() => {
-    mockExecuteQuery = vi.fn();
+    mockExecuteReadQuery = vi.fn();
     mockAdapter = {
-      executeQuery: mockExecuteQuery,
+      executeReadQuery: mockExecuteReadQuery,
     };
   });
 
@@ -22,12 +22,12 @@ describe("Group Replication Tools", () => {
     it("should report status correctly", async () => {
       const tool = createGRStatusTool(mockAdapter);
 
-      mockExecuteQuery
+      mockExecuteReadQuery
         // Plugin Status
         .mockResolvedValueOnce({
           rows: [{ Name: "group_replication", Status: "ACTIVE" }],
         })
-        // Config status
+        // Config status (includes @@server_uuid)
         .mockResolvedValueOnce({
           rows: [
             {
@@ -36,6 +36,7 @@ describe("Group Replication Tools", () => {
               localAddress: "127.0.0.1:33061",
               groupSeeds: "127.0.0.1:33061",
               bootstrapGroup: 0,
+              serverUuid: "member-1",
             },
           ],
         })
@@ -52,10 +53,6 @@ describe("Group Replication Tools", () => {
               MEMBER_VERSION: "8.0.32",
             },
           ],
-        })
-        // Local UUID
-        .mockResolvedValueOnce({
-          rows: [{ serverUuid: "member-1" }],
         });
 
       const result = await tool.handler({}, {});
@@ -91,7 +88,7 @@ describe("Group Replication Tools", () => {
     it("should handle disabled group replication", async () => {
       const tool = createGRStatusTool(mockAdapter);
 
-      mockExecuteQuery.mockResolvedValueOnce({ rows: [] }); // Plugin not found or not active
+      mockExecuteReadQuery.mockResolvedValueOnce({ rows: [] }); // Plugin not found or not active
 
       const result = await tool.handler({}, {});
 
@@ -101,7 +98,7 @@ describe("Group Replication Tools", () => {
     it("should handle partial status where config is missing but members exist", async () => {
       const tool = createGRStatusTool(mockAdapter);
 
-      mockExecuteQuery
+      mockExecuteReadQuery
         // Plugin Status
         .mockResolvedValueOnce({
           rows: [{ Name: "group_replication", Status: "ACTIVE" }],
@@ -127,7 +124,7 @@ describe("Group Replication Tools", () => {
     it("should report flow control statistics", async () => {
       const tool = createGRFlowControlTool(mockAdapter);
 
-      mockExecuteQuery
+      mockExecuteReadQuery
         // Plugin Status
         .mockResolvedValueOnce({
           rows: [{ Name: "group_replication", Status: "ACTIVE" }],
@@ -165,7 +162,7 @@ describe("Group Replication Tools", () => {
     it("should detect throttling", async () => {
       const tool = createGRFlowControlTool(mockAdapter);
 
-      mockExecuteQuery
+      mockExecuteReadQuery
         // Plugin Status
         .mockResolvedValueOnce({
           rows: [{ Name: "group_replication", Status: "ACTIVE" }],
@@ -198,7 +195,7 @@ describe("Group Replication Tools", () => {
     it("should use default thresholds when config missing", async () => {
       const tool = createGRFlowControlTool(mockAdapter);
 
-      mockExecuteQuery
+      mockExecuteReadQuery
         // Plugin Status
         .mockResolvedValueOnce({
           rows: [{ Name: "group_replication", Status: "ACTIVE" }],
@@ -224,18 +221,18 @@ describe("Group Replication Tools", () => {
 
 describe("Group Replication Tools - Error Handling", () => {
   let mockAdapter: MySQLAdapter;
-  let mockExecuteQuery: Mock;
+  let mockExecuteReadQuery: Mock;
 
   beforeEach(() => {
-    mockExecuteQuery = vi.fn();
+    mockExecuteReadQuery = vi.fn();
     mockAdapter = {
-      executeQuery: mockExecuteQuery,
+      executeReadQuery: mockExecuteReadQuery,
     };
   });
 
   it("mysql_gr_status should return structured error when query fails", async () => {
     const tool = createGRStatusTool(mockAdapter);
-    mockExecuteQuery.mockRejectedValue(new Error("Connection refused"));
+    mockExecuteReadQuery.mockRejectedValue(new Error("Connection refused"));
 
     const result = await tool.handler({}, {});
 
@@ -244,7 +241,7 @@ describe("Group Replication Tools - Error Handling", () => {
 
   it("mysql_gr_members should return structured error when query fails", async () => {
     const tool = createGRMembersTool(mockAdapter);
-    mockExecuteQuery.mockRejectedValue(new Error("Access denied"));
+    mockExecuteReadQuery.mockRejectedValue(new Error("Access denied"));
 
     const result = await tool.handler({}, {});
 
@@ -253,7 +250,7 @@ describe("Group Replication Tools - Error Handling", () => {
 
   it("mysql_gr_primary should return structured error when query fails", async () => {
     const tool = createGRPrimaryTool(mockAdapter);
-    mockExecuteQuery.mockRejectedValue(new Error("Connection lost"));
+    mockExecuteReadQuery.mockRejectedValue(new Error("Connection lost"));
 
     const result = await tool.handler({}, {});
 
@@ -262,7 +259,7 @@ describe("Group Replication Tools - Error Handling", () => {
 
   it("mysql_gr_transactions should return structured error when query fails", async () => {
     const tool = createGRTransactionsTool(mockAdapter);
-    mockExecuteQuery.mockRejectedValue(new Error("Permission denied"));
+    mockExecuteReadQuery.mockRejectedValue(new Error("Permission denied"));
 
     const result = await tool.handler({}, {});
 
@@ -271,7 +268,7 @@ describe("Group Replication Tools - Error Handling", () => {
 
   it("mysql_gr_flow_control should return structured error when query fails", async () => {
     const tool = createGRFlowControlTool(mockAdapter);
-    mockExecuteQuery.mockRejectedValue(new Error("Timeout"));
+    mockExecuteReadQuery.mockRejectedValue(new Error("Timeout"));
 
     const result = await tool.handler({}, {});
 

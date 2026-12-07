@@ -113,5 +113,20 @@ describe("JSON Tool Validation", () => {
         ),
       ).resolves.not.toThrow();
     });
+
+    it("should reject wildcard paths passed via key alias in array append", async () => {
+      const tool = createJsonArrayAppendTool(mockAdapter);
+      const res = (await tool.handler(
+        {
+          table: "data",
+          column: "json_col",
+          key: "$.items[*]",
+          value: "x",
+          where: "id = 1",
+        },
+        mockContext,
+      )) as { success: boolean; code?: string };
+      expect(res.success).toBe(false);
+    });
   });
 });

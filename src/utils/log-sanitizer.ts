@@ -1,0 +1,368 @@
+/**
+ * mysql-mcp - Log & Audit Sanitizer
+ *
+ * Prevents log-forging (C0/C1/ANSI/newline stripping), safely serializes
+ * circular structures/BigInts/Errors, and redacts credentials/tokens.
+ */
+
+import { isRecord } from "./type-guards.js";
+import { redactSqlCredentials } from "./sql-secret-redactor.js";
+import { redactUrlCredentials } from "./url-secret-redactor.js";
+
+const SAFE_TOKEN_KEYS_RE = /^(?:token_?estimate|tokens|tokenizer)$/i;
+
+const SENSITIVE_KEY_SUBSTRING_RE =
+  /password|passwd|pwd|secret|token|authorization|authentication_string|api[_-]?key|access[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key|auth[_-]?token|credential|issuer|audience|jwks[_-]?uri|dsn|connection[_-]?string|ssl[_-]?key|passphrase/i;
+
+const JSON_QUOTED_SECRET_RE =
+  /"([a-zA-Z0-9_.-]{1,64})"\s*:\s*(?:"((?:[^"\\]|\\.)*)(?:"|$)|(-?\d+(?:\.\d+)?))/g;
+
+const KV_SECRET_RE =
+  /(^|[\s,{;(?&[.@])(['"`]?)([a-zA-Z0-9_.-]*(?:password|passwd|pwd|authentication_string|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase))(['"`]?)\s*(:=|[=:])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|[^\s,;'"}\r\n&]{1,10000})/gi;
+
+const AUTH_HEADER_SECRET_RE =
+  /(^|[\s,{;(?&[])(['"]?)((?:[a-zA-Z0-9-]+-)?authorization)(['"]?)\s*([:=])\s*(?:"(?:""|\\[\s\S]|[^"\\])*(?:"|$)|'(?:''|\\[\s\S]|[^'\\])*(?:'|$)|([A-Za-z][A-Za-z0-9_-]{1,31})[ \t]+[^\s,;'"\r\n&][^\r\n,;}&]{0,10000}|([^\s,;'"}\r\n&]{1,10000}))/gi;
+
+const BEARER_TOKEN_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;
+
+const ESC_CHAR = String.fromCharCode(0x1b);
+const ANSI_ESCAPE_RE = new RegExp(`${ESC_CHAR}\\[[0-9;?]*[ -/]*[@-~]`, "g");
+const STRIP_CONTROL_RE = new RegExp(
+  `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x08)}${String.fromCharCode(0x0b)}${String.fromCharCode(0x0c)}${String.fromCharCode(0x0e)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}]`,
+  "g",
+);
+
+function createNullProtoRecord(): Record<string, unknown> {
+  const map: unknown = Object.create(null);
+  return isRecord(map) ? map : {};
+}
+
+function hasControlOrNewlineExceptTab(str: string): boolean {
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (
+      (code < 0x20 && code !== 0x09) ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const CONTROL_OR_NEWLINE_RE = new RegExp(
+  `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}${String.fromCharCode(0x7f)}-${String.fromCharCode(0x9f)}\u2028\u2029]`,
+  "g",
+);
+const KV_SECRET_TEST_RE =
+  /password|passwd|pwd|authentication_string|secret(?:[_-]?key)?|token|api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|master[_-]?key|ssl[_-]?key|credential|dsn|connection[_-]?string|passphrase/i;
+const HAS_BEARER_OR_AUTH_RE = /bearer|basic|authorization/i;
+const HAS_SQL_CRED_RE = /identified|password|passwd|authentication_string/i;
+
+const MAX_REDACT_LENGTH = 10_000;
+
+/**
+ * Redact inline credentials, bearer tokens, JSON-quoted secrets, and URL passwords from a string.
+ */
+export function redactInlineSecrets(input: string): string {
+  if (input.length < 5) return input;
+  if (input.length > MAX_REDACT_LENGTH) {
+    return (
+      redactInlineSecrets(input.slice(0, MAX_REDACT_LENGTH)) + "...[TRUNCATED]"
+    );
+  }
+
+  // [INVARIANT]: Redaction pass order (URL -> JSON -> Auth -> SQL -> KV) is load-bearing for KV_SECRET_RE idempotency.
+  let result = input;
+  if (result.includes("://")) {
+    result = redactUrlCredentials(result);
+  }
+
+  if (result.includes('"')) {
+    result = result.replace(JSON_QUOTED_SECRET_RE, (full, key: string) => {
+      if (SAFE_TOKEN_KEYS_RE.test(key) || !SENSITIVE_KEY_SUBSTRING_RE.test(key)) {
+        return full;
+      }
+      return `"${key}":"[REDACTED]"`;
+    });
+  }
+
+  if (HAS_BEARER_OR_AUTH_RE.test(result)) {
+    result = result
+      .replace(BEARER_TOKEN_RE, "$1 [REDACTED]")
+      .replace(
+        AUTH_HEADER_SECRET_RE,
+        (
+          full,
+          lead: string,
+          quote1: string,
+          hdr: string,
+          quote2: string,
+          sep: string,
+          scheme: string | undefined,
+        ) => {
+          if (full.endsWith('"[REDACTED]"') || full.endsWith("'[REDACTED]'") || full.endsWith("[REDACTED]")) {
+            return full;
+          }
+          const suffix =
+            lead === "[" && full.endsWith("]") ? "]" : "";
+          const sepStr = sep === ":" ? ": " : "=";
+          return scheme !== undefined
+            ? `${lead}${quote1}${hdr}${quote2}${sepStr}${scheme} [REDACTED]${suffix}`
+            : `${lead}${quote1}${hdr}${quote2}${sepStr}[REDACTED]${suffix}`;
+        },
+      );
+  }
+
+  if (HAS_SQL_CRED_RE.test(result)) {
+    result = redactSqlCredentials(result);
+  }
+
+  if ((result.includes("=") || result.includes(":")) && KV_SECRET_TEST_RE.test(result)) {
+    result = result.replace(
+      KV_SECRET_RE,
+      (full, lead: string, quote1: string, key: string, quote2: string, sep: string) => {
+        if (
+          SAFE_TOKEN_KEYS_RE.test(key) ||
+          (quote1 === '"' && quote2 === '"' && full.endsWith('"[REDACTED]"'))
+        ) {
+          return full;
+        }
+        const suffix =
+          lead === "[" && full.endsWith("]") && !full.endsWith("[REDACTED]") ? "]" : "";
+        return `${lead}${quote1}${key}${quote2}${sep}[REDACTED]${suffix}`;
+      },
+    );
+  }
+
+  return result;
+}
+
+/**
+ * Strip ANSI escapes and C0/C1 control characters (preserving tabs, converting newlines to spaces) and redact inline secrets.
+ */
+export function sanitizeLogText(input: string): string {
+  const withoutAnsi = input.includes(ESC_CHAR)
+    ? input.replace(ANSI_ESCAPE_RE, "")
+    : input;
+  const withoutControls = hasControlOrNewlineExceptTab(withoutAnsi)
+    ? withoutAnsi.replace(STRIP_CONTROL_RE, "")
+    : withoutAnsi;
+  const redacted = redactInlineSecrets(withoutControls);
+  return hasControlOrNewlineExceptTab(redacted)
+    ? redacted.replace(CONTROL_OR_NEWLINE_RE, (ch) => (ch === "\t" ? "\t" : " "))
+    : redacted;
+}
+
+/**
+ * Strip ANSI escapes and non-newline C0/C1 control characters and redact inline secrets,
+ * preserving newlines for multi-line diagnostic reports (e.g. InnoDB status).
+ */
+export function sanitizeMultilineLogText(input: string): string {
+  const withoutAnsi = input.includes(ESC_CHAR)
+    ? input.replace(ANSI_ESCAPE_RE, "")
+    : input;
+  const withoutControls = hasControlOrNewlineExceptTab(withoutAnsi)
+    ? withoutAnsi
+        .replace(/[\u2028\u2029]/g, "\n")
+        .replace(STRIP_CONTROL_RE, "")
+    : withoutAnsi;
+  return redactInlineSecrets(withoutControls);
+}
+
+interface ErrorLike {
+  name: string;
+  message: string;
+  stack?: string;
+}
+
+function isErrorLike(value: unknown): value is ErrorLike {
+  if (value instanceof Error) return true;
+  if (!isRecord(value)) return false;
+  return (
+    Object.prototype.toString.call(value) === "[object Error]" &&
+    typeof value["name"] === "string" &&
+    typeof value["message"] === "string"
+  );
+}
+
+function sanitizeErrorValue(value: ErrorLike): Record<string, unknown> {
+  const cleanStack =
+    typeof value.stack === "string"
+      ? redactInlineSecrets(
+          value.stack
+            .replace(ANSI_ESCAPE_RE, "")
+            .replace(/[\u2028\u2029]/g, " ")
+            .replace(STRIP_CONTROL_RE, ""),
+        )
+      : undefined;
+  return {
+    name: sanitizeLogText(value.name),
+    message: sanitizeLogText(value.message),
+    ...(cleanStack !== undefined ? { stack: cleanStack } : {}),
+  };
+}
+
+const MAX_SANITIZE_NODES = 1000;
+const MAX_SANITIZE_ARRAY_ITEMS = 100;
+
+interface SanitizeState {
+  seen: WeakSet<object>;
+  nodes: number;
+}
+
+function sanitizeRecordEntries(
+  value: object,
+  state: SanitizeState,
+  depth: number,
+): Record<string, unknown> {
+  const sanitized = createNullProtoRecord();
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    const val: unknown = Reflect.get(value, key);
+    if (state.nodes >= MAX_SANITIZE_NODES) {
+      sanitized["_truncated"] = true;
+      break;
+    }
+    const cleanValue =
+      val !== undefined &&
+      val !== null &&
+      SENSITIVE_KEY_SUBSTRING_RE.test(key) &&
+      !SAFE_TOKEN_KEYS_RE.test(key)
+        ? "[REDACTED]"
+        : sanitizeLogValueInternal(val, state, depth + 1);
+    if (key === "__proto__") {
+      Object.defineProperty(sanitized, key, {
+        value: cleanValue,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      sanitized[key] = cleanValue;
+    }
+  }
+  return sanitized;
+}
+
+function sanitizeLogValueInternal(
+  value: unknown,
+  state: SanitizeState,
+  depth: number,
+): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "string") return sanitizeLogText(value);
+  if (typeof value === "bigint") return String(value);
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "function" || typeof value === "symbol") {
+    return `[${typeof value}]`;
+  }
+  if (isErrorLike(value)) return sanitizeErrorValue(value);
+  if (value instanceof URL) return sanitizeLogText(value.href);
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? "[Invalid Date]" : value.toISOString();
+  }
+  if (Buffer.isBuffer(value)) {
+    return `[Buffer ${String(value.byteLength)} bytes]`;
+  }
+  if (depth > 8) return "[MaxDepth]";
+  if (typeof value !== "object") return `[${typeof value}]`;
+  if (state.seen.has(value)) return "[Circular]";
+  if (state.nodes >= MAX_SANITIZE_NODES) return "[Truncated]";
+
+  state.nodes++;
+  state.seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const cap = Math.min(value.length, MAX_SANITIZE_ARRAY_ITEMS);
+      const out: unknown[] = [];
+      for (let i = 0; i < cap; i++) {
+        if (state.nodes >= MAX_SANITIZE_NODES) {
+          out.push(`[... ${String(value.length - i)} more items]`);
+          return out;
+        }
+        out.push(sanitizeLogValueInternal(value[i], state, depth + 1));
+      }
+      if (value.length > MAX_SANITIZE_ARRAY_ITEMS) {
+        out.push(`[... ${String(value.length - MAX_SANITIZE_ARRAY_ITEMS)} more items]`);
+      }
+      return out;
+    }
+    if ("toJSON" in value && typeof value.toJSON === "function") {
+      const serialized: unknown = Reflect.apply(value.toJSON, value, []);
+      if (serialized !== value) {
+        return sanitizeLogValueInternal(serialized, state, depth + 1);
+      }
+    }
+    return sanitizeRecordEntries(value, state, depth);
+  } finally {
+    state.seen.delete(value);
+  }
+}
+
+/**
+ * Recursively sanitize an arbitrary value for safe structured logging/auditing.
+ * Handles circular references, BigInt values, Error instances, and sensitive keys.
+ */
+export function sanitizeLogValue(
+  value: unknown,
+  seen = new WeakSet(),
+  depth = 0,
+): unknown {
+  return sanitizeLogValueInternal(value, { seen, nodes: 0 }, depth);
+}
+
+/**
+ * Escape isolated `%` characters to `%%` idempotently (for printf/Go MCP clients) without double-escaping `%%`.
+ */
+export function escapeSinglePercent(str: string): string {
+  return str.includes("%") ? str.replace(/%%|%/g, "%%") : str;
+}
+
+const SENSITIVE_VAR_NAME_RE =
+  /password|passwd|pwd|authentication_string|credential|secret|token|passphrase|private[_-]?key|api[_-]?key|secret[_-]?key|signing[_-]?key|master[_-]?key/i;
+
+/**
+ * Redact sensitive MySQL global/session configuration variable values.
+ */
+export function redactSensitiveVariableMap(
+  vars: Record<string, string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(vars)) {
+    const safeKey = sanitizeLogText(k);
+    const isSensitive =
+      SENSITIVE_VAR_NAME_RE.test(k) || k.toLowerCase().endsWith("_key");
+    const safeVal = isSensitive ? "********" : sanitizeLogText(v);
+    if (safeKey === "__proto__") {
+      Object.defineProperty(out, safeKey, {
+        value: safeVal,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    } else {
+      out[safeKey] = safeVal;
+    }
+  }
+  return out;
+}
+
+export { stripControlCharsDeep } from "./control-char-sanitizer.js";
+
+/**
+ * Safely stringify arbitrary objects after sanitization without throwing on
+ * cycles or BigInt values.
+ */
+export function safeSanitizedJsonStringify(
+  value: unknown,
+  space?: number,
+): string {
+  try {
+    return JSON.stringify(sanitizeLogValue(value), null, space);
+  } catch {
+    return JSON.stringify({ error: "Unserializable log payload" });
+  }
+}

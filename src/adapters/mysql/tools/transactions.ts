@@ -6,8 +6,14 @@
  */
 
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
+import { logger } from "../../../utils/logger.js";
+import { validateSqlSafety } from "../../database-adapter/validation.js";
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
-import { TransactionError } from "../../../types/index.js";
+import {
+  TransactionError,
+  MySQLMcpError,
+  ErrorCategory,
+} from "../../../types/index.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -172,9 +178,7 @@ function createTransactionSavepointTool(adapter: MySQLAdapter): ToolDefinition {
           );
         }
 
-
-
-        // Use query() instead of execute() - SAVEPOINT not supported in prepared statement protocol
+        // [BOUNDARY]: Use query() instead of execute() - SAVEPOINT not supported in prepared statement protocol
         await connection.query(`SAVEPOINT \`${savepoint}\``);
         return withTokenEstimate({
           success: true,
@@ -214,9 +218,7 @@ function createTransactionReleaseTool(adapter: MySQLAdapter): ToolDefinition {
           );
         }
 
-
-
-        // Use query() instead of execute() - RELEASE SAVEPOINT not supported in prepared statement protocol
+        // [BOUNDARY]: Use query() instead of execute() - RELEASE SAVEPOINT not supported in prepared statement protocol
         await connection.query(`RELEASE SAVEPOINT \`${savepoint}\``);
         return withTokenEstimate({
           success: true,
@@ -262,9 +264,7 @@ function createTransactionRollbackToTool(
           );
         }
 
-
-
-        // Use query() instead of execute() - ROLLBACK TO SAVEPOINT not supported in prepared statement protocol
+        // [BOUNDARY]: Use query() instead of execute() - ROLLBACK TO SAVEPOINT not supported in prepared statement protocol
         await connection.query(`ROLLBACK TO SAVEPOINT \`${savepoint}\``);
         return withTokenEstimate({
           success: true,
@@ -278,6 +278,119 @@ function createTransactionRollbackToTool(
         return formatHandlerErrorResponse(error);
       }
     },
+  };
+}
+
+function validateTransactionStatements(
+  statements: readonly (string | { sql: string; params?: unknown[] } | null | undefined)[],
+): void {
+  for (const stmt of statements) {
+    if (stmt === undefined || stmt === null || stmt === "") continue;
+    const sql = typeof stmt === "string" ? stmt : stmt.sql;
+    validateSqlSafety(sql, false);
+  }
+}
+
+async function executeTransactionBatch(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  let parsedParams;
+  try {
+    parsedParams = TransactionExecuteSchema.parse(params);
+    validateTransactionStatements(parsedParams.statements);
+  } catch (error) {
+    return formatHandlerErrorResponse(error);
+  }
+
+  const { statements, isolationLevel } = parsedParams;
+
+  let transactionId: string;
+  let connection;
+  try {
+    transactionId = await adapter.beginTransaction(isolationLevel);
+    connection = adapter.getTransactionConnection(transactionId);
+    if (!connection) {
+      await adapter.rollbackTransaction(transactionId).catch((rollbackErr: unknown) => {
+        logger.warn("Best-effort transaction rollback failed", {
+          transactionId,
+          error: String(rollbackErr),
+        });
+      });
+      return formatHandlerErrorResponse(
+        new TransactionError("Failed to get transaction connection"),
+      );
+    }
+  } catch (error) {
+    return formatHandlerErrorResponse(error);
+  }
+
+  const results: {
+    statement: number;
+    rowsAffected?: number;
+    rows?: Record<string, unknown>[];
+    rowCount?: number;
+  }[] = [];
+
+  try {
+    await statements.reduce(
+      (chain, stmt, i) =>
+        chain.then(async () => {
+          if (stmt === undefined || stmt === null || stmt === "") return;
+          const sql = typeof stmt === "string" ? stmt : stmt.sql;
+          const stmtParams = typeof stmt === "string" ? undefined : stmt.params;
+          const result = await adapter.executeOnConnection(connection, sql, stmtParams);
+          if (result.rows) {
+            results.push({
+              statement: i + 1,
+              rows: result.rows,
+              rowCount: result.rows.length,
+            });
+          } else {
+            results.push({
+              statement: i + 1,
+              ...(result.rowsAffected !== undefined ? { rowsAffected: result.rowsAffected } : {}),
+            });
+          }
+        }),
+      Promise.resolve(),
+    );
+
+    await adapter.commitTransaction(transactionId);
+    return withTokenEstimate({
+      success: true,
+      data: { statementsExecuted: results.length, results },
+    });
+  } catch (error) {
+    let rolledBack = false;
+    try {
+      await adapter.rollbackTransaction(transactionId);
+      rolledBack = true;
+    } catch (rollbackErr) {
+      logger.warn("Best-effort transaction rollback failed", { transactionId, error: String(rollbackErr) });
+    }
+    return formatTransactionBatchFailure(error, rolledBack);
+  }
+}
+
+function formatTransactionBatchFailure(
+  error: unknown,
+  rolledBack: boolean,
+): Record<string, unknown> {
+  const cleanMsg = formatMysqlError(error);
+  const prefix = rolledBack
+    ? "Transaction failed and was rolled back"
+    : "Transaction failed (rollback also failed)";
+  return {
+    ...formatHandlerErrorResponse(
+      new MySQLMcpError(
+        `${prefix}: ${cleanMsg}`,
+        "EXECUTION_ERROR",
+        ErrorCategory.QUERY,
+        { recoverable: false },
+      ),
+    ),
+    rolledBack,
   };
 }
 
@@ -295,94 +408,7 @@ function createTransactionExecuteTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: TransactionExecuteOutputSchema,
     requiredScopes: ["write"],
     annotations: WRITE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      let parsedParams;
-      try {
-        parsedParams = TransactionExecuteSchema.parse(params);
-      } catch (error) {
-        return formatHandlerErrorResponse(error);
-      }
-
-      const { statements, isolationLevel } = parsedParams;
-
-      let transactionId: string;
-      let connection;
-      
-      try {
-        transactionId = await adapter.beginTransaction(isolationLevel);
-        connection = adapter.getTransactionConnection(transactionId);
-
-        if (!connection) {
-          return formatHandlerErrorResponse(
-            new TransactionError("Failed to get transaction connection"),
-          );
-        }
-      } catch (error) {
-        return formatHandlerErrorResponse(error);
-      }
-
-      const results: {
-        statement: number;
-        rowsAffected?: number;
-        rows?: Record<string, unknown>[];
-        rowCount?: number;
-      }[] = [];
-
-      try {
-        for (let i = 0; i < statements.length; i++) {
-          const stmt = statements[i];
-          if (stmt === undefined || stmt === null || stmt === "") continue;
-          
-          let sql: string;
-          let params: unknown[] | undefined;
-          
-          if (typeof stmt === "string") {
-            sql = stmt;
-          } else {
-            sql = stmt.sql;
-            params = stmt.params;
-          }
-          
-          const result = await adapter.executeOnConnection(connection, sql, params);
-          if (result.rows) {
-            results.push({
-              statement: i + 1,
-              rows: result.rows,
-              rowCount: result.rows.length,
-            });
-          } else {
-            results.push({
-              statement: i + 1,
-              rowsAffected: result.rowsAffected,
-            });
-          }
-        }
-
-        await adapter.commitTransaction(transactionId);
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            statementsExecuted: results.length,
-            results,
-          },
-        });
-      } catch (error) {
-        try {
-          await adapter.rollbackTransaction(transactionId);
-        } catch {
-          // Ignore rollback errors to ensure the original error is returned
-        }
-        const cleanMsg = formatMysqlError(error);
-        return withTokenEstimate({
-          success: false,
-          error: `Transaction failed and was rolled back: ${cleanMsg}`,
-          code: "EXECUTION_ERROR",
-          category: "query",
-          recoverable: false,
-          rolledBack: true,
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeTransactionBatch(adapter, params),
   };
 }

@@ -226,7 +226,7 @@ describe("Handler Execution", () => {
 
   describe("mysql_event_list", () => {
     it("should list scheduled events", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { name: "cleanup_job", eventType: "RECURRING", status: "ENABLED" },
         ]),
@@ -236,26 +236,26 @@ describe("Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toHaveProperty("data.events");
     });
 
     it("should accept schema filter via params", async () => {
       // First call: schema existence check
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ SCHEMA_NAME: "mydb" }]),
       );
       // Second call: actual event list query
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_event_list");
       if (!tool) throw new Error('Tool not found');;
       // Uses parameterized query
       await tool.handler({ schema: "mydb" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
       // Second call should contain the schema param
-      expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenNthCalledWith(
         2,
         expect.any(String),
         expect.arrayContaining(["mydb"]),
@@ -263,7 +263,7 @@ describe("Handler Execution", () => {
     });
 
     it("should return exists false for nonexistent schema", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_event_list");
       if (!tool) throw new Error('Tool not found');;
@@ -277,37 +277,37 @@ describe("Handler Execution", () => {
         error: "Schema 'nonexistent_db' does not exist",
         metrics: expect.any(Object) });
       // Should only have the schema check query, no event list query
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
     });
 
     it("should accept status filter", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_event_list");
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({ status: "ENABLED" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("AND STATUS = ?");
-      const params = mockAdapter.executeQuery.mock.calls[0][1] as unknown[];
+      const params = mockAdapter.executeReadQuery.mock.calls[0][1] as unknown[];
       expect(params).toContain("ENABLED");
     });
 
     it("should apply limit and offset", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_event_list");
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({ limit: 10, offset: 20 }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("LIMIT 10 OFFSET 20");
     });
   });
 
   describe("mysql_event_status", () => {
     it("should get detailed event status", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { name: "test_event", lastExecuted: "2024-01-01" },
         ]),
@@ -317,13 +317,13 @@ describe("Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({ name: "test_event" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       // Returns the query result row directly
       expect(result).toHaveProperty("data.event");
     });
 
     it("should return structured error when event is not found", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_event_status");
       if (!tool) throw new Error('Tool not found');;
@@ -338,7 +338,7 @@ describe("Handler Execution", () => {
     });
 
     it("should return exists false for nonexistent schema", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_event_status");
       if (!tool) throw new Error('Tool not found');;
@@ -352,13 +352,13 @@ describe("Handler Execution", () => {
         error: "Schema 'nonexistent_db' does not exist",
         metrics: expect.any(Object) });
       // Should only have the schema check query, no event status query
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(1);
     });
   });
 
   describe("mysql_scheduler_status", () => {
     it("should get scheduler status", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Variable_name: "event_scheduler", Value: "ON" },
         ]),
@@ -368,7 +368,7 @@ describe("Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       // Returns schedulerEnabled, processlist, etc
       expect(result).toHaveProperty("data.schedulerEnabled");
     });
@@ -501,7 +501,7 @@ describe("Event Create Advanced", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "Invalid event name" });
+      error: expect.stringContaining("Invalid event") });
   });
 });
 
@@ -613,7 +613,7 @@ describe("Event Alter Advanced", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "Invalid event name" });
+      error: expect.stringContaining("Invalid event") });
   });
 
   it("should return structured error for invalid new event name", async () => {
@@ -629,7 +629,7 @@ describe("Event Alter Advanced", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "Invalid new event name" });
+      error: expect.stringContaining("Invalid event") });
   });
 
   it("should return structured error when no modifications specified", async () => {
@@ -672,7 +672,7 @@ describe("Event Drop Advanced", () => {
 
     expect(result).toMatchObject({
       success: false,
-      error: "Invalid event name" });
+      error: expect.stringContaining("Invalid event") });
   });
 
   it("should drop without IF EXISTS when ifExists is false", async () => {
@@ -804,7 +804,7 @@ describe("Event Graceful Error Handling", () => {
   });
 
   it("should return structured error when event_list query fails", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(
+    mockAdapter.executeReadQuery.mockRejectedValue(
       new Error("Connection lost during query"),
     );
 
@@ -818,7 +818,7 @@ describe("Event Graceful Error Handling", () => {
   });
 
   it("should return structured error when event_status query fails", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(
+    mockAdapter.executeReadQuery.mockRejectedValue(
       new Error("Connection lost during query"),
     );
 
@@ -832,7 +832,7 @@ describe("Event Graceful Error Handling", () => {
   });
 
   it("should return structured error when scheduler_status query fails", async () => {
-    mockAdapter.executeQuery.mockRejectedValue(
+    mockAdapter.executeReadQuery.mockRejectedValue(
       new Error("Connection lost during query"),
     );
 

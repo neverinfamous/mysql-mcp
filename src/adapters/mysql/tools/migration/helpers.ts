@@ -4,14 +4,175 @@
  * Constants, SQL builders, and utilities used by migration tool factories.
  */
 
+import { getString, getNumber, getOptionalString } from "../../../../utils/type-guards.js";
+import { escapeSinglePercent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { estimateObjectBytes } from "../../../../utils/tokens.js";
 import { createHash } from "node:crypto";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
+import {
+  escapeIdentifier,
+  validateIdentifier,
+} from "../../../../utils/validators.js";
 
 // =============================================================================
 // Migration tracking — shared helpers
 // =============================================================================
 
 export const TRACKING_TABLE = "_mcp_schema_versions";
+
+export interface MigrationErrorPayload {
+  [key: string]: unknown;
+  success: false;
+  error: string;
+  code: string;
+  category: string;
+  suggestion?: string;
+  recoverable: boolean;
+  metrics: { tokenEstimate: number };
+}
+
+/**
+ * Attach UTF-8 byte-based token estimate to any migration response object.
+ */
+export function makeMigrationResponse<T extends Record<string, unknown>>(
+  payload: T,
+): T & { metrics: { tokenEstimate: number } } {
+  const normalized = { ...payload };
+  if (normalized["success"] === false) {
+    if (typeof normalized["error"] === "string") {
+      Object.assign(normalized, {
+        error: escapeSinglePercent(sanitizeLogText(normalized["error"])),
+      });
+    }
+    if (typeof normalized["suggestion"] === "string") {
+      Object.assign(normalized, {
+        suggestion: sanitizeLogText(normalized["suggestion"]),
+      });
+    }
+  }
+  const tokenEstimate = Math.ceil(estimateObjectBytes(normalized) / 4);
+  return { ...normalized, metrics: { tokenEstimate } };
+}
+
+/**
+ * Resolve target schema name, qualified table name, and optional schema existence check.
+ */
+export async function resolveMigrationTarget(
+  adapter: MySQLAdapter,
+  database: string | undefined,
+  verifySchemaExists = false,
+): Promise<
+  | { targetSchema: string; qualifiedTable: string; trackingExists?: boolean }
+  | { errorResponse: MigrationErrorPayload }
+> {
+  if (typeof database === "string") {
+    validateIdentifier(database, "schema");
+  }
+  let targetSchema = database;
+  if (!targetSchema) {
+    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
+      .rows?.[0];
+    targetSchema = (dbRow ? getString(dbRow, "db") : "") || "mysql";
+  }
+  if (verifySchemaExists && typeof database === "string") {
+    const schemaCheck = await adapter.executeReadQuery(
+      "SELECT EXISTS(SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?) AS schema_exists",
+      [database],
+    );
+    const schemaRow = (schemaCheck.rows ?? [])[0];
+    const schemaExists =
+      schemaRow?.["schema_exists"] === 1 || schemaRow?.["schema_exists"] === true;
+    if (!schemaExists) {
+      return {
+        errorResponse: makeMigrationResponse({
+          success: false as const,
+          error: `Database '${database}' does not exist.`,
+          code: "DATABASE_NOT_FOUND",
+          category: "resource",
+          suggestion:
+            "Database not found. Use mysql_list_schemas to see available databases.",
+          recoverable: true,
+        }),
+      };
+    }
+  }
+  const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
+  return { targetSchema, qualifiedTable };
+}
+
+/**
+ * Resolve target schema + tracking table name and check whether `_mcp_schema_versions` exists in one RTT when database is provided.
+ */
+export async function resolveMigrationTargetAndExists(
+  adapter: MySQLAdapter,
+  database?: string,
+): Promise<
+  | { targetSchema: string; qualifiedTable: string; tableExists: boolean }
+  | { errorResponse: unknown }
+> {
+  if (typeof database === "string") {
+    validateIdentifier(database, "schema");
+    const [schemaCheck, tableExists] = await Promise.all([
+      adapter.executeReadQuery(
+        "SELECT EXISTS(SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?) AS schema_exists",
+        [database],
+      ),
+      trackingTableExists(adapter, database),
+    ]);
+    const schemaRow = (schemaCheck.rows ?? [])[0];
+    const schemaExists =
+      schemaRow?.["schema_exists"] === 1 || schemaRow?.["schema_exists"] === true;
+    if (!schemaExists) {
+      return {
+        errorResponse: makeMigrationResponse({
+          success: false as const,
+          error: `Database '${database}' does not exist.`,
+          code: "DATABASE_NOT_FOUND",
+          category: "resource",
+          suggestion:
+            "Database not found. Use mysql_list_schemas to see available databases.",
+          recoverable: true,
+        }),
+      };
+    }
+    const qualifiedTable = `\`${escapeIdentifier(database)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
+    return { targetSchema: database, qualifiedTable, tableExists };
+  }
+
+  const combined = await adapter.executeReadQuery(
+    `SELECT DATABASE() AS db, EXISTS (
+      SELECT 1 FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+    ) AS table_exists`,
+    [TRACKING_TABLE],
+  );
+  const firstRow = (combined.rows ?? [])[0];
+  const targetSchema = (firstRow ? getString(firstRow, "db") : "") || "mysql";
+  const qualifiedTable = `\`${escapeIdentifier(targetSchema)}\`.\`${escapeIdentifier(TRACKING_TABLE)}\``;
+  const tableExists =
+    firstRow?.["table_exists"] === 1 || firstRow?.["table_exists"] === true;
+  return { targetSchema, qualifiedTable, tableExists };
+}
+
+/**
+ * Check whether the _mcp_schema_versions tracking table exists in targetSchema.
+ */
+export async function trackingTableExists(
+  adapter: MySQLAdapter,
+  targetSchema: string,
+): Promise<boolean> {
+  const check = await adapter.executeReadQuery(
+    `SELECT EXISTS (
+      SELECT 1 FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+    ) AS table_exists`,
+    [targetSchema, TRACKING_TABLE],
+  );
+  const firstRow = (check.rows ?? [])[0];
+  return (
+    firstRow?.["table_exists"] === 1 || firstRow?.["table_exists"] === true
+  );
+}
 
 /**
  * Build the CREATE TABLE DDL for the tracking table.
@@ -42,12 +203,20 @@ CREATE TABLE IF NOT EXISTS ${qualifiedTable} (
 export async function ensureTrackingTable(
   adapter: MySQLAdapter,
   database?: string,
+  resolved?: { targetSchema: string; qualifiedTable: string },
 ): Promise<boolean> {
-  let targetSchema = database;
-  if (!targetSchema) {
-    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
-      .rows?.[0];
-    targetSchema = (dbRow?.["db"] as string) || "mysql";
+  let targetSchema: string;
+  let qualifiedTable: string;
+  if (resolved) {
+    targetSchema = resolved.targetSchema;
+    qualifiedTable = resolved.qualifiedTable;
+  } else {
+    const resolvedTarget = await resolveMigrationTarget(adapter, database);
+    if ("errorResponse" in resolvedTarget) {
+      return false;
+    }
+    targetSchema = resolvedTarget.targetSchema;
+    qualifiedTable = resolvedTarget.qualifiedTable;
   }
 
   const check = await adapter.executeReadQuery(
@@ -63,7 +232,6 @@ export async function ensureTrackingTable(
     firstRow?.["table_exists"] === 1 || firstRow?.["table_exists"] === true;
 
   if (!existed) {
-    const qualifiedTable = `\`${targetSchema}\`.\`${TRACKING_TABLE}\``;
     await adapter.executeWriteQuery(
       buildCreateTrackingTableSql(qualifiedTable),
     );
@@ -75,127 +243,106 @@ export function hashMigrationSql(sql: string): string {
   return createHash("sha256").update(sql).digest("hex");
 }
 
+interface DuplicateHashError {
+  success: false;
+  error: string;
+  code: string;
+  category: string;
+  recoverable: boolean;
+  metrics?: { tokenEstimate: number };
+}
+
+function buildDuplicateHashError(
+  error: string,
+  code: string,
+  recoverable: boolean,
+): DuplicateHashError {
+  return makeMigrationResponse({
+    success: false as const,
+    error,
+    code,
+    category: "validation",
+    recoverable,
+  });
+}
+
+function resolveDuplicateHashConflict(
+  rows: Record<string, unknown>[],
+  version: string,
+  migrationHash: string,
+): DuplicateHashError | null {
+  if (rows.length === 0) return null;
+  const versionMatch = rows.find((r) => r["version"] === version);
+  if (versionMatch) {
+    if (
+      versionMatch["migration_hash"] !== undefined &&
+      versionMatch["migration_hash"] !== migrationHash
+    ) {
+      return buildDuplicateHashError(
+        `Checksum mismatch for migration "${version}". The version already exists but with a different SQL hash.`,
+        "CHECKSUM_MISMATCH",
+        false,
+      );
+    }
+    const status = getString(versionMatch, "status");
+    return buildDuplicateHashError(
+      `Migration "${version}" has already been ${status}.`,
+      status === "applied" ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
+      true,
+    );
+  }
+  const dup = rows[0] ?? {};
+  const dupId = getNumber(dup, "id");
+  const dupVersion = getString(dup, "version");
+  return buildDuplicateHashError(
+    `Duplicate migration detected: version "${dupVersion}" (id: ${String(dupId)}) has the same SQL hash. ` +
+      `Use a different migration SQL or roll back the existing one first.`,
+    "DUPLICATE_MIGRATION",
+    true,
+  );
+}
+
 /**
- * Check for an already-applied migration with the same SQL hash.
- * Returns an error result object if duplicate found, or null if clear.
+ * Check for an already-applied migration with the same version or SQL hash in one query.
+ * Returns an error result object if duplicate/conflict found, or null if clear.
  */
 export async function checkDuplicateHash(
   adapter: MySQLAdapter,
   version: string,
   migrationSql: string,
   database?: string,
+  resolved?: { targetSchema: string; qualifiedTable: string },
 ): Promise<{
   migrationHash: string;
-  duplicateError: null | {
-    success: false;
-    error: string;
-    code: string;
-    category: string;
-    recoverable: boolean;
-    metrics?: { tokenEstimate: number };
-  };
+  duplicateError: null | DuplicateHashError;
 }> {
-  let targetSchema = database;
-  if (!targetSchema) {
-    const dbRow = (await adapter.executeReadQuery("SELECT DATABASE() as db"))
-      .rows?.[0];
-    targetSchema = (dbRow?.["db"] as string) || "mysql";
-  }
-  const qualifiedTable = `\`${targetSchema}\`.\`${TRACKING_TABLE}\``;
-
-  const migrationHash = hashMigrationSql(migrationSql);
-
-  // Check for checksum mismatch on the same version
-  const versionCheck = await adapter.executeReadQuery(
-    `SELECT id, migration_hash, status FROM ${qualifiedTable} WHERE version = ? AND status IN ('applied', 'recorded')`,
-    [version],
-  );
-  if (versionCheck.rows && versionCheck.rows.length > 0) {
-    for (const row of versionCheck.rows) {
-      if (row["migration_hash"] !== migrationHash) {
-        const duplicateError = {
-          success: false as const,
-          error: `Checksum mismatch for migration "${version}". The version already exists but with a different SQL hash.`,
-          code: "CHECKSUM_MISMATCH",
-          category: "validation",
-          recoverable: false,
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(duplicateError), "utf8") / 4,
-        );
-        return {
-          migrationHash,
-          duplicateError: { ...duplicateError, metrics: { tokenEstimate } },
-        };
-      } else {
-        // Hash matches, but version is already applied or recorded
-        const status = row["status"] as string;
-        const duplicateError = {
-          success: false as const,
-          error: `Migration "${version}" has already been ${status}.`,
-          code: status === 'applied' ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
-          category: "validation",
-          recoverable: true,
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify(duplicateError), "utf8") / 4,
-        );
-        return {
-          migrationHash,
-          duplicateError: { ...duplicateError, metrics: { tokenEstimate } },
-        };
-      }
-    }
-  }
-
-  // Check for duplicate hash (same SQL applied as a different version)
-  const dupCheck = await adapter.executeReadQuery(
-    `SELECT id, version, status FROM ${qualifiedTable}
-     WHERE migration_hash = ? AND status IN ('applied', 'recorded')`,
-    [migrationHash],
-  );
-  const dupRows = dupCheck.rows ?? [];
-  if (dupRows.length > 0) {
-    const dup = dupRows[0] ?? {};
-    const dupId = dup["id"] as number;
-    const dupVersion = dup["version"] as string;
-    const dupStatus = dup["status"] as string;
-
-    if (dupVersion === version) {
-      const duplicateError = {
-        success: false as const,
-        error: `Migration "${version}" has already been ${dupStatus}.`,
-        code: dupStatus === 'applied' ? "ALREADY_APPLIED" : "ALREADY_RECORDED",
-        category: "validation",
-        recoverable: true,
-      };
-      const tokenEstimate = Math.ceil(
-        Buffer.byteLength(JSON.stringify(duplicateError), "utf8") / 4,
-      );
+  let qualifiedTable: string;
+  if (resolved) {
+    qualifiedTable = resolved.qualifiedTable;
+  } else {
+    const resolvedTarget = await resolveMigrationTarget(adapter, database);
+    if ("errorResponse" in resolvedTarget) {
       return {
-        migrationHash,
-        duplicateError: { ...duplicateError, metrics: { tokenEstimate } },
+        migrationHash: hashMigrationSql(migrationSql),
+        duplicateError: resolvedTarget.errorResponse,
       };
     }
-
-    const duplicateError = {
-      success: false as const,
-      error:
-        `Duplicate migration detected: version "${dupVersion}" (id: ${String(dupId)}) has the same SQL hash. ` +
-        `Use a different migration SQL or roll back the existing one first.`,
-      code: "DUPLICATE_MIGRATION",
-      category: "validation",
-      recoverable: true,
-    };
-    const tokenEstimate = Math.ceil(
-      Buffer.byteLength(JSON.stringify(duplicateError), "utf8") / 4,
-    );
-    return {
-      migrationHash,
-      duplicateError: { ...duplicateError, metrics: { tokenEstimate } },
-    };
+    qualifiedTable = resolvedTarget.qualifiedTable;
   }
-  return { migrationHash, duplicateError: null };
+  const migrationHash = hashMigrationSql(migrationSql);
+  const conflictCheck = await adapter.executeReadQuery(
+    `SELECT id, version, status, migration_hash FROM ${qualifiedTable}
+     WHERE (version = ? OR migration_hash = ?) AND status IN ('applied', 'recorded')`,
+    [version, migrationHash],
+  );
+  return {
+    migrationHash,
+    duplicateError: resolveDuplicateHashConflict(
+      conflictCheck.rows ?? [],
+      version,
+      migrationHash,
+    ),
+  };
 }
 
 export interface FormattedRecord {
@@ -217,18 +364,22 @@ export function formatRecord(row: Record<string, unknown>): FormattedRecord {
     appliedAt instanceof Date
       ? appliedAt.toISOString()
       : ((typeof appliedAt === "string" ? appliedAt : null) ?? "");
+  const rawDescription = getOptionalString(row, "description");
+  const rawErrorInfo = getOptionalString(row, "error_information");
+  const rawAppliedBy = getOptionalString(row, "applied_by");
+  const rawSourceSystem = getOptionalString(row, "source_system");
   return {
-    id: row["id"] as number,
-    version: row["version"] as string,
-    description: (row["description"] as string | null) ?? null,
+    id: getNumber(row, "id"),
+    version: sanitizeLogText(getString(row, "version")),
+    description: rawDescription !== undefined ? sanitizeLogText(rawDescription) : null,
     appliedAt: appliedAtStr,
-    appliedBy: (row["applied_by"] as string | null) ?? null,
-    migrationHash: row["migration_hash"] as string,
-    sourceSystem: (row["source_system"] as string | null) ?? null,
-    status: row["status"] as string,
+    appliedBy: rawAppliedBy !== undefined ? sanitizeLogText(rawAppliedBy) : null,
+    migrationHash: sanitizeLogText(getString(row, "migration_hash")),
+    sourceSystem: rawSourceSystem !== undefined ? sanitizeLogText(rawSourceSystem) : null,
+    status: sanitizeLogText(getString(row, "status")),
     ...(row["error_information"] !== undefined
       ? {
-          errorInformation: (row["error_information"] as string | null) ?? null,
+          errorInformation: rawErrorInfo !== undefined ? sanitizeLogText(rawErrorInfo) : null,
         }
       : {}),
     ...(row["out_of_order"] !== undefined

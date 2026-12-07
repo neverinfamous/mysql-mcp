@@ -5,12 +5,16 @@
  * 4 tools total.
  */
 
-import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type {
-  ToolDefinition,
-  RequestContext,
-} from "../../../../types/index.js";
 import { ZodError } from "zod";
+import { escapeSqlStringLiteral } from "../../../../utils/validators.js";
+import type { MySQLAdapter } from "../../mysql-adapter/index.js";
+import {
+  ErrorCategory,
+  MySQLMcpError,
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
+} from "../../../../types/index.js";
 import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-helpers.js";
 import {
   JsonSearchSchema,
@@ -27,6 +31,7 @@ import {
   JsonUpdateOutputSchema,
 } from "../../schemas/index.js";
 import {
+  escapeIdentifier,
   validateQualifiedIdentifier,
   escapeQualifiedTable,
   validateIdentifier,
@@ -55,26 +60,23 @@ export function createJsonGetTool(adapter: MySQLAdapter): ToolDefinition {
         validateIdentifier(column, "column");
         validateWhereClause(where);
 
-        const checkSql = `SELECT JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
-        const checkResult = await adapter.executeReadQuery(checkSql);
+        const sql = `SELECT is_valid, CASE WHEN is_valid = 0 THEN NULL ELSE JSON_EXTRACT(col_val, ?) END as value FROM (SELECT \`${column}\` as col_val, JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE (${where}) LIMIT 1) as _sub`;
+        const result = await adapter.executeReadQuery(sql, [path]);
 
         let response;
-        if (!checkResult.rows || checkResult.rows.length === 0) {
+        if (!result.rows || result.rows.length === 0) {
           response = {
             success: true as const,
             data: { value: null, rowFound: false },
           };
         } else {
-          const isValid = checkResult.rows[0]?.["is_valid"];
+          const firstRow = result.rows[0];
+          const isValid = firstRow?.["is_valid"];
           // Handle cases where driver returns 0, false, "0", etc.
           if (isValid === 0 || isValid === "0" || isValid === false) {
-            const err = new Error(`Invalid JSON text in column \`${column}\`.`);
-            err.name = "ValidationError";
-            throw err;
+            throw new ValidationError(`Invalid JSON text in column \`${column}\`.`);
           }
-          const sql = `SELECT JSON_EXTRACT(\`${column}\`, ?) as value FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
-          const result = await adapter.executeReadQuery(sql, [path]);
-          const rawValue = result.rows?.[0]?.["value"];
+          const rawValue = firstRow?.["value"];
           if (rawValue === null || rawValue === undefined) {
             response = { success: true as const, data: { value: null } };
           } else if (typeof rawValue === "object") {
@@ -82,14 +84,9 @@ export function createJsonGetTool(adapter: MySQLAdapter): ToolDefinition {
           } else if (typeof rawValue === "string") {
             try {
               const parsed: unknown = JSON.parse(rawValue);
-              if (parsed !== null && typeof parsed === "object") {
-                response = {
-                  success: true as const,
-                  data: { value: parsed },
-                };
-              } else {
-                response = { success: true as const, data: { value: rawValue } };
-              }
+              const resolvedValue =
+                parsed !== null && typeof parsed === "object" ? parsed : rawValue;
+              response = { success: true as const, data: { value: resolvedValue } };
             } catch {
               response = { success: true as const, data: { value: rawValue } };
             }
@@ -99,10 +96,6 @@ export function createJsonGetTool(adapter: MySQLAdapter): ToolDefinition {
         }
         return withTokenEstimate(response);
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_get" });
-        }
-
         return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_get" });
       }
     },
@@ -147,46 +140,117 @@ export function createJsonUpdateTool(adapter: MySQLAdapter): ToolDefinition {
           jsonValue = JSON.stringify(value);
         }
 
-        // Pre-flight check: ensure the column contains valid JSON or is null
-        const checkSql = `SELECT JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
-        const checkResult = await adapter.executeReadQuery(checkSql);
-        if (checkResult.rows && checkResult.rows.length > 0) {
-          const isValid = checkResult.rows[0]?.["is_valid"];
-          // 0, false, "0" mean invalid JSON. null means the column is null (which is valid to update if it can hold JSON, but if it's an INT it would fail. Actually, JSON_SET on a NULL JSON column might not work, but we only protect against the crash which happens on non-JSON scalar types like INT).
-          if (isValid === 0 || isValid === "0" || isValid === false) {
-            const err = new Error(`Invalid JSON text in column \`${column}\`.`);
-            err.name = "ValidationError";
-            throw err;
+        // Execute UPDATE directly first (single round-trip on the common success path);
+        // use CONVERT(? USING utf8mb4) so JSON_SET interprets the parameter as JSON, not a string.
+        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${column}\` = JSON_SET(COALESCE(\`${column}\`, '{}'), ?, CAST(CONVERT(? USING utf8mb4) AS JSON)) WHERE (${where})`;
+
+        let result;
+        try {
+          result = await adapter.executeWriteQuery(sql, [path, jsonValue]);
+        } catch (writeErr: unknown) {
+          const msg =
+            writeErr instanceof Error ? writeErr.message : String(writeErr);
+          if (
+            msg.includes("Invalid JSON text") ||
+            msg.includes("ER_INVALID_JSON_TEXT")
+          ) {
+            throw new ValidationError(
+              `Invalid JSON text in column \`${column}\`.`,
+            );
           }
+          throw writeErr;
         }
 
-        // Use CAST(CONVERT(? USING utf8mb4) AS JSON) to ensure the value is interpreted as JSON, not as a raw string
-        const sql = `UPDATE ${escapeQualifiedTable(table)} SET \`${column}\` = JSON_SET(COALESCE(\`${column}\`, '{}'), ?, CAST(CONVERT(? USING utf8mb4) AS JSON)) WHERE ${where}`;
-
-        const result = await adapter.executeWriteQuery(sql, [path, jsonValue]);
         if (result.rowsAffected === 0) {
-          // Verify if row actually exists but value was identical
-          const checkSql = `SELECT 1 FROM ${escapeQualifiedTable(table)} WHERE ${where} LIMIT 1`;
+          // Verify whether the row is missing or contains invalid JSON vs a no-op identical value
+          const checkSql = `SELECT JSON_VALID(\`${column}\`) as is_valid FROM ${escapeQualifiedTable(table)} WHERE (${where}) LIMIT 1`;
           const checkResult = await adapter.executeReadQuery(checkSql, []);
-          
+
           if (!checkResult.rows || checkResult.rows.length === 0) {
-            throw new Error(`No row found matching WHERE ${where}`);
+            throw new MySQLMcpError(
+              `No row found matching WHERE ${where}`,
+              "NOT_FOUND",
+              ErrorCategory.RESOURCE,
+            );
+          }
+          const isValid = checkResult.rows[0]?.["is_valid"];
+          if (isValid === 0 || isValid === "0" || isValid === false) {
+            throw new ValidationError(
+              `Invalid JSON text in column \`${column}\`.`,
+            );
           }
         }
         const response = {
           success: true as const,
-          data: { rowsAffected: result.rowsAffected },
+          data: { rowsAffected: result.rowsAffected ?? 0 },
         };
         return withTokenEstimate(response);
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_update" });
-        }
-
         return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_update" });
       }
     },
   };
+}
+
+function formatSelectColumns(select: string | undefined): string {
+  if (!select) return "*";
+  return select
+    .split(",")
+    .map((c) => {
+      const trimmed = c.trim();
+      if (trimmed === "") {
+        throw new ValidationError("select list cannot contain empty column entries");
+      }
+      if (trimmed === "*") return "*";
+      if (trimmed.endsWith(".*")) {
+        const prefix = trimmed.slice(0, -2);
+        validateIdentifier(prefix, "table");
+        return `\`${escapeIdentifier(prefix)}\`.*`;
+      }
+      validateQualifiedIdentifier(trimmed, "column");
+      return escapeQualifiedTable(trimmed);
+    })
+    .join(", ");
+}
+
+async function executeJsonSearch(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { table, column, searchValue, mode, limit, path, escapeChar, where, select } =
+      JsonSearchSchema.parse(params);
+
+    validateQualifiedIdentifier(table, "table");
+    validateIdentifier(column, "column");
+    if (where) validateWhereClause(where);
+
+    const limitClause = ` LIMIT ${limit ?? 50}`;
+    const userWhere = where ? ` AND (${where})` : "";
+    const hasEscape = escapeChar !== undefined && escapeChar !== null;
+    // MySQL requires escape_char in JSON_SEARCH to be a literal, not a parameter
+    const escapeSql = hasEscape
+      ? escapeChar === ""
+        ? "''"
+        : `'${escapeSqlStringLiteral(escapeChar)}'`
+      : "NULL";
+    const selectCols = formatSelectColumns(select);
+    const qualifiedTable = escapeQualifiedTable(table);
+    const searchArgs = path ? "?, ?, " + escapeSql + ", ?" : hasEscape ? "?, ?, " + escapeSql : "?, ?";
+    const sql = `SELECT * FROM (SELECT ${selectCols}, JSON_SEARCH(\`${column}\`, ${searchArgs}) as match_path FROM ${qualifiedTable} WHERE JSON_VALID(\`${column}\`) = 1${userWhere}) AS _js WHERE match_path IS NOT NULL${limitClause}`;
+    const args = path ? [mode, searchValue, path] : [mode, searchValue];
+    const result = await adapter.executeReadQuery(sql, args);
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        rows: result.rows ?? [],
+        count: result.rows?.length ?? 0,
+      },
+    });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_search" });
+  }
 }
 
 export function createJsonSearchTool(adapter: MySQLAdapter): ToolDefinition {
@@ -200,64 +264,8 @@ export function createJsonSearchTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: JsonSearchOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, column, searchValue, mode, limit, path, escapeChar, where, select } =
-          JsonSearchSchema.parse(params);
-
-        validateQualifiedIdentifier(table, "table");
-        validateIdentifier(column, "column");
-
-        if (where) {
-          validateWhereClause(where);
-        }
-
-        const limitClause = ` LIMIT ${limit ?? 50}`;
-        const userWhere = where ? ` AND (${where})` : "";
-        
-        let sql = "";
-        const sqlParams = [];
-        
-        const hasEscape = escapeChar !== undefined && escapeChar !== null;
-        // MySQL requires escape_char in JSON_SEARCH to be a literal, not a parameter
-        const escapeSql = hasEscape ? (escapeChar === '' ? "''" : `'${escapeChar.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`) : 'NULL';
-        
-        // Use select columns or default to *
-        const selectCols = select ? select.split(",").map(c => {
-          const trimmed = c.trim();
-          if (trimmed === "*") return "*";
-          return trimmed.split(".").map(part => `\`${part.replace(/`/g, "``")}\``).join(".");
-        }).join(", ") : "*";
-
-        if (path) {
-          sql = `SELECT ${selectCols}, CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_SEARCH(\`${column}\`, ?, ?, ${escapeSql}, ?) ELSE NULL END as match_path FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${column}\`) = 1 AND JSON_SEARCH(\`${column}\`, ?, ?, ${escapeSql}, ?) IS NOT NULL${userWhere}${limitClause}`;
-          
-          const paramsList = [mode, searchValue, path];
-          sqlParams.push(...paramsList, ...paramsList);
-        } else if (hasEscape) {
-          sql = `SELECT ${selectCols}, CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_SEARCH(\`${column}\`, ?, ?, ${escapeSql}) ELSE NULL END as match_path FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${column}\`) = 1 AND JSON_SEARCH(\`${column}\`, ?, ?, ${escapeSql}) IS NOT NULL${userWhere}${limitClause}`;
-          sqlParams.push(mode, searchValue, mode, searchValue);
-        } else {
-          sql = `SELECT ${selectCols}, CASE WHEN JSON_VALID(\`${column}\`) THEN JSON_SEARCH(\`${column}\`, ?, ?) ELSE NULL END as match_path FROM ${escapeQualifiedTable(table)} WHERE JSON_VALID(\`${column}\`) = 1 AND JSON_SEARCH(\`${column}\`, ?, ?) IS NOT NULL${userWhere}${limitClause}`;
-          sqlParams.push(mode, searchValue, mode, searchValue);
-        }
-
-        const result = await adapter.executeReadQuery(sql, sqlParams);
-        return withTokenEstimate({
-          success: true,
-          data: {
-            rows: result.rows,
-            count: result.rows?.length ?? 0,
-          },
-        });
-      } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_search" });
-        }
-
-        return formatHandlerErrorResponse(error, { module: "json", tool: "mysql_json_search" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      executeJsonSearch(adapter, params),
   };
 }
 
@@ -284,12 +292,11 @@ export function createJsonValidateTool(adapter: MySQLAdapter): ToolDefinition {
           }
         } else {
           stringValue = value;
-        }
-
-        try {
-          JSON.parse(stringValue);
-        } catch {
-          return withTokenEstimate({ success: true, data: { valid: false } });
+          try {
+            JSON.parse(stringValue);
+          } catch {
+            return withTokenEstimate({ success: true, data: { valid: false } });
+          }
         }
 
         const sql = `SELECT JSON_VALID(?) as is_valid`;

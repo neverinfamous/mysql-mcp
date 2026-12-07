@@ -5,6 +5,7 @@ import { createShellCheckUpgradeTool } from "../utilities.js";
 
 vi.mock("child_process", () => ({
   spawn: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 describe("Shell Utilities Tools", () => {
@@ -66,20 +67,25 @@ describe("Shell Utilities Tools", () => {
       expect(result.data.upgradeCheck).toEqual({ status: "OK" });
 
       // Check command args
-      const callArgs = mockSpawn.mock.calls[0][1];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const eIdx = callArgs.indexOf("-e");
       expect(callArgs).toContain("--uri");
       expect(callArgs).toContain("--js");
-      expect(callArgs[4]).toContain("util.checkForServerUpgrade");
+      expect(eIdx).toBeGreaterThan(-1);
+      expect(callArgs[eIdx + 1]).toContain("util.checkForServerUpgrade");
     });
 
-    it("should return raw output if JSON parsing fails", async () => {
+    it("should return structured error if JSON parsing fails", async () => {
       setupMockSpawn("Raw text output", "", 0);
 
       const tool = createShellCheckUpgradeTool();
       const result = await tool.handler({}, mockContext);
 
-      expect(result.success).toBe(true);
-      expect(result.data.upgradeCheck).toBe("Raw text output");
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("QUERY_ERROR");
+      expect(result.error).toContain(
+        "Failed to parse MySQL Shell upgrade check JSON output",
+      );
     });
 
     it("should return structured error for failed execution", async () => {
@@ -99,7 +105,7 @@ describe("Shell Utilities Tools", () => {
       expect(result.error).toBeDefined();
     });
 
-    it("should return raw output if JSON parsing fails but exit code is 0", async () => {
+    it("should return structured error if JSON parsing fails even when exit code is 0", async () => {
       setupMockSpawn("Non-JSON output", "", 0);
 
       const tool = createShellCheckUpgradeTool();
@@ -108,7 +114,8 @@ describe("Shell Utilities Tools", () => {
         mockContext,
       );
 
-      expect(result.data.upgradeCheck).toBe("Non-JSON output");
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("QUERY_ERROR");
     });
 
     it("should always use JSON outputFormat internally for reliable parsing", async () => {
@@ -123,7 +130,8 @@ describe("Shell Utilities Tools", () => {
         mockContext,
       );
 
-      const jsArg = mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const jsArg = callArgs[callArgs.indexOf("-e") + 1];
       // We force JSON internally for reliable parsing
       expect(jsArg).toContain('outputFormat: "JSON"');
     });
@@ -134,7 +142,8 @@ describe("Shell Utilities Tools", () => {
       const tool = createShellCheckUpgradeTool();
       await tool.handler({ targetVersion: "8.4.0" }, mockContext);
 
-      const jsArg = mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const jsArg = callArgs[callArgs.indexOf("-e") + 1];
       expect(jsArg).toContain('targetVersion: "8.4.0"');
     });
 
@@ -144,7 +153,8 @@ describe("Shell Utilities Tools", () => {
       const tool = createShellCheckUpgradeTool();
       await tool.handler({ outputFormat: "JSON" }, mockContext);
 
-      const jsArg = mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const jsArg = callArgs[callArgs.indexOf("-e") + 1];
       expect(jsArg).toContain('outputFormat: "JSON"');
     });
 
@@ -157,7 +167,8 @@ describe("Shell Utilities Tools", () => {
         mockContext,
       );
 
-      const jsArg = mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const jsArg = callArgs[callArgs.indexOf("-e") + 1];
       expect(jsArg).toContain('targetVersion: "9.0.0"');
       // We always force JSON internally for reliable parsing
       expect(jsArg).toContain('outputFormat: "JSON"');

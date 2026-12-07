@@ -11,6 +11,7 @@ describe("Audit Backup Tools", () => {
   let mockContext: any;
 
   beforeEach(() => {
+    const mockConn = { query: vi.fn() };
     mockBackupManager = {
       listSnapshots: vi.fn(),
       getSnapshot: vi.fn(),
@@ -19,6 +20,12 @@ describe("Audit Backup Tools", () => {
       executeQuery: vi.fn(),
       executeWriteQuery: vi.fn(),
       executeReadQuery: vi.fn(),
+      beginTransaction: vi.fn().mockResolvedValue("tx-1"),
+      getTransactionConnection: vi.fn().mockReturnValue(mockConn),
+      executeOnConnection: vi.fn().mockResolvedValue({ rows: [], rowsAffected: 0 }),
+      commitTransaction: vi.fn().mockResolvedValue(undefined),
+      rollbackTransaction: vi.fn().mockResolvedValue(undefined),
+      mockConn,
       getBackupManager: vi.fn().mockImplementation(() => mockAdapter.backupManager),
       backupManager: mockBackupManager,
     };
@@ -86,9 +93,18 @@ describe("Audit Backup Tools", () => {
       );
       expect(result.success).toBe(true);
       expect(result.data.restoredFilename).toBe("backup.sql");
-      expect(mockAdapter.executeWriteQuery).toHaveBeenCalledWith(
-        "CREATE TABLE users (id INT);\n\nINSERT INTO users VALUES (1);",
+      expect(mockAdapter.beginTransaction).toHaveBeenCalled();
+      expect(mockAdapter.executeOnConnection).toHaveBeenNthCalledWith(
+        1,
+        mockAdapter.mockConn,
+        "CREATE TABLE users (id INT)",
       );
+      expect(mockAdapter.executeOnConnection).toHaveBeenNthCalledWith(
+        2,
+        mockAdapter.mockConn,
+        "INSERT INTO users VALUES (1)",
+      );
+      expect(mockAdapter.commitTransaction).toHaveBeenCalledWith("tx-1");
     });
 
     it("should perform a dry run", async () => {
@@ -104,7 +120,8 @@ describe("Audit Backup Tools", () => {
       expect(result.success).toBe(true);
       expect(result.data.dryRun).toBe(true);
       expect(result.data.sql).toBe("CREATE TABLE users (id INT);");
-      expect(mockAdapter.executeWriteQuery).not.toHaveBeenCalled();
+      expect(mockAdapter.beginTransaction).not.toHaveBeenCalled();
+      expect(mockAdapter.executeOnConnection).not.toHaveBeenCalled();
     });
 
     it("should handle missing snapshot", async () => {
@@ -136,13 +153,11 @@ describe("Audit Backup Tools", () => {
         ddl: "CREATE TABLE users (id INT);",
         metadata: { target: "users", schema: "test" },
       });
-      mockAdapter.executeReadQuery
-        .mockResolvedValueOnce({ rows: [{ db: "test" }] })
-        .mockResolvedValueOnce({
-          rows: [
-            { "Create Table": "CREATE TABLE users (id INT, new_col INT);" },
-          ],
-        });
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
+        rows: [
+          { "Create Table": "CREATE TABLE users (id INT, new_col INT);" },
+        ],
+      });
 
       const tool = createAuditDiffBackupTool(mockAdapter);
       const result = await tool.handler(
@@ -159,9 +174,9 @@ describe("Audit Backup Tools", () => {
         ddl: "CREATE TABLE users (id INT);",
         metadata: { target: "db1.users" },
       });
-      mockAdapter.executeReadQuery
-        .mockResolvedValueOnce({ rows: [{ db: "test" }] })
-        .mockResolvedValueOnce({ rows: [{ "Create Table": "LIVE DDL" }] });
+      mockAdapter.executeReadQuery.mockResolvedValueOnce({
+        rows: [{ "Create Table": "LIVE DDL" }],
+      });
 
       const tool = createAuditDiffBackupTool(mockAdapter);
       const result = await tool.handler(

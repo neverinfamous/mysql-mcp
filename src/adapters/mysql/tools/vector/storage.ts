@@ -4,7 +4,7 @@ import { formatHandlerErrorResponse, withTokenEstimate } from "../core/error-hel
 import { ValidationError } from "../../../../types/modules/errors.js";
 
 import { WRITE, READ_ONLY, DESTRUCTIVE } from "../../../../utils/annotations.js";
-import { escapeQualifiedTable } from "../../../../utils/validators.js";
+import { escapeIdentifier, escapeQualifiedTable, validateIdentifier, validateQualifiedIdentifier } from "../../../../utils/validators.js";
 import {
   VectorStoreSchemaBase,
   VectorStoreSchema,
@@ -19,7 +19,7 @@ import {
   VectorDeleteOutputSchema,
   VectorGetOutputSchema,
 } from "../../schemas/vector.js";
-import { ensureVectorSupport, formatVector, parseVector, sanitizeIdentifier, resolveVectorColumn } from "./helpers.js";
+import { ensureVectorSupport, formatVector, parseVector, resolveVectorColumnWithMeta, sanitizeIdentifier } from "./helpers.js";
 
 export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -34,15 +34,21 @@ export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown) => {
       try {
         const validated = VectorStoreSchema.parse(params);
-        await ensureVectorSupport(adapter);
-
         const table = sanitizeIdentifier(validated.table);
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        const column = sanitizeIdentifier(targetColumn);
+        validateQualifiedIdentifier(table, "table");
         const idCol = sanitizeIdentifier(validated.idColumn);
-        
-        const tableInfo = await adapter.describeTable(table);
-        const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
+        validateIdentifier(idCol, "column");
+        const [supportOutcome, metaOutcome] = await Promise.allSettled([
+          ensureVectorSupport(adapter),
+          resolveVectorColumnWithMeta(adapter, validated.table, validated.column),
+        ]);
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+        if (metaOutcome.status === "rejected") throw metaOutcome.reason;
+        const { columnName: targetColumn, columns } = metaOutcome.value;
+        const column = sanitizeIdentifier(targetColumn);
+        validateIdentifier(column, "column");
+
+        const idColInfo = columns.find(c => c.name.toLowerCase() === idCol.toLowerCase());
         if (!idColInfo) {
           throw new ValidationError(`Column '${idCol}' does not exist in table '${table}'.`);
         }
@@ -50,10 +56,12 @@ export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
 
         const vectorStr = formatVector(validated.vector);
 
+        const safeIdCol = escapeIdentifier(actualIdCol);
+        const safeCol = escapeIdentifier(column);
         const query = `
-          INSERT INTO ${escapeQualifiedTable(table)} (\`${actualIdCol}\`, \`${column}\`) 
+          INSERT INTO ${escapeQualifiedTable(table)} (\`${safeIdCol}\`, \`${safeCol}\`) 
           VALUES (?, STRING_TO_VECTOR('${vectorStr}'))
-          AS new_row ON DUPLICATE KEY UPDATE \`${column}\` = new_row.\`${column}\`
+          AS new_row ON DUPLICATE KEY UPDATE \`${safeCol}\` = new_row.\`${safeCol}\`
         `;
 
         const result = await adapter.executeQuery(query, [validated.id]);
@@ -64,7 +72,7 @@ export function createVectorStoreTool(adapter: MySQLAdapter): ToolDefinition {
             stored: true,
             table: validated.table,
             id: validated.id,
-            affectedRows: result.rowsAffected,
+            affectedRows: result.rowsAffected ?? 0,
           }
         });
       } catch (e) {
@@ -87,15 +95,21 @@ export function createVectorBatchStoreTool(adapter: MySQLAdapter): ToolDefinitio
     handler: async (params: unknown) => {
       try {
         const validated = VectorBatchStoreSchema.parse(params);
-        await ensureVectorSupport(adapter);
-
         const table = sanitizeIdentifier(validated.table);
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        const column = sanitizeIdentifier(targetColumn);
+        validateQualifiedIdentifier(table, "table");
         const idCol = sanitizeIdentifier(validated.idColumn);
+        validateIdentifier(idCol, "column");
+        const [supportOutcome, metaOutcome] = await Promise.allSettled([
+          ensureVectorSupport(adapter),
+          resolveVectorColumnWithMeta(adapter, validated.table, validated.column),
+        ]);
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+        if (metaOutcome.status === "rejected") throw metaOutcome.reason;
+        const { columnName: targetColumn, columns } = metaOutcome.value;
+        const column = sanitizeIdentifier(targetColumn);
+        validateIdentifier(column, "column");
 
-        const tableInfo = await adapter.describeTable(table);
-        const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
+        const idColInfo = columns.find(c => c.name.toLowerCase() === idCol.toLowerCase());
         if (!idColInfo) {
           throw new ValidationError(`Column '${idCol}' does not exist in table '${table}'.`);
         }
@@ -110,10 +124,12 @@ export function createVectorBatchStoreTool(adapter: MySQLAdapter): ToolDefinitio
           flatValues.push(item.id);
         }
 
+        const safeIdCol = escapeIdentifier(actualIdCol);
+        const safeCol = escapeIdentifier(column);
         const query = `
-          INSERT INTO ${escapeQualifiedTable(table)} (\`${actualIdCol}\`, \`${column}\`) 
+          INSERT INTO ${escapeQualifiedTable(table)} (\`${safeIdCol}\`, \`${safeCol}\`) 
           VALUES ${placeholders.join(", ")}
-          AS new_row ON DUPLICATE KEY UPDATE \`${column}\` = new_row.\`${column}\`
+          AS new_row ON DUPLICATE KEY UPDATE \`${safeCol}\` = new_row.\`${safeCol}\`
         `;
 
         const result = await adapter.executeQuery(query, flatValues);
@@ -124,7 +140,7 @@ export function createVectorBatchStoreTool(adapter: MySQLAdapter): ToolDefinitio
             stored: true,
             table: validated.table,
             count: validated.items.length,
-            affectedRows: result.rowsAffected,
+            affectedRows: result.rowsAffected ?? 0,
           }
         });
       } catch (e) {
@@ -147,12 +163,18 @@ export function createVectorDeleteTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown) => {
       try {
         const validated = VectorDeleteSchema.parse(params);
-        await ensureVectorSupport(adapter);
-
         const table = sanitizeIdentifier(validated.table);
+        validateQualifiedIdentifier(table, "table");
         const idCol = sanitizeIdentifier(validated.idColumn);
+        validateIdentifier(idCol, "column");
 
-        const tableInfo = await adapter.describeTable(table);
+        const [supportOutcome, descOutcome] = await Promise.allSettled([
+          ensureVectorSupport(adapter),
+          adapter.describeTable(table),
+        ]);
+        if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+        if (descOutcome.status === "rejected") throw descOutcome.reason;
+        const tableInfo = descOutcome.value;
 
         // Verify this is actually a vector table before allowing deletion
         const hasVector = tableInfo.columns?.some(c => 
@@ -167,7 +189,8 @@ export function createVectorDeleteTool(adapter: MySQLAdapter): ToolDefinition {
         }
         const actualIdCol = idColInfo.name;
 
-        const query = `DELETE FROM ${escapeQualifiedTable(table)} WHERE \`${actualIdCol}\` = ?`;
+        const safeIdCol = escapeIdentifier(actualIdCol);
+        const query = `DELETE FROM ${escapeQualifiedTable(table)} WHERE \`${safeIdCol}\` = ?`;
         const result = await adapter.executeQuery(query, [validated.id]);
 
         if ((result.rowsAffected ?? 0) === 0) {
@@ -196,6 +219,82 @@ export function createVectorDeleteTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
+async function handleVectorGet(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const validated = VectorGetSchema.parse(params);
+    const table = sanitizeIdentifier(validated.table);
+    validateQualifiedIdentifier(table, "table");
+    const idCol = sanitizeIdentifier(validated.idColumn);
+    validateIdentifier(idCol, "column");
+
+    const [supportOutcome, metaOutcome] = await Promise.allSettled([
+      ensureVectorSupport(adapter),
+      resolveVectorColumnWithMeta(adapter, validated.table, validated.column),
+    ]);
+    if (supportOutcome.status === "rejected") throw supportOutcome.reason;
+    if (metaOutcome.status === "rejected") throw metaOutcome.reason;
+    const { columnName: targetColumn, columns } = metaOutcome.value;
+
+    const col = sanitizeIdentifier(targetColumn);
+    validateIdentifier(col, "column");
+
+    const idColInfo = columns.find(c => c.name.toLowerCase() === idCol.toLowerCase());
+    if (!idColInfo) {
+      throw new ValidationError(`Column '${idCol}' does not exist in table '${table}'.`);
+    }
+    const actualIdCol = idColInfo.name;
+
+    const safeIdCol = escapeIdentifier(actualIdCol);
+    const safeCol = escapeIdentifier(col);
+    const query = `
+      SELECT \`${safeIdCol}\`, VECTOR_TO_STRING(\`${safeCol}\`) as vector_str
+      FROM ${escapeQualifiedTable(table)}
+      WHERE \`${safeIdCol}\` = ?
+    `;
+
+    const result = await adapter.executeReadQuery(query, [validated.id]);
+
+    if (!result.rows || result.rows.length === 0) {
+      return withTokenEstimate({
+        success: true,
+        data: {
+          exists: false,
+          table: validated.table,
+          id: validated.id
+        }
+      });
+    }
+
+    const row = result.rows[0];
+    if (!row) {
+      return withTokenEstimate({
+        success: true,
+        data: {
+          exists: false,
+          table: validated.table,
+          id: validated.id
+        }
+      });
+    }
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        exists: true,
+        table: validated.table,
+        column: targetColumn,
+        id: row[actualIdCol],
+        vector: typeof row['vector_str'] === 'string' && row['vector_str'] ? parseVector(row['vector_str']) : null
+      }
+    });
+  } catch (e) {
+    return formatHandlerErrorResponse(e);
+  }
+}
+
 export function createVectorGetTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_vector_get",
@@ -206,69 +305,6 @@ export function createVectorGetTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: VectorGetOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown) => {
-      try {
-        const validated = VectorGetSchema.parse(params);
-        await ensureVectorSupport(adapter);
-
-        const table = sanitizeIdentifier(validated.table);
-        const idCol = sanitizeIdentifier(validated.idColumn);
-        
-        const targetColumn = await resolveVectorColumn(adapter, validated.table, validated.column);
-        
-        const col = sanitizeIdentifier(targetColumn);
-
-        const tableInfo = await adapter.describeTable(table);
-        const idColInfo = tableInfo.columns?.find(c => c.name.toLowerCase() === idCol.toLowerCase());
-        if (!idColInfo) {
-          throw new ValidationError(`Column '${idCol}' does not exist in table '${table}'.`);
-        }
-        const actualIdCol = idColInfo.name;
-
-        const query = `
-          SELECT \`${actualIdCol}\`, VECTOR_TO_STRING(\`${col}\`) as vector_str
-          FROM ${escapeQualifiedTable(table)}
-          WHERE \`${actualIdCol}\` = ?
-        `;
-        
-        const result = await adapter.executeQuery(query, [validated.id]);
-
-        if (!result.rows || result.rows.length === 0) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              exists: false,
-              table: validated.table,
-              id: validated.id
-            }
-          });
-        }
-
-        const row = result.rows[0];
-        if (!row) {
-          return withTokenEstimate({
-            success: true,
-            data: {
-              exists: false,
-              table: validated.table,
-              id: validated.id
-            }
-          });
-        }
-        
-        return withTokenEstimate({
-          success: true,
-          data: {
-            exists: true,
-            table: validated.table,
-            column: targetColumn,
-            id: row[actualIdCol],
-            vector: typeof row['vector_str'] === 'string' && row['vector_str'] ? parseVector(row['vector_str']) : null
-          }
-        });
-      } catch (e) {
-        return formatHandlerErrorResponse(e);
-      }
-    },
+    handler: (params: unknown) => handleVectorGet(adapter, params),
   };
 }

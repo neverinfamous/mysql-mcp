@@ -3,17 +3,77 @@
  *
  * Provides server version, available features, and tool categories.
  */
+import { getString } from "../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import type {
   ResourceDefinition,
   RequestContext,
 } from "../../../types/index.js";
 import {
-  TOOL_GROUPS,
-  META_GROUPS,
   getMetaGroupInfo,
   getToolGroupInfo,
 } from "../../../filtering/tool-filter.js";
+
+const CACHED_TOOL_GROUPS = getToolGroupInfo();
+const CACHED_META_GROUPS = getMetaGroupInfo();
+
+interface CapabilitiesPayload {
+  server: {
+    version: string;
+    features: {
+      json: boolean;
+      fulltext: boolean;
+      partitioning: boolean;
+      replication: boolean;
+      gtid: boolean;
+    };
+  };
+  toolCategoryCount: number;
+  metaGroupCount: number;
+  toolGroups: typeof CACHED_TOOL_GROUPS;
+  metaGroups: typeof CACHED_META_GROUPS;
+}
+
+interface CachedCapabilitiesEntry {
+  data?: CapabilitiesPayload;
+  inflight?: Promise<CapabilitiesPayload> | undefined;
+}
+
+const capabilitiesCache = new WeakMap<MySQLAdapter, CachedCapabilitiesEntry>();
+
+async function queryCapabilitiesPayload(
+  adapter: MySQLAdapter,
+): Promise<CapabilitiesPayload> {
+  const versionResult = await adapter.executeReadQuery(
+    "SELECT VERSION() as version",
+  );
+  const versionRow = versionResult.rows?.[0];
+  const version = versionRow
+    ? sanitizeLogText(getString(versionRow, "version", "unknown"))
+    : "unknown";
+  const majorVersion = parseInt(version.split(".")[0] ?? "0", 10) || 0;
+
+  return Object.freeze({
+    server: {
+      version,
+      features: {
+        json: majorVersion >= 8 || version.startsWith("5.7"),
+        fulltext: true,
+        partitioning: true,
+        replication: true,
+        gtid:
+          majorVersion >= 8 ||
+          version.startsWith("5.6") ||
+          version.startsWith("5.7"),
+      },
+    },
+    toolCategoryCount: CACHED_TOOL_GROUPS.length,
+    metaGroupCount: CACHED_META_GROUPS.length,
+    toolGroups: CACHED_TOOL_GROUPS,
+    metaGroups: CACHED_META_GROUPS,
+  });
+}
 
 export function createCapabilitiesResource(
   adapter: MySQLAdapter,
@@ -25,46 +85,44 @@ export function createCapabilitiesResource(
     description:
       "MySQL server version, extensions, and available tool categories",
     mimeType: "application/json",
+    ttlMs: 300_000,
+    cacheScope: "private",
     annotations: {
       audience: ["user", "assistant"],
       priority: 0.9,
     },
     handler: async (_uri: string, _context: RequestContext) => {
-      // Get server version
-      const versionResult = await adapter.executeQuery(
-        "SELECT VERSION() as version",
-      );
-      const version =
-        (versionResult.rows?.[0]?.["version"] as string) ?? "unknown";
-
-      // Parse major version for feature detection (handles 8.x, 9.x, 10.x+)
-      const majorVersion = parseInt(version.split(".")[0] ?? "0", 10) || 0;
-
-      const features = {
-        json: majorVersion >= 8 || version.startsWith("5.7"),
-        fulltext: true,
-        partitioning: true,
-        replication: true,
-        gtid:
-          majorVersion >= 8 ||
-          version.startsWith("5.6") ||
-          version.startsWith("5.7"),
-      };
-
-      // Get tool groups and meta-groups info
-      const toolGroupList = getToolGroupInfo();
-      const metaGroupList = getMetaGroupInfo();
-
-      return {
-        server: {
-          version,
-          features,
+      const canCache = adapter.isConnected();
+      let entry = canCache ? capabilitiesCache.get(adapter) : undefined;
+      if (entry?.data !== undefined) {
+        return entry.data;
+      }
+      if (entry?.inflight !== undefined) {
+        return entry.inflight;
+      }
+      if (!canCache) {
+        return queryCapabilitiesPayload(adapter);
+      }
+      if (!entry) {
+        entry = {};
+        capabilitiesCache.set(adapter, entry);
+      }
+      const activeEntry = entry;
+      const inflight = queryCapabilitiesPayload(adapter).then(
+        (payload) => {
+          if (payload.server.version !== "unknown" && adapter.isConnected()) {
+            activeEntry.data = payload;
+          }
+          activeEntry.inflight = undefined;
+          return payload;
         },
-        toolCategoryCount: Object.keys(TOOL_GROUPS).length,
-        metaGroupCount: Object.keys(META_GROUPS).length,
-        toolGroups: toolGroupList,
-        metaGroups: metaGroupList,
-      };
+        (err: unknown) => {
+          activeEntry.inflight = undefined;
+          throw err;
+        },
+      );
+      activeEntry.inflight = inflight;
+      return inflight;
     },
   };
 }

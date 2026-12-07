@@ -5,15 +5,16 @@ export const INSTRUCTIONS = `# mysql-mcp (MySQL MCP Server)
 | Purpose         | Action                    |
 | --------------- | ------------------------- |
 | Database schema | \`mysql://schema\` resource |
-| Server health   | \`mysql://capabilities\`    |
+| Server health   | \`mysql://health\` resource |
+| Capabilities    | \`mysql://capabilities\` resource |
 | Live Metrics    | \`mysql://metrics\` resource|
 | Tool help       | \`mysql://help\` resource   |
 
 ## Help Resources
 
-Read \`mysql://help\` for gotchas and critical usage patterns.
+Read \`mysql://help\` for the enabled tool-group directory, or \`mysql://help/gotchas\` for critical usage patterns.
 Read \`mysql://help/{group}\` for group-specific tool reference.
-Only help resources for your enabled tool groups are registered.
+Only help resources for your enabled tool groups are listed in \`mysql://help\`.
 If available in your workspace, refer to the \`/mysql-mcp\` agent skill for ecosystem orchestration, infrastructure setup, and routing to companion skills (\`mysql\`, \`mysql-router\`, \`proxysql\`, \`mysqlsh\`, \`datadog\`, \`opentelemetry\`).
 
 ## Structured Errors
@@ -37,7 +38,7 @@ Tools interacting with the filesystem (like \`backup\` or \`shell\` tools) opera
 
 ## Session Lifecycle (HTTP Mode)
 
-HTTP sessions have a **30-minute idle timeout** and a **24-hour absolute TTL**. Sessions expire automatically — clients should expect \`401\` responses if a session has been idle or has exceeded its maximum lifetime, and must re-initialize.
+HTTP sessions have a **30-minute idle timeout** and a **24-hour absolute TTL**. Sessions expire automatically — clients should expect \`400\` (\`Session not found or invalid session ID\`) after idle eviction or \`401\` (\`Unauthorized: Session absolute TTL expired\`) after exceeding the maximum lifetime, and must re-initialize.
 
 ## Configuration
 
@@ -51,4 +52,4 @@ You can verify the final merged configuration the server will use by running wit
 
 ## Skill Injection
 
-When AI agents use the MCP prompts to generate database queries or schema designs, the server can dynamically inject a directive pointing to the \\\`mysql\\\` agent skill. This ensures that consuming agents strictly adhere to production boundaries (e.g., parameterized queries, connection pooling). This behavior is driven by the \\\`MYSQL_SKILL_PATH\\\` environment variable, which defines the absolute path to the skill markdown file.`;
+When AI agents use the MCP prompts to generate database queries or schema designs, the server can dynamically inject a directive pointing to the \`mysql-mcp\` agent skill. This ensures that consuming agents strictly adhere to production boundaries (e.g., parameterized queries, connection pooling). This behavior is driven by the \`MYSQL_SKILL_PATH\` environment variable, which defines the path to the skill markdown file.`;

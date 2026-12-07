@@ -1,0 +1,68 @@
+﻿/**
+ * Bundled SEP-2640 agent skills.
+ *
+ * [BOUNDARY] Skills are static Markdown (plus vendored helper scripts that the
+ * server never executes) served read-only via `skills/list`, `skills/get`, and
+ * `skill://` resource reads. HTTP auth/scope gating lives in transports/http.
+ */
+import { access } from "node:fs/promises";
+import * as path from "node:path";
+import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
+import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
+import { logger } from "../../utils/logger.js";
+
+/**
+ * Resolves the bundled `skills/` directory relative to this module,
+ * supporting both source (`src/server/mcp-server/`) and compiled (`dist/`) layouts.
+ */
+export async function resolveBundledSkillsDir(
+  startDir: string = import.meta.dirname,
+): Promise<string | undefined> {
+  let dir = startDir;
+  const checkLoop = async (remaining: number): Promise<string | undefined> => {
+    if (remaining <= 0) return undefined;
+    const candidate = path.join(dir, "skills");
+    try {
+      await access(path.join(candidate, "mysql-mcp", "SKILL.md"));
+      return candidate;
+    } catch {
+      // Try next ancestor directory
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+    return checkLoop(remaining - 1);
+  };
+  return checkLoop(5);
+}
+
+/**
+ * Loads the bundled SEP-2640 skill catalog from disk.
+ * Returns undefined (never throws) when the directory is missing or unreadable.
+ */
+export async function loadBundledSkillCatalog(
+  skillsDirOverride?: string,
+): Promise<SkillCatalog | undefined> {
+  const skillsDir = skillsDirOverride ?? (await resolveBundledSkillsDir());
+  if (skillsDir === undefined) {
+    logger.warn("Bundled skills directory not found; skills are not served over MCP");
+    return undefined;
+  }
+  try {
+    return await loadSkills(skillsDir, {
+      onWarning: (warning) => {
+        logger.warning(
+          `Bundled skill catalog warning (${warning.path}): ${warning.message}`,
+          { module: "SERVER" },
+        );
+      },
+    });
+  } catch (error: unknown) {
+    logger.warning("Failed to load bundled skill catalog", {
+      module: "SERVER",
+      path: skillsDir,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+}

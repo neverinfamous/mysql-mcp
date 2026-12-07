@@ -21,39 +21,43 @@ const ENV_QUOTE_RE = /^['"](.*?)['"]$/;
  * Resolve common script paths from an ESM `import.meta.url`.
  *
  * @param {string} importMetaUrl - The `import.meta.url` of the calling module.
- * @returns {{ __filename: string, __dirname: string, ecosystemRoot: string, adamicRoot: string }}
+ * @returns {{ __filename: string, __dirname: string, ecosystemRoot: string, repoRoot: string }}
  */
 export function resolveScriptPaths(importMetaUrl) {
     const __filename = fileURLToPath(importMetaUrl);
     const __dirname = dirname(__filename);
     const ecosystemRoot = join(__dirname, '..');
-    const adamicRoot = join(__dirname, '../../..');
-    return { __filename, __dirname, ecosystemRoot, adamicRoot };
+    const repoRoot = join(__dirname, '../../..');
+    return { __filename, __dirname, ecosystemRoot, repoRoot };
 }
 
 /**
- * Detect whether Docker is available natively or must be proxied through WSL.
- * Standardizes on `docker info` (validates daemon, not just binary).
+ * Detect whether Docker should be invoked natively or proxied through WSL.
  *
  * @returns {{ dockerCmd: string, dockerBaseArgs: string[] }}
  */
 export function detectDocker() {
     if (process.platform === 'win32') {
-        return { dockerCmd: 'wsl', dockerBaseArgs: ['docker'] };
+        return { dockerCmd: 'wsl', dockerBaseArgs: ['--exec', 'docker'] };
     }
     return { dockerCmd: 'docker', dockerBaseArgs: [] };
 }
 
 /**
- * Load environment variables from `secrets.env` in the adamic root.
+ * Load environment variables from `.env` if present.
  * Sets `DD_API_KEY` passthrough via `WSLENV` for WSL interop.
  *
- * @param {string} adamicRoot - Absolute path to the adamic repository root.
- * @returns {string} The resolved `MYSQL_ROOT_PASSWORD` (defaults to `'root'`).
+ * @param {string} repoRoot - Absolute path to the parent repository root.
+ * @param {string} [ecosystemRoot] - Optional infrastructure directory path containing `.env`.
+ * @returns {Promise<string>} The resolved `MYSQL_ROOT_PASSWORD` (defaults to `'root'`).
  */
-export async function loadSecrets(adamicRoot) {
-    const secretsPath = join(adamicRoot, 'secrets.env');
-    if (existsSync(secretsPath)) {
+export async function loadSecrets(repoRoot, ecosystemRoot) {
+    const candidates = [
+        ...(ecosystemRoot ? [join(ecosystemRoot, '.env')] : []),
+        join(repoRoot, '.env'),
+    ];
+    for (const secretsPath of candidates) {
+        if (!existsSync(secretsPath)) continue;
         const envConfig = await fs.readFile(secretsPath, 'utf-8');
         for (const line of envConfig.split('\n')) {
             const match = line.match(ENV_LINE_RE);
@@ -61,9 +65,12 @@ export async function loadSecrets(adamicRoot) {
                 process.env[match[1]] = (match[2] || '').trim().replace(ENV_QUOTE_RE, '$1');
             }
         }
-        process.env.WSLENV = process.env.WSLENV
-            ? `${process.env.WSLENV}:DD_API_KEY/u`
-            : 'DD_API_KEY/u';
+        const wslEnvEntries = (process.env.WSLENV || '').split(':').filter(Boolean);
+        if (!wslEnvEntries.includes('DD_API_KEY/u')) {
+            wslEnvEntries.push('DD_API_KEY/u');
+            process.env.WSLENV = wslEnvEntries.join(':');
+        }
+        break;
     }
     return process.env.MYSQL_ROOT_PASSWORD || 'root';
 }
@@ -129,20 +136,29 @@ export async function retry(fn, { maxAttempts, delayMs, onRetry }) {
  * @returns {string} The output of the PowerShell command that checks task status.
  */
 export function registerWslKeepalive(localAppData) {
-    
+    if (typeof localAppData !== 'string' || localAppData.trim().length === 0) {
+        throw new Error('registerWslKeepalive requires a non-empty localAppData path');
+    }
+
     // We execute the PS1 logic directly via a PowerShell command block
     const psScript = `
+        $ErrorActionPreference = 'Stop'
         $taskName = 'WSL-KeepAlive'
-        $vbsDir = Join-Path $env:LOCALAPPDATA 'adamic'
+        $vbsDir = Join-Path $env:LOCALAPPDATA 'wsl-keepalive'
         if (-not (Test-Path $vbsDir)) {
             New-Item -ItemType Directory -Path $vbsDir -Force | Out-Null
         }
         $vbsPath = Join-Path $vbsDir 'wsl-keepalive.vbs'
         
         $vbsContent = @"
-' WSL KeepAlive - runs wsl.exe hidden (no console window)
+' WSL KeepAlive - runs wsl.exe hidden (no console window) and auto-reattaches after WSL restarts
 Set WshShell = CreateObject("WScript.Shell")
-WshShell.Run "wsl.exe -d Ubuntu-24.04 --exec sleep infinity", 0, True
+On Error Resume Next
+Do
+    WshShell.Run "wsl.exe -d Ubuntu-24.04 --exec sleep infinity", 0, True
+    Err.Clear
+    WScript.Sleep 15000
+Loop
 "@
         Set-Content -Path $vbsPath -Value $vbsContent -Encoding Ascii
         
@@ -176,12 +192,15 @@ WshShell.Run "wsl.exe -d Ubuntu-24.04 --exec sleep infinity", 0, True
         Start-ScheduledTask -TaskName $taskName
         Start-Sleep -Seconds 3
         $task = Get-ScheduledTask -TaskName $taskName
+        if ($task.State -ne 'Running') {
+            throw "WSL-KeepAlive task failed to enter Running state (actual: $($task.State))"
+        }
         Write-Output "Task state: $($task.State)"
     `;
 
     return execFileSync('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript], {
         encoding: 'utf-8',
         timeout: 30000,
-        env: { ...process.env, LOCALAPPDATA: localAppData }
+        env: { ...process.env, LOCALAPPDATA: localAppData.trim() }
     });
 }

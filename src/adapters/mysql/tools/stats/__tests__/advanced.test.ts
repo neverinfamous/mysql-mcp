@@ -27,7 +27,7 @@ describe("Advanced Stats Tools", () => {
     });
 
     it("should fetch top N with auto-excluded text columns", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("information_schema.COLUMNS")) {
           return createMockQueryResult([
             { COLUMN_NAME: "id", DATA_TYPE: "int" },
@@ -50,13 +50,13 @@ describe("Advanced Stats Tools", () => {
       expect(data.count).toBe(1);
       expect(data.hint).toContain("body"); // Should warn about excluded column
 
-      const selectSql = mockAdapter.executeQuery.mock.calls[1]?.[0];
+      const selectSql = mockAdapter.executeReadQuery.mock.calls[1]?.[0];
       expect(selectSql).toContain("`id`");
       expect(selectSql).not.toContain("`body`");
     });
 
     it("should fetch user-specified columns", async () => {
-      mockAdapter.executeQuery.mockImplementation(async () => {
+      mockAdapter.executeReadQuery.mockImplementation(async () => {
         return createMockQueryResult([{ id: 1, body: "test" }]);
       });
 
@@ -67,7 +67,7 @@ describe("Advanced Stats Tools", () => {
 
       expect((result as Record<string, unknown>).success).toBe(true);
 
-      const selectSql = mockAdapter.executeQuery.mock.calls[0]?.[0];
+      const selectSql = mockAdapter.executeReadQuery.mock.calls[0]?.[0];
       expect(selectSql).toContain("`id`, `body`");
     });
   });
@@ -80,15 +80,12 @@ describe("Advanced Stats Tools", () => {
     });
 
     it("should fetch distinct values", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
-        if (query.includes("COUNT(DISTINCT") || query.includes("COUNT(*)")) {
-          return createMockQueryResult([{ cnt: 3 }]);
-        }
-        if (query.includes("SELECT DISTINCT")) {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+        if (query.includes("total_cnt")) {
           return createMockQueryResult([
-            { value: "A" },
-            { value: "B" },
-            { value: "C" },
+            { value: "A", total_cnt: 3 },
+            { value: "B", total_cnt: 3 },
+            { value: "C", total_cnt: 3 },
           ]);
         }
         return createMockQueryResult([]);
@@ -114,14 +111,11 @@ describe("Advanced Stats Tools", () => {
     });
 
     it("should calculate frequency distribution", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
-        if (query.includes("COUNT(DISTINCT")) {
-          return createMockQueryResult([{ cnt: 2 }]);
-        }
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("percentage")) {
           return createMockQueryResult([
-            { value: "A", frequency: 80, percentage: 80 },
-            { value: "B", frequency: 20, percentage: 20 },
+            { value: "A", frequency: 80, percentage: 80, total_distinct: 2 },
+            { value: "B", frequency: 20, percentage: 20, total_distinct: 2 },
           ]);
         }
         return createMockQueryResult([]);
@@ -148,7 +142,7 @@ describe("Advanced Stats Tools", () => {
     });
 
     it("should summarize auto-detected numeric columns", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("information_schema.TABLES")) {
           return createMockQueryResult([{ TABLE_NAME: "users" }]);
         }
@@ -181,7 +175,7 @@ describe("Advanced Stats Tools", () => {
     });
 
     it("should reject non-existent tables", async () => {
-      mockAdapter.executeQuery.mockImplementation(async (query: string) => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
         if (query.includes("missing_table")) {
           const error = new Error("Table 'testdb.missing_table' does not exist");
           Object.assign(error, { code: "ER_NO_SUCH_TABLE" });

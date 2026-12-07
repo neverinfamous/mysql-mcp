@@ -6,6 +6,7 @@
  */
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
+import { toError } from "../../../../utils/type-guards.js";
 import {
   type ToolDefinition,
   type RequestContext,
@@ -27,6 +28,7 @@ import {
   TextQueryOutputSchema,
 } from "../../schemas/index.js";
 import {
+  escapeIdentifier,
   validateIdentifier,
   validateQualifiedIdentifier,
   validateWhereClause,
@@ -36,6 +38,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { logger } from "../../../../utils/logger.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 
 
@@ -51,26 +54,30 @@ async function getSelectColumns(
     if (tableInfo?.columns && tableInfo.columns.length > 0) {
       const pkCols = tableInfo.columns
         .filter((c) => c.primaryKey)
-        .map((c) => `\`${c.name}\``);
+        .map((c) => `\`${escapeIdentifier(c.name)}\``);
       const idCol = tableInfo.columns.find((c) => c.name.toLowerCase() === "id");
       if (pkCols.length > 0) {
         selectCols.push(...pkCols);
       } else if (idCol) {
-        selectCols.push(`\`${idCol.name}\``);
+        selectCols.push(`\`${escapeIdentifier(idCol.name)}\``);
       } else if (targetColumns.length === 0 && (!expressions || expressions.length === 0) && tableInfo.columns[0]) {
-        selectCols.push(`\`${tableInfo.columns[0].name}\``);
+        selectCols.push(`\`${escapeIdentifier(tableInfo.columns[0].name)}\``);
       }
     } else if (targetColumns.length === 0 && (!expressions || expressions.length === 0)) {
       selectCols.push("`id`");
     }
-  } catch {
+  } catch (err: unknown) {
+    logger.warn("describeTable failed in getSelectColumns; using fallback", {
+      table,
+      error: err instanceof Error ? err.message : String(err),
+    });
     if (targetColumns.length === 0 && (!expressions || expressions.length === 0)) {
       selectCols.push("`id`");
     }
   }
 
   for (const col of targetColumns) {
-    const quoted = `\`${col}\``;
+    const quoted = `\`${escapeIdentifier(col)}\``;
     if (!selectCols.includes(quoted)) {
       selectCols.push(quoted);
     }
@@ -98,7 +105,6 @@ export function createRegexpMatchTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, column, pattern, where, includeSourceColumn, limit } =
           RegexpMatchSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateWhereClause(where);
@@ -108,13 +114,13 @@ export function createRegexpMatchTool(adapter: MySQLAdapter): ToolDefinition {
           new RegExp(pattern);
         } catch (e) {
           throw new ValidationError(
-            `Invalid regular expression pattern: ${(e as Error).message}`,
+            `Invalid regular expression pattern: ${toError(e).message}`,
             { pattern }
           );
         }
 
 
-        // Return PKs and matched column for minimal payload (unless includeSourceColumn is true)
+        // Return only PKs for minimal payload; include matched column only when includeSourceColumn is true
         const targetCols = includeSourceColumn ? [column] : [];
         const selectCols = await getSelectColumns(adapter, table, targetCols);
         let sql = `SELECT ${selectCols} FROM ${escapeQualifiedTable(table)} WHERE \`${column}\` REGEXP ?`;
@@ -129,7 +135,7 @@ export function createRegexpMatchTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -156,12 +162,11 @@ export function createLikeSearchTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, column, pattern, where, includeSourceColumn, limit } =
           LikeSearchSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateWhereClause(where);
 
-        // Return PKs and matched column for minimal payload (unless includeSourceColumn is true)
+        // Return only PKs for minimal payload; include matched column only when includeSourceColumn is true
         const targetCols = includeSourceColumn ? [column] : [];
         const selectCols = await getSelectColumns(adapter, table, targetCols);
         let sql = `SELECT ${selectCols} FROM ${escapeQualifiedTable(table)} WHERE \`${column}\` LIKE ?`;
@@ -176,7 +181,7 @@ export function createLikeSearchTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -202,7 +207,6 @@ export function createSoundexTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, column, value, where, includeSourceColumn, limit } =
           SoundexSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateWhereClause(where);
@@ -223,7 +227,7 @@ export function createSoundexTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -249,7 +253,6 @@ export function createSubstringTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, column, start, length, where, includeSourceColumn, limit } =
           SubstringSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateWhereClause(where);
@@ -268,7 +271,7 @@ export function createSubstringTool(adapter: MySQLAdapter): ToolDefinition {
           length !== undefined ? [start, length] : [start];
 
         if (where !== undefined) {
-          sql += ` WHERE ${where}`;
+          sql += ` WHERE (${where})`;
         }
         const queryLimit = Math.min(limit ?? 50, 500);
         sql += ` LIMIT ${queryLimit}`;
@@ -277,7 +280,7 @@ export function createSubstringTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -310,7 +313,6 @@ export function createConcatTool(adapter: MySQLAdapter): ToolDefinition {
           limit,
         } = ConcatSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         for (const col of columns) {
           validateIdentifier(col, "column");
@@ -329,7 +331,7 @@ export function createConcatTool(adapter: MySQLAdapter): ToolDefinition {
         const queryParams: unknown[] = [separator];
 
         if (where !== undefined) {
-          sql += ` WHERE ${where}`;
+          sql += ` WHERE (${where})`;
         }
         const queryLimit = Math.min(limit ?? 50, 500);
         sql += ` LIMIT ${queryLimit}`;
@@ -338,7 +340,7 @@ export function createConcatTool(adapter: MySQLAdapter): ToolDefinition {
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });
@@ -367,18 +369,13 @@ export function createCollationConvertTool(
         const { table, column, charset, collation, alias, where, includeSourceColumn, limit } =
           CollationConvertSchema.parse(params);
 
-        // Validate inputs
         validateQualifiedIdentifier(table, "table");
         validateIdentifier(column, "column");
         validateIdentifier(alias, "column");
         validateWhereClause(where);
-        // charset and collation are parameters for CONVERT, not identifiers in the query structure per se (but should be safe strings)
-        // They are usually safe to interpolate if we trust them or validate against a list, but here we just put them in.
-        // A safer approach for charset/collation would be to validate against known MySQL charsets/collations,
-        // but for now we assume they are safe or the user has rights.
-        // However, to be strictly safe, let's validate them as identifiers as they usually follow identifier rules.
-        validateIdentifier(charset, "charset"); // charset names follow identifier rules
-        if (collation !== undefined) validateIdentifier(collation, "collation"); // collation names follow identifier rules
+        // Validate charset/collation as identifiers since MySQL CONVERT/COLLATE clauses cannot be parameterized
+        validateIdentifier(charset, "charset");
+        if (collation !== undefined) validateIdentifier(collation, "collation");
 
         let convertExpr = `CONVERT(\`${column}\` USING ${charset})`;
         if (collation !== undefined) {
@@ -393,7 +390,7 @@ export function createCollationConvertTool(
         const queryParams: unknown[] = [];
 
         if (where !== undefined) {
-          sql += ` WHERE ${where}`;
+          sql += ` WHERE (${where})`;
         }
         const queryLimit = Math.min(limit ?? 50, 500);
         sql += ` LIMIT ${queryLimit}`;
@@ -402,7 +399,7 @@ export function createCollationConvertTool(
         return withTokenEstimate({
           success: true,
           data: {
-            rows: result.rows,
+            rows: result.rows ?? [],
             count: result.rows?.length ?? 0,
           },
         });

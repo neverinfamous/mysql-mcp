@@ -10,59 +10,52 @@
 
 These scripts manage the InnoDB Cluster topology.
 
-### `test-server/infrastructure/scripts/reboot-cluster.mjs`
+### `test-server/infrastructure/scripts/heal-primary.mjs`
 
-Reboots the InnoDB Cluster after a **complete outage**. This means all nodes stopped simultaneously. It typically happens after a machine reboot.
+Recovers the InnoDB Cluster after a **complete outage** or loss of primary quorum (for example, after a host reboot).
 
-**When to use:** Tools return `"super-read-only"` errors. Cluster topology shows all nodes OFFLINE. E2E tests skip write-dependent tests.
+**When to use:** Tools return `"super-read-only"` errors, cluster topology shows all nodes `OFFLINE`, or E2E write-dependent tests fail.
 
-**When NOT needed:** Partial outages (single node restart, Docker upgrade) auto-recover via `group_replication_start_on_boot=ON`.
+**When NOT needed:** Partial outages (single node restart) auto-recover via `group_replication_start_on_boot=ON`.
 
 ```bash
-# Default: root:root@localhost:3307, cluster name testCluster
-node test-server/infrastructure/scripts/reboot-cluster.mjs
-
-# Custom credentials
-node test-server/infrastructure/scripts/reboot-cluster.mjs --User cluster_admin --Password cluster_admin
+# Recover primary / reboot cluster from complete outage
+pnpm run heal:cluster
+# Or directly:
+node test-server/infrastructure/scripts/heal-primary.mjs
 ```
 
-**What it does:**
-
-1. Verifies containers `mysql-node1/2/3` are running (starts them if not)
-2. Waits for MySQL readiness on the primary
-3. Cleans up any test tables lacking a Primary Key (Group Replication requirement)
-4. Runs `dba.rebootClusterFromCompleteOutage()` via MySQL Shell
-5. Rejoins secondaries from inside Docker network (MySQL Shell on Windows can't resolve Docker container hostnames)
-6. Verifies cluster status
+Related cluster lifecycle scripts in `test-server/infrastructure/scripts/`:
+- `check-status.mjs` — inspects InnoDB Cluster member states, Router, and ProxySQL health
+- `recreate-ecosystem.mjs` — tears down and recreates the full Docker stack from `test-server/infrastructure/docker-compose.yml`
 
 **Prerequisites:**
 
-- MySQL Shell 8.4+ or 9.x
-- Docker containers created from `innodb-cluster.yml`
+- MySQL Shell (`mysqlsh`) in `PATH` or inside `mysql-node1`
+- Docker containers created from `test-server/infrastructure/docker-compose.yml`
 
 ### Diagnosing Cluster Issues
 
-| Symptom                            | Cause                            | Fix                                           |
-| ---------------------------------- | -------------------------------- | --------------------------------------------- |
-| `super_read_only` errors           | GR offline, no primary elected   | `node test-server/infrastructure/scripts/reboot-cluster.mjs`             |
-| E2E tests skip write tests       | Same as above                    | Same as above                                 |
-| All topology members OFFLINE       | Complete outage (machine reboot) | Same as above                                 |
-| Single node MISSING                | Node fell out of group           | Rejoin: `docker exec mysql-node1 mysqlsh ...` |
-| `UNREACHABLE` members after reboot | Docker network not ready         | Wait 30s, then reboot script                  |
+| Symptom                            | Cause                            | Fix                                                          |
+| ---------------------------------- | -------------------------------- | ------------------------------------------------------------ |
+| `super_read_only` errors           | GR offline, no primary elected   | `pnpm run heal:cluster`                                      |
+| E2E tests skip write tests       | Same as above                    | Same as above                                                |
+| All topology members OFFLINE       | Complete outage (machine reboot) | Same as above                                                |
+| Single node MISSING                | Node fell out of group           | `node test-server/infrastructure/scripts/check-status.mjs`   |
+| `UNREACHABLE` members after reboot | Docker network not ready         | Wait 30s, then run `pnpm run heal:cluster`                   |
 
 ### Cluster Architecture
 
-```
+```text
 Ports:  3307 → node1 (PRIMARY)    3308 → node2 (SECONDARY)    3309 → node3 (SECONDARY)
 Router: 6446 (RW) / 6447 (RO) / 8443 (REST API)
-Config: innodb-cluster.yml (gitignored, local only)
+Config: test-server/infrastructure/docker-compose.yml
 ```
 
 ### Key Settings
 
 - `group_replication_start_on_boot=ON` — auto-rejoin on container restart
 - `group_replication_bootstrap_group=OFF` — no auto-bootstrap (safety)
-- Data volumes: `mysql-node1-data-v4`, `mysql-node2-data-v4`, `mysql-node3-data-v4`
 
 ## 🛠️ MCP Server Validation
 
@@ -85,86 +78,40 @@ node test-server/infrastructure/scripts/reset-database.mjs --Cluster
 ```
 
 
-### `test-zod-errors.mjs`
+### `test:zod` (Vitest Zod Boundary Suite)
 
-Starts the server with `--tool-filter +all`. Retrieves schemas for every registered tool. Tests tools with malformed inputs. Ensures `McpServer` interceptor catches Zod parsing exceptions. Formats errors into `VALIDATION_ERROR` payloads. Prevents raw `-32602` SDK errors from leaking to clients.
-
-```bash
-node scripts/test-zod-errors.mjs
-```
-
-### `test-server/scripts/test-filter-instructions.mjs`
-
-Starts the server with various `--tool-filter` configurations. Verifies instruction sections are slim. Ensures correct `mysql://help/{group}` resources are registered.
+`src/__tests__/zod-boundary.test.ts` registers all tools over `InMemoryTransport`, validates `inputSchema` integrity, and sends invalid Zod types to every tool to ensure `VALIDATION_ERROR` payloads never leak raw `-32602` JSON-RPC errors.
 
 ```bash
-node test-server/scripts/test-filter-instructions.mjs
+pnpm run test:zod
 ```
 
-### `test-prompts.mjs`
+### Filter-aware instructions
 
-Tests the prompt generation engine (`prompts/get`). Requests every configured prompt with varying parameters. Validates output messages are populated correctly.
+`src/server/mcp-server/__tests__/filter-instructions.test.ts` checks that `--tool-filter` includes or excludes instruction sections and the matching `mysql://help` groups. Run it with Vitest:
 
 ```bash
-node scripts/test-prompts.mjs
+pnpm exec vitest run src/server/mcp-server/__tests__/filter-instructions.test.ts
 ```
 
-### `test-tool-annotations.mjs`
+### Migrated Vitest & Playwright Verification Suites
 
-Validates tools have correct `openWorldHint` annotations in the `tools/list` response. For example, `true` for web tools, `false` for local database tools.
+The legacy `scripts/test-*.mjs` and `scripts/verify-schemas.mjs` scripts have been migrated into the Vitest and Playwright test suites:
 
-```bash
-node scripts/test-tool-annotations.mjs
-```
-
-### `test-progress.mjs`
-
-Validates long-running tools correctly emit `notifications/progress` events. This includes `mysql_read_query`, Code Mode (`mysql_execute_code`), maintenance, and backups.
-
-```bash
-node scripts/test-progress.mjs
-```
-
-### `test-sessions.mjs`
-
-Starts server with HTTP transport and establishes a Streamable HTTP session via the MCP v2 stateless architecture. Validates session lifecycle and explicit teardown. Ensures `activeSessions` metric accuracy on `/health`.
-
-```bash
-node scripts/test-sessions.mjs
-```
-
-### `test-cli-sessions.mjs`
-
-Tests compiled CLI entrypoint (`dist/cli.js`). Ensures it establishes HTTP sessions and handles calls. Validates it terminates sessions and updates metrics.
-
-```bash
-node scripts/test-cli-sessions.mjs
-```
-
-
-
-### `test-subscriptions-sdk.mjs`
-
-Tests the `resources/subscribe` feature using the official `@modelcontextprotocol/sdk` client.
-
-```bash
-node scripts/test-subscriptions-sdk.mjs
-```
-
-### `verify-schemas.mjs`
-
-Validates standard database tools properly expose `outputSchema` at protocol level. Allows clients to introspect structured responses.
-
-```bash
-node scripts/verify-schemas.mjs
-```
+- **Tool annotations & `outputSchema` parity**: `pnpm exec vitest run src/__tests__/tool-annotations.test.ts`
+- **Zod boundary contract (`test:zod`)**: `pnpm run test:zod`
+- **Prompts (`prompts/get`)**: `pnpm exec playwright test tests/e2e/prompts.spec.ts`
+- **Progress notifications & chunk streaming**: `pnpm exec playwright test tests/e2e/progress.spec.ts`
+- **HTTP session lifecycle & `/health` `activeSessions`**: `pnpm exec playwright test tests/e2e/sessions.spec.ts`
+- **Resource subscriptions**: `pnpm exec playwright test tests/e2e/subscriptions.spec.ts`
+- **Wire `outputSchema` & tool execution**: `pnpm exec playwright test tests/e2e/tools.spec.ts`
 
 ### `test-server/infrastructure/scripts/teardown.ts`
 
 Global teardown script for E2E testing. Cleans up test artifacts like SQLite database files. Removes WAL/SHM files generated during test execution.
 
 ```bash
-npx tsx test-server/infrastructure/scripts/teardown.ts
+pnpm exec tsx test-server/infrastructure/scripts/teardown.ts
 ```
 
 ### `test-server/infrastructure/scripts/redis-setup.ts`
@@ -172,7 +119,7 @@ npx tsx test-server/infrastructure/scripts/teardown.ts
 Global setup script for E2E testing. Initializes the Redis test container needed for distributed rate limiting tests. Runs automatically via Vitest's `globalSetup`.
 
 ```bash
-npx tsx test-server/infrastructure/scripts/redis-setup.ts
+pnpm exec tsx test-server/infrastructure/scripts/redis-setup.ts
 ```
 
 ## ⚙️ Maintenance & Architecture
@@ -187,18 +134,29 @@ Compiles markdown files from `src/constants/instructions/markdown/*.md` into mul
 pnpm run generate:instructions
 ```
 
-### `test-server/infrastructure/scripts/update-badges.ts`
+### `run-checks.ts`
 
-Updates test coverage badges in `README.md` and `DOCKER_README.md`. Uses Vitest's JSON coverage summary output. Runs automatically during `npm run test:coverage`.
+Runs cached ESLint across `src/`, `scripts/`, and `test-server/scripts/`, enforces the 500-line ceiling (`checkFileLengths()` across `src/`, `scripts/`, `tests/`, and first-party `skills/`, failing above 500 lines with advisories at 451–500 lines), runs `tsgo --noEmit`, executes `scripts/update-code-map.ts` on full runs, and records `.test-output/health-status.json`.
 
 ```bash
-npx tsx test-server/infrastructure/scripts/update-badges.ts
+pnpm run lint
+pnpm run typecheck
+pnpm exec tsx scripts/run-checks.ts
 ```
 
-### `generate-social.mjs`
+### `update-code-map.ts`
 
-Generates `social-preview.png` branding asset using Playwright. Ensures a pixel-perfect 1280x640 preview image for GitHub. Incorporates logo and 3-2 badge layout.
+Regenerates the `| Group | Tools |` mapping table in `test-server/code-map.md` from `src/filtering/tool-constants.ts`.
 
 ```bash
-node scripts/generate-social.mjs
+pnpm run generate:code-map
+```
+
+### `update-badges.ts`
+
+Updates Coverage and E2E badges in `README.md` and `DOCKER_README.md` from `.test-output/coverage/coverage-summary.json` and `.test-output/playwright-results.json`, guards against partial Playwright runs (`--allow-partial` to override), skips `release/*` branches, and auto-commits updated doc files unless `--no-commit` or `GITHUB_ACTIONS` is set. Runs automatically at the end of `pnpm run test:coverage` (`--coverage-only`) and `pnpm run test:e2e` (`--e2e-only`).
+
+```bash
+pnpm run test:badges
+pnpm exec tsx scripts/update-badges.ts --no-commit
 ```

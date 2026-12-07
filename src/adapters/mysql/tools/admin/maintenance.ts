@@ -43,7 +43,59 @@ import {
   DESTRUCTIVE,
 } from "../../../../utils/annotations.js";
 import { progressFactory } from "../../../../progress/index.js";
-import { escapeQualifiedTable, parseQualifiedTable } from "../../../../utils/validators.js";
+import { escapeQualifiedTable, ValidationError } from "../../../../utils/validators.js";
+import {
+  checkTablesExist,
+  formatMaintenanceResult,
+  getTableColumnLists,
+} from "./maintenance-helpers.js";
+
+const HISTOGRAM_CONCURRENCY = 4;
+
+function dedupeTables(tables: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const t of tables) {
+    if (t === "") continue;
+    const key = t.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(t);
+    }
+  }
+  return result;
+}
+
+async function runAnalyzeHistograms(
+  adapter: MySQLAdapter,
+  validTables: string[],
+  modifier: string,
+  reporter: ReturnType<typeof progressFactory.create>,
+): Promise<Record<string, unknown>[]> {
+  const columnLists = await getTableColumnLists(adapter, validTables);
+  const total = validTables.length;
+  const rows: Record<string, unknown>[] = [];
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    const idx = cursor++;
+    if (idx >= total) return;
+    const tbl = validTables[idx];
+    if (tbl !== undefined) {
+      const cols = columnLists.get(tbl) ?? "";
+      reporter?.progress(idx, total, `Analyzing table: ${tbl}`);
+      const query = `ANALYZE ${modifier}TABLE ${escapeQualifiedTable(tbl)} UPDATE HISTOGRAM ON ${cols}`;
+      const result = await adapter.rawQuery(query);
+      if (result.rows) {
+        rows.push(...result.rows);
+      }
+    }
+    return worker();
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(HISTOGRAM_CONCURRENCY, total) }, () => worker()),
+  );
+  return rows;
+}
 
 export function createOptimizeTableTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -58,62 +110,19 @@ export function createOptimizeTableTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { tables, local } = OptimizeTableSchema.parse(params);
-        
-        // Pre-check table existence
-        const checkPromises = tables.map(async (t) => {
-          const parsed = parseQualifiedTable(t);
-          const schema = parsed.schema;
-          const tableName = parsed.table;
-          const query = schema !== undefined
-            ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
-            : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`;
-          const args = schema !== undefined ? [schema, tableName] : [tableName];
-          const res = await adapter.executeReadQuery(query, args);
-          return { table: t, found: (res.rows ?? []).length > 0 };
-        });
-        const results = await Promise.all(checkPromises);
-        const notFound = results.filter((r) => !r.found).map((r) => r.table);
-        if (notFound.length > 0) {
-          return withTokenEstimate({
-            success: false,
-            error: `Tables not found: ${notFound.join(", ")}`,
-            code: "MAINTENANCE_ERROR",
-            category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
-            recoverable: false,
-            details: { notFound },
-          });
-        }
+        const check = await checkTablesExist(adapter, tables);
+        if (check.errorResponse) return check.errorResponse;
 
-        const tableList = tables.map(escapeQualifiedTable).join(", ");
-
+        const uniqueTables = dedupeTables(tables);
+        const tableList = uniqueTables.map(escapeQualifiedTable).join(", ");
         const reporter = progressFactory.create(_context.progressToken);
-        reporter?.start(1, `Optimizing tables: ${tables.join(", ")}...`);
+        reporter?.start(1, `Optimizing tables: ${uniqueTables.join(", ")}...`);
 
         const modifier = local ? "LOCAL " : "";
         const result = await adapter.rawQuery(`OPTIMIZE ${modifier}TABLE ${tableList}`);
-
         reporter?.complete();
-        const rows = result.rows ?? [];
-        const errorRow = rows.find(
-          (r: Record<string, unknown>) =>
-            String(r["Msg_type"]).toLowerCase() === "error",
-        );
-        if (errorRow) {
-          return withTokenEstimate({
-            success: false,
-            error: String(errorRow["Msg_text"]),
-            code: "MAINTENANCE_ERROR",
-            category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
-            recoverable: false,
-            details: { results: rows },
-          });
-        }
-        return withTokenEstimate({
-          success: true,
-          data: { results: rows, rowCount: rows.length },
-        });
+        await reporter?.flush();
+        return formatMaintenanceResult(result.rows ?? []);
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }
@@ -135,77 +144,35 @@ export function createAnalyzeTableTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { tables, local, update_histograms } = AnalyzeTableSchema.parse(params);
-        
-        // Pre-check table existence
-        const checkPromises = tables.map(async (t) => {
-          const parsed = parseQualifiedTable(t);
-          const schema = parsed.schema;
-          const tableName = parsed.table;
-          const query = schema !== undefined
-            ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
-            : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`;
-          const args = schema !== undefined ? [schema, tableName] : [tableName];
-          const res = await adapter.executeReadQuery(query, args);
-          return { table: t, found: (res.rows ?? []).length > 0 };
-        });
-        const results = await Promise.all(checkPromises);
-        const notFound = results.filter((r) => !r.found).map((r) => r.table);
-        if (notFound.length > 0) {
-          return withTokenEstimate({
-            success: false,
-            error: `Tables not found: ${notFound.join(", ")}`,
-            code: "MAINTENANCE_ERROR",
-            category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
-            recoverable: false,
-            details: { notFound },
-          });
-        }
+        const check = await checkTablesExist(adapter, tables);
+        if (check.errorResponse) return check.errorResponse;
 
         const rows: Record<string, unknown>[] = [];
-        
         const reporter = progressFactory.create(_context.progressToken);
         const modifier = local ? "LOCAL " : "";
-        for (let i = 0; i < tables.length; i++) {
-          const t = tables[i];
-          if (!t) continue;
-          reporter?.progress(i, tables.length, `Analyzing table: ${t}`);
-          let query = `ANALYZE ${modifier}TABLE ${escapeQualifiedTable(t)}`;
-          if (update_histograms) {
-             query += ` UPDATE HISTOGRAMS ON ${escapeQualifiedTable(t)}.*`;
-          }
-          const result = await adapter.rawQuery(query).catch(async (e: unknown) => {
-            if (update_histograms) {
-               // Fallback if the simplistic histogram syntax is rejected
-               return await adapter.rawQuery(`ANALYZE ${modifier}TABLE ${escapeQualifiedTable(t)}`);
+        const validTables = dedupeTables(tables);
+
+        if (!update_histograms) {
+          if (validTables.length > 0) {
+            reporter?.progress(0, validTables.length, `Analyzing ${String(validTables.length)} table(s)`);
+            const tableList = validTables.map(escapeQualifiedTable).join(", ");
+            const result = await adapter.rawQuery(`ANALYZE ${modifier}TABLE ${tableList}`);
+            if (result.rows) {
+              rows.push(...result.rows);
             }
-            throw e;
-          });
-          if (result.rows) {
-            rows.push(...result.rows);
           }
+        } else {
+          const histRows = await runAnalyzeHistograms(
+            adapter,
+            validTables,
+            modifier,
+            reporter,
+          );
+          rows.push(...histRows);
         }
         reporter?.complete();
-
-        const errorRow = rows.find(
-          (r: Record<string, unknown>) =>
-            String(r["Msg_type"]).toLowerCase() === "error",
-        );
-        if (errorRow) {
-          return withTokenEstimate({
-            success: false,
-            error: String(errorRow["Msg_text"]),
-            code: "MAINTENANCE_ERROR",
-            category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
-            recoverable: false,
-            details: { results: rows },
-          });
-        }
-        return withTokenEstimate({
-          success: true,
-          data: { results: rows, rowCount: rows.length },
-        });
+        await reporter?.flush();
+        return formatMaintenanceResult(rows);
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }
@@ -226,71 +193,25 @@ export function createCheckTableTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { tables, option } = CheckTableSchema.parse(params);
-        
-        // Pre-check table existence
-        const checkPromises = tables.map(async (t) => {
-          const parsed = parseQualifiedTable(t);
-          const schema = parsed.schema;
-          const tableName = parsed.table;
-          const query = schema !== undefined
-            ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
-            : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`;
-          const args = schema !== undefined ? [schema, tableName] : [tableName];
-          const res = await adapter.executeReadQuery(query, args);
-          return { table: t, found: (res.rows ?? []).length > 0 };
-        });
-        const results = await Promise.all(checkPromises);
-        const notFound = results.filter((r) => !r.found).map((r) => r.table);
-        if (notFound.length > 0) {
-          return withTokenEstimate({
-            success: false,
-            error: `Tables not found: ${notFound.join(", ")}`,
-            code: "MAINTENANCE_ERROR",
-            category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
-            recoverable: false,
-            details: { notFound },
-          });
-        }
+        const check = await checkTablesExist(adapter, tables);
+        if (check.errorResponse) return check.errorResponse;
 
         const optionClause = option ? ` ${option}` : "";
         const rows: Record<string, unknown>[] = [];
-
+        const validTables = dedupeTables(tables);
         const reporter = progressFactory.create(_context.progressToken);
-        for (let i = 0; i < tables.length; i++) {
-          const t = tables[i];
-          if (!t) continue;
-          reporter?.progress(i, tables.length, `Checking table: ${t}`);
+        if (validTables.length > 0) {
+          reporter?.progress(0, validTables.length, `Checking ${String(validTables.length)} table(s)`);
+          const tableList = validTables.map((t) => escapeQualifiedTable(t)).join(", ");
           // Use rawQuery - CHECK TABLE not supported in prepared statement protocol
-          const result = await adapter.rawQuery(`CHECK TABLE ${escapeQualifiedTable(t)}${optionClause}`);
+          const result = await adapter.rawQuery(`CHECK TABLE ${tableList}${optionClause}`);
           if (result.rows) {
             rows.push(...result.rows);
           }
         }
         reporter?.complete();
-
-        const errorRow = rows.find(
-          (r: Record<string, unknown>) =>
-            String(r["Msg_type"]).toLowerCase() === "error",
-        );
-        if (errorRow) {
-          return withTokenEstimate({
-            success: false,
-            error: String(errorRow["Msg_text"]),
-            code: "MAINTENANCE_ERROR",
-            category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
-            recoverable: false,
-            details: { results: rows },
-          });
-        }
-        return withTokenEstimate({
-          success: true,
-          data: {
-            results: rows,
-            rowCount: rows.length,
-          },
-        });
+        await reporter?.flush();
+        return formatMaintenanceResult(rows);
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }
@@ -311,64 +232,21 @@ export function createRepairTableTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { tables, quick } = RepairTableSchema.parse(params);
-        
-        // Pre-check table existence
-        const checkPromises = tables.map(async (t) => {
-          const parsed = parseQualifiedTable(t);
-          const schema = parsed.schema;
-          const tableName = parsed.table;
-          const query = schema !== undefined
-            ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
-            : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`;
-          const args = schema !== undefined ? [schema, tableName] : [tableName];
-          const res = await adapter.executeReadQuery(query, args);
-          return { table: t, found: (res.rows ?? []).length > 0 };
-        });
-        const results = await Promise.all(checkPromises);
-        const notFound = results.filter((r) => !r.found).map((r) => r.table);
-        if (notFound.length > 0) {
-          return withTokenEstimate({
-            success: false,
-            error: `Tables not found: ${notFound.join(", ")}`,
-            code: "MAINTENANCE_ERROR",
-            category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
-            recoverable: false,
-            details: { notFound },
-          });
-        }
+        const check = await checkTablesExist(adapter, tables);
+        if (check.errorResponse) return check.errorResponse;
 
-        const tableList = tables.map(escapeQualifiedTable).join(", ");
+        const uniqueTables = dedupeTables(tables);
+        const tableList = uniqueTables.map(escapeQualifiedTable).join(", ");
         const quickClause = quick ? " QUICK" : "";
-
         const reporter = progressFactory.create(_context.progressToken);
-        reporter?.start(1, `Repairing tables: ${tables.join(", ")}...`);
+        reporter?.start(1, `Repairing tables: ${uniqueTables.join(", ")}...`);
 
         const result = await adapter.rawQuery(
           `REPAIR TABLE ${tableList}${quickClause}`,
         );
-
         reporter?.complete();
-        const rows = result.rows ?? [];
-        const errorRow = rows.find(
-          (r: Record<string, unknown>) =>
-            String(r["Msg_type"]).toLowerCase() === "error",
-        );
-        if (errorRow) {
-          return withTokenEstimate({
-            success: false,
-            error: String(errorRow["Msg_text"]),
-            code: "MAINTENANCE_ERROR",
-            category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
-            recoverable: false,
-            details: { results: rows },
-          });
-        }
-        return withTokenEstimate({
-          success: true,
-          data: { results: rows, rowCount: rows.length },
-        });
+        await reporter?.flush();
+        return formatMaintenanceResult(result.rows ?? []);
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }
@@ -389,53 +267,37 @@ export function createFlushTablesTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { tables, withReadLock, forExport } = FlushTablesSchema.parse(params);
-        const lockSuffix = withReadLock ? " WITH READ LOCK" : forExport ? " FOR EXPORT" : "";
+        if (withReadLock || forExport) {
+          throw new ValidationError(
+            "FLUSH TABLES WITH READ LOCK and FOR EXPORT acquire session-scoped locks that cannot be safely held or released across pooled connections.",
+          );
+        }
 
         if (tables && tables.length > 0) {
-          // Pre-check table existence since FLUSH TABLES silently succeeds for nonexistent tables
-          const checkPromises = tables.map(async (t) => {
-            const parsed = parseQualifiedTable(t);
-            const schema = parsed.schema;
-            const tableName = parsed.table;
-            
-            const query = schema !== undefined
-              ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?`
-              : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`;
-            const args = schema !== undefined ? [schema, tableName] : [tableName];
-            
-            const res = await adapter.executeReadQuery(query, args);
-            return { table: t, found: (res.rows ?? []).length > 0 };
-          });
-          
-          const results = await Promise.all(checkPromises);
-          const foundTables = new Set(results.filter(r => r.found).map(r => r.table));
-          const notFound = results.filter(r => !r.found).map(r => r.table);
-
-          if (notFound.length > 0) {
-            // Flush valid tables before reporting missing ones
-            const validTables = tables.filter((t) => foundTables.has(t));
+          const check = await checkTablesExist(adapter, tables);
+          if (check.notFound.length > 0) {
+            const validTables = tables.filter((t) => check.foundTables.has(t));
             if (validTables.length > 0) {
               const validList = validTables.map(escapeQualifiedTable).join(", ");
-              await adapter.executeQuery(`FLUSH TABLES ${validList}${lockSuffix}`);
+              await adapter.executeQuery(`FLUSH TABLES ${validList}`);
             }
             return withTokenEstimate({
               success: false,
-              error: `Tables not found: ${notFound.join(", ")}`,
+              error: `Tables not found: ${check.notFound.join(", ")}`,
               code: "MAINTENANCE_ERROR",
               category: ErrorCategory.RESOURCE,
-              suggestion: undefined,
               recoverable: false,
               details: {
-                notFound,
+                notFound: check.notFound,
                 flushed: validTables,
               },
             });
           }
 
           const tableList = tables.map(escapeQualifiedTable).join(", ");
-          await adapter.executeQuery(`FLUSH TABLES ${tableList}${lockSuffix}`);
+          await adapter.executeQuery(`FLUSH TABLES ${tableList}`);
         } else {
-          await adapter.executeQuery(`FLUSH TABLES${lockSuffix}`);
+          await adapter.executeQuery("FLUSH TABLES");
         }
 
         return withTokenEstimate({ success: true, data: {} });
@@ -476,9 +338,7 @@ export function createKillQueryTool(adapter: MySQLAdapter): ToolDefinition {
             error: `Process ID ${/\d+/.exec(message)?.[0] ?? "unknown"} not found`,
             code: "KILL_ERROR",
             category: ErrorCategory.RESOURCE,
-            suggestion: undefined,
             recoverable: false,
-            details: undefined,
           });
         }
         if (message.includes("You are not owner of thread")) {
@@ -489,7 +349,6 @@ export function createKillQueryTool(adapter: MySQLAdapter): ToolDefinition {
             category: ErrorCategory.PERMISSION,
             suggestion: "Ensure you have the PROCESS or SUPER privilege, or own the thread you are trying to kill.",
             recoverable: false,
-            details: undefined,
           });
         }
         return formatHandlerErrorResponse(error);

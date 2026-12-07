@@ -2,13 +2,12 @@
  * MySQL Admin, Monitoring & Backup Tools
  *
  * Database administration, monitoring, and backup operations.
- * 18 tools total (7 admin + 7 monitoring + 4 backup).
+ * 23 tools total (9 admin + 7 monitoring + 7 backup).
  */
 
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type { ToolDefinition } from "../../../../types/index.js";
 
-// Import from submodules
 import {
   createOptimizeTableTool,
   createAnalyzeTableTool,

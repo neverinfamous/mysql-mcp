@@ -54,9 +54,7 @@ export function createAuditSearchTool(adapter: MySQLAdapter): ToolDefinition {
           }
         });
       } catch (err) {
-        return withTokenEstimate(
-          { ...formatHandlerErrorResponse(err) },
-        );
+        return formatHandlerErrorResponse(err);
       }
     },
   };

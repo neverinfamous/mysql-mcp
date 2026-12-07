@@ -14,25 +14,33 @@
 
 import type { SystemDb } from "../system-db.js";
 import type { AuditLogger } from "../../audit/logger.js";
-import type { AuditEntry } from "../../audit/types.js";
 import { logger } from "../../utils/logger.js";
 import { TOOL_GROUPS } from "../../filtering/tool-constants.js";
 import type { Histogram, Counter } from "@opentelemetry/api";
 
 import { ToolMetric, ResourceMetric, CacheMetric, RedisMetric } from "./models.js";
 import type { JsonlState, PoolStats, MetricSummary, ResourceMetricSummary } from "./types.js";
-import { loadHistorical } from "./historical.js";
-import { formatPrometheus } from "./prometheus.js";
-import { getMeter } from "../tracing.js";
-
-// ---------------------------------------------------------------------------
-// MetricsRegistry
-// ---------------------------------------------------------------------------
+import { getAuditJsonlPath, loadHistoricalAsync } from "./historical/index.js";
+import { writeMetricSnapshots } from "./registry-flush.js";
+import {
+  formatPrometheusHttpBlock,
+  formatPrometheusPrefix,
+  formatPrometheusRuntimeBlocks,
+} from "./prometheus.js";
+import { createOtelInstruments, recordToolOtelMetrics } from "./otel-instruments.js";
 
 export class MetricsRegistry {
   private tools = new Map<string, ToolMetric>();
   private resources = new Map<string, ResourceMetric>();
   private cache = new CacheMetric();
+  private lastFlushedToolVersion = new Map<string, number>();
+  private lastFlushedResourceVersion = new Map<string, number>();
+  private lastFlushedCacheVersion = -1;
+  private localActivityVersion = 0;
+  private lastFlushedActivityVersion = -1;
+  private lastLoggedActivityVersion = -1;
+  private lastLoggedPoolStatsSig = "";
+  private historicalLoadInFlight = false;
   private lastPercentileUpdate = { value: 0 };
   private redis = new RedisMetric();
   private httpErrors: Record<string, number> = { "401": 0, "413": 0, "429": 0 };
@@ -46,9 +54,13 @@ export class MetricsRegistry {
   };
   private systemDb: SystemDb | null = null;
   private auditLogger: AuditLogger | null = null;
+  private syncDelayTimer: ReturnType<typeof setTimeout> | null = null;
+  private historicalSyncTimer: ReturnType<typeof setInterval> | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private readonly startedAt = Date.now();
   private poolStatsProvider: (() => PoolStats) | null = null;
+  private promPrefixCache: string | null = null;
+  private promHttpCache: string | null = null;
 
   // OTel instruments (no-op when no MeterProvider is registered)
   private otelToolDuration: Histogram | null = null;
@@ -60,87 +72,60 @@ export class MetricsRegistry {
   }
 
   constructor() {
-    // Pre-register known resources so they emit 0 on startup.
-    // This is required for Datadog's monotonic_diff to calculate the first increment (0 -> 1).
+    // [INVARIANT]: Pre-register known resources at 0 so Datadog monotonic_diff computes the first increment (0 -> 1).
     const knownResources = [
-      "mysql://help",
-      "mysql://help/core",
-      "mysql://help/codemode",
-      "mysql://audit",
-      "mysql://metrics",
-      "mysql://schema",
-      "mysql://tables",
-      "mysql://variables",
-      "mysql://status",
-      "mysql://processlist",
-      "mysql://pool",
-      "mysql://capabilities",
-      "mysql://health",
-      "mysql://performance",
-      "mysql://indexes",
-      "mysql://replication",
-      "mysql://innodb",
-      "mysql://events",
-      "mysql://sysschema",
-      "mysql://locks",
-      "mysql://cluster",
-      "mysql://spatial",
-      "mysql://docstore",
-      "mysql://insights",
+      "mysql://help", "mysql://help/core", "mysql://help/codemode", "mysql://audit",
+      "mysql://metrics", "mysql://schema", "mysql://tables", "mysql://variables",
+      "mysql://status", "mysql://processlist", "mysql://pool", "mysql://capabilities",
+      "mysql://health", "mysql://performance", "mysql://indexes", "mysql://replication",
+      "mysql://innodb", "mysql://events", "mysql://sysschema", "mysql://locks",
+      "mysql://cluster", "mysql://spatial", "mysql://docstore", "mysql://insights",
     ];
     for (const uri of knownResources) {
       this.resources.set(uri, new ResourceMetric());
     }
 
-    // Pre-register all known tools so they emit 0 on startup.
-    // Required for Datadog's monotonic_diff to calculate the first increment (0 -> 1).
+    // [INVARIANT]: Pre-register all known tools at 0 so Datadog monotonic_diff computes the first increment (0 -> 1).
     const knownTools = Object.values(TOOL_GROUPS).flat();
     for (const toolName of knownTools) {
       this.tools.set(toolName, new ToolMetric());
     }
 
-    // Initialize OTel instruments lazily — safe to call even without a provider
     this.initOtelInstruments();
   }
 
   private initOtelInstruments(): void {
-    const meter = getMeter();
-    this.otelToolDuration = meter.createHistogram(
-      "gen_ai.server.request.duration",
-      {
-        description: "MCP tool execution duration",
-        unit: "s",
-        advice: {
-          explicitBucketBoundaries: [
-            0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5, 10,
-          ],
-        },
-      },
-    );
-    this.otelToolCalls = meter.createCounter(
-      "gen_ai.server.request.count",
-      {
-        description: "Total MCP tool call count",
-        unit: "{call}",
-      },
-    );
-    this.otelTokenUsage = meter.createCounter(
-      "gen_ai.server.token.usage",
-      {
-        description: "Total token usage across MCP tool calls",
-        unit: "{token}",
-      },
-    );
+    const instruments = createOtelInstruments();
+    this.otelToolDuration = instruments.toolDuration;
+    this.otelToolCalls = instruments.toolCalls;
+    this.otelTokenUsage = instruments.tokenUsage;
+  }
+
+  private scheduleDeferredSync(includeFlush: boolean): void {
+    if (this.syncDelayTimer) clearTimeout(this.syncDelayTimer);
+    this.syncDelayTimer = setTimeout(() => {
+      this.syncDelayTimer = null;
+      this.startHistoricalSync();
+      if (includeFlush) this.startFlushTimer();
+    }, 2000);
+    this.syncDelayTimer.unref();
   }
 
   setSystemDb(systemDb: SystemDb): void {
     this.systemDb = systemDb;
-    // Defer the historical sync to ensure the MCP handshake completes first
-    // without blocking the event loop during startup.
-    setTimeout(() => {
-      this.startHistoricalSync();
-      this.startFlushTimer();
-    }, 2000).unref();
+    if (systemDb.isMemoryDb) {
+      if (this.syncDelayTimer) {
+        clearTimeout(this.syncDelayTimer);
+        this.syncDelayTimer = null;
+      }
+      return;
+    }
+    this.scheduleDeferredSync(true);
+  }
+
+  enableHistoricalJsonlSync(): void {
+    if ((this.systemDb !== null && !this.systemDb.isMemoryDb) || getAuditJsonlPath() === undefined) return;
+    this.scheduleDeferredSync(false);
   }
 
   setAuditLogger(auditLogger: AuditLogger): void {
@@ -148,72 +133,80 @@ export class MetricsRegistry {
   }
 
   private startHistoricalSync(): void {
-    // Initial load
     this.runHistoricalLoad();
 
-    // Sync continuously so the background metrics server picks up tool calls
-    // made by short-lived stdio processes
-    setInterval(() => {
+    if (this.historicalSyncTimer) {
+      clearInterval(this.historicalSyncTimer);
+    }
+    this.historicalSyncTimer = setInterval(() => {
       this.runHistoricalLoad();
-    }, 5000).unref();
+    }, 5000);
+    this.historicalSyncTimer.unref();
   }
 
   private runHistoricalLoad(): void {
-    loadHistorical(
+    if (this.historicalLoadInFlight) return;
+    this.historicalLoadInFlight = true;
+    void loadHistoricalAsync(
       this.tools,
       this.resources,
       this.cache,
       this.jsonlState,
       this.systemDb,
       this.lastPercentileUpdate,
-    );
+    )
+      .then((changed) => {
+        if (changed) {
+          this.promPrefixCache = null;
+        }
+      })
+      .finally(() => {
+        this.historicalLoadInFlight = false;
+      });
   }
 
   private startFlushTimer(): void {
     if (this.flushTimer) clearInterval(this.flushTimer);
-    // Flush metrics every 15 seconds to match Datadog scrape interval
-    this.flushTimer = setInterval(
-      () => {
-        this.flushToDb();
-      },
-      15 * 1000,
-    );
+    this.flushTimer = setInterval(() => this.flushToDb(), 15_000);
     this.flushTimer.unref();
+  }
+
+  private writeSnapshots(timestamp: string): void {
+    if (!this.systemDb) return;
+    this.lastFlushedCacheVersion = writeMetricSnapshots({
+      systemDb: this.systemDb,
+      timestamp,
+      tools: this.tools,
+      resources: this.resources,
+      cache: this.cache,
+      lastFlushedToolVersion: this.lastFlushedToolVersion,
+      lastFlushedResourceVersion: this.lastFlushedResourceVersion,
+      lastFlushedCacheVersion: this.lastFlushedCacheVersion,
+    });
   }
 
   private flushToDb(): void {
     if (!this.systemDb) return;
-    // Skip writing snapshots if this process has not handled any tool calls or resource reads.
-    // The exporter container reads from the shared DB but never processes calls,
-    // so flushing would overwrite valid IDE-written p50/p95/p99 with zeros.
-    const hasLocalCalls = [...this.tools.values()].some((m) =>
-      m.hasLocalActivity(),
-    );
-    const hasLocalResourceReads = [...this.resources.values()].some((m) =>
-      m.hasLocalActivity(),
-    );
-    if (!hasLocalCalls && !hasLocalResourceReads) return;
+    if (this.localActivityVersion === 0) return;
+
+    const activityChanged = this.localActivityVersion !== this.lastLoggedActivityVersion;
     if (this.auditLogger && this.poolStatsProvider) {
       try {
         const poolStats = this.poolStatsProvider();
-        this.auditLogger.log({
-          timestamp: new Date().toISOString(),
-          requestId: "pool",
-          tool: "mysql://pool/stats",
-          category: "resource",
-          scope: "read",
-          durationMs: 0,
-          success: true,
-          status: "info",
-          args: {
-            pid: process.pid,
-            total: poolStats.total,
-            active: poolStats.active,
-            idle: poolStats.idle,
-            waiting: poolStats.waiting,
-            totalQueries: poolStats.totalQueries,
-          },
-        } as unknown as AuditEntry);
+        const poolSig = `${String(poolStats.total)}:${String(poolStats.active)}:${String(poolStats.idle)}:${String(poolStats.waiting)}:${String(poolStats.totalQueries)}`;
+        if (activityChanged || poolSig !== this.lastLoggedPoolStatsSig) {
+          this.lastLoggedActivityVersion = this.localActivityVersion;
+          this.lastLoggedPoolStatsSig = poolSig;
+          this.auditLogger.log({
+            timestamp: new Date().toISOString(), requestId: "pool", tool: "mysql://pool/stats",
+            category: "resource", scope: "read", user: null, scopes: [], durationMs: 0,
+            success: true, status: "info",
+            args: {
+              pid: process.pid, total: poolStats.total, active: poolStats.active,
+              idle: poolStats.idle, waiting: poolStats.waiting, totalQueries: poolStats.totalQueries,
+            },
+          });
+        }
       } catch (err) {
         logger.warn("Failed to log pool stats", {
           error: err instanceof Error ? err.message : String(err),
@@ -221,52 +214,11 @@ export class MetricsRegistry {
       }
     }
 
+    if (this.localActivityVersion === this.lastFlushedActivityVersion) return;
+
     try {
-      const db = this.systemDb.getDb();
-      const stmt = db.prepare(`
-        INSERT INTO metrics_snapshots (timestamp, tool, calls, errors, p50, p95, p99, tokens, completion_tokens, categories_json, errors_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `);
-      const timestamp = new Date().toISOString();
-      const transaction = db.transaction(() => {
-        for (const [name, metric] of this.tools.entries()) {
-          const summary = metric.getSummary();
-          const totalErrors = Object.values(summary.errors).reduce(
-            (sum, val) => sum + val,
-            0,
-          );
-          stmt.run(
-            timestamp,
-            name,
-            summary.calls,
-            totalErrors,
-            summary.p50,
-            summary.p95,
-            summary.p99,
-            summary.tokens,
-            summary.completionTokens,
-            JSON.stringify(metric.errorCategories),
-            JSON.stringify(metric.errors),
-          );
-        }
-
-        const cacheSummary = this.cache.getSummary();
-        const cacheStmt = db.prepare(`
-          INSERT INTO cache_metrics_snapshots (timestamp, hits, misses)
-          VALUES (?, ?, ?)
-        `);
-        cacheStmt.run(timestamp, cacheSummary.hits, cacheSummary.misses);
-
-        const resourceStmt = db.prepare(`
-          INSERT INTO resource_metrics_snapshots (timestamp, uri, reads)
-          VALUES (?, ?, ?)
-        `);
-        for (const [uri, metric] of this.resources.entries()) {
-          const summary = metric.getSummary();
-          resourceStmt.run(timestamp, uri, summary.reads);
-        }
-      });
-      transaction();
+      this.writeSnapshots(new Date().toISOString());
+      this.lastFlushedActivityVersion = this.localActivityVersion;
     } catch (err) {
       logger.warn("Failed to flush metrics to db", {
         error: err instanceof Error ? err.message : String(err),
@@ -275,16 +227,22 @@ export class MetricsRegistry {
   }
 
   close(): void {
+    if (this.syncDelayTimer) {
+      clearTimeout(this.syncDelayTimer);
+      this.syncDelayTimer = null;
+    }
+    if (this.historicalSyncTimer) {
+      clearInterval(this.historicalSyncTimer);
+      this.historicalSyncTimer = null;
+    }
     if (this.flushTimer) {
       clearInterval(this.flushTimer);
       this.flushTimer = null;
     }
     this.flushToDb();
+    this.systemDb = null;
+    this.auditLogger = null;
   }
-
-  // ---------------------------------------------------------------------------
-  // Recording Methods
-  // ---------------------------------------------------------------------------
 
   recordToolCall(
     toolName: string,
@@ -301,14 +259,16 @@ export class MetricsRegistry {
       this.tools.set(toolName, metric);
     }
     metric.record(durationMs, success, tokens, completionTokens, errorType, errorCategory);
+    this.localActivityVersion++;
+    this.promPrefixCache = null;
 
-    // OTel observations — no-ops when no MeterProvider is registered
-    const attributes = { tool: toolName, success: String(success) };
-    this.otelToolDuration?.record(durationMs / 1000, attributes);
-    this.otelToolCalls?.add(1, attributes);
-    if (tokens > 0) {
-      this.otelTokenUsage?.add(tokens, { tool: toolName });
-    }
+    recordToolOtelMetrics(
+      { toolDuration: this.otelToolDuration, toolCalls: this.otelToolCalls, tokenUsage: this.otelTokenUsage },
+      toolName,
+      durationMs,
+      success,
+      tokens,
+    );
   }
 
   recordResourceRead(uri: string, bytes = 0): void {
@@ -318,90 +278,117 @@ export class MetricsRegistry {
       this.resources.set(uri, metric);
     }
     metric.record(bytes);
+    this.localActivityVersion++;
+    this.promPrefixCache = null;
 
-    if (this.auditLogger) {
+    if (this.auditLogger && (!this.systemDb || this.auditLogger.config.auditReads)) {
       this.auditLogger.log({
         timestamp: new Date().toISOString(),
         requestId: "resource",
         tool: uri,
         category: "resource",
         scope: "read",
+        user: null,
+        scopes: [],
         durationMs: 0,
         success: true,
         status: "info",
-      } as unknown as AuditEntry);
+        ...(bytes > 0 ? { args: { bytes } } : {}),
+      });
     }
   }
 
+  private lastCacheAuditMs = 0;
+
   recordCacheHit(): void {
     this.cache.recordHit();
-    if (this.auditLogger) {
-      this.auditLogger.log({
-        timestamp: new Date().toISOString(),
-        requestId: "cache",
-        tool: "mysql://cache/hit",
-        category: "resource",
-        scope: "read",
-        durationMs: 0,
-        success: true,
-        status: "info",
-      } as unknown as AuditEntry);
+    this.localActivityVersion++;
+    this.promPrefixCache = null;
+    if (!this.systemDb && this.auditLogger) {
+      const now = Date.now();
+      if (this.lastCacheAuditMs === 0 || now - this.lastCacheAuditMs >= 60_000) {
+        this.lastCacheAuditMs = now;
+        this.auditLogger.log({
+          timestamp: new Date(now).toISOString(),
+          requestId: "cache",
+          tool: "mysql://cache/hit",
+          category: "resource",
+          scope: "read",
+          user: null,
+          scopes: [],
+          durationMs: 0,
+          success: true,
+          status: "info",
+        });
+      }
     }
   }
 
   recordCacheMiss(): void {
     this.cache.recordMiss();
-    if (this.auditLogger) {
-      this.auditLogger.log({
-        timestamp: new Date().toISOString(),
-        requestId: "cache",
-        tool: "mysql://cache/miss",
-        category: "resource",
-        scope: "read",
-        durationMs: 0,
-        success: true,
-        status: "info",
-      } as unknown as AuditEntry);
+    this.localActivityVersion++;
+    this.promPrefixCache = null;
+    if (!this.systemDb && this.auditLogger) {
+      const now = Date.now();
+      if (this.lastCacheAuditMs === 0 || now - this.lastCacheAuditMs >= 60_000) {
+        this.lastCacheAuditMs = now;
+        this.auditLogger.log({
+          timestamp: new Date(now).toISOString(),
+          requestId: "cache",
+          tool: "mysql://cache/miss",
+          category: "resource",
+          scope: "read",
+          user: null,
+          scopes: [],
+          durationMs: 0,
+          success: true,
+          status: "info",
+        });
+      }
     }
   }
 
   setCacheItems(items: number): void {
     this.cache.items = items;
+    this.promPrefixCache = null;
   }
 
   recordCacheEviction(): void {
     this.cache.evictions++;
+    this.promPrefixCache = null;
   }
 
   recordRedisRateLimitExceeded(): void {
     this.redis.recordRateLimitExceeded();
+    this.promPrefixCache = null;
   }
 
   recordRedisFallback(): void {
     this.redis.recordFallback();
+    this.promPrefixCache = null;
   }
 
   recordRedisLuaEvalLatency(durationMs: number): void {
     this.redis.recordLuaEvalLatency(durationMs);
+    this.promPrefixCache = null;
   }
 
   setRedisConnected(state: boolean): void {
     this.redis.setConnected(state);
+    this.promPrefixCache = null;
   }
 
   recordHttpError(statusCode: number): void {
     const key = String(statusCode);
     this.httpErrors[key] = (this.httpErrors[key] ?? 0) + 1;
+    this.promHttpCache = null;
   }
 
   recordHttpTransportBytes(rx: number, tx: number): void {
     this.httpRxBytes += rx;
     this.httpTxBytes += tx;
+    this.promHttpCache = null;
   }
-
-  // ---------------------------------------------------------------------------
-  // Query Methods
-  // ---------------------------------------------------------------------------
 
   getSummary(): Record<string, unknown> {
     const toolsSummary: Record<string, MetricSummary> = {};
@@ -424,24 +411,12 @@ export class MetricsRegistry {
   }
 
   toPrometheus(): string {
-    // Reload from SQLite immediately before scraping to capture metrics
-    // from other stdio processes
-    this.runHistoricalLoad();
-
-    return formatPrometheus(
-      this.tools,
-      this.resources,
-      this.cache,
-      this.redis,
-      this.httpErrors,
-      this.httpRxBytes,
-      this.httpTxBytes,
-      this.poolStatsProvider,
-      this.jsonlState.poolStatsByPid,
-      this.startedAt,
+    this.promPrefixCache ??= formatPrometheusPrefix(this.tools, this.resources, this.cache, this.redis);
+    this.promHttpCache ??= formatPrometheusHttpBlock(this.httpErrors, this.httpRxBytes, this.httpTxBytes);
+    return this.promPrefixCache + "\n" + formatPrometheusRuntimeBlocks(
+      this.promHttpCache, this.poolStatsProvider, this.jsonlState.poolStatsByPid, this.startedAt,
     );
   }
 }
 
-// Global singleton
 export const metrics = new MetricsRegistry();

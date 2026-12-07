@@ -4,6 +4,11 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
+    linterOptions: {
+      reportUnusedDisableDirectives: "error",
+    },
+  },
+  {
     ignores: ["dist", "node_modules", ".wrangler"],
   },
   // Main source configuration
@@ -65,6 +70,9 @@ export default tseslint.config(
       "@typescript-eslint/await-thenable": "error",
       "@typescript-eslint/require-await": "error",
       "@typescript-eslint/no-unnecessary-condition": "off",
+      // Repo bans TSEnumDeclaration and consumes zero third-party enums (~5.78s saved)
+      "@typescript-eslint/no-unsafe-enum-assignment": "off",
+      "@typescript-eslint/no-unsafe-enum-comparison": "off",
       "@typescript-eslint/prefer-nullish-coalescing": [
         "error",
         {
@@ -104,10 +112,79 @@ export default tseslint.config(
         {
           prefer: "type-imports",
           fixStyle: "inline-type-imports",
+          disallowTypeAnnotations: true,
         },
       ],
       "@typescript-eslint/consistent-type-exports": "error",
+      "@typescript-eslint/ban-ts-comment": [
+        "error",
+        {
+          "ts-expect-error": true,
+          "ts-ignore": true,
+          "ts-nocheck": true,
+          "ts-check": false,
+        },
+      ],
+      "@typescript-eslint/switch-exhaustiveness-check": "error",
       "@typescript-eslint/no-misused-spread": "off",
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TSEnumDeclaration",
+          message:
+            "Use string literal unions or `as const` objects instead of TypeScript enums.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='z'][callee.property.name='any']",
+          message: "Avoid z.any(); use z.unknown() or an explicit schema.",
+        },
+        {
+          selector:
+            ":function[async=true] CallExpression[callee.property.name=/^(?:exists|stat|lstat|realpath|readdir|readFile|writeFile|open|unlink|rm|mkdir|rename|execFile|spawn)Sync$/]",
+          message:
+            "Avoid synchronous fs/subprocess calls inside async functions; use fs.promises or async execFile.",
+        },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+            {
+              name: "node:child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+          ],
+        },
+      ],
+      "no-empty": "error",
+      "no-eval": "error",
+      "no-implied-eval": "error",
+      "no-new-func": "error",
+      "no-proto": "error",
+      "no-script-url": "error",
+      "no-extend-native": "error",
+      eqeqeq: ["error", "always", { null: "ignore" }],
+      "prefer-object-has-own": "error",
+      "max-lines": [
+        "error",
+        { max: 500, skipBlankLines: false, skipComments: false },
+      ],
+      "max-depth": ["error", 4],
+      "max-lines-per-function": [
+        "error",
+        { max: 80, skipBlankLines: true, skipComments: true },
+      ],
+      "no-await-in-loop": "error",
+      "@typescript-eslint/no-unsafe-type-assertion": "error",
       // Prevent console.log() which writes to stdout and corrupts MCP stdio transport
       // Only stderr output (error, warn) is safe for MCP servers
       "no-console": ["error", { allow: ["error", "warn"] }],
@@ -137,6 +214,151 @@ export default tseslint.config(
       "@typescript-eslint/no-unsafe-call": "off",
       "@typescript-eslint/no-unsafe-return": "off",
       "@typescript-eslint/no-unsafe-argument": "off",
+    },
+  },
+  // Scripts configuration (strict unused/any rules while permitting CLI console output)
+  {
+    files: [
+      "scripts/**/*.ts",
+      "scripts/**/*.mjs",
+      "test-server/scripts/**/*.ts",
+      "test-server/scripts/**/*.mjs",
+    ],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: {
+        ...globals.node,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+      "@typescript-eslint/no-explicit-any": "error",
+      "no-console": "off",
+      "no-empty": "error",
+      "prefer-object-has-own": "error",
+      "max-lines": [
+        "error",
+        { max: 500, skipBlankLines: false, skipComments: false },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+            {
+              name: "node:child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TSEnumDeclaration",
+          message:
+            "Use string literal unions or `as const` objects instead of TypeScript enums.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='z'][callee.property.name='any']",
+          message: "Avoid z.any(); use z.unknown() or an explicit schema.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.object.name='z'][callee.object.property.name='coerce'][callee.property.name='number']",
+          message:
+            "Avoid z.coerce.number(); use strict decimal/finite integer parsing instead.",
+        },
+      ],
+    },
+  },
+  {
+    files: ["test-server/scripts/test-manifest.ts"],
+    rules: {
+      "max-lines": "off",
+    },
+  },
+  // Skills configuration (strict unused/any rules for executable skill helpers)
+  {
+    files: ["skills/**/*.ts", "skills/**/*.mjs"],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: {
+        ...globals.node,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+      "@typescript-eslint/no-explicit-any": "error",
+      "no-console": "off",
+      "no-empty": "error",
+      "prefer-object-has-own": "error",
+      "max-lines": [
+        "error",
+        { max: 500, skipBlankLines: false, skipComments: false },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+            {
+              name: "node:child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TSEnumDeclaration",
+          message:
+            "Use string literal unions or `as const` objects instead of TypeScript enums.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='z'][callee.property.name='any']",
+          message: "Avoid z.any(); use z.unknown() or an explicit schema.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.object.name='z'][callee.object.property.name='coerce'][callee.property.name='number']",
+          message:
+            "Avoid z.coerce.number(); use strict decimal/finite integer parsing instead.",
+        },
+      ],
     },
   },
 );

@@ -1,7 +1,7 @@
 #!/bin/bash
 # InnoDB Cluster Auto-Healer
 # Uses raw SQL (no mysqlsh dependency) to detect and recover from complete cluster outages.
-# Runs as a lightweight sidecar container using the mysql:9.1.0 image.
+# Runs as a lightweight sidecar container using the mysql:26.10.0 image.
 
 echo "[Healer] Starting InnoDB Cluster auto-healer..."
 
@@ -15,14 +15,14 @@ rm -f "$HEALTH_FILE"
 
 run_sql() {
     local host="$1" query="$2"
-    mysql -uroot -proot -h "$host" -N -s -e "$query" 2>/dev/null
+    mysql -uroot -p"${MYSQL_ROOT_PASSWORD:-root}" -h "$host" -N -s -e "$query" 2>/dev/null
 }
 
 wait_for_nodes() {
     echo "[Healer] Waiting for MySQL nodes to be reachable..."
-    for node in mysql-node1 mysql-node2 mysql-node3; do
+    for node in ${MYSQL_NODES_LIST:-mysql-node1 mysql-node2 mysql-node3}; do
         for i in $(seq 1 60); do
-            if mysqladmin ping -h "$node" -uroot -proot --silent 2>/dev/null; then
+            if mysqladmin ping -h "$node" -uroot -p"${MYSQL_ROOT_PASSWORD:-root}" --silent 2>/dev/null; then
                 echo "[Healer] $node is reachable."
                 break
             fi
@@ -35,7 +35,7 @@ wait_for_nodes() {
 reboot_cluster() {
     echo "[Healer] === COMPLETE OUTAGE DETECTED ==="
     echo "[Healer] Stopping stale Group Replication on all nodes..."
-    for node in mysql-node1 mysql-node2 mysql-node3; do
+    for node in ${MYSQL_NODES_LIST:-mysql-node1 mysql-node2 mysql-node3}; do
         run_sql "$node" "STOP GROUP_REPLICATION;" || true
     done
     sleep 2
@@ -82,7 +82,7 @@ while true; do
 
     # Check if ANY node reports ONLINE members
     ONLINE_COUNT=0
-    for node in mysql-node1 mysql-node2 mysql-node3; do
+    for node in ${MYSQL_NODES_LIST:-mysql-node1 mysql-node2 mysql-node3}; do
         count=$(run_sql "$node" "SELECT COUNT(*) FROM performance_schema.replication_group_members WHERE member_state='ONLINE';" || echo "0")
         if [ "$count" -gt "$ONLINE_COUNT" ]; then
             ONLINE_COUNT=$count
@@ -97,7 +97,7 @@ while true; do
     elif [ "$ONLINE_COUNT" -lt 3 ]; then
         # Partial outage - try to rejoin missing nodes
         echo "$ONLINE_COUNT" > "$HEALTH_FILE"
-        for node in mysql-node1 mysql-node2 mysql-node3; do
+        for node in ${MYSQL_NODES_LIST:-mysql-node1 mysql-node2 mysql-node3}; do
             node_status=$(run_sql mysql-node1 "SELECT member_state FROM performance_schema.replication_group_members WHERE member_host='$node';" || echo "UNKNOWN")
             if [ "$node_status" != "ONLINE" ] && [ "$node_status" != "RECOVERING" ]; then
                 rejoin_node "$node"

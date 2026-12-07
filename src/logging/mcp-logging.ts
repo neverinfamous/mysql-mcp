@@ -1,13 +1,16 @@
 /**
  * MCP Protocol Logging
  *
- * Bridges application logging to MCP protocol log notifications.
- * This allows MCP clients to receive log messages from the server.
+ * Emits structured JSON log lines to stderr per SEP-2577.
  *
  * MCP Spec Reference:
  * https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging
  */
 import type { McpServer } from "@modelcontextprotocol/server";
+import {
+  sanitizeLogText,
+  safeSanitizedJsonStringify,
+} from "../utils/log-sanitizer.js";
 
 /**
  * MCP log levels as defined in the specification
@@ -24,7 +27,7 @@ export type McpLogLevel =
   | "emergency"; // System is unusable
 
 /**
- * MCP Logger class that sends log messages to connected clients
+ * MCP Logger class that emits structured JSON log entries to stderr.
  */
 class McpLogger {
   private server: McpServer | null = null;
@@ -90,14 +93,14 @@ class McpLogger {
   }
 
   /**
-   * Send a log message to connected MCP clients
+   * Emit a structured log entry to stderr when connected and above minLevel.
    */
   log(
     level: McpLogLevel,
     message: string,
     data?: Record<string, unknown>,
   ): void {
-    // Only send logs if connected - prevents "Not connected" errors
+    // Suppress stderr log emission until the MCP server is connected
     if (
       !this.enabled ||
       !this.server ||
@@ -109,15 +112,17 @@ class McpLogger {
 
     try {
       // Migrated to stderr logging (STDIO) per MCP 2026-07-28 guidelines (SEP-2577).
-      console.error(JSON.stringify({
-        timestamp: new Date().toISOString(),
-        level,
-        logger: this.loggerName,
-        data: data ? { message, ...data } : message,
-      }));
+      const safeMessage = sanitizeLogText(message);
+      console.error(
+        safeSanitizedJsonStringify({
+          timestamp: new Date().toISOString(),
+          level,
+          logger: this.loggerName,
+          data: data ? { ...data, message: safeMessage } : safeMessage,
+        }),
+      );
     } catch {
       // Silently fail if logging fails - don't crash the server
-      // The MCP transport might not be connected yet
     }
   }
 
@@ -156,17 +161,5 @@ class McpLogger {
   }
 }
 
-/**
- * Singleton MCP logger instance
- *
- * Usage:
- *   import { mcpLogger } from './logging/mcp-logging.js';
- *
- *   // In server startup:
- *   mcpLogger.setServer(sdkServer);
- *
- *   // In application code:
- *   mcpLogger.info('Query executed', { rowCount: 100 });
- *   mcpLogger.error('Connection failed', { host: 'localhost' });
- */
+/** Singleton MCP logger instance. */
 export const mcpLogger = new McpLogger();

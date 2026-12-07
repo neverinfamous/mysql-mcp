@@ -32,15 +32,25 @@ vi.mock("../../transports/http/index.js", () => ({
 }));
 
 // Mock OAuth dependencies
-vi.mock("../auth/oauth-resource-server.js", () => ({
+vi.mock("../../auth/oauth-resource-server.js", () => ({
   OAuthResourceServer: class MockOAuthResourceServer {
-    constructor(_config: any) {}
+    constructor(_config: unknown) {}
   },
 }));
 
-vi.mock("../auth/token-validator.js", () => ({
+vi.mock("../../auth/token-validator.js", () => ({
   TokenValidator: class MockTokenValidator {
-    constructor(_config: any) {}
+    constructor(_config: unknown) {}
+  },
+}));
+
+// Mock SystemDb so lifecycle unit tests do not initialize real on-disk SQLite databases
+vi.mock("../../observability/system-db.js", () => ({
+  SystemDb: class MockSystemDb {
+    init = vi.fn().mockResolvedValue(undefined);
+    close = vi.fn();
+    isInitialized = vi.fn().mockReturnValue(false);
+    getDb = vi.fn().mockReturnValue(null);
   },
 }));
 
@@ -54,9 +64,16 @@ vi.mock("@modelcontextprotocol/server", () => ({
   },
   ProtocolErrorCode: { InternalError: -32603, InvalidParams: -32602, InvalidRequest: -32600, MethodNotFound: -32601, ParseError: -32700 },
   McpServer: class MockMcpServer {
-    connect = vi.fn().mockResolvedValue(undefined);
-    close = vi.fn().mockResolvedValue(undefined);
-    isConnected = vi.fn().mockReturnValue(true);
+    private connected = false;
+    connect = vi.fn().mockImplementation(() => {
+      this.connected = true;
+      return Promise.resolve(undefined);
+    });
+    close = vi.fn().mockImplementation(() => {
+      this.connected = false;
+      return Promise.resolve(undefined);
+    });
+    isConnected = vi.fn().mockImplementation(() => this.connected);
     tool = vi.fn();
     registerTool = vi.fn();
     resource = vi.fn();
@@ -65,6 +82,8 @@ vi.mock("@modelcontextprotocol/server", () => ({
     server = {
       setRequestHandler: vi.fn(),
       sendResourceUpdated: vi.fn(),
+      assertCanSetRequestHandler: vi.fn(),
+      registerCapabilities: vi.fn(),
     };
     constructor(_serverInfo: unknown, options: unknown) {
       lastMockMcpServerOptions = options;

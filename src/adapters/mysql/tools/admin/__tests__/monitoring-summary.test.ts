@@ -43,7 +43,7 @@ describe("Monitoring Summary & Edge Cases", () => {
         "END OF INNODB MONITOR OUTPUT",
       ].join("\n");
 
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ Status: rawStatus }]),
       );
 
@@ -66,7 +66,7 @@ describe("Monitoring Summary & Edge Cases", () => {
       const rawStatus =
         "1.50 inserts/s, 2.75 updates/s, 0.25 deletes/s, 100.00 reads/s";
 
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ Status: rawStatus }]),
       );
 
@@ -94,7 +94,7 @@ describe("Monitoring Summary & Edge Cases", () => {
         "Last checkpoint at  123456000",
       ].join("\n");
 
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ Status: rawStatus }]),
       );
 
@@ -117,7 +117,7 @@ describe("Monitoring Summary & Edge Cases", () => {
         "Trx id counter 456789",
       ].join("\n");
 
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ Status: rawStatus }]),
       );
 
@@ -137,7 +137,7 @@ describe("Monitoring Summary & Edge Cases", () => {
     it("should parse semaphores section", async () => {
       const rawStatus = "OS WAIT ARRAY INFO: reservation count 42";
 
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ Status: rawStatus }]),
       );
 
@@ -154,7 +154,7 @@ describe("Monitoring Summary & Edge Cases", () => {
     });
 
     it("should return empty summary for status without matching patterns", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ Status: "Nothing relevant here" }]),
       );
 
@@ -170,7 +170,7 @@ describe("Monitoring Summary & Edge Cases", () => {
     });
 
     it("should handle empty rows for summary mode", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createInnodbStatusTool(
         mockAdapter,
@@ -183,7 +183,7 @@ describe("Monitoring Summary & Edge Cases", () => {
     });
 
     it("should handle STATUS column name in uppercase", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ STATUS: "Buffer pool size   8192" }]),
       );
 
@@ -202,25 +202,34 @@ describe("Monitoring Summary & Edge Cases", () => {
   // Replication double-failure and SHOW SLAVE STATUS fallback
   // ===========================================================================
   describe("replication edge cases", () => {
-    it("should handle both REPLICA and SLAVE STATUS failing", async () => {
-      mockAdapter.executeQuery
-        .mockRejectedValueOnce(new Error("REPLICA not supported"))
+    it("should propagate error when both REPLICA and SLAVE STATUS fail", async () => {
+      const replicaErr = Object.assign(
+        new Error("You have an error in your SQL syntax near 'REPLICA'"),
+        { errno: 1064 },
+      );
+      mockAdapter.executeReadQuery
+        .mockRejectedValueOnce(replicaErr)
         .mockRejectedValueOnce(new Error("SLAVE not supported"));
 
       const tool = createReplicationStatusTool(
         mockAdapter,
       );
       const result = (await tool.handler({}, mockContext)) as {
-        data: { configured: boolean; message: string };
+        success: boolean;
+        error?: string;
       };
 
-      expect(result.data.configured).toBe(false);
-      expect(result.data.message).toContain("not configured");
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("SLAVE not supported");
     });
 
     it("should handle SHOW SLAVE STATUS returning empty rows", async () => {
-      mockAdapter.executeQuery
-        .mockRejectedValueOnce(new Error("REPLICA not supported"))
+      const replicaErr = Object.assign(
+        new Error("You have an error in your SQL syntax near 'REPLICA'"),
+        { errno: 1064 },
+      );
+      mockAdapter.executeReadQuery
+        .mockRejectedValueOnce(replicaErr)
         .mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createReplicationStatusTool(
@@ -262,12 +271,12 @@ describe("Monitoring Summary & Edge Cases", () => {
     });
 
     it("should handle showVariables with LIKE and session", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
       const tool = createShowVariablesTool(
         mockAdapter,
       );
       await tool.handler({ global: false, like: "max_%" }, mockContext);
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).not.toContain("GLOBAL");
       expect(call).toContain("LIKE 'max_%'");
     });

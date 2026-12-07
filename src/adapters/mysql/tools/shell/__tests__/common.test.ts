@@ -36,6 +36,15 @@ describe("Shell Configuration", () => {
     process.env = originalEnv;
   });
 
+  it("should ignore a blank MYSQLSH_PATH and MYSQLSH_DOCKER_CONTAINER", () => {
+    process.env["MYSQLSH_PATH"] = "  ";
+    process.env["MYSQLSH_DOCKER_CONTAINER"] = "";
+
+    const config = getShellConfig();
+    expect(config.binPath).toBe("mysqlsh");
+    expect(config.dockerContainer).toBeUndefined();
+  });
+
   it("should use default values when env vars are missing", () => {
     const config = getShellConfig();
     expect(config.binPath).toBe("mysqlsh");
@@ -53,7 +62,9 @@ describe("Shell Configuration", () => {
 
     const config = getShellConfig();
     expect(config.binPath).toBe("/usr/bin/mysqlsh");
-    expect(config.connectionUri).toContain("admin:secret@db-host:3307");
+    expect(config.connectionUri).toContain("admin@db-host:3307");
+    expect(config.connectionUri).not.toContain("secret");
+    expect(config.password).toBe("secret");
     expect(config.timeout).toBe(5000);
   });
 });
@@ -63,23 +74,36 @@ describe("String Escaping", () => {
     expect(escapeForJS("normal code")).toBe("normal code");
     expect(escapeForJS('code with "quotes"')).toBe('code with \\"quotes\\"');
     expect(escapeForJS("code with \\backslashes\\")).toBe(
-      "code with \\\\\\\\backslashes\\\\\\\\",
+      "code with \\\\backslashes\\\\",
     );
   });
 });
 
+interface MockChildProcess extends EventEmitter {
+  stdout: EventEmitter;
+  stderr: EventEmitter;
+  stdin: { write: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn> };
+  kill: ReturnType<typeof vi.fn>;
+}
+
+function createMockChildProcess(): MockChildProcess {
+  const child = new EventEmitter();
+  return Object.assign(child, {
+    stdout: new EventEmitter(),
+    stderr: new EventEmitter(),
+    stdin: { write: vi.fn(), end: vi.fn() },
+    kill: vi.fn(),
+  });
+}
+
 describe("Subprocess Execution", () => {
-  let mockChild: any;
+  let mockChild: MockChildProcess;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockChild = new EventEmitter();
-    mockChild.stdout = new EventEmitter();
-    mockChild.stderr = new EventEmitter();
-    mockChild.stdin = { write: vi.fn(), end: vi.fn() };
-    mockChild.kill = vi.fn();
+    mockChild = createMockChildProcess();
 
-    (spawn ).mockReturnValue(mockChild);
+    vi.mocked(spawn).mockReturnValue(mockChild as unknown as ReturnType<typeof spawn>);
   });
 
   it("should resolve with stdout on success", async () => {
@@ -121,6 +145,25 @@ describe("Subprocess Execution", () => {
 
     await expect(promise).rejects.toThrow("timed out");
     expect(mockChild.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(mockChild.kill).not.toHaveBeenCalledWith("SIGKILL");
+
+    vi.advanceTimersByTime(5000);
+    expect(mockChild.kill).toHaveBeenCalledWith("SIGKILL");
+
+    vi.useRealTimers();
+  });
+
+  it("should cancel SIGKILL grace timer when child exits after SIGTERM", async () => {
+    vi.useFakeTimers();
+    const promise = execMySQLShell(["--hang"], { timeout: 1000 });
+
+    vi.advanceTimersByTime(1001);
+    await expect(promise).rejects.toThrow("timed out");
+    expect(mockChild.kill).toHaveBeenCalledWith("SIGTERM");
+
+    mockChild.emit("close", 143);
+    vi.advanceTimersByTime(5000);
+    expect(mockChild.kill).not.toHaveBeenCalledWith("SIGKILL");
 
     vi.useRealTimers();
   });
@@ -136,16 +179,23 @@ describe("Subprocess Execution", () => {
 });
 
 describe("execShellJS", () => {
-  let mockChild: any;
+  let mockChild: MockChildProcess;
+  let savedMysqlPassword: string | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockChild = new EventEmitter();
-    mockChild.stdout = new EventEmitter();
-    mockChild.stderr = new EventEmitter();
-    mockChild.stdin = { write: vi.fn(), end: vi.fn() };
-    mockChild.kill = vi.fn();
-    (spawn ).mockReturnValue(mockChild);
+    savedMysqlPassword = process.env["MYSQL_PASSWORD"];
+    delete process.env["MYSQL_PASSWORD"];
+    mockChild = createMockChildProcess();
+    vi.mocked(spawn).mockReturnValue(mockChild as unknown as ReturnType<typeof spawn>);
+  });
+
+  afterEach(() => {
+    if (savedMysqlPassword === undefined) {
+      delete process.env["MYSQL_PASSWORD"];
+    } else {
+      process.env["MYSQL_PASSWORD"] = savedMysqlPassword;
+    }
   });
 
   it("should parse JSON result", async () => {
@@ -235,6 +285,59 @@ describe("execShellJS", () => {
 
     await expect(promise).rejects.toThrow(
       "Unknown column 'bad_col' in 'where clause'",
+    );
+  });
+
+  it("should inject --passwords-from-stdin and pipe password via stdin when MYSQL_PASSWORD is set", async () => {
+    process.env["MYSQL_PASSWORD"] = "s3cret";
+    const promise = execMySQLShell(["--uri", "mysql://root@localhost:3306", "--js", "-e", "1"]);
+    mockChild.emit("close", 0);
+    await promise;
+
+    const spawnedArgs = (spawn as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] as string[];
+    expect(spawnedArgs[0]).toBe("--passwords-from-stdin");
+    expect(mockChild.stdin.write).toHaveBeenCalledWith("s3cret\n");
+  });
+
+  it("should parse JSON error envelope preceded by --passwords-from-stdin prompt", async () => {
+    const promise = execShellJS("util.exportTable('missing')");
+
+    const line = `Please provide the password for 'cluster_admin@127.0.0.1:3306': ${JSON.stringify({
+      success: false,
+      error: "The requested table `testdb`.`missing` was not found in the database.",
+    })}`;
+    mockChild.stdout.emit("data", Buffer.from(line));
+    mockChild.emit("close", 0);
+
+    await expect(promise).rejects.toThrow(
+      "The requested table `testdb`.`missing` was not found in the database.",
+    );
+  });
+
+  it("should strip --passwords-from-stdin prompt from raw fallback when result is undefined", async () => {
+    const promise = execShellJS("util.exportTable('ok')");
+
+    const line = `Please provide the password for 'cluster_admin@127.0.0.1:3306': ${JSON.stringify({
+      success: true,
+    })}`;
+    mockChild.stdout.emit("data", Buffer.from(line));
+    mockChild.emit("close", 0);
+
+    await expect(promise).resolves.toEqual({ raw: '{"success":true}' });
+  });
+
+  it("should strip ANSI SGR escape sequences around --passwords-from-stdin prompt", async () => {
+    const promise = execShellJS("util.exportTable('missing')");
+
+    const line = `\x1b[1mPlease provide the password for 'cluster_admin@127.0.0.1:3306': \x1b[0m${JSON.stringify({
+      success: false,
+      error: "The requested table `testdb`.`missing` was not found in the database.",
+    })}`;
+    mockChild.stdout.emit("data", Buffer.from(line));
+    mockChild.emit("close", 0);
+
+    await expect(promise).rejects.toThrow(
+      "The requested table `testdb`.`missing` was not found in the database.",
     );
   });
 });

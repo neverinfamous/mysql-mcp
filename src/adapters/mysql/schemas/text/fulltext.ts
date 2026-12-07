@@ -3,13 +3,16 @@ import {
   preprocessTableParams,
   preprocessQueryOnlyParams,
   defaultToEmpty,
+  safePreprocessCsvSplit,
 } from "../preprocess-utils.js";
+import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 function preprocessFulltextParams(val: unknown): unknown {
   const v1 = preprocessTableParams(val);
   const v2 = preprocessQueryOnlyParams(v1);
   if (v2 !== null && typeof v2 === "object") {
-    const v = { ...(v2 as Record<string, unknown>) };
+    const v = { ...toRecord(v2) };
     // Agents often pass fulltextSearch(table, query, columns) resulting in:
     // columns = query (string), query = columns (array)
     if (typeof v["columns"] === "string" && Array.isArray(v["query"])) {
@@ -25,16 +28,19 @@ function preprocessFulltextParams(val: unknown): unknown {
     }
     // If it is just a string, split by comma and wrap in an array
     else if (typeof v["columns"] === "string") {
-      v["columns"] = v["columns"].split(",").map((s: string) => s.trim());
+      v["columns"] = safePreprocessCsvSplit(v["columns"]);
     }
     
-    if (typeof v["col"] === "string") v["col"] = v["col"].split(",").map((s: string) => s.trim());
-    if (typeof v["column"] === "string") v["column"] = v["column"].split(",").map((s: string) => s.trim());
+    if (typeof v["col"] === "string") v["col"] = safePreprocessCsvSplit(v["col"]);
+    if (typeof v["column"] === "string") v["column"] = safePreprocessCsvSplit(v["column"]);
     
     // Fallback if query was passed as an array but didn't trigger the swap
     if (Array.isArray(v["query"])) v["query"] = v["query"].join(" ");
     if (Array.isArray(v["sql"])) v["sql"] = v["sql"].join(" ");
     if (Array.isArray(v["search"])) v["search"] = v["search"].join(" ");
+    Reflect.deleteProperty(v, "tbl");
+    Reflect.deleteProperty(v, "table_name");
+    if (v["query"] === undefined) Reflect.deleteProperty(v, "query");
     
     return v;
   }
@@ -44,10 +50,10 @@ function preprocessFulltextParams(val: unknown): unknown {
 function preprocessFulltextCreateParams(val: unknown): unknown {
   const v = defaultToEmpty(val);
   if (v !== null && typeof v === "object") {
-    const obj = { ...(v as Record<string, unknown>) };
-    if (typeof obj["columns"] === "string") obj["columns"] = obj["columns"].split(",").map((s: string) => s.trim());
-    if (typeof obj["col"] === "string") obj["col"] = obj["col"].split(",").map((s: string) => s.trim());
-    if (typeof obj["column"] === "string") obj["column"] = obj["column"].split(",").map((s: string) => s.trim());
+    const obj = { ...toRecord(v) };
+    if (typeof obj["columns"] === "string") obj["columns"] = safePreprocessCsvSplit(obj["columns"]);
+    if (typeof obj["col"] === "string") obj["col"] = safePreprocessCsvSplit(obj["col"]);
+    if (typeof obj["column"] === "string") obj["column"] = safePreprocessCsvSplit(obj["column"]);
     return obj;
   }
   return v;
@@ -73,16 +79,16 @@ export const FulltextCreateSchema = z
   .preprocess(
     preprocessFulltextCreateParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      columns: z.array(z.string()).optional(),
-      col: z.array(z.string()).optional(),
-      column: z.array(z.string()).optional(),
-      indexName: z.string().optional(),
-      index_name: z.string().optional(),
-      index: z.string().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      columns: z.array(z.string().max(64)).max(64).optional(),
+      col: z.array(z.string().max(64)).max(64).optional(),
+      column: z.array(z.string().max(64)).max(64).optional(),
+      indexName: z.string().max(64).optional(),
+      index_name: z.string().max(64).optional(),
+      index: z.string().max(64).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? "",
@@ -90,10 +96,10 @@ export const FulltextCreateSchema = z
     indexName: data.indexName ?? data.index_name ?? data.index ?? data.name,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.columns.length > 0, {
-    message: "columns is required",
+    error: "columns is required",
   });
 
 // --- FulltextSearch ---
@@ -108,10 +114,9 @@ export const FulltextSearchSchemaBase = z.object({
   sql: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for query"),
   search: z.union([z.string(), z.array(z.string())]).optional().describe("Alias for query"),
   mode: z
-    .enum(["NATURAL", "BOOLEAN", "EXPANSION"])
+    .string()
     .optional()
-    .default("NATURAL")
-    .describe("Search mode"),
+    .describe("Search mode (NATURAL, BOOLEAN, EXPANSION)"),
   maxLength: z
     .unknown()
     .optional()
@@ -130,30 +135,32 @@ export const FulltextSearchSchemaBase = z.object({
     .describe(
       "Opaque cursor for pagination (use nextCursor from previous response)",
     ),
+  select: z.array(z.string()).optional().describe("Optional list of columns to return instead of SELECT *"),
 });
 
 export const FulltextSearchSchema = z
   .preprocess(
     preprocessFulltextParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      columns: z.array(z.string()).optional(),
-      col: z.array(z.string()).optional(),
-      column: z.array(z.string()).optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      search: z.string().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      columns: z.array(z.string().max(64)).max(64).optional(),
+      col: z.array(z.string().max(64)).max(64).optional(),
+      column: z.array(z.string().max(64)).max(64).optional(),
+      query: z.string().max(1000).optional(),
+      sql: z.string().max(1000).optional(),
+      search: z.string().max(1000).optional(),
       mode: z.preprocess(
         (val) => (typeof val === "string" ? val.toUpperCase() : val),
         z.enum(["NATURAL", "BOOLEAN", "EXPANSION"]).optional().default("NATURAL")
       ),
-      maxLength: z.coerce.number().optional(),
-      limit: z.coerce.number().optional(),
+      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive().max(100_000)).optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).optional(),
       includeFacets: z.boolean().optional().default(false),
-      cursor: z.string().optional(),
-    }),
+      cursor: z.string().max(512).optional(),
+      select: z.array(z.string().max(64)).max(64).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -164,23 +171,24 @@ export const FulltextSearchSchema = z
     limit: data.limit,
     includeFacets: data.includeFacets,
     cursor: data.cursor,
+    select: data.select,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
-  .refine((data) => data.columns.length > 0, { message: "columns is required" })
-  .refine((data) => data.query !== "", { message: "query (or search/sql alias) is required" })
+  .refine((data) => data.columns.length > 0, { error: "columns is required" })
+  .refine((data) => data.query !== "", { error: "query (or search/sql alias) is required" })
   .refine(
     (data) =>
       data.maxLength === undefined ||
       (!Number.isNaN(data.maxLength) && Number.isInteger(data.maxLength) && data.maxLength > 0),
-    { message: "maxLength must be a positive integer" },
+    { error: "maxLength must be a positive integer" },
   )
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- FulltextDrop ---
@@ -200,23 +208,23 @@ export const FulltextDropSchema = z
   .preprocess(
     (val) => defaultToEmpty(val),
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      indexName: z.string().optional(),
-      index_name: z.string().optional(),
-      index: z.string().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      indexName: z.string().max(64).optional(),
+      index_name: z.string().max(64).optional(),
+      index: z.string().max(64).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? "",
     indexName: data.indexName ?? data.index_name ?? data.index ?? data.name ?? "",
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.indexName !== "", {
-    message: "indexName is required",
+    error: "indexName is required",
   });
 
 // --- FulltextBoolean ---
@@ -251,26 +259,28 @@ export const FulltextBooleanSchemaBase = z.object({
     .describe(
       "Opaque cursor for pagination (use nextCursor from previous response)",
     ),
+  select: z.array(z.string()).optional().describe("Optional list of columns to return instead of SELECT *"),
 });
 
 export const FulltextBooleanSchema = z
   .preprocess(
     preprocessFulltextParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      columns: z.array(z.string()).optional(),
-      col: z.array(z.string()).optional(),
-      column: z.array(z.string()).optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      search: z.string().optional(),
-      maxLength: z.coerce.number().optional(),
-      limit: z.coerce.number().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      columns: z.array(z.string().max(64)).max(64).optional(),
+      col: z.array(z.string().max(64)).max(64).optional(),
+      column: z.array(z.string().max(64)).max(64).optional(),
+      query: z.string().max(1000).optional(),
+      sql: z.string().max(1000).optional(),
+      search: z.string().max(1000).optional(),
+      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive().max(100_000)).optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).optional(),
       includeFacets: z.boolean().optional().default(false),
-      cursor: z.string().optional(),
-    }),
+      cursor: z.string().max(512).optional(),
+      select: z.array(z.string().max(64)).max(64).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -280,23 +290,24 @@ export const FulltextBooleanSchema = z
     limit: data.limit,
     includeFacets: data.includeFacets,
     cursor: data.cursor,
+    select: data.select,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
-  .refine((data) => data.columns.length > 0, { message: "columns is required" })
-  .refine((data) => data.query !== "", { message: "query (or search/sql alias) is required" })
+  .refine((data) => data.columns.length > 0, { error: "columns is required" })
+  .refine((data) => data.query !== "", { error: "query (or search/sql alias) is required" })
   .refine(
     (data) =>
       data.maxLength === undefined ||
       (!Number.isNaN(data.maxLength) && Number.isInteger(data.maxLength) && data.maxLength > 0),
-    { message: "maxLength must be a positive integer" },
+    { error: "maxLength must be a positive integer" },
   )
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- FulltextExpand ---
@@ -328,26 +339,28 @@ export const FulltextExpandSchemaBase = z.object({
     .describe(
       "Opaque cursor for pagination (use nextCursor from previous response)",
     ),
+  select: z.array(z.string()).optional().describe("Optional list of columns to return instead of SELECT *"),
 });
 
 export const FulltextExpandSchema = z
   .preprocess(
     preprocessFulltextParams,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      columns: z.array(z.string()).optional(),
-      col: z.array(z.string()).optional(),
-      column: z.array(z.string()).optional(),
-      query: z.string().optional(),
-      sql: z.string().optional(),
-      search: z.string().optional(),
-      maxLength: z.coerce.number().optional(),
-      limit: z.coerce.number().optional(),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      columns: z.array(z.string().max(64)).max(64).optional(),
+      col: z.array(z.string().max(64)).max(64).optional(),
+      column: z.array(z.string().max(64)).max(64).optional(),
+      query: z.string().max(1000).optional(),
+      sql: z.string().max(1000).optional(),
+      search: z.string().max(1000).optional(),
+      maxLength: z.preprocess(coerceStrictInt, z.number().int().positive().max(100_000)).optional(),
+      limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).optional(),
       includeFacets: z.boolean().optional().default(false),
-      cursor: z.string().optional(),
-    }),
+      cursor: z.string().max(512).optional(),
+      select: z.array(z.string().max(64)).max(64).optional(),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? "",
@@ -357,21 +370,22 @@ export const FulltextExpandSchema = z
     limit: data.limit,
     includeFacets: data.includeFacets,
     cursor: data.cursor,
+    select: data.select,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
-  .refine((data) => data.columns.length > 0, { message: "columns is required" })
-  .refine((data) => data.query !== "", { message: "query (or search/sql alias) is required" })
+  .refine((data) => data.columns.length > 0, { error: "columns is required" })
+  .refine((data) => data.query !== "", { error: "query (or search/sql alias) is required" })
   .refine(
     (data) =>
       data.maxLength === undefined ||
       (!Number.isNaN(data.maxLength) && Number.isInteger(data.maxLength) && data.maxLength > 0),
-    { message: "maxLength must be a positive integer" },
+    { error: "maxLength must be a positive integer" },
   )
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );

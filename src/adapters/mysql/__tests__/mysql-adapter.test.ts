@@ -25,6 +25,12 @@ import {
 // Mock child_process for WSL fallback
 vi.mock("node:child_process", () => ({
   execSync: vi.fn().mockReturnValue("172.20.1.2\n"),
+  execFile: vi.fn((...args: unknown[]) => {
+    const cb = args[args.length - 1];
+    if (typeof cb === "function") {
+      cb(null, { stdout: "172.20.1.2\n", stderr: "" });
+    }
+  }),
 }));
 
 // Mock generic ConnectionPool
@@ -344,17 +350,12 @@ describe("MySQLAdapter", () => {
     });
 
     it("should accept valid isolation levels", async () => {
-      // Mock the SELECT query to return the current isolation level
-      mockConnection.query.mockResolvedValueOnce([
-        [{ iso: "REPEATABLE-READ" }],
-        undefined,
-      ]);
       mockConnection.query.mockResolvedValueOnce([[], undefined]);
 
       const txId = await adapter.beginTransaction("READ COMMITTED");
       expect(txId).toBeDefined();
       expect(mockConnection.query).toHaveBeenCalledWith(
-        "SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
       );
     });
 

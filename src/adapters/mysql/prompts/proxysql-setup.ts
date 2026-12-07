@@ -6,13 +6,7 @@
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 import { getSkillDirective } from "./index.js";
 
-export function createSetupProxysqlPrompt(): PromptDefinition {
-  return {
-    name: "mysql_setup_proxysql",
-    description: "Complete ProxySQL setup and configuration guide",
-    arguments: [],
-    handler: (_args: Record<string, string>, _context: RequestContext) => {
-      return Promise.resolve(`# ProxySQL Setup Guide
+const PROXYSQL_SETUP_GUIDE = `# ProxySQL Setup Guide
 
 ProxySQL is a high-performance MySQL proxy supporting connection pooling, query routing, and caching.
 
@@ -110,7 +104,14 @@ Use \`proxysql_query_digest\` to find:
 3. **Health checks**: Configure proper health check intervals
 4. **Monitor**: Watch query digest for performance issues
 
-Start by checking ProxySQL connection with \`proxysql_status\`.${getSkillDirective()}`);
-    },
+Start by checking ProxySQL connection with \`proxysql_status\`.`;
+
+export function createSetupProxysqlPrompt(): PromptDefinition {
+  return {
+    name: "mysql_setup_proxysql",
+    description: "Complete ProxySQL setup and configuration guide",
+    arguments: [],
+    handler: (_args: Record<string, string>, _context: RequestContext) =>
+      Promise.resolve(`${PROXYSQL_SETUP_GUIDE}${getSkillDirective()}`),
   };
 }

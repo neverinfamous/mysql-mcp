@@ -4,8 +4,9 @@ import type {
   RequestContext,
 } from "../../../../../types/index.js";
 import { InnodbStatusSchema, InnodbStatusSchemaBase, InnodbStatusOutputSchema } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { redactInlineSecrets, sanitizeMultilineLogText } from "../../../../../utils/log-sanitizer.js";
 
 /**
  * Parse InnoDB status output into key metrics summary
@@ -22,15 +23,13 @@ function parseInnodbStatusSummary(rawStatus: string): Record<string, unknown> {
 
   if (bufferPoolMatch ?? freeBuffersMatch ?? hitRateMatch) {
     summary["bufferPool"] = {
-      size: bufferPoolMatch
-        ? parseInt(bufferPoolMatch[1] ?? "0", 10)
-        : undefined,
-      freeBuffers: freeBuffersMatch
-        ? parseInt(freeBuffersMatch[1] ?? "0", 10)
-        : undefined,
-      hitRate: hitRateMatch
-        ? `${hitRateMatch[1] ?? "0"}/${hitRateMatch[2] ?? "0"}`
-        : undefined,
+      ...(bufferPoolMatch ? { size: parseInt(bufferPoolMatch[1] ?? "0", 10) } : {}),
+      ...(freeBuffersMatch
+        ? { freeBuffers: parseInt(freeBuffersMatch[1] ?? "0", 10) }
+        : {}),
+      ...(hitRateMatch
+        ? { hitRate: `${hitRateMatch[1] ?? "0"}/${hitRateMatch[2] ?? "0"}` }
+        : {}),
     };
   }
 
@@ -53,12 +52,12 @@ function parseInnodbStatusSummary(rawStatus: string): Record<string, unknown> {
   const checkpointMatch = /Last checkpoint at\s+(\d+)/.exec(rawStatus);
   if (logSeqMatch ?? checkpointMatch) {
     summary["log"] = {
-      sequenceNumber: logSeqMatch
-        ? parseInt(logSeqMatch[1] ?? "0", 10)
-        : undefined,
-      lastCheckpoint: checkpointMatch
-        ? parseInt(checkpointMatch[1] ?? "0", 10)
-        : undefined,
+      ...(logSeqMatch
+        ? { sequenceNumber: parseInt(logSeqMatch[1] ?? "0", 10) }
+        : {}),
+      ...(checkpointMatch
+        ? { lastCheckpoint: parseInt(checkpointMatch[1] ?? "0", 10) }
+        : {}),
     };
   }
 
@@ -67,12 +66,12 @@ function parseInnodbStatusSummary(rawStatus: string): Record<string, unknown> {
   const trxCountMatch = /Trx id counter\s+(\d+)/.exec(rawStatus);
   if (historyListMatch ?? trxCountMatch) {
     summary["transactions"] = {
-      historyListLength: historyListMatch
-        ? parseInt(historyListMatch[1] ?? "0", 10)
-        : undefined,
-      trxIdCounter: trxCountMatch
-        ? parseInt(trxCountMatch[1] ?? "0", 10)
-        : undefined,
+      ...(historyListMatch
+        ? { historyListLength: parseInt(historyListMatch[1] ?? "0", 10) }
+        : {}),
+      ...(trxCountMatch
+        ? { trxIdCounter: parseInt(trxCountMatch[1] ?? "0", 10) }
+        : {}),
     };
   }
 
@@ -105,7 +104,7 @@ export function createInnodbStatusTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { summary } = InnodbStatusSchema.parse(params);
-        const result = await adapter.executeQuery("SHOW ENGINE INNODB STATUS");
+        const result = await adapter.executeReadQuery("SHOW ENGINE INNODB STATUS");
         const rawRow = result.rows?.[0];
         const rawStatus =
           typeof rawRow?.["Status"] === "string" ? rawRow["Status"] :
@@ -114,27 +113,26 @@ export function createInnodbStatusTool(adapter: MySQLAdapter): ToolDefinition {
           "";
 
         if (summary) {
-          const data = { summary: parseInnodbStatusSummary(rawStatus) };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify({ success: true, data }), "utf8") / 4,
-          );
-          return { success: true, data, metrics: { tokenEstimate } };
+          return withTokenEstimate({
+            success: true,
+            data: { summary: parseInnodbStatusSummary(rawStatus) },
+          });
         }
 
         const maxRawLength = 8000;
-        const statusStr =
+        const truncatedStatus =
           rawStatus.length > maxRawLength
             ? rawStatus.substring(0, maxRawLength) + "\n... (truncated)"
             : rawStatus;
+        const statusStr = sanitizeMultilineLogText(redactInlineSecrets(truncatedStatus));
 
-        const data = {
-          status: statusStr,
-          ...(rawStatus.length > maxRawLength && { truncated: true }),
-        };
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify({ success: true, data }), "utf8") / 4,
-        );
-        return { success: true, data, metrics: { tokenEstimate } };
+        return withTokenEstimate({
+          success: true,
+          data: {
+            status: statusStr,
+            ...(rawStatus.length > maxRawLength && { truncated: true }),
+          },
+        });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

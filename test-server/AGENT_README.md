@@ -15,11 +15,11 @@
 | `test-tool-groups/`          | **Standard Tool groups** — Simple, atomic tests that manually call MCP functions directly.                                                    | When verifying standard capabilities         |
 | `scripts/generate-tests.ts`  | **Test Generation Engine** — Auto-generates the entire test suite from `test-manifest.ts` and template partials. See `scripts/AGENT_README.md`. | When modifying test structure or adding tools|
 | `scripts/verify-ssot.ts`     | **SSoT Verification Script** — Mathematically verifies parity between `tool-constants.ts` and `test-manifest.ts`, generating an output mapping | When verifying coverage or running the dynamic-audit workflow |
-| `tool-reference.md`          | Complete tool reference mapped to groups                                                                                                   | Reference                                    |
+| `tool-reference.md`          | Pointer to `scripts/test-manifest.ts` (see `code-map.md` for the 242-tool inventory)                                                         | Reference                                    |
 | [`code-map.md`](code-map.md) | **Source Code Map** — Directory tree, handler→tool mapping, type/schema locations, error hierarchy, constants, architecture patterns          | When debugging source code or making changes |
 | `infrastructure/scripts/reset-database.mjs` | Reset + re-seed `testdb`                                                                                          | When data is dirty                           |
 | `test-seed.sql`              | Primary seed SQL (DDL + DML) for all `test_*` tables                                                                                          | Reference only                               |
-| `infrastructure/scripts/recreate-test-ecosystem.mjs` | Completely tear down and recreate the local test cluster                                                    | If the cluster fails                         |
+| `infrastructure/scripts/recreate-ecosystem.mjs` | Completely tear down and recreate the local test cluster                                                    | If the cluster fails                         |
 
 ## Reference Test Database Schema
 
@@ -77,7 +77,7 @@ If the test infrastructure breaks or needs to be completely wiped and re-created
 
 1. **Recreate the ecosystem:**
    ```powershell
-   node infrastructure/scripts/recreate-test-ecosystem.mjs
+   node infrastructure/scripts/recreate-ecosystem.mjs
    ```
    This will completely tear down the containers, spin them back up, wait for them to become healthy, initialize the InnoDB cluster, join the secondary nodes, and automatically run the `reset-database.mjs` seed script.
 
@@ -92,5 +92,5 @@ If the test infrastructure breaks or needs to be completely wiped and re-created
 1. Read `mysql://help` resource and relevant group help. This covers gotchas, aliases, and APIs.
 2. Read the appropriate `coordinator-workflow.md` file in `test-tool-groups/`, `test-usability/`, `test-usability-direct/`, or `test-advanced/` to orchestrate your tests.
 3. Execute the checklist items first (minimum bar), then freeform exploration.
-5. Clean up all `temp_*` / `stress_*` tables using `DROP TABLE IF EXISTS`.
-6. Report findings using ❌/⚠️/📦 format. Error paths MUST return enriched `ErrorResponse`. Raw MCP errors = ❌.
+4. Clean up all `temp_*` / `stress_*` tables using `DROP TABLE IF EXISTS`.
+5. Report findings using ❌/⚠️/📦 format. Error paths MUST return enriched `ErrorResponse`. Raw MCP errors = ❌.

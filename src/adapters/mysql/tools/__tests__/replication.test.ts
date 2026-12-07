@@ -109,7 +109,7 @@ describe("Replication Handler Execution", () => {
 
   describe("mysql_master_status", () => {
     it("should query master status", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ File: "mysql-bin.000001", Position: 12345 }]),
       );
 
@@ -117,14 +117,14 @@ describe("Replication Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toBeDefined();
     });
   });
 
   describe("mysql_slave_status", () => {
     it("should query replica status", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Replica_IO_Running: "Yes", Replica_SQL_Running: "Yes" },
         ]),
@@ -134,14 +134,14 @@ describe("Replication Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toBeDefined();
     });
   });
 
   describe("mysql_binlog_events", () => {
     it("should query binlog events with explicit logFile", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Log_name: "mysql-bin.000001", Event_type: "Query" },
         ]),
@@ -152,13 +152,13 @@ describe("Replication Handler Execution", () => {
       await tool.handler({ logFile: "mysql-bin.000001" }, mockContext);
 
       // With explicit logFile, no master status query needed
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("BINLOG EVENTS");
       expect(call).toContain("IN 'mysql-bin.000001'");
     });
 
     it("should limit events", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_binlog_events");
       if (!tool) throw new Error('Tool not found');;
@@ -167,13 +167,13 @@ describe("Replication Handler Execution", () => {
         mockContext,
       );
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("LIMIT 10");
     });
 
     it("should auto-resolve current binlog file when logFile is omitted", async () => {
       // First call: SHOW BINARY LOG STATUS, second call: SHOW BINLOG EVENTS
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(
           createMockQueryResult([{ File: "mysql-bin.000010", Position: 154 }]),
         )
@@ -187,15 +187,15 @@ describe("Replication Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const binlogCall = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
+      const binlogCall = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(binlogCall).toContain("IN 'mysql-bin.000010'");
     });
   });
 
   describe("mysql_gtid_status", () => {
     it("should query GTID status", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Variable_name: "gtid_executed", Value: "uuid:1-100" },
         ]),
@@ -205,12 +205,12 @@ describe("Replication Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toBeDefined();
     });
 
     it("should return structured error on query failure", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("GTID not supported"),
       );
 
@@ -228,7 +228,7 @@ describe("Replication Handler Execution", () => {
 
   describe("mysql_replication_lag", () => {
     it("should calculate replication lag", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ Seconds_Behind_Master: 5 }]),
       );
 
@@ -236,12 +236,12 @@ describe("Replication Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toBeDefined();
     });
 
     it("should use channel if provided", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ Seconds_Behind_Master: 5 }]),
       );
 
@@ -249,8 +249,8 @@ describe("Replication Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({ channel: "replica1" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("FOR CHANNEL 'replica1'");
       expect(result).toBeDefined();
     });
@@ -272,7 +272,7 @@ describe("Partitioning Handler Execution", () => {
   describe("mysql_partition_info", () => {
     it("should query partition info", async () => {
       // First call: existence check, second call: partition query
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "logs" }]))
         .mockResolvedValueOnce(
           createMockQueryResult([
@@ -287,13 +287,13 @@ describe("Partitioning Handler Execution", () => {
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({ table: "logs" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("PARTITIONS");
     });
 
     it("should detect non-partitioned table", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]))
         .mockResolvedValueOnce(
           createMockQueryResult([{ PARTITION_NAME: null, TABLE_ROWS: 1000 }]),
@@ -311,7 +311,7 @@ describe("Partitioning Handler Execution", () => {
     });
 
     it("should detect partitioned table with method and expression", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "logs" }]))
         .mockResolvedValueOnce(
           createMockQueryResult([
@@ -338,9 +338,10 @@ describe("Partitioning Handler Execution", () => {
 
   describe("mysql_add_partition", () => {
     it("should add a RANGE partition", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "logs" }]))
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "logs" }]),
+      );
+      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_add_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -353,19 +354,18 @@ describe("Partitioning Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      const call = mockAdapter.executeQuery.mock.calls[0][0];
       expect(call).toContain("ADD PARTITION");
       expect(call).toContain("VALUES LESS THAN");
       expect(result).toHaveProperty("success", true);
     });
 
     it("should add a LIST partition", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ TABLE_NAME: "regions" }]),
-        )
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "regions" }]),
+      );
+      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_add_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -378,14 +378,15 @@ describe("Partitioning Handler Execution", () => {
         mockContext,
       );
 
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      const call = mockAdapter.executeQuery.mock.calls[0][0];
       expect(call).toContain("VALUES IN");
     });
 
     it("should add HASH partitions", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "data" }]))
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "data" }]),
+      );
+      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_add_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -398,14 +399,15 @@ describe("Partitioning Handler Execution", () => {
         mockContext,
       );
 
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      const call = mockAdapter.executeQuery.mock.calls[0][0];
       expect(call).toContain("PARTITIONS 4");
     });
 
     it("should add KEY partitions", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "data" }]))
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "data" }]),
+      );
+      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_add_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -418,16 +420,17 @@ describe("Partitioning Handler Execution", () => {
         mockContext,
       );
 
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      const call = mockAdapter.executeQuery.mock.calls[0][0];
       expect(call).toContain("PARTITIONS 8");
     });
   });
 
   describe("mysql_drop_partition", () => {
     it("should drop a partition", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "logs" }]))
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "logs" }]),
+      );
+      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_drop_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -438,8 +441,8 @@ describe("Partitioning Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      const call = mockAdapter.executeQuery.mock.calls[0][0];
       expect(call).toContain("DROP PARTITION");
       expect(result).toHaveProperty("success", true);
     });
@@ -447,9 +450,10 @@ describe("Partitioning Handler Execution", () => {
 
   describe("mysql_reorganize_partition", () => {
     it("should reorganize partitions", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "logs" }]))
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "logs" }]),
+      );
+      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_reorganize_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -465,20 +469,21 @@ describe("Partitioning Handler Execution", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      const call = mockAdapter.executeQuery.mock.calls[0][0];
       expect(call).toContain("REORGANIZE PARTITION");
       expect(result).toHaveProperty("success", true);
     });
 
     it("should return structured error for non-partitioned table", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]))
-        .mockRejectedValueOnce(
-          new Error(
-            "Partition management on a not partitioned table is not possible",
-          ),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "users" }]),
+      );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error(
+          "Partition management on a not partitioned table is not possible",
+        ),
+      );
 
       const tool = tools.find((t) => t.name === "mysql_reorganize_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -496,11 +501,12 @@ describe("Partitioning Handler Execution", () => {
     });
 
     it("should return structured error for nonexistent partition", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "logs" }]))
-        .mockRejectedValueOnce(
-          new Error("Error in list of partitions to REORGANIZE"),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "logs" }]),
+      );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("Error in list of partitions to REORGANIZE"),
+      );
 
       const tool = tools.find((t) => t.name === "mysql_reorganize_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -533,13 +539,13 @@ describe("Partitioning Handler Execution", () => {
       expect(result.error).toContain("Validation error");
       expect(result.error).toContain("Invalid option: expected");
       // Should NOT have called executeQuery — error caught at validation
-      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).not.toHaveBeenCalled();
     });
   });
 
   describe("Partitioning P154 existence checks", () => {
     it("should return exists: false for nonexistent table in add_partition", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_add_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -557,7 +563,7 @@ describe("Partitioning Handler Execution", () => {
     });
 
     it("should return exists: false for nonexistent table in drop_partition", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_drop_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -571,7 +577,7 @@ describe("Partitioning Handler Execution", () => {
     });
 
     it("should return exists: false for nonexistent table in reorganize_partition", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_reorganize_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -591,7 +597,7 @@ describe("Partitioning Handler Execution", () => {
 
   describe("mysql_partition_info existence check", () => {
     it("should return exists: false for nonexistent table", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_partition_info");
       if (!tool) throw new Error('Tool not found');;
@@ -607,13 +613,14 @@ describe("Partitioning Handler Execution", () => {
 
   describe("mysql_add_partition error handling", () => {
     it("should return structured error for non-partitioned table", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]))
-        .mockRejectedValueOnce(
-          new Error(
-            "Partition management on a not partitioned table is not possible",
-          ),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "users" }]),
+      );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error(
+          "Partition management on a not partitioned table is not possible",
+        ),
+      );
 
       const tool = tools.find((t) => t.name === "mysql_add_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -631,11 +638,12 @@ describe("Partitioning Handler Execution", () => {
     });
 
     it("should return structured error for MAXVALUE conflict", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "logs" }]))
-        .mockRejectedValueOnce(
-          new Error("MAXVALUE can only be used in last partition definition"),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "logs" }]),
+      );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("MAXVALUE can only be used in last partition definition"),
+      );
 
       const tool = tools.find((t) => t.name === "mysql_add_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -654,15 +662,14 @@ describe("Partitioning Handler Execution", () => {
     });
 
     it("should return structured error for duplicate partition values", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ TABLE_NAME: "regions" }]),
-        )
-        .mockRejectedValueOnce(
-          new Error(
-            "Multiple definition of same constant in list partitioning",
-          ),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "regions" }]),
+      );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error(
+          "Multiple definition of same constant in list partitioning",
+        ),
+      );
 
       const tool = tools.find((t) => t.name === "mysql_add_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -682,13 +689,14 @@ describe("Partitioning Handler Execution", () => {
 
   describe("mysql_drop_partition error handling", () => {
     it("should return structured error for non-partitioned table", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]))
-        .mockRejectedValueOnce(
-          new Error(
-            "Partition management on a not partitioned table is not possible",
-          ),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "users" }]),
+      );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error(
+          "Partition management on a not partitioned table is not possible",
+        ),
+      );
 
       const tool = tools.find((t) => t.name === "mysql_drop_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -702,11 +710,12 @@ describe("Partitioning Handler Execution", () => {
     });
 
     it("should return structured error for nonexistent partition", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "logs" }]))
-        .mockRejectedValueOnce(
-          new Error("Error in list of partitions to DROP"),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ TABLE_NAME: "logs" }]),
+      );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("Error in list of partitions to DROP"),
+      );
 
       const tool = tools.find((t) => t.name === "mysql_drop_partition");
       if (!tool) throw new Error('Tool not found');;
@@ -739,7 +748,7 @@ describe("Replication Fallback Handling", () => {
   describe("mysql_master_status fallback", () => {
     it("should fallback to SHOW MASTER STATUS on error", async () => {
       // First call fails (new syntax), second succeeds (old syntax)
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockRejectedValueOnce(new Error("You have an error in your SQL syntax"))
         .mockResolvedValueOnce(
           createMockQueryResult([{ File: "mysql-bin.000001" }]),
@@ -749,12 +758,12 @@ describe("Replication Fallback Handling", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
       expect((result as Record<string, unknown>).data).toHaveProperty("status");
     });
 
     it("should return structured error when binary logging is disabled", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockRejectedValueOnce(new Error("You have an error in your SQL syntax"))
         .mockRejectedValueOnce(new Error("Binary logging not enabled"));
 
@@ -772,7 +781,7 @@ describe("Replication Fallback Handling", () => {
 
   describe("mysql_slave_status fallback", () => {
     it("should fallback to SHOW SLAVE STATUS on error", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockRejectedValueOnce(new Error("You have an error in your SQL syntax"))
         .mockResolvedValueOnce(
           createMockQueryResult([{ Slave_IO_Running: "Yes" }]),
@@ -782,12 +791,12 @@ describe("Replication Fallback Handling", () => {
       if (!tool) throw new Error('Tool not found');;
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
       expect((result as Record<string, unknown>).data).toHaveProperty("status");
     });
 
     it("should return message when not configured as replica", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockRejectedValueOnce(new Error("You have an error in your SQL syntax"))
         .mockResolvedValueOnce(createMockQueryResult([]));
 
@@ -805,20 +814,20 @@ describe("Replication Fallback Handling", () => {
 
   describe("mysql_binlog_events options", () => {
     it("should include log file when specified", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = tools.find((t) => t.name === "mysql_binlog_events");
       if (!tool) throw new Error('Tool not found');;
       await tool.handler({ logFile: "mysql-bin.000005" }, mockContext);
 
       // With explicit logFile, first call is the binlog query itself
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("IN 'mysql-bin.000005'");
     });
 
     it("should include position when specified", async () => {
       // First call: master status (logFile not provided), second: binlog events
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockResolvedValueOnce(
           createMockQueryResult([{ File: "mysql-bin.000001", Position: 4 }]),
         )
@@ -829,12 +838,12 @@ describe("Replication Fallback Handling", () => {
       await tool.handler({ position: 12345 }, mockContext);
 
       // Second call is the actual SHOW BINLOG EVENTS query
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("FROM 12345");
     });
 
     it("should return graceful error for nonexistent binlog file", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("Could not find target log"),
       );
 
@@ -851,7 +860,7 @@ describe("Replication Fallback Handling", () => {
 
     it("should return graceful error for generic binlog query failure", async () => {
       // All calls fail (master status and binlog events)
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("Binary logging not enabled"),
       );
 
@@ -879,7 +888,7 @@ describe("Replication Fallback Handling", () => {
       expect(result.success).toBe(true);
       expect(result.data.events).toEqual([]);
       // Should NOT have called executeQuery — guard returns before any SQL
-      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).not.toHaveBeenCalled();
     });
 
     it("should return structured error for negative limit", async () => {
@@ -893,13 +902,13 @@ describe("Replication Fallback Handling", () => {
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
       // Should NOT have called executeQuery — Zod rejects before any SQL
-      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).not.toHaveBeenCalled();
     });
   });
 
   describe("mysql_replication_lag fallback", () => {
     it("should return lag from replica status", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             Seconds_Behind_Source: 5,
@@ -919,7 +928,7 @@ describe("Replication Fallback Handling", () => {
     });
 
     it("should fallback to SHOW SLAVE STATUS on error", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockRejectedValueOnce(new Error("You have an error in your SQL syntax"))
         .mockResolvedValueOnce(
           createMockQueryResult([
@@ -941,7 +950,7 @@ describe("Replication Fallback Handling", () => {
     });
 
     it("should return message when not a replica after both fail", async () => {
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockRejectedValueOnce(new Error("You have an error in your SQL syntax"))
         .mockRejectedValueOnce(new Error("Not configured"));
 
@@ -958,7 +967,7 @@ describe("Replication Fallback Handling", () => {
 
     it("should return message when replica status returns empty", async () => {
       // Empty result means it's not configured as a replica
-      mockAdapter.executeQuery
+      mockAdapter.executeReadQuery
         .mockRejectedValueOnce(new Error("You have an error in your SQL syntax"))
         .mockResolvedValueOnce(createMockQueryResult([]));
 

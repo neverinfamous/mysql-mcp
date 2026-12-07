@@ -1,4 +1,3 @@
-import { ZodError } from "zod";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import {
   type ToolDefinition,
@@ -14,6 +13,7 @@ import {
   withTokenEstimate,
 } from "../../core/error-helpers.js";
 import { WRITE } from "../../../../../utils/annotations.js";
+import { isRecord } from "../../../../../utils/type-guards.js";
 import { isDuplicateKeyError } from "./helpers.js";
 import {
   validateIdentifier,
@@ -61,7 +61,7 @@ export function createFulltextCreateTool(
           const msg = err instanceof Error ? err.message : String(err);
           // Distinguish column-not-found (errno 1072) from table-not-found
           if (
-            (err as Error & { errno?: number }).errno === 1072 ||
+            (isRecord(err) && err["errno"] === 1072) ||
             msg.includes("Key column") ||
             msg.includes("Column '")
           ) {
@@ -81,9 +81,6 @@ export function createFulltextCreateTool(
           data: { indexName: name, columns },
         });
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error);
-        }
         return formatHandlerErrorResponse(error);
       }
     },

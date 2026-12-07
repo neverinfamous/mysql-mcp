@@ -18,7 +18,7 @@ describe("ProcessList Resource", () => {
   });
 
   it("should execute SHOW PROCESSLIST query", async () => {
-    mockAdapter.executeQuery.mockResolvedValue(
+    mockAdapter.executeReadQuery.mockResolvedValue(
       createMockQueryResult([
         {
           Id: 1,
@@ -38,7 +38,7 @@ describe("ProcessList Resource", () => {
     );
     await resource.handler("mysql://processlist", mockContext);
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+    expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
       expect.stringContaining("PROCESSLIST"),
     );
   });

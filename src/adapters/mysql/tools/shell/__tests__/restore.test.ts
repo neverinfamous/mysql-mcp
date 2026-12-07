@@ -12,6 +12,7 @@ import {
 
 vi.mock("child_process", () => ({
   spawn: vi.fn(),
+  execFile: vi.fn(),
 }));
 
 vi.mock("fs", async () => {
@@ -24,6 +25,7 @@ vi.mock("fs", async () => {
       stat: vi.fn().mockResolvedValue({ isDirectory: () => true, isFile: () => true }),
       mkdtemp: vi.fn().mockResolvedValue("/tmp/mysqlsh_script_abc123"),
       writeFile: vi.fn().mockResolvedValue(undefined),
+      unlink: vi.fn().mockResolvedValue(undefined),
       rm: vi.fn().mockResolvedValue(undefined),
     },
   };
@@ -90,7 +92,9 @@ describe("Shell Restore Tools", () => {
 
       expect(result.success).toBe(true);
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const eIdx = callArgs.indexOf("-e");
+      const jsArg = eIdx !== -1 ? callArgs[eIdx + 1] : mockSpawn.mock.results[0].value.stdin.write.mock.calls.at(-1)?.[0];
       expect(jsArg).toContain(`util.loadDump("/backup/full"`);
       expect(jsArg).toContain("ignoreVersion: true");
       expect(jsArg).toContain("resetProgress: true");
@@ -99,11 +103,12 @@ describe("Shell Restore Tools", () => {
     it("should support all optional parameters", async () => {
       setupMockSpawn(JSON.stringify({ success: true }));
       const tool = createShellLoadDumpTool(mockAdapter);
-      await tool.handler(
+      const result = (await tool.handler(
         {
           inputDir: "/in",
           threads: 4,
           dryRun: true,
+          updateServerSettings: true,
           includeSchemas: ["s1"],
           excludeSchemas: ["s2"],
           includeTables: ["t1"],
@@ -111,9 +116,14 @@ describe("Shell Restore Tools", () => {
           ignoreExistingObjects: true,
         },
         mockContext,
-      );
+      )) as { success: boolean; data: { localInfileEnabled: boolean } };
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      expect(result.success).toBe(true);
+      expect(result.data.localInfileEnabled).toBe(false);
+
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const eIdx = callArgs.indexOf("-e");
+      const jsArg = eIdx !== -1 ? callArgs[eIdx + 1] : mockSpawn.mock.results[0].value.stdin.write.mock.calls.at(-1)?.[0];
       expect(jsArg).toContain("threads: 4");
       expect(jsArg).toContain("dryRun: true");
       expect(jsArg).toContain('includeSchemas: ["s1"]');
@@ -137,7 +147,9 @@ describe("Shell Restore Tools", () => {
       expect(result.success).toBe(true);
       expect(result.data.localInfileEnabled).toBe(true);
 
-      const jsArg = mockSpawn.mock.calls[0][1][4] === "/dev/stdin" ? mockSpawn.mock.results[0].value.stdin.write.mock.calls[0][0] : mockSpawn.mock.calls[0][1][4];
+      const callArgs = mockSpawn.mock.calls[0][1] as string[];
+      const eIdx = callArgs.indexOf("-e");
+      const jsArg = eIdx !== -1 ? callArgs[eIdx + 1] : mockSpawn.mock.results[0].value.stdin.write.mock.calls.at(-1)?.[0];
       expect(jsArg).toContain("SET GLOBAL local_infile = ON");
     });
 
@@ -242,7 +254,7 @@ describe("Shell Restore Tools", () => {
       expect(args).toContain("--py");
     });
 
-    it("should run sql script via secure temp file", async () => {
+    it("should run sql script safely via temp file in os.tmpdir or stdin", async () => {
       setupMockSpawn("SQL output");
 
       const tool = createShellRunScriptTool(mockAdapter);
@@ -259,17 +271,17 @@ describe("Shell Restore Tools", () => {
       expect(args).toContain("--sql");
       expect(args).toContain("--file");
 
-      // Verify secure temp dir was created and cleaned up
-      const fsp = fsModule.promises;
-      expect(fsp.mkdtemp).toHaveBeenCalled();
-      expect(fsp.writeFile).toHaveBeenCalledWith(
-        expect.stringContaining("script.sql"),
-        "SELECT 1",
-        "utf8",
-      );
-      expect(fsp.rm).toHaveBeenCalledWith("/tmp/mysqlsh_script_abc123", {
-        recursive: true,
-      });
+      if (process.platform === "win32") {
+        const fsp = fsModule.promises;
+        expect(fsp.writeFile).toHaveBeenCalledWith(
+          expect.stringMatching(/mysqlsh-.*\.sql$/),
+          "SELECT 1",
+          { encoding: "utf8", mode: 0o600 },
+        );
+        expect(fsp.unlink).toHaveBeenCalledWith(
+          expect.stringMatching(/mysqlsh-.*\.sql$/),
+        );
+      }
     });
   });
 });

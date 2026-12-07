@@ -44,7 +44,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should show processlist", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             Id: 1,
@@ -64,14 +64,14 @@ describe("Admin Monitoring Tools", () => {
       );
       const result = await tool.handler({ full: true }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
         "SHOW FULL PROCESSLIST",
       );
       expect(result).toHaveProperty("data.processes");
     });
 
     it("should handle empty processlist", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createShowProcesslistTool(
         mockAdapter,
@@ -85,7 +85,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should return structured error on query failure", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Connection lost"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Connection lost"));
 
       const tool = createShowProcesslistTool(
         mockAdapter,
@@ -111,7 +111,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should show global status without filter", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Variable_name: "Threads_running", Value: "5" },
           { Variable_name: "Uptime", Value: "86400" },
@@ -121,14 +121,14 @@ describe("Admin Monitoring Tools", () => {
       const tool = createShowStatusTool(mockAdapter);
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
         "SHOW GLOBAL STATUS",
       );
       expect(result).toHaveProperty("data.status");
     });
 
     it("should show global status with LIKE filter", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Variable_name: "Threads_running", Value: "5" },
           { Variable_name: "Threads_connected", Value: "10" },
@@ -138,34 +138,34 @@ describe("Admin Monitoring Tools", () => {
       const tool = createShowStatusTool(mockAdapter);
       const result = await tool.handler({ like: "Threads%" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("LIKE 'Threads%'");
       expect(result).toHaveProperty("data.status");
     });
 
     it("should show session status when global is false", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createShowStatusTool(mockAdapter);
       await tool.handler({ global: false }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith("SHOW STATUS");
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith("SHOW STATUS");
     });
 
     it("should handle session status with LIKE filter", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createShowStatusTool(mockAdapter);
       await tool.handler({ global: false, like: "Com_%" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).not.toContain("GLOBAL");
       expect(call).toContain("LIKE 'Com_%'");
     });
 
     it("should transform results to key-value pairs", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Variable_name: "Uptime", Value: "12345" },
           { Variable_name: "Queries", Value: "98765" },
@@ -186,7 +186,7 @@ describe("Admin Monitoring Tools", () => {
         Variable_name: `Status_${i}`,
         Value: `${i}`,
       }));
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult(rows));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult(rows));
 
       const tool = createShowStatusTool(mockAdapter);
       const result = (await tool.handler({}, mockContext)) as {
@@ -209,7 +209,7 @@ describe("Admin Monitoring Tools", () => {
         Variable_name: `Status_${i}`,
         Value: `${i}`,
       }));
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult(rows));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult(rows));
 
       const tool = createShowStatusTool(mockAdapter);
       const result = (await tool.handler({ limit: 5 }, mockContext)) as {
@@ -228,7 +228,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should redact RSA public key values", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Variable_name: "Uptime", Value: "12345" },
           {
@@ -251,7 +251,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should return structured error on query failure", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = createShowStatusTool(mockAdapter);
       const result = (await tool.handler({}, mockContext)) as {
@@ -291,7 +291,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should show global variables without filter", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Variable_name: "max_connections", Value: "151" },
         ]),
@@ -302,14 +302,14 @@ describe("Admin Monitoring Tools", () => {
       );
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
         "SHOW GLOBAL VARIABLES",
       );
       expect(result).toHaveProperty("data.variables");
     });
 
     it("should show global variables with LIKE filter", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Variable_name: "max_connections", Value: "151" },
           { Variable_name: "max_allowed_packet", Value: "67108864" },
@@ -321,23 +321,23 @@ describe("Admin Monitoring Tools", () => {
       );
       await tool.handler({ like: "max%" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("LIKE 'max%'");
     });
 
     it("should show session variables when global is false", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createShowVariablesTool(
         mockAdapter,
       );
       await tool.handler({ global: false }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith("SHOW VARIABLES");
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith("SHOW VARIABLES");
     });
 
     it("should transform results to key-value pairs", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { Variable_name: "version", Value: "8.0.33" },
           { Variable_name: "datadir", Value: "/var/lib/mysql/" },
@@ -363,7 +363,7 @@ describe("Admin Monitoring Tools", () => {
         Variable_name: `var_${i}`,
         Value: `val_${i}`,
       }));
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult(rows));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult(rows));
 
       const tool = createShowVariablesTool(
         mockAdapter,
@@ -384,7 +384,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should return structured error on query failure", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("Connection refused"),
       );
 
@@ -414,7 +414,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should execute SHOW ENGINE INNODB STATUS", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             Type: "InnoDB",
@@ -429,14 +429,14 @@ describe("Admin Monitoring Tools", () => {
       );
       const result = await tool.handler({ summary: false }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
         "SHOW ENGINE INNODB STATUS",
       );
       expect(result).toHaveProperty("data.status");
     });
 
     it("should handle empty status result", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createInnodbStatusTool(
         mockAdapter,
@@ -447,7 +447,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should return structured error on query failure", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("PROCESS privilege required"),
       );
 
@@ -477,7 +477,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should execute SHOW REPLICA STATUS", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             Replica_IO_Running: "Yes",
@@ -492,14 +492,14 @@ describe("Admin Monitoring Tools", () => {
       );
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("SHOW REPLICA STATUS");
       expect(result).toHaveProperty("data.status");
     });
 
     it("should handle no replication configured", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createReplicationStatusTool(
         mockAdapter,
@@ -512,9 +512,13 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should fallback to SHOW SLAVE STATUS on error", async () => {
-      // First call fails (REPLICA not supported), second call succeeds
-      mockAdapter.executeQuery
-        .mockRejectedValueOnce(new Error("Unknown command REPLICA"))
+      // First call fails with syntax error (REPLICA not supported), second call succeeds
+      const syntaxErr = Object.assign(
+        new Error("You have an error in your SQL syntax near 'REPLICA'"),
+        { errno: 1064 },
+      );
+      mockAdapter.executeReadQuery
+        .mockRejectedValueOnce(syntaxErr)
         .mockResolvedValueOnce(
           createMockQueryResult([
             { Master_Host: "master.db", Slave_IO_Running: "Yes" },
@@ -526,7 +530,7 @@ describe("Admin Monitoring Tools", () => {
       );
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
       expect(result).toHaveProperty("data.status");
     });
   });
@@ -603,7 +607,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should execute health check query", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([{ result: 1 }]),
       );
 
@@ -612,25 +616,18 @@ describe("Admin Monitoring Tools", () => {
       );
       const result = await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
       expect(result).toBeDefined();
     });
 
     it("should query server status metrics", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ Variable_name: "Uptime", Value: "86400" }]),
-        )
-        .mockResolvedValueOnce(
-          createMockQueryResult([
-            { Variable_name: "Threads_connected", Value: "10" },
-          ]),
-        )
-        .mockResolvedValueOnce(
-          createMockQueryResult([
-            { Variable_name: "Questions", Value: "12345" },
-          ]),
-        );
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([
+          { Variable_name: "Uptime", Value: "86400" },
+          { Variable_name: "Threads_connected", Value: "10" },
+          { Variable_name: "Questions", Value: "12345" },
+        ]),
+      );
 
       const tool = createServerHealthTool(
         mockAdapter,
@@ -652,10 +649,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should handle missing status variables", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([]))
-        .mockResolvedValueOnce(createMockQueryResult([]))
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createServerHealthTool(
         mockAdapter,
@@ -674,12 +668,9 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should handle partial status variables", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ Variable_name: "Uptime", Value: "3600" }]),
-        )
-        .mockResolvedValueOnce(createMockQueryResult([]))
-        .mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
+        createMockQueryResult([{ Variable_name: "Uptime", Value: "3600" }]),
+      );
 
       const tool = createServerHealthTool(
         mockAdapter,
@@ -698,7 +689,7 @@ describe("Admin Monitoring Tools", () => {
     });
 
     it("should return structured error on connection failure", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Connection lost"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Connection lost"));
 
       const tool = createServerHealthTool(
         mockAdapter,

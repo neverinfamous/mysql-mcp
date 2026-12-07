@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { SubscriptionManager } from "../subscription-manager.js";
 
 import { logger } from "../../utils/logger.js";
@@ -165,6 +166,81 @@ describe("SubscriptionManager", () => {
       expect(mockServer.server.sendResourceUpdated).toHaveBeenCalledTimes(2);
       expect(mockServer.server.sendResourceUpdated).toHaveBeenCalledWith({ uri: "mysql://schema" });
       expect(mockServer.server.sendResourceUpdated).toHaveBeenCalledWith({ uri: "mysql://table/products" });
+    });
+  });
+
+  describe("multi-session HTTP server routing", () => {
+    function createMockSessionServer(): {
+      instance: McpServer;
+      sendResourceUpdated: ReturnType<typeof vi.fn>;
+    } {
+      const sendResourceUpdated = vi.fn().mockResolvedValue(undefined);
+      const instance = {
+        server: { sendResourceUpdated },
+      } as unknown as McpServer;
+      return { instance, sendResourceUpdated };
+    }
+
+    it("should route notifications only to subscribed HTTP session servers", async () => {
+      const http1 = createMockSessionServer();
+      const http2 = createMockSessionServer();
+
+      manager.registerSessionServer("session-http-1", http1.instance);
+      manager.registerSessionServer("session-http-2", http2.instance);
+      manager.subscribe("mysql://schema", "session-http-1");
+
+      await manager.notifyResourceUpdated("mysql://schema");
+
+      expect(http1.sendResourceUpdated).toHaveBeenCalledWith({
+        uri: "mysql://schema",
+      });
+      expect(http2.sendResourceUpdated).not.toHaveBeenCalled();
+      expect(mockServer.server.sendResourceUpdated).not.toHaveBeenCalled();
+    });
+
+    it("should isolate notification failures across subscribed HTTP sessions", async () => {
+      const http1 = createMockSessionServer();
+      const http2 = createMockSessionServer();
+      const failure = new Error("SSE stream closed");
+      http1.sendResourceUpdated.mockRejectedValueOnce(failure);
+
+      manager.registerSessionServer("session-http-1", http1.instance);
+      manager.registerSessionServer("session-http-2", http2.instance);
+      manager.subscribe("mysql://schema", "session-http-1");
+      manager.subscribe("mysql://schema", "session-http-2");
+
+      await expect(
+        manager.notifyResourceUpdated("mysql://schema"),
+      ).resolves.not.toThrow();
+
+      expect(http1.sendResourceUpdated).toHaveBeenCalledTimes(1);
+      expect(http2.sendResourceUpdated).toHaveBeenCalledWith({
+        uri: "mysql://schema",
+      });
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining("Failed to notify subscribers"),
+        expect.objectContaining({ error: String(failure) }),
+      );
+    });
+
+    it("should clean up session mappings and subscriptions on unsubscribeSession and unregisterServer", async () => {
+      const http1 = createMockSessionServer();
+      const http2 = createMockSessionServer();
+
+      manager.registerSessionServer("session-http-1", http1.instance);
+      manager.registerSessionServer("session-http-2", http2.instance);
+      manager.subscribe("mysql://schema", "session-http-1");
+      manager.subscribe("mysql://schema", "session-http-2");
+
+      manager.unsubscribeSession("session-http-1");
+      manager.unregisterServer(http2.instance);
+
+      expect(manager.hasSubscribers("mysql://schema")).toBe(false);
+
+      await manager.notifyResourceUpdated("mysql://schema");
+      expect(http1.sendResourceUpdated).not.toHaveBeenCalled();
+      expect(http2.sendResourceUpdated).not.toHaveBeenCalled();
+      expect(mockServer.server.sendResourceUpdated).not.toHaveBeenCalled();
     });
   });
 });

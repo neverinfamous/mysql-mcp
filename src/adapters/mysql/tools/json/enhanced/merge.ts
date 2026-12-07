@@ -1,4 +1,3 @@
-import { ZodError } from "zod";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -58,9 +57,6 @@ export function createJsonMergeTool(adapter: MySQLAdapter): ToolDefinition {
           },
         });
       } catch (err: unknown) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { module: "json", tool: "mysql_json_merge" });
-        }
         return formatHandlerErrorResponse(err, { module: "json", tool: "mysql_json_merge" });
       }
     },

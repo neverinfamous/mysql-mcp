@@ -1,3 +1,4 @@
+import { isRecord } from "../../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -9,10 +10,127 @@ import {
   withTokenEstimate,
 } from "../../core/error-helpers.js";
 import {
+  SummarySchema,
   SummarySchemaBase,
   ClusterStatusOutputSchema,
 } from "../../../schemas/cluster.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+
+function computeTopologyStatus(members: Record<string, unknown>[]): {
+  status: string;
+  topology: Record<string, unknown>;
+} {
+  const isOnline =
+    members.length > 0 && members.some((m) => m["state"] === "ONLINE");
+  const status = isOnline
+    ? members.every((m) => m["state"] === "ONLINE")
+      ? "OK"
+      : "OK_PARTIAL"
+    : "OFFLINE";
+  const topology = members.reduce<Record<string, unknown>>((acc, m) => {
+    acc[`${String(m["host"])}:${String(m["port"])}`] = {
+      status: m["state"],
+      role: m["role"],
+    };
+    return acc;
+  }, {});
+  return { status, topology };
+}
+
+function stripRouterConfiguration(
+  cluster: Record<string, unknown> | null,
+): void {
+  if (cluster?.["router_options"] == null) return;
+  try {
+    const rawOpts: unknown =
+      typeof cluster["router_options"] === "string"
+        ? JSON.parse(cluster["router_options"])
+        : cluster["router_options"];
+    if (!isRecord(rawOpts)) return;
+    const opts = rawOpts;
+    delete opts["Configuration"];
+    cluster["router_options"] = opts;
+  } catch {
+    // Keep original if parsing fails
+  }
+}
+
+async function executeClusterStatus(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { summary } = SummarySchema.parse(params ?? {});
+    const schemaCheck = await adapter.executeReadQuery(`/* readonly */
+                (SELECT SCHEMA_NAME
+                FROM information_schema.SCHEMATA
+                WHERE SCHEMA_NAME = 'mysql_innodb_cluster_metadata')
+            `);
+
+    if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
+      return formatHandlerErrorResponse(
+        new ExtensionNotAvailableError("InnoDB Cluster"),
+      );
+    }
+
+    const [clusterResult, instanceResult, routerResult, grResult] =
+      await Promise.all([
+        adapter.executeReadQuery(`/* readonly */
+                (SELECT ${summary ? "cluster_id, cluster_name, description, cluster_type, primary_mode" : "*"}
+                FROM mysql_innodb_cluster_metadata.clusters
+                LIMIT 1)
+            `),
+        adapter.executeReadQuery(`/* readonly */
+                (SELECT COUNT(*) as count
+                FROM mysql_innodb_cluster_metadata.instances)
+            `),
+        adapter.executeReadQuery(`/* readonly */
+                (SELECT COUNT(*) as count
+                FROM mysql_innodb_cluster_metadata.routers)
+            `),
+        adapter.executeReadQuery(`/* readonly */
+        (SELECT MEMBER_HOST as host, MEMBER_PORT as port, MEMBER_STATE as state, MEMBER_ROLE as role
+        FROM performance_schema.replication_group_members)
+    `),
+      ]);
+    const cluster = clusterResult.rows?.[0] ?? null;
+
+    const { status, topology } = computeTopologyStatus(grResult.rows ?? []);
+    const instanceCount = Number(instanceResult.rows?.[0]?.["count"] ?? 0);
+    const routerCount = Number(routerResult.rows?.[0]?.["count"] ?? 0);
+    const isInnoDBCluster = cluster?.["cluster_type"] === "gr";
+
+    if (summary) {
+      return withTokenEstimate({
+        success: true,
+        data: {
+          isInnoDBCluster,
+          cluster,
+          instanceCount,
+          routerCount,
+          status,
+          topology,
+        },
+      });
+    }
+
+    stripRouterConfiguration(cluster);
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        isInnoDBCluster,
+        cluster,
+        instanceCount,
+        routerCount,
+        status,
+        topology,
+      },
+    });
+  } catch (error) {
+    return formatHandlerErrorResponse(error);
+  }
+}
 
 export function createClusterStatusTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -25,114 +143,7 @@ export function createClusterStatusTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: ClusterStatusOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { summary } = SummarySchemaBase.parse(params);
-        // Check for cluster metadata schema
-        const schemaCheck = await adapter.executeQuery(`/* readonly */
-                    (SELECT SCHEMA_NAME
-                    FROM information_schema.SCHEMATA
-                    WHERE SCHEMA_NAME = 'mysql_innodb_cluster_metadata')
-                `);
-
-        if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-          return formatHandlerErrorResponse(
-            new ExtensionNotAvailableError("InnoDB Cluster"),
-          );
-        }
-
-        // Get cluster info
-        const clusterResult = await adapter.executeQuery(`/* readonly */
-                    (SELECT cluster_id, cluster_name, description, cluster_type, primary_mode
-                    FROM mysql_innodb_cluster_metadata.clusters
-                    LIMIT 1)
-                `);
-
-        const clusterBasic = clusterResult.rows?.[0];
-
-        // Get instance count
-        const instanceResult = await adapter.executeQuery(`/* readonly */
-                    (SELECT COUNT(*) as count
-                    FROM mysql_innodb_cluster_metadata.instances)
-                `);
-
-        // Get router count
-        const routerResult = await adapter.executeQuery(`/* readonly */
-                    (SELECT COUNT(*) as count
-                    FROM mysql_innodb_cluster_metadata.routers)
-                `);
-
-        // Compute status and topology
-        const grResult = await adapter.executeQuery(`/* readonly */
-            (SELECT MEMBER_HOST as host, MEMBER_PORT as port, MEMBER_STATE as state, MEMBER_ROLE as role
-            FROM performance_schema.replication_group_members)
-        `);
-        const members = grResult.rows ?? [];
-        const isOnline =
-          members.length > 0 && members.some((m) => m["state"] === "ONLINE");
-        const status = isOnline
-          ? members.every((m) => m["state"] === "ONLINE")
-            ? "OK"
-            : "OK_PARTIAL"
-          : "OFFLINE";
-        const topology = members.reduce<Record<string, unknown>>((acc, m) => {
-          acc[`${String(m["host"])}:${String(m["port"])}`] = {
-            status: m["state"],
-            role: m["role"],
-          };
-          return acc;
-        }, {});
-
-        // Summary mode: return only essential metadata
-        if (summary) {
-          const data = {
-            isInnoDBCluster: clusterBasic?.["cluster_type"] === "gr",
-            cluster: clusterBasic ?? null,
-            instanceCount: Number(instanceResult.rows?.[0]?.["count"] ?? 0),
-            routerCount: Number(routerResult.rows?.[0]?.["count"] ?? 0),
-            status,
-            topology,
-          };
-          return withTokenEstimate({ success: true, data });
-        }
-
-        // Full mode: include all cluster metadata including options/attributes
-        const fullClusterResult = await adapter.executeQuery(`/* readonly */
-                    SELECT *
-                    FROM mysql_innodb_cluster_metadata.clusters
-                    LIMIT 1
-                `);
-
-        // Strip bulky Router Configuration blob from router_options to reduce payload
-        const cluster = fullClusterResult.rows?.[0] ?? null;
-        if (cluster?.["router_options"] != null) {
-          try {
-            const opts =
-              typeof cluster["router_options"] === "string"
-                ? (JSON.parse(cluster["router_options"]) as Record<
-                    string,
-                    unknown
-                  >)
-                : (cluster["router_options"] as Record<string, unknown>);
-            delete opts["Configuration"];
-            cluster["router_options"] = opts;
-          } catch {
-            // Keep original if parsing fails
-          }
-        }
-
-        const data = {
-          isInnoDBCluster: clusterBasic?.["cluster_type"] === "gr",
-          cluster,
-          instanceCount: Number(instanceResult.rows?.[0]?.["count"] ?? 0),
-          routerCount: Number(routerResult.rows?.[0]?.["count"] ?? 0),
-          status,
-          topology,
-        };
-        return withTokenEstimate({ success: true, data });
-      } catch (error) {
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeClusterStatus(adapter, params),
   };
 }

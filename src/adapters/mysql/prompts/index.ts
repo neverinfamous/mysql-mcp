@@ -14,6 +14,7 @@ import {
   generateCompactIndex,
   generateDiscoveryPrompt,
 } from "../../../utils/prompt-generator.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 
 // Modular prompt imports
 import { createDatabaseHealthCheckPrompt } from "./health-check.js";
@@ -23,7 +24,7 @@ import { createSetupRouterPrompt } from "./router-setup.js";
 import { createSetupProxysqlPrompt } from "./proxysql-setup.js";
 import { createSetupReplicationPrompt } from "./replication-setup.js";
 import { createSetupMysqlshPrompt } from "./mysqlsh-setup.js";
-// New prompts (6)
+// New prompts (7)
 import { createSetupEventsPrompt } from "./event-scheduler.js";
 import { createSysSchemaGuidePrompt } from "./sys-schema.js";
 import { createSetupSpatialPrompt } from "./spatial-setup.js";
@@ -32,43 +33,13 @@ import { createSetupDocstorePrompt } from "./docstore-setup.js";
 import { createMcpHealPrompt } from "./mcp-heal.js";
 import { createSetupObservabilityPrompt } from "./observability-setup.js";
 
-/**
- * Get all MySQL prompts (21 total)
- *
- * Core (7):
- * - mysql_tool_index - Lazy hydration tool index
- * - mysql_quick_query - Quick query shortcut
- * - mysql_quick_schema - Quick schema exploration
- * - mysql_query_builder - Query construction assistance
- * - mysql_schema_design - Schema design guidance
- * - mysql_performance_analysis - Query performance analysis
- * - mysql_migration - Migration script generation
- *
- * Extended (7):
- * - mysql_database_health_check - Comprehensive health assessment
- * - mysql_backup_strategy - Enterprise backup planning
- * - mysql_index_tuning - Index analysis and optimization
- * - mysql_setup_router - MySQL Router configuration
- * - mysql_setup_proxysql - ProxySQL configuration
- * - mysql_setup_replication - Replication setup guide
- * - mysql_setup_shell - MySQL Shell usage guide
- *
- * New (7):
- * - mysql_setup_observability - Observability stack configuration
- * - mysql_setup_events - Event Scheduler setup guide
- * - mysql_sys_schema_guide - sys schema usage and diagnostics
- * - mysql_setup_spatial - Spatial/GIS data setup guide
- * - mysql_setup_cluster - InnoDB Cluster/Group Replication guide
- * - mysql_setup_docstore - Document Store / X DevAPI guide
- * - mysql_mcp_heal - Codebase healing and anti-hallucination guardrails
- */
+/** Get all MySQL prompts. */
 export function getMySQLPrompts(adapter: MySQLAdapter): PromptDefinition[] {
-  // Get tool definitions for generating indexes
   const toolDefs = adapter.getToolDefinitions();
 
   return [
     // Lazy hydration prompts
-    createToolIndexPrompt(toolDefs),
+    createToolIndexPrompt(adapter, toolDefs),
     createQuickQueryPrompt(),
     createQuickSchemaPrompt(),
     // Original prompts
@@ -95,13 +66,10 @@ export function getMySQLPrompts(adapter: MySQLAdapter): PromptDefinition[] {
   ];
 }
 
-// =============================================================================
-// Core Prompts (inline for simplicity)
-// =============================================================================
-
 export function getSkillDirective(): string {
-  const skillPath = process.env["MYSQL_SKILL_PATH"] || "C:\\Users\\chris\\Desktop\\adamic\\skills\\mysql\\SKILL.md";
-  return `\n\n> **CRITICAL**: Before proceeding, you MUST read the MySQL production standards skill file located at: \`${skillPath}\`. Adhere strictly to its rules for query safety, connection pooling, and schema configurations.`;
+  const envPath = process.env["MYSQL_SKILL_PATH"]?.trim();
+  const fallbackPath = envPath && envPath.length > 0 ? envPath : "skills/mysql-mcp/SKILL.md";
+  return `\n\n> **CRITICAL**: Before proceeding, you MUST read the MySQL production standards skill by reading the MCP resource \`skill://mysql-mcp/SKILL.md\` (fallback if the resource is unavailable: the file \`${fallbackPath}\`). Adhere strictly to its rules for query safety, connection pooling, and schema configurations.`;
 }
 
 function createQueryBuilderPrompt(): PromptDefinition {
@@ -125,10 +93,13 @@ function createQueryBuilderPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
+      const safeOp = sanitizeLogText(args["operation"] ?? "");
+      const safeTable = sanitizeLogText(args["table"] ?? "");
+      const safeDesc = sanitizeLogText(args["description"] ?? "");
       return Promise.resolve(`
-You are a MySQL query expert. Help build a ${args["operation"]} query for the table "${args["table"]}".
+You are a MySQL query expert. Help build a ${safeOp} query for the table "${safeTable}".
 
-User's goal: ${args["description"]}
+User's goal: ${safeDesc}
 
 Please provide:
 1. The complete SQL query with proper escaping
@@ -147,21 +118,42 @@ ${getSkillDirective()}`);
 }
 
 /**
- * Tool index prompt - shows all available tools in a compact format
+ * Tool index prompt - shows available tools (honoring --tool-filter) in a compact format
  */
-function createToolIndexPrompt(toolDefs: ToolDefinition[]): PromptDefinition {
-  const compactIndex = generateCompactIndex(toolDefs);
-  const discovery = generateDiscoveryPrompt(toolDefs);
-
+function createToolIndexPrompt(
+  adapter: MySQLAdapter,
+  toolDefs: ToolDefinition[],
+): PromptDefinition {
   return {
     name: "mysql_tool_index",
     description: "Show all available MySQL tools organized by category",
     arguments: [],
     handler: (_args: Record<string, string>, _context: RequestContext) => {
+      const enabled =
+        typeof adapter.getEnabledTools === "function"
+          ? adapter.getEnabledTools()
+          : null;
+      const excluded =
+        typeof adapter.getExcludedTools === "function"
+          ? adapter.getExcludedTools()
+          : new Set<string>();
+
+      let filteredDefs = toolDefs;
+      if (enabled !== null) {
+        if (enabled.has("mysql_execute_code")) {
+          filteredDefs = toolDefs.filter((t) => !excluded.has(t.name));
+        } else {
+          filteredDefs = toolDefs.filter((t) => enabled.has(t.name));
+        }
+      }
+
+      const compactIndex = generateCompactIndex(filteredDefs);
+      const discovery = generateDiscoveryPrompt(filteredDefs);
+
       return Promise.resolve(`
 # MySQL MCP Tool Index
 
-This server provides ${String(toolDefs.length)} MySQL tools for database operations.
+This server provides ${String(filteredDefs.length)} MySQL tools for database operations.
 
 ${discovery}
 ## Complete Tool List
@@ -196,15 +188,18 @@ function createQuickQueryPrompt(): PromptDefinition {
       const toolName =
         queryType === "write" ? "mysql_write_query" : "mysql_read_query";
 
+      const safeSql = sanitizeLogText(args["sql"] ?? "");
+      const safeFenceSql = safeSql.replace(/```/g, "` ` `");
+      const serializedQueryArgs = JSON.stringify({ query: safeSql }).replace(/`/g, "\\u0060");
       return Promise.resolve(`
 Execute this ${queryType} query using the \`${toolName}\` tool:
 
 \`\`\`sql
-${args["sql"]}
+${safeFenceSql}
 \`\`\`
 
 **Tool to use**: \`${toolName}\`
-**Arguments**: \`{ "query": "${(args["sql"] ?? "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" }\`
+**Arguments**: \`${serializedQueryArgs}\`
 `);
     },
   };
@@ -227,11 +222,13 @@ function createQuickSchemaPrompt(): PromptDefinition {
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
       if (args["table"]) {
+        const safeTable = sanitizeLogText(args["table"]).trim();
+        const serializedArgs = JSON.stringify({ table: safeTable }).replace(/`/g, "\\u0060");
         return Promise.resolve(`
-Describe the structure of table **${args["table"]}** using the \`mysql_describe_table\` tool:
+Describe the structure of table **${safeTable}** using the \`mysql_describe_table\` tool:
 
 **Tool to use**: \`mysql_describe_table\`
-**Arguments**: \`{ "table": "${args["table"]}" }\`
+**Arguments**: \`${serializedArgs}\`
 
 This will show columns, types, indexes, and constraints.
 `);
@@ -266,10 +263,12 @@ function createSchemaDesignPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
+      const safeEntity = sanitizeLogText(args["entity"] ?? "");
+      const safeReqs = args["requirements"] ? sanitizeLogText(args["requirements"]) : "";
       return Promise.resolve(`
-Design a MySQL schema for: ${args["entity"]}
+Design a MySQL schema for: ${safeEntity}
 
-${args["requirements"] ? `Requirements: ${args["requirements"]}` : ""}
+${safeReqs ? `Requirements: ${safeReqs}` : ""}
 
 Provide a CREATE TABLE statement with:
 - Appropriate data types
@@ -304,14 +303,16 @@ function createPerformanceAnalysisPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
+      const safeQuery = sanitizeLogText(args["query"] ?? "").replace(/```/g, "` ` `");
+      const safeContext = args["context"] ? sanitizeLogText(args["context"]) : "";
       return Promise.resolve(`
 You are a MySQL performance expert. Analyze this query:
 
 \`\`\`sql
-${args["query"]}
+${safeQuery}
 \`\`\`
 
-${args["context"] ? `Context: ${args["context"]}` : ""}
+${safeContext ? `Context: ${safeContext}` : ""}
 
 Please provide:
 1. Run EXPLAIN on the query and interpret results
@@ -351,10 +352,12 @@ function createMigrationPrompt(): PromptDefinition {
       { name: "table", description: "Target table name", required: true },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
+      const safeChange = sanitizeLogText(args["change"] ?? "");
+      const safeTable = sanitizeLogText(args["table"] ?? "");
       return Promise.resolve(`
-You are a MySQL migration expert. Create a migration for: ${args["change"]}
+You are a MySQL migration expert. Create a migration for: ${safeChange}
 
-Target table: ${args["table"]}
+Target table: ${safeTable}
 
 Please provide:
 1. UP migration (apply the change):

@@ -1,5 +1,32 @@
+import { escapeIdentifier, escapeSqlStringLiteral } from "../../utils/validators.js";
+import { toFiniteNumber } from "../../utils/type-guards.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import type { BackupConfig } from "../types.js";
 import { MAX_SAMPLE_ROWS, DEFAULT_MAX_DATA_SIZE_BYTES } from "./constants.js";
+
+function assertValidBackupIdent(name: string, label: string): string {
+  if (!name || name.includes("\0") || name.length > 64) {
+    throw new Error(`Invalid ${label} identifier for snapshot`);
+  }
+  return `\`${escapeIdentifier(name)}\``;
+}
+
+function formatSqlSampleValue(v: unknown): string {
+  if (v === null || v === undefined) return "NULL";
+  if (typeof v === "string") {
+    return `'${escapeSqlStringLiteral(v)}'`;
+  }
+  if (typeof v === "number" || typeof v === "boolean" || typeof v === "bigint") {
+    return String(v);
+  }
+  if (Buffer.isBuffer(v)) {
+    return `X'${v.toString("hex")}'`;
+  }
+  if (v instanceof Date) {
+    return `'${v.toISOString().slice(0, 19).replace("T", " ")}'`;
+  }
+  return `'${escapeSqlStringLiteral(JSON.stringify(v))}'`;
+}
 
 /**
  * Interface for database queries needed by the backup manager.
@@ -32,8 +59,10 @@ export async function buildTableDdl(
   adapter: SnapshotQueryAdapter,
 ): Promise<string> {
   try {
+    const safeSchema = assertValidBackupIdent(schemaName, "schema");
+    const safeTable = assertValidBackupIdent(tableName, "table");
     const result = await adapter.executeQuery(
-      `SHOW CREATE TABLE \`${schemaName}\`.\`${tableName}\``,
+      `SHOW CREATE TABLE ${safeSchema}.${safeTable}`,
     );
     if (result.rows && result.rows.length > 0) {
       const row = result.rows[0];
@@ -47,9 +76,9 @@ export async function buildTableDdl(
       }
     }
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = sanitizeLogText(e instanceof Error ? e.message : String(e));
     process.stderr.write(
-      `[AUDIT-BACKUP] SHOW CREATE failed for ${tableName}: ${msg}\n`,
+      `[AUDIT-BACKUP] SHOW CREATE failed for ${sanitizeLogText(tableName)}: ${msg}\n`,
     );
   }
   return `-- Object "${schemaName}"."${tableName}" does not exist or cannot be described`;
@@ -71,25 +100,8 @@ export async function captureVolumeMetadata(
     const sizeRow = sizeResult.rows?.[0];
 
     if (sizeRow) {
-      let rowCount: number | undefined;
-      const rawRowCount = sizeRow["row_count"];
-      if (typeof rawRowCount === "number") {
-        rowCount = rawRowCount;
-      } else if (typeof rawRowCount === "string") {
-        rowCount = parseInt(rawRowCount, 10);
-      }
-
-      if (rowCount === null || rowCount === undefined || isNaN(rowCount)) {
-        rowCount = undefined;
-      }
-
-      let totalSizeBytes: number | undefined;
-      const rawTotalSize = sizeRow["total_size_bytes"];
-      if (typeof rawTotalSize === "number") {
-        totalSizeBytes = rawTotalSize;
-      } else if (typeof rawTotalSize === "string") {
-        totalSizeBytes = parseInt(rawTotalSize, 10);
-      }
+      const rowCount = toFiniteNumber(sizeRow["row_count"]) ?? undefined;
+      const totalSizeBytes = toFiniteNumber(sizeRow["total_size_bytes"]) ?? undefined;
 
       return {
         ...(rowCount !== undefined && { rowCount }),
@@ -117,7 +129,7 @@ export async function captureTableData(
     return { dataSkipped: false };
   }
 
-  const maxDataSize = config.maxDataSizeBytes || DEFAULT_MAX_DATA_SIZE_BYTES;
+  const maxDataSize = config.maxDataSizeBytes ?? DEFAULT_MAX_DATA_SIZE_BYTES;
 
   if (totalSizeBytes !== undefined && totalSizeBytes > maxDataSize) {
     const sizeMB = Math.round(totalSizeBytes / (1024 * 1024));
@@ -129,37 +141,35 @@ export async function captureTableData(
   }
 
   try {
+    const safeSchema = assertValidBackupIdent(schemaName, "schema");
+    const safeTable = assertValidBackupIdent(tableName, "table");
     const result = await adapter.executeQuery(
-      `SELECT * FROM \`${schemaName}\`.\`${tableName}\` LIMIT ${String(MAX_SAMPLE_ROWS)}`,
+      `SELECT * FROM ${safeSchema}.${safeTable} LIMIT ${String(MAX_SAMPLE_ROWS)}`,
     );
     if (result.rows && result.rows.length > 0) {
       const firstRow = result.rows[0];
       if (firstRow) {
         const cols = Object.keys(firstRow)
-          .map((c) => `\`${c}\``)
+          .map((c) => `\`${escapeIdentifier(c)}\``)
           .join(", ");
         const data = result.rows
           .map((row) => {
             const vals = Object.values(row)
-              .map((v) => {
-                if (v === null) return "NULL";
-                if (typeof v === "string")
-                  return `'${v.replace(/'/g, "''").replace(/\\/g, "\\\\")}'`;
-                if (typeof v === "number" || typeof v === "boolean")
-                  return String(v);
-                if (v instanceof Date)
-                  return `'${v.toISOString().slice(0, 19).replace("T", " ")}'`;
-                return `'${JSON.stringify(v).replace(/'/g, "''").replace(/\\/g, "\\\\")}'`;
-              })
+              .map((v) => formatSqlSampleValue(v))
               .join(", ");
-            return `INSERT INTO \`${schemaName}\`.\`${tableName}\` (${cols}) VALUES (${vals});`;
+            return `INSERT INTO ${safeSchema}.${safeTable} (${cols}) VALUES (${vals});`;
           })
           .join("\n");
         return { data, dataSkipped: false };
       }
     }
-  } catch {
-    // Data capture is best-effort
+  } catch (err) {
+    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+    process.stderr.write(`[AUDIT] Snapshot data capture failed: ${msg}\n`);
+    return {
+      dataSkipped: true,
+      dataSkippedReason: `Data capture failed: ${msg}`,
+    };
   }
 
   return { dataSkipped: false };
@@ -171,17 +181,19 @@ export async function captureSchemaDropSnapshot(
 ): Promise<string> {
   let ddl = `-- Pre-drop snapshot of database "${schema}"\n`;
   try {
-    const tables = await adapter.executeQuery(
-      `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
-      [schema],
-    );
+    const [tables, views] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE'`,
+        [schema],
+      ),
+      adapter.executeQuery(
+        `SELECT TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ?`,
+        [schema],
+      ),
+    ]);
     if (tables.rows) {
       ddl += `-- Tables: ${tables.rows.map((r) => String(r["TABLE_NAME"])).join(", ")}\n`;
     }
-    const views = await adapter.executeQuery(
-      `SELECT TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA = ?`,
-      [schema],
-    );
     if (views.rows) {
       ddl += `-- Views: ${views.rows.map((r) => String(r["TABLE_NAME"])).join(", ")}\n`;
     }

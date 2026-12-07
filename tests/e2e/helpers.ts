@@ -2,12 +2,15 @@
  * Shared E2E test helpers for mysql-mcp payload contract tests.
  *
  * Provides createClient / callToolAndParse / expectSuccess utilities
- * matching the mysql-mcp SSE transport pattern, plus startServer /
+ * using StreamableHTTPClientTransport on `/mcp`, plus startServer /
  * stopServer for isolated server instances with custom CLI flags.
  */
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
+
+const execFileAsync = promisify(execFile);
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { rm } from "node:fs/promises";
@@ -61,7 +64,7 @@ export function auditLogPath(prefix: string, suffix: string): string {
 // ─── Client creation ────────────────────────────────────────────────────────
 
 /**
- * Create a connected MCP client via SSE transport.
+ * Create a connected MCP client via Streamable HTTP transport (`/mcp`).
  *
  * @param baseURL - Server base URL. Defaults to `http://127.0.0.1:3103`.
  */
@@ -92,9 +95,6 @@ export async function createClient(baseURL?: string): Promise<Client> {
 
 // ─── Tool call helpers ──────────────────────────────────────────────────────
 
-/**
- * Call a tool and return the parsed JSON payload.
- */
 import { z } from "zod";
 
 export const McpPayloadSchema = z.object({
@@ -102,10 +102,13 @@ export const McpPayloadSchema = z.object({
   data: z.record(z.string(), z.unknown()).optional(),
   error: z.string().optional(),
   _meta: z.record(z.string(), z.unknown()).optional(),
-}).passthrough();
+}).loose();
 
 export type McpPayload = z.infer<typeof McpPayloadSchema>;
 
+/**
+ * Call a tool and return the parsed JSON payload.
+ */
 export async function callToolAndParse(
   client: Client,
   toolName: string,
@@ -121,15 +124,21 @@ export async function callToolAndParse(
   const content = response.content as Array<{ type: string; text?: string }>;
   expect(content.length).toBeGreaterThan(0);
 
-  const first = content[0]!;
+  const first = content[0];
+  if (!first) {
+    throw new Error("Expected at least one content item in tool response");
+  }
   expect(first.type).toBe("text");
+  if (typeof first.text !== "string") {
+    throw new Error("Expected text content in first tool response item");
+  }
 
   try {
-    const raw = JSON.parse(first.text!);
+    const raw: unknown = JSON.parse(first.text);
     return McpPayloadSchema.parse(raw);
   } catch (err: unknown) {
     throw new Error(
-      `Failed to parse tool response as JSON. Response text was:\n${first.text}\n\nOriginal error: ${(err as Error).message}`,
+      `Failed to parse tool response as JSON. Response text was:\n${first.text}\n\nOriginal error: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }
@@ -202,18 +211,45 @@ export function expectHandlerError(
     `Missing error string in: ${JSON.stringify(payload)}`,
   ).toBe("string");
 
+  const errorText = typeof payload.error === "string" ? payload.error : "";
   if (expectedMessage instanceof RegExp) {
-    expect(payload.error as string).toMatch(expectedMessage);
+    expect(errorText).toMatch(expectedMessage);
   } else if (typeof expectedMessage === "string") {
-    expect((payload.error as string).toLowerCase()).toContain(
-      expectedMessage.toLowerCase(),
-    );
+    expect(errorText.toLowerCase()).toContain(expectedMessage.toLowerCase());
   }
 }
 
 // ─── Server process management ──────────────────────────────────────────────
 
 const serverProcesses = new Map<number, ChildProcess>();
+
+function killProcessTreeSync(proc: ChildProcess): void {
+  if (proc.exitCode !== null) return;
+  if (process.platform === "win32" && proc.pid !== undefined) {
+    try {
+      execFileSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+        timeout: 5_000,
+      });
+    } catch {
+      // Process may have already exited
+    }
+    return;
+  }
+  try {
+    proc.kill("SIGKILL");
+  } catch {
+    // Process may have already exited
+  }
+}
+
+process.once("exit", () => {
+  for (const proc of serverProcesses.values()) {
+    killProcessTreeSync(proc);
+  }
+  serverProcesses.clear();
+});
 
 /**
  * Start a mysql-mcp server on a custom port.
@@ -232,6 +268,10 @@ export async function startServer(
   label = "test",
   extraEnv: Record<string, string> = {},
 ): Promise<void> {
+  if (serverProcesses.has(port)) {
+    stopServer(port);
+  }
+
   const hasMysql = extraArgs.includes("--mysql");
   const proc = spawn(
     "node",
@@ -249,6 +289,7 @@ export async function startServer(
     {
       cwd: process.cwd(),
       stdio: "pipe",
+      windowsHide: true,
       env: {
         ...process.env,
         MCP_RATE_LIMIT_MAX: "10000",
@@ -271,7 +312,8 @@ export async function startServer(
   serverProcesses.set(port, proc);
 
   // Wait for server readiness
-  const maxAttempts = 120;
+  const pollIntervalMs = 100;
+  const maxAttempts = 600;
   for (let i = 0; i < maxAttempts; i++) {
     if (proc.exitCode !== null) {
       serverProcesses.delete(port);
@@ -287,32 +329,60 @@ export async function startServer(
     } catch {
       // Not ready yet
     }
-    await delay(500);
+    await delay(pollIntervalMs);
   }
 
+  stopServer(port);
   throw new Error(
-    `[${label}] Server on port ${port} did not start within ${maxAttempts * 500}ms`,
+    `[${label}] Server on port ${port} did not start within ${maxAttempts * pollIntervalMs}ms`,
   );
+}
+
+async function killProcessTreeAsync(proc: ChildProcess): Promise<void> {
+  if (proc.exitCode !== null) return;
+  if (process.platform === "win32" && proc.pid !== undefined) {
+    try {
+      await execFileAsync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], {
+        windowsHide: true,
+        timeout: 5_000,
+      });
+    } catch {
+      // Process may have already exited
+    }
+    return;
+  }
+  try {
+    proc.kill("SIGKILL");
+  } catch {
+    // Process may have already exited
+  }
 }
 
 /**
  * Stop a server started by `startServer()`.
  */
-import { execSync } from "node:child_process";
-
 export function stopServer(port: number): void {
   const proc = serverProcesses.get(port);
   if (proc) {
-    if (process.platform === "win32" && proc.pid) {
-      try {
-        execSync(`taskkill /pid ${proc.pid} /T /F`, { stdio: "ignore" });
-      } catch {
-        // ignore
-      }
-    } else {
-      proc.kill("SIGKILL");
-    }
     serverProcesses.delete(port);
+    killProcessTreeSync(proc);
+  }
+}
+
+/**
+ * Stop multiple servers started by `startServer()` concurrently.
+ */
+export async function stopServers(ports: number[]): Promise<void> {
+  const procs: ChildProcess[] = [];
+  for (const port of ports) {
+    const proc = serverProcesses.get(port);
+    if (proc) {
+      serverProcesses.delete(port);
+      procs.push(proc);
+    }
+  }
+  if (procs.length > 0) {
+    await Promise.allSettled(procs.map((proc) => killProcessTreeAsync(proc)));
   }
 }
 
@@ -331,12 +401,6 @@ export async function cleanupAuditFiles(logPath: string): Promise<void> {
     ...Array.from({length: 10}, (_, i) => `${logPath}.${i+1}`)
   ];
 
-  for (const file of files) {
-    try {
-      await rm(file, { force: true });
-    } catch {
-      // Ignore
-    }
-  }
+  await Promise.allSettled(files.map((file) => rm(file, { force: true })));
 }
 

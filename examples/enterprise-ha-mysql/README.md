@@ -6,10 +6,11 @@
 This template deploys an enterprise-grade High-Availability (HA) MySQL architecture. It is fully monitored by Datadog.
 
 ## Resilient Architecture
-- **3x MySQL 9.x Nodes:** Configured for Group Replication (InnoDB Cluster).
-- **1x MySQL Router:** Automatically tracks cluster topology and routes traffic to the primary node.
-- **1x ProxySQL:** Connection pooling and query routing/caching on top of the router.
-- **1x Datadog Agent:** Pre-configured with Autodiscovery to automatically parse metrics from MySQL and ProxySQL.
+- **3x MySQL 26.10 Nodes (`mysql:26.10.0`):** Configured for Group Replication (InnoDB Cluster).
+- **1x MySQL Router (`community-router:26.10.0`):** Automatically tracks cluster topology and routes traffic to the primary node.
+- **1x ProxySQL (`proxysql/proxysql:3.0.13`):** Connection pooling and query routing/caching on top of the router.
+- **1x `mysql-mcp-exporter` (`:3000`):** Exposes Prometheus/OpenMetrics tool, latency, and `gen_ai.*` token counters from `./logs/mcp-audit.jsonl` (with `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1`).
+- **1x Datadog Agent (`gcr.io/datadoghq/agent:7.86.0`):** Pre-configured with Docker Autodiscovery to parse metrics from MySQL, ProxySQL, and `mysql-mcp-exporter`.
 
 ## Launch in Seconds
 
@@ -34,14 +35,20 @@ This template deploys an enterprise-grade High-Availability (HA) MySQL architect
 
 ## Connect to the Cluster
 
-The most resilient connection is through ProxySQL (Port 6043). Add the following to your MCP configuration. Note: ProxySQL is bypassed for the X protocol connection.
+The most resilient connection is through ProxySQL (Port 6043). Add the following to your MCP configuration (pointing `--audit-log` to `./logs/mcp-audit.jsonl` for `mysql-mcp-exporter` ingestion):
 
 ```json
 {
   "mcpServers": {
     "mysql": {
       "command": "npx",
-      "args": ["-y", "@neverinfamous/mysql-mcp"],
+      "args": [
+        "-y",
+        "@neverinfamous/mysql-mcp",
+        "--audit-log",
+        "./logs/mcp-audit.jsonl",
+        "--audit-reads"
+      ],
       "env": {
         "MYSQL_HOST": "127.0.0.1",
         "MYSQL_PORT": "6043",

@@ -1,71 +1,75 @@
 import { z } from "zod";
-import { booleanCoerce } from "./base.js";
+import { booleanCoerce, booleanSchemaParam } from "./base.js";
+import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
 export const ShellImportTableInputSchemaBase = z
   .object({
     inputPath: z
-      .string().optional()
+      .string().max(1024).optional()
       .describe("Input file path (absolute path)"),
-    inputUrl: z.string().optional().describe("Alias for inputPath"),
-    path: z.string().optional().describe("Alias for inputPath"),
-    file: z.string().optional().describe("Alias for inputPath"),
-    filepath: z.string().optional().describe("Alias for inputPath"),
-    url: z.string().optional().describe("Alias for inputPath"),
-    schema: z.string().optional().describe("Target schema (database) name"),
-    database: z.string().optional().describe("Alias for schema"),
-    table: z.string().optional().describe("Target table name"),
-    tableName: z.string().optional().describe("Alias for table"),
-    name: z.string().optional().describe("Alias for table"),
-    tbl: z.string().optional().describe("Alias for table"),
-    table_name: z.string().optional().describe("Alias for table"),
-    threads: z.preprocess((val: unknown) => {
-      if (typeof val === "string" && val.trim() !== "") {
-        const parsed = Number(val);
-        if (!isNaN(parsed)) return parsed;
-      }
-      return val;
-    }, z.number().int().min(1).max(128).optional().default(4))
+    inputUrl: z.string().max(1024).optional().describe("Alias for inputPath"),
+    path: z.string().max(1024).optional().describe("Alias for inputPath"),
+    file: z.string().max(1024).optional().describe("Alias for inputPath"),
+    filepath: z.string().max(1024).optional().describe("Alias for inputPath"),
+    url: z.string().max(1024).optional().describe("Alias for inputPath"),
+    schema: z.string().max(64).optional().describe("Target schema (database) name"),
+    database: z.string().max(64).optional().describe("Alias for schema"),
+    table: z.string().max(129).optional().describe("Target table name"),
+    tableName: z.string().max(129).optional().describe("Alias for table"),
+    name: z.string().max(129).optional().describe("Alias for table"),
+    tbl: z.string().max(129).optional().describe("Alias for table"),
+    table_name: z.string().max(129).optional().describe("Alias for table"),
+    threads: z
+      .union([z.number().int().min(1).max(128), z.string().max(16)])
+      .optional()
+      .default(4)
       .describe("Number of parallel threads"),
-    skipRows: z.preprocess((val: unknown) => {
-      if (typeof val === "string" && val.trim() !== "") {
-        const parsed = Number(val);
-        if (!isNaN(parsed)) return parsed;
-      }
-      return val;
-    }, z.number().int().min(0).optional())
+    skipRows: z
+      .union([z.number().int().min(0).max(100_000_000), z.string().max(16)])
+      .optional()
       .describe("Number of header rows to skip"),
     columns: z
-      .array(z.string())
+      .array(z.string().max(64))
+      .max(1000)
       .optional()
       .describe(
         "Column names to map input fields to, in order. Maps Nth field from file to Nth column name in this array",
       ),
     fieldsTerminatedBy: z
       .string()
+      .max(32)
       .optional()
       .describe(
         'Field delimiter. For CSV files, explicitly set to "," as delimiter is not auto-detected',
       ),
     fieldsEnclosedBy: z
       .string()
+      .max(16)
       .optional()
       .describe('Character used to enclose fields, e.g. \'"\' for standard CSV'),
-    linesTerminatedBy: z.string().optional().describe("Line delimiter"),
-    updateServerSettings: booleanCoerce
+    linesTerminatedBy: z.string().max(32).optional().describe("Line delimiter"),
+    updateServerSettings: booleanSchemaParam
       .optional()
       .default(false)
       .describe(
         "Automatically enable local_infile on the server if disabled (requires SUPER or SYSTEM_VARIABLES_ADMIN privilege)",
       ),
   })
+  .strict()
   .describe("Parallel table import using util.importTable()");
 
 export const ShellImportTableInputSchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") return val;
-    const obj = val as { schema?: unknown; database?: unknown; table?: unknown; tableName?: unknown; name?: unknown; tbl?: unknown; table_name?: unknown; inputPath?: unknown; inputUrl?: unknown; path?: unknown; file?: unknown; filepath?: unknown; url?: unknown };
-    const rawSchema = obj.schema ?? obj.database;
-    const rawTable = obj.table ?? obj.tableName ?? obj.name ?? obj.tbl ?? obj.table_name;
+    const obj = toRecord(val);
+    const rawSchema = obj["schema"] ?? obj["database"];
+    const rawTable =
+      obj["table"] ??
+      obj["tableName"] ??
+      obj["name"] ??
+      obj["tbl"] ??
+      obj["table_name"];
     return {
       ...obj,
       schema:
@@ -76,50 +80,70 @@ export const ShellImportTableInputSchema = z.preprocess(
         typeof rawTable === "number" || typeof rawTable === "boolean"
           ? String(rawTable)
           : rawTable,
-      inputPath: obj.inputPath ?? obj.inputUrl ?? obj.path ?? obj.file ?? obj.filepath ?? obj.url,
+      inputPath:
+        obj["inputPath"] ??
+        obj["inputUrl"] ??
+        obj["path"] ??
+        obj["file"] ??
+        obj["filepath"] ??
+        obj["url"],
     };
   },
-  ShellImportTableInputSchemaBase
-).refine((data) => data.table != null && data.table !== "", { message: "table is required" })
- .refine((data) => data.inputPath != null && data.inputPath !== "", { message: "inputPath is required" });
+  ShellImportTableInputSchemaBase.extend({
+    threads: z.preprocess(coerceStrictInt, z.number().int().min(1).max(128).optional().default(4)),
+    skipRows: z.preprocess(coerceStrictInt, z.number().int().min(0).max(100_000_000).optional()),
+    updateServerSettings: booleanCoerce.optional().default(false),
+  }).strict(),
+).refine((data) => data.table != null && data.table !== "", { error: "table is required" })
+ .refine((data) => data.inputPath != null && data.inputPath !== "", { error: "inputPath is required" });
 
 export const ShellImportJSONInputSchemaBase = z
   .object({
-    inputPath: z.string().optional().describe("JSON file path (absolute path)"),
-    inputUrl: z.string().optional().describe("Alias for inputPath"),
-    path: z.string().optional().describe("Alias for inputPath"),
-    file: z.string().optional().describe("Alias for inputPath"),
-    filepath: z.string().optional().describe("Alias for inputPath"),
-    url: z.string().optional().describe("Alias for inputPath"),
-    schema: z.string().optional().describe("Target schema (database) name"),
-    database: z.string().optional().describe("Alias for schema"),
+    inputPath: z.string().max(1024).optional().describe("JSON file path (absolute path)"),
+    inputUrl: z.string().max(1024).optional().describe("Alias for inputPath"),
+    path: z.string().max(1024).optional().describe("Alias for inputPath"),
+    file: z.string().max(1024).optional().describe("Alias for inputPath"),
+    filepath: z.string().max(1024).optional().describe("Alias for inputPath"),
+    url: z.string().max(1024).optional().describe("Alias for inputPath"),
+    schema: z.string().max(64).optional().describe("Target schema (database) name"),
+    database: z.string().max(64).optional().describe("Alias for schema"),
     collection: z
-      .string().optional()
+      .string().max(129).optional()
       .describe("Target collection or table name"),
-    collectionName: z.string().optional().describe("Alias for collection"),
-    table: z.string().optional().describe("Alias for collection"),
-    tableName: z.string().optional().describe("Alias for collection"),
-    name: z.string().optional().describe("Alias for collection"),
-    coll: z.string().optional().describe("Alias for collection"),
-    tbl: z.string().optional().describe("Alias for collection"),
-    table_name: z.string().optional().describe("Alias for collection"),
+    collectionName: z.string().max(129).optional().describe("Alias for collection"),
+    table: z.string().max(129).optional().describe("Alias for collection"),
+    tableName: z.string().max(129).optional().describe("Alias for collection"),
+    name: z.string().max(129).optional().describe("Alias for collection"),
+    coll: z.string().max(129).optional().describe("Alias for collection"),
+    tbl: z.string().max(129).optional().describe("Alias for collection"),
+    table_name: z.string().max(129).optional().describe("Alias for collection"),
     tableColumn: z
       .string()
+      .max(64)
       .optional()
       .describe("Column name for JSON data when importing to table"),
-    convertBsonTypes: booleanCoerce
+    convertBsonTypes: booleanSchemaParam
       .optional()
       .default(false)
       .describe("Convert BSON types from MongoDB exports"),
   })
+  .strict()
   .describe("Import JSON documents using util.importJson()");
 
 export const ShellImportJSONInputSchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") return val;
-    const obj = val as { schema?: unknown; database?: unknown; collection?: unknown; collectionName?: unknown; table?: unknown; tableName?: unknown; name?: unknown; coll?: unknown; tbl?: unknown; table_name?: unknown; inputPath?: unknown; inputUrl?: unknown; path?: unknown; file?: unknown; filepath?: unknown; url?: unknown };
-    const rawSchema = obj.schema ?? obj.database;
-    const rawCollection = obj.collection ?? obj.collectionName ?? obj.table ?? obj.tableName ?? obj.name ?? obj.coll ?? obj.tbl ?? obj.table_name;
+    const obj = toRecord(val);
+    const rawSchema = obj["schema"] ?? obj["database"];
+    const rawCollection =
+      obj["collection"] ??
+      obj["collectionName"] ??
+      obj["table"] ??
+      obj["tableName"] ??
+      obj["name"] ??
+      obj["coll"] ??
+      obj["tbl"] ??
+      obj["table_name"];
     return {
       ...obj,
       schema:
@@ -130,9 +154,17 @@ export const ShellImportJSONInputSchema = z.preprocess(
         typeof rawCollection === "number" || typeof rawCollection === "boolean"
           ? String(rawCollection)
           : rawCollection,
-      inputPath: obj.inputPath ?? obj.inputUrl ?? obj.path ?? obj.file ?? obj.filepath ?? obj.url,
+      inputPath:
+        obj["inputPath"] ??
+        obj["inputUrl"] ??
+        obj["path"] ??
+        obj["file"] ??
+        obj["filepath"] ??
+        obj["url"],
     };
   },
-  ShellImportJSONInputSchemaBase
-).refine((data) => data.collection != null && data.collection !== "", { message: "collection is required" })
- .refine((data) => data.inputPath != null && data.inputPath !== "", { message: "inputPath is required" });
+  ShellImportJSONInputSchemaBase.extend({
+    convertBsonTypes: booleanCoerce.optional().default(false),
+  }).strict(),
+).refine((data) => data.collection != null && data.collection !== "", { error: "collection is required" })
+ .refine((data) => data.inputPath != null && data.inputPath !== "", { error: "inputPath is required" });

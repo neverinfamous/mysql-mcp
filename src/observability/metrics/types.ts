@@ -8,16 +8,8 @@
 import { z } from "zod";
 import type { PoolStats } from "../../types/modules/database.js";
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 /** Maximum number of latency samples retained in the circular buffer. */
 export const MAX_SAMPLES = 1000;
-
-// ---------------------------------------------------------------------------
-// Summary Interfaces
-// ---------------------------------------------------------------------------
 
 export interface MetricSummary {
   calls: number;
@@ -33,10 +25,6 @@ export interface ResourceMetricSummary {
   reads: number;
   readBytes: number;
 }
-
-// ---------------------------------------------------------------------------
-// JSONL Fallback State
-// ---------------------------------------------------------------------------
 
 export interface JsonlToolStats {
   calls: number;
@@ -54,10 +42,6 @@ export interface JsonlState {
   resourceStats: Map<string, { reads: number; readBytes: number }>;
   poolStatsByPid: Map<number, PoolStats>;
 }
-
-// ---------------------------------------------------------------------------
-// Zod Schemas — DB Row Validation
-// ---------------------------------------------------------------------------
 
 export const SnapshotRowSchema = z.object({
   tool: z.string(),

@@ -68,7 +68,11 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
   test("should get mysql_query_builder prompt", async () => {
     const response = await client.getPrompt({
       name: "mysql_query_builder",
-      arguments: { operation: "SELECT", table: "users" },
+      arguments: {
+        operation: "SELECT",
+        table: "users",
+        description: "Fetch active user records",
+      },
     });
 
     expect(response.messages).toBeDefined();
@@ -284,7 +288,8 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
 
     expect(response.messages).toBeDefined();
     const text = (response.messages[0].content as Record<string, unknown>).text as string;
-    expect(text).toContain("lib-agent-exec");
+    expect(text).toContain("Anti-Hallucination");
+    expect(text).not.toContain("lib-agent-exec");
   });
 
   test("should get mysql_setup_observability prompt", async () => {
@@ -296,5 +301,30 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
     expect(response.messages).toBeDefined();
     const text = (response.messages[0].content as Record<string, unknown>).text as string;
     expect(text).toContain("observability");
+    expect(text).toContain("Datadog");
+  });
+
+  test("should support prompt arguments and reject nonexistent prompt", async () => {
+    const repResp = await client.getPrompt({
+      name: "mysql_setup_replication",
+      arguments: { type: "group" },
+    });
+    const repText = (repResp.messages[0].content as Record<string, unknown>).text as string;
+    expect(repText.toLowerCase()).toContain("group");
+
+    await expect(
+      client.getPrompt({ name: "nonexistent-prompt", arguments: {} }),
+    ).rejects.toThrow();
+
+    // Missing required args should reject with JSON-RPC -32602 and advertise required: true in prompts/list
+    const listRes = await client.listPrompts();
+    const qbPrompt = listRes.prompts.find((p) => p.name === "mysql_query_builder");
+    expect(qbPrompt?.arguments?.find((a) => a.name === "operation")?.required).toBe(true);
+    await expect(
+      client.getPrompt({
+        name: "mysql_query_builder",
+        arguments: {},
+      }),
+    ).rejects.toThrow();
   });
 });

@@ -13,6 +13,7 @@ describe("Security Encryption Tools", () => {
     mockExecuteQuery = vi.fn();
     mockAdapter = {
       executeQuery: mockExecuteQuery,
+      executeReadQuery: mockExecuteQuery,
     };
   });
 
@@ -55,7 +56,7 @@ describe("Security Encryption Tools", () => {
           configuration: {
             sslCa: "ca.pem",
             sslCert: "cert.pem",
-            sslKey: "key.pem",
+            sslKey: "********",
             requireSecureTransport: "ON",
           },
           sessionStats: {
@@ -89,13 +90,9 @@ describe("Security Encryption Tools", () => {
         .mockResolvedValueOnce({
           rows: [{ Name: "keyring_file", Status: "ACTIVE" }],
         })
-        // tablespaces
+        // tablespaces + window count
         .mockResolvedValueOnce({
-          rows: [{ NAME: "mysql", ENCRYPTION: "Y" }],
-        })
-        // tablespaces count
-        .mockResolvedValueOnce({
-          rows: [{ cnt: 1 }],
+          rows: [{ NAME: "mysql", ENCRYPTION: "Y", _total_count: 1 }],
         })
         // variables
         .mockResolvedValueOnce({

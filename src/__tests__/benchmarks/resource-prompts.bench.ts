@@ -1,149 +1,141 @@
 /**
- * mysql-mcp - Resource & Prompt Generation Performance Benchmarks
+ * mysql-mcp - Resource, Prompt & Preprocessor Performance Benchmarks
  *
- * Measures resource URI matching, prompt generation, and the
- * overhead of compact tool index / discovery prompt assembly.
+ * Measures live getMySQLResources()/getMySQLPrompts() assembly, URI matching,
+ * parameter preprocessors, and prompt message formatting using Vitest 5.1.1 bench API.
  *
  * Run: pnpm run bench
  */
 
-import { describe, bench, vi } from "vitest";
+import { describe, test, beforeAll } from "vitest";
+import { getMySQLResources as getMySQLResourcesImported } from "../../adapters/mysql/resources/index.js";
+import { getMySQLPrompts as getMySQLPromptsImported } from "../../adapters/mysql/prompts/index.js";
+import {
+  preprocessJsonColumnParams as preprocessJsonColumnParamsImported,
+  preprocessDocFilterParams as preprocessDocFilterParamsImported,
+} from "../../adapters/mysql/schemas/preprocess/json-doc.js";
+import { preprocessSavepointParams as preprocessSavepointParamsImported } from "../../adapters/mysql/schemas/preprocess/transactions.js";
+import { MySQLAdapter } from "../../adapters/mysql/mysql-adapter/index.js";
+import { logger } from "../../utils/logger.js";
 
-// Suppress logger output
-vi.mock("../../utils/logger.js", () => ({
-  logger: {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-    notice: vi.fn(),
-    critical: vi.fn(),
-    alert: vi.fn(),
-    emergency: vi.fn(),
-    setLevel: vi.fn(),
-    setMcpServer: vi.fn(),
-  },
-}));
+const localGetMySQLResources = getMySQLResourcesImported;
+const localGetMySQLPrompts = getMySQLPromptsImported;
+const localPreprocessJsonColumnParams = preprocessJsonColumnParamsImported;
+const localPreprocessDocFilterParams = preprocessDocFilterParamsImported;
+const localPreprocessSavepointParams = preprocessSavepointParamsImported;
 
-// Resource URI templates (same pattern as mysql-mcp)
-const resourceTemplates = [
-  { uriTemplate: "mysql://schema", name: "Database Schema" },
-  { uriTemplate: "mysql://tables", name: "Table List" },
-  { uriTemplate: "mysql://variables", name: "Server Variables" },
-  { uriTemplate: "mysql://status", name: "Server Status" },
-  { uriTemplate: "mysql://processlist", name: "Process List" },
-  { uriTemplate: "mysql://pool", name: "Connection Pool" },
-  { uriTemplate: "mysql://capabilities", name: "Capabilities" },
-  { uriTemplate: "mysql://health", name: "Health Check" },
-  { uriTemplate: "mysql://performance", name: "Performance Stats" },
-  { uriTemplate: "mysql://indexes", name: "Indexes" },
-  { uriTemplate: "mysql://replication", name: "Replication Status" },
-  { uriTemplate: "mysql://innodb", name: "InnoDB Metrics" },
-  { uriTemplate: "mysql://events", name: "Events" },
-  { uriTemplate: "mysql://sysschema", name: "Sys Schema" },
-  { uriTemplate: "mysql://locks", name: "Active Locks" },
-  { uriTemplate: "mysql://cluster", name: "Cluster Status" },
-  { uriTemplate: "mysql://spatial", name: "Spatial Metadata" },
-  { uriTemplate: "mysql://docstore", name: "Document Store" },
-  { uriTemplate: "mysql://insights", name: "Business Insights" },
-];
+let benchSink: unknown;
 
-// ---------------------------------------------------------------------------
-// 1. Resource URI Matching
-// ---------------------------------------------------------------------------
-describe("Resource URI Matching", () => {
-  const resourceMap = new Map<string, (typeof resourceTemplates)[0]>();
-  for (const template of resourceTemplates) {
-    resourceMap.set(template.uriTemplate, template);
-  }
+describe("Resource, Prompt & Preprocessor Benchmarks", () => {
+  const adapter = new MySQLAdapter();
 
-  bench(
-    "Map.get() single URI match",
-    () => {
-      resourceMap.get("mysql://schema");
-    },
-    { iterations: 50000, warmupIterations: 500 },
-  );
+  beforeAll(() => {
+    logger.setLevel("error");
+  });
 
-  bench(
-    "Map.get() miss (unknown URI)",
-    () => {
-      resourceMap.get("mysql://nonexistent");
-    },
-    { iterations: 50000, warmupIterations: 500 },
-  );
+  test("Live Resource & Prompt Registration", async ({ bench }) => {
+    if (localGetMySQLResources(adapter).length === 0) {
+      throw new Error("getMySQLResources preflight failed");
+    }
 
-  bench(
-    "scan all resource templates (Array.find())",
-    () => {
-      const targetUri = "mysql://docstore";
-      resourceTemplates.find((t) => t.uriTemplate === targetUri);
-    },
-    { iterations: 30000, warmupIterations: 300 },
-  );
+    await bench("getMySQLResources(adapter) assembly", () => {
+      const resources = localGetMySQLResources(adapter);
+      benchSink = resources.length;
+    }).run({ iterations: 2000, warmupIterations: 20 });
 
-  bench(
-    "list all resources (Array.map → URIs)",
-    () => {
-      const uris = resourceTemplates.map((t) => t.uriTemplate);
-      void uris.length;
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
-});
+    await bench("getMySQLPrompts(adapter) assembly", () => {
+      const prompts = localGetMySQLPrompts(adapter);
+      benchSink = prompts.length;
+    }).run({ iterations: 2000, warmupIterations: 20 });
 
-// ---------------------------------------------------------------------------
-// 2. Prompt Message Assembly
-// ---------------------------------------------------------------------------
-describe("Prompt Message Assembly", () => {
-  bench(
-    "build prompt messages array (3 messages)",
-    () => {
-      const messages = [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: "How do I set up replication in MySQL?",
-          },
-        },
-        {
-          role: "assistant" as const,
-          content: {
-            type: "text" as const,
-            text: "To set up MySQL replication, first configure the source...",
-          },
-        },
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: "What about GTID-based replication?",
-          },
-        },
-      ];
-      void JSON.stringify(messages);
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+    const liveResources = localGetMySQLResources(adapter);
+    const resourceMap = new Map(liveResources.map((r) => [r.uri, r]));
+    if (!resourceMap.has("mysql://schema")) {
+      throw new Error("Expected mysql://schema resource");
+    }
 
-  bench(
-    "prompt argument schema parse (simple)",
-    () => {
-      // Simulate what prompt handlers do: validate arguments
-      const args: Record<string, string | undefined> = {
-        topic: "replication",
-        feature: "gtid",
-      };
-      const validated: Record<string, string> = {};
-      for (const [key, value] of Object.entries(args)) {
-        if (typeof value === "string" && value.length > 0) {
-          validated[key] = value;
-        }
+    await bench("resource Map.get() single URI match (x100)", () => {
+      for (let i = 0; i < 100; i++) {
+        benchSink = resourceMap.get("mysql://schema");
       }
-      void validated;
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+    }).run({ iterations: 5000, warmupIterations: 50 });
+
+    await bench("resource Map.get() miss (unknown URI, x100)", () => {
+      for (let i = 0; i < 100; i++) {
+        benchSink = resourceMap.get("mysql://nonexistent");
+      }
+    }).run({ iterations: 5000, warmupIterations: 50 });
+  });
+
+  test("Parameter Preprocessors", async ({ bench }) => {
+    const canonicalJson = {
+      table: "users",
+      column: "profile",
+      path: "$.email",
+      where: "active = 1",
+    };
+    const aliasJson = {
+      tableName: "users",
+      col: "profile",
+      jsonPath: "$.email",
+      filter: { active: true },
+    };
+    const canonicalFilter = {
+      collection: "orders",
+      filter: "$.total > 100",
+    };
+    const aliasSavepoint = {
+      txId: "tx-123",
+      savepointName: "sp1",
+    };
+
+    await bench("preprocessJsonColumnParams() canonical", () => {
+      benchSink = localPreprocessJsonColumnParams(canonicalJson);
+    }).run({ iterations: 10000, warmupIterations: 100 });
+
+    await bench("preprocessJsonColumnParams() alias coercion", () => {
+      benchSink = localPreprocessJsonColumnParams(aliasJson);
+    }).run({ iterations: 10000, warmupIterations: 100 });
+
+    await bench("preprocessDocFilterParams() canonical", () => {
+      benchSink = localPreprocessDocFilterParams(canonicalFilter);
+    }).run({ iterations: 10000, warmupIterations: 100 });
+
+    await bench("preprocessSavepointParams() alias normalization", () => {
+      benchSink = localPreprocessSavepointParams(aliasSavepoint);
+    }).run({ iterations: 10000, warmupIterations: 100 });
+  });
+
+  test("Live Prompt Handler Execution", async ({ bench }) => {
+    const prompts = localGetMySQLPrompts(adapter);
+    const promptMap = new Map(prompts.map((p) => [p.name, p]));
+    const queryBuilder = promptMap.get("mysql_query_builder");
+    const toolIndex = promptMap.get("mysql_tool_index");
+    const perfAnalysis = promptMap.get("mysql_performance_analysis");
+    if (!queryBuilder || !toolIndex || !perfAnalysis) {
+      throw new Error("Expected core prompt definitions to exist");
+    }
+
+    const qbHandler = queryBuilder.handler;
+    const tiHandler = toolIndex.handler;
+    const paHandler = perfAnalysis.handler;
+    const mockCtx = { timestamp: new Date(), requestId: "bench-prompt" };
+
+    await bench("mysql_query_builder prompt handler", async () => {
+      benchSink = await qbHandler(
+        { tables: "users,orders", operation: "SELECT" },
+        mockCtx,
+      );
+    }).run({ iterations: 1000, warmupIterations: 20 });
+
+    await bench("mysql_tool_index prompt handler", async () => {
+      benchSink = await tiHandler({ category: "json" }, mockCtx);
+    }).run({ iterations: 1000, warmupIterations: 20 });
+
+    await bench("mysql_performance_analysis prompt handler", async () => {
+      benchSink = await paHandler({ query: "SELECT * FROM users WHERE id = 1" }, mockCtx);
+    }).run({ iterations: 1000, warmupIterations: 20 });
+
+    void benchSink;
+  });
 });

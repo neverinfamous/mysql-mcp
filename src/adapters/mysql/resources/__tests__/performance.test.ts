@@ -19,7 +19,7 @@ describe("Performance Resource", () => {
 
   it("should return performance metrics", async () => {
     // Mock status
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "Queries", Value: "100000" },
         { Variable_name: "Slow_queries", Value: "50" },
@@ -31,7 +31,7 @@ describe("Performance Resource", () => {
       ]),
     );
     // Mock performance schema query
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         {
           query_pattern: "SELECT * FROM users",
@@ -60,12 +60,12 @@ describe("Performance Resource", () => {
 
   it("should handle missing performance schema", async () => {
     // Mock status success
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ Variable_name: "Queries", Value: "500" }]),
     );
 
     // Mock performance schema failure
-    mockAdapter.executeQuery.mockRejectedValueOnce(
+    mockAdapter.executeReadQuery.mockRejectedValueOnce(
       new Error("Table does not exist"),
     );
 

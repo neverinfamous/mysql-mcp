@@ -10,6 +10,8 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { parseGeoJsonResult, validateSrid } from "./helpers.js";
+import { toFiniteNumber } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -25,34 +27,6 @@ import {
 } from "../../schemas/spatial.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
 
-// =============================================================================
-// Helpers
-// =============================================================================
-
-/**
- * Parse GeoJSON result from MySQL.
- * MySQL returns ST_AsGeoJSON as a string, but mysql2 driver may auto-parse JSON.
- * This handles both cases.
- */
-function parseGeoJsonResult(value: unknown): Record<string, unknown> | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  if (typeof value === "string") {
-    try {
-      const parsed: unknown = JSON.parse(value);
-      return (parsed !== null) ? (parsed as Record<string, unknown>) : {};
-    } catch {
-      return null;
-    }
-  }
-  if (typeof value === "object") {
-    return value as Record<string, unknown>;
-  }
-  return null;
-}
-
-// =============================================================================
 
 /**
  * Create a POINT geometry
@@ -71,14 +45,11 @@ export function createSpatialPointTool(adapter: MySQLAdapter): ToolDefinition {
       try {
         const { longitude, latitude, srid } = PointSchema.parse(params);
 
-        const sridCheck = await adapter.executeReadQuery(
-          `WITH _proxy_bypass AS (SELECT 1) SELECT 1 FROM information_schema.ST_SPATIAL_REFERENCE_SYSTEMS WHERE SRS_ID = ?`,
-          [srid],
-        );
-        if (sridCheck.rows === undefined || sridCheck.rows.length === 0) {
+        const sridRes = await validateSrid(adapter, srid);
+        if (!sridRes.success) {
           return withTokenEstimate({
             success: false,
-            error: `There's no spatial reference system with SRID ${srid}.`,
+            error: sridRes.error ?? `There's no spatial reference system with SRID ${srid}.`,
             code: "VALIDATION_ERROR",
             category: "validation",
             recoverable: false,
@@ -87,9 +58,11 @@ export function createSpatialPointTool(adapter: MySQLAdapter): ToolDefinition {
 
         const wkt = `POINT(${String(longitude)} ${String(latitude)})`;
         const result = await adapter.executeReadQuery(
-          `WITH _proxy_bypass AS (SELECT 1) SELECT ST_AsText(ST_GeomFromText(?, ?, 'axis-order=long-lat'), 'axis-order=long-lat') as wkt,
-                        ST_AsGeoJSON(ST_GeomFromText(?, ?, 'axis-order=long-lat'), 5) as geoJson`,
-          [wkt, srid, wkt, srid],
+          `WITH geom AS (SELECT ST_GeomFromText(?, ?, 'axis-order=long-lat') AS g)
+           SELECT ST_AsText(g, 'axis-order=long-lat') as wkt,
+                  ST_AsGeoJSON(g, 5) as geoJson
+           FROM geom`,
+          [wkt, srid],
         );
 
         const row = result.rows?.[0];
@@ -149,14 +122,11 @@ export function createSpatialPolygonTool(
           });
         }
 
-        const sridCheck = await adapter.executeReadQuery(
-          `WITH _proxy_bypass AS (SELECT 1) SELECT 1 FROM information_schema.ST_SPATIAL_REFERENCE_SYSTEMS WHERE SRS_ID = ?`,
-          [srid],
-        );
-        if (sridCheck.rows === undefined || sridCheck.rows.length === 0) {
+        const sridRes = await validateSrid(adapter, srid);
+        if (!sridRes.success) {
           return withTokenEstimate({
             success: false,
-            error: `There's no spatial reference system with SRID ${srid}.`,
+            error: sridRes.error ?? `There's no spatial reference system with SRID ${srid}.`,
             code: "VALIDATION_ERROR",
             category: "validation",
             recoverable: false,
@@ -164,10 +134,12 @@ export function createSpatialPolygonTool(
         }
 
         const result = await adapter.executeReadQuery(
-          `WITH _proxy_bypass AS (SELECT 1) SELECT ST_AsText(ST_GeomFromText(?, ?, 'axis-order=long-lat'), 'axis-order=long-lat') as wkt,
-                        ST_AsGeoJSON(ST_GeomFromText(?, ?, 'axis-order=long-lat'), 5) as geoJson,
-                        ST_Area(ST_GeomFromText(?, ?, 'axis-order=long-lat')) as area`,
-          [wkt, srid, wkt, srid, wkt, srid],
+          `WITH geom AS (SELECT ST_GeomFromText(?, ?, 'axis-order=long-lat') AS g)
+           SELECT ST_AsText(g, 'axis-order=long-lat') as wkt,
+                  ST_AsGeoJSON(g, 5) as geoJson,
+                  ST_Area(g) as area
+           FROM geom`,
+          [wkt, srid],
         );
 
         const row = result.rows?.[0];
@@ -176,7 +148,7 @@ export function createSpatialPolygonTool(
           data: {
             wkt: row?.["wkt"],
             geoJson: parseGeoJsonResult(row?.["geoJson"]),
-            area: row?.["area"],
+            area: toFiniteNumber(row?.["area"]) ?? undefined,
             srid,
           },
         });

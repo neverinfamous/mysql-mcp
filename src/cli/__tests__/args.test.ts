@@ -216,10 +216,10 @@ describe("CLI Args", () => {
       expect(result.oauth?.clockTolerance).toBe(30);
     });
 
-    it("should exit error if value argument looks like a flag", async () => {
-      // Case: --mysql-user -flag — strict parseArgs throws ERR_PARSE_ARGS_UNKNOWN_OPTION
+    it("should reject error if value argument looks like a flag", async () => {
+      // Case: --mysql-user -flag — strict parseArgs throws ERR_PARSE_ARGS_UNKNOWN_OPTION / ambiguous arg
       await expect(parseArgs(["--mysql-user", "-flag"])).rejects.toThrow(
-        "process.exit(1)",
+        /ambiguous|ERR_PARSE_ARGS|Unknown option/i,
       );
     });
 
@@ -350,10 +350,10 @@ describe("CLI Args", () => {
       expect(result.config.host).toBe("yaml-host");
     });
 
-    it("should exit when configuration file fails to load", async () => {
+    it("should reject when configuration file fails to load", async () => {
       vi.mocked(fs.promises.readFile).mockRejectedValue(new Error("File not found"));
 
-      await expect(parseArgs(["--config", "config.json"])).rejects.toThrow("process.exit(1)");
+      await expect(parseArgs(["--config", "config.json"])).rejects.toThrow("File not found");
     });
 
     it("should prefer CLI over ENV over FILE", async () => {
@@ -413,9 +413,12 @@ describe("CLI Args", () => {
       expect(result.config.metricsExport).toBe("prometheus");
     });
 
-    it("should parse --metrics-export with arbitrary value as boolean true", async () => {
-      const result = await parseArgs(["--metrics-export", "json"]);
-      expect(result.config.metricsExport).toBe(true);
+    it("should reject invalid --metrics-export values and map true/false strictly", async () => {
+      await expect(parseArgs(["--metrics-export", "json"])).rejects.toThrow(
+        /Invalid --metrics-export value/,
+      );
+      expect((await parseArgs(["--metrics-export", "true"])).config.metricsExport).toBe("prometheus");
+      expect((await parseArgs(["--metrics-export", "false"])).config.metricsExport).toBe(false);
     });
 
     it("should parse -m short alias for --mysql", async () => {
@@ -462,6 +465,162 @@ describe("CLI Args", () => {
       const result = await parseArgs(["-c", "config.json"]);
       expect(fs.promises.readFile).toHaveBeenCalledWith("config.json", "utf-8");
       expect(result.config.host).toBe("file-host");
+    });
+
+    it("should merge --audit-* modifier flags with config-file auditConfig without clobbering", async () => {
+      vi.mocked(fs.promises.readFile).mockResolvedValue(
+        JSON.stringify({
+          auditConfig: {
+            enabled: true,
+            logPath: "/var/log/audit.jsonl",
+            redact: true,
+            auditReads: true,
+            maxSizeBytes: 2048,
+          },
+        }),
+      );
+      const resWithModifierOnly = await parseArgs([
+        "--config",
+        "config.json",
+        "--audit-log-max-size",
+        "4096",
+      ]);
+      expect(resWithModifierOnly.config.auditConfig).toMatchObject({
+        enabled: true,
+        logPath: "/var/log/audit.jsonl",
+        redact: true,
+        auditReads: true,
+        maxSizeBytes: 4096,
+      });
+
+      const resWithAuditLog = await parseArgs([
+        "--config",
+        "config.json",
+        "--audit-log",
+        "/var/log/new-audit.jsonl",
+      ]);
+      expect(resWithAuditLog.config.auditConfig).toMatchObject({
+        enabled: true,
+        logPath: "/var/log/new-audit.jsonl",
+        redact: true,
+        auditReads: true,
+      });
+    });
+
+    it("should apply --mysql-port and --pool-size overrides over MYSQL_* env defaults", async () => {
+      vi.stubEnv("MYSQL_HOST", "env-host");
+      vi.stubEnv("MYSQL_USER", "env-user");
+      vi.stubEnv("MYSQL_DATABASE", "env-db");
+      vi.stubEnv("MYSQL_PORT", "3308");
+      vi.stubEnv("MYSQL_POOL_SIZE", "25");
+
+      const result = await parseArgs(["--mysql-port", "3309", "--pool-size", "15"]);
+      expect(result.databases).toHaveLength(1);
+      expect(result.databases[0]?.port).toBe(3309);
+      expect(result.databases[0]?.pool?.connectionLimit).toBe(15);
+
+      const envPoolOverride = await parseArgs(["--pool-size", "12"]);
+      expect(envPoolOverride.databases[0]?.port).toBe(3308);
+      expect(envPoolOverride.databases[0]?.pool?.connectionLimit).toBe(12);
+    });
+
+    it("should reject blank numeric CLI flags instead of coercing to 0", async () => {
+      await expect(parseArgs(["--audit-log-max-size", ""])).rejects.toThrow();
+      await expect(parseArgs(["--pool-timeout", "   "])).rejects.toThrow();
+    });
+
+    it("should ignore --help after -- or as a string option value", async () => {
+      const afterDash = await parseArgs(["--name", "srv", "--"]);
+      expect(afterDash.shouldExit).toBe(false);
+      await expect(parseArgs(["--", "--help"])).rejects.toThrow();
+      await expect(parseArgs(["--name", "--help"])).rejects.toThrow(/ambiguous/i);
+      const optVal = await parseArgs(["--name=--help"]);
+      expect(optVal.shouldExit).toBe(false);
+      expect(optVal.config.name).toBe("--help");
+    });
+
+    it("should accept case-insensitive RFC 5424 log levels", async () => {
+      const { logger } = await import("../../utils/logger.js");
+      const mockSetLevel = vi.spyOn(logger, "setLevel").mockImplementation(() => {});
+
+      await parseArgs(["--log-level", "CRITICAL"]);
+      expect(mockSetLevel).toHaveBeenCalledWith("critical");
+
+      await parseArgs(["--log-level", "Notice"]);
+      expect(mockSetLevel).toHaveBeenCalledWith("notice");
+      mockSetLevel.mockRestore();
+    });
+
+    it("should handle MCP_METRICS_EXPORT normalization and fail-closed validation", async () => {
+      vi.stubEnv("MCP_METRICS_EXPORT", "true");
+      const enabled = await parseArgs([]);
+      expect(enabled.config.metricsExport).toBe("prometheus");
+
+      vi.stubEnv("MCP_METRICS_EXPORT", "invalid-sink");
+      await expect(parseArgs([])).rejects.toThrow(/Invalid MCP_METRICS_EXPORT/);
+      vi.unstubAllEnvs();
+    });
+
+    it("should reject blank --config, --audit-log, and --allowed-io-roots values with healing prefix", async () => {
+      await expect(parseArgs(["--config", "   "])).rejects.toThrow(/🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --config cannot be blank\./);
+      await expect(parseArgs(["--audit-log", "   "])).rejects.toThrow(/🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --audit-log cannot be blank\./);
+      await expect(parseArgs(["--allowed-io-roots", "   "])).rejects.toThrow(/🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --allowed-io-roots cannot be blank\./);
+    });
+
+    it("should prefix unknown options and unexpected positionals with autonomous healing and print help", async () => {
+      await expect(parseArgs(["--unknown-flag-xyz"])).rejects.toThrow();
+      expect(mockStderrWrite).toHaveBeenCalledWith(
+        expect.stringContaining("🛠️ AUTONOMOUS HEALING:"),
+      );
+      expect(mockStderrWrite).toHaveBeenCalledWith(
+        expect.stringContaining("Usage:"),
+      );
+
+      mockStderrWrite.mockClear();
+      await expect(parseArgs(["unexpected-positional"])).rejects.toThrow();
+      expect(mockStderrWrite).toHaveBeenCalledWith(
+        expect.stringContaining("🛠️ AUTONOMOUS HEALING:"),
+      );
+      expect(mockStderrWrite).toHaveBeenCalledWith(
+        expect.stringContaining("Usage:"),
+      );
+    });
+
+    it("should normalize config-file metricsExport: true and reject non-absolute allowedIoRoots", async () => {
+      vi.mocked(fs.promises.readFile).mockResolvedValueOnce(
+        JSON.stringify({ metricsExport: true, allowedIoRoots: ["/tmp"] }),
+      );
+      const ok = await parseArgs(["--config", "config.json"]);
+      expect(ok.config.metricsExport).toBe("prometheus");
+
+      vi.mocked(fs.promises.readFile).mockResolvedValueOnce(
+        JSON.stringify({ allowedIoRoots: ["./relative"] }),
+      );
+      await expect(parseArgs(["--config", "config.json"])).rejects.toThrow(
+        /absolute paths/,
+      );
+    });
+
+    it("should let CLI OAuth and pool flags override disabled/omitted config-file settings", async () => {
+      vi.mocked(fs.promises.readFile).mockResolvedValueOnce(
+        JSON.stringify({
+          oauth: { enabled: false, issuer: "https://file.issuer" },
+          databases: [{ type: "mysql", host: "127.0.0.1", port: 3306 }],
+        }),
+      );
+      const res = await parseArgs([
+        "--config",
+        "config.json",
+        "--oauth-issuer",
+        "https://cli.issuer",
+        "--oauth-audience",
+        "mysql-mcp",
+        "--pool-size",
+        "18",
+      ]);
+      expect(res.oauth?.enabled).toBe(true);
+      expect(res.oauth?.issuer).toBe("https://cli.issuer");
+      expect(res.databases[0]?.pool?.connectionLimit).toBe(18);
     });
   });
 });

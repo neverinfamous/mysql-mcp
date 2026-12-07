@@ -1,11 +1,11 @@
-import type { McpServer } from "@modelcontextprotocol/server";
-
 /**
  * OAuth and Authentication Types
  *
  * Type definitions for OAuth 2.1 configuration, token validation,
  * scopes, and request context.
  */
+
+import type { McpServer } from "@modelcontextprotocol/server";
 
 /**
  * OAuth 2.1 configuration
@@ -46,6 +46,7 @@ export type OAuthScope =
   | "read" // Read-only access to all databases
   | "write" // Read and write access
   | "admin" // Full administrative access
+  | "full" // Unrestricted full access
   | `db:${string}` // Access to specific database
   | `table:${string}:${string}`; // Access to specific table
 

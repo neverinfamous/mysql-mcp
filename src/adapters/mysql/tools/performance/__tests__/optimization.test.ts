@@ -484,5 +484,38 @@ describe("Performance Optimization Tools", () => {
         "Table 'testdb.ghost' does not exist",
       );
     });
+
+    it("mysql_force_index should place FORCE INDEX after keyword-prefixed table aliases", async () => {
+      const mockTableInfo = createMockTableInfo("tbl");
+      mockTableInfo.columns = [
+        { name: "id", type: "int", nullable: false, primaryKey: true },
+      ];
+      mockAdapter.describeTable.mockResolvedValue(mockTableInfo);
+      mockAdapter.getTableIndexes.mockResolvedValue([
+        {
+          name: "idx_id",
+          title: "Idx Id",
+          tableName: "tbl",
+          columns: ["id"],
+          unique: false,
+          type: "BTREE",
+        },
+      ]);
+
+      const tool = createForceIndexTool(mockAdapter);
+      const result = (await tool.handler(
+        {
+          table: "tbl",
+          indexName: "idx_id",
+          query: "SELECT * FROM tbl orders WHERE orders.id = 1",
+        },
+        mockContext,
+      )) as { success: boolean; data: { rewrittenQuery: string } };
+
+      expect(result.success).toBe(true);
+      expect(result.data.rewrittenQuery).toBe(
+        "SELECT * FROM tbl orders FORCE INDEX (`idx_id`) WHERE orders.id = 1",
+      );
+    });
   });
 });

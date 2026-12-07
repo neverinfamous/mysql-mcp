@@ -19,7 +19,7 @@ describe("Schema Trigger Tools", () => {
 
   describe("mysql_list_triggers", () => {
     it("should query INFORMATION_SCHEMA for triggers", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { TRIGGER_NAME: "before_insert", EVENT_MANIPULATION: "INSERT" },
         ]),
@@ -30,14 +30,14 @@ describe("Schema Trigger Tools", () => {
       );
       const result = await tool.handler({ schema: "testdb" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("information_schema.TRIGGERS");
       expect(result).toBeDefined();
     });
 
     it("should return exists false for nonexistent schema", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createListTriggersTool(
         mockAdapter,
@@ -52,11 +52,11 @@ describe("Schema Trigger Tools", () => {
     });
 
     it("should return exists false for nonexistent table", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ SCHEMA_NAME: "testdb" }]),
       );
       // Table existence check returns empty
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createListTriggersTool(
         mockAdapter,
@@ -71,25 +71,25 @@ describe("Schema Trigger Tools", () => {
     });
 
     it("should filter by table when provided", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ SCHEMA_NAME: "testdb" }]),
       );
       // Table existence check returns a row
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "users" }]),
       );
       // Triggers query returns empty
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createListTriggersTool(
         mockAdapter,
       );
       await tool.handler({ schema: "testdb", table: "users" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
-      const call = mockAdapter.executeQuery.mock.calls[2][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(3);
+      const call = mockAdapter.executeReadQuery.mock.calls[2][0];
       expect(call).toContain("EVENT_OBJECT_TABLE = ?");
-      const params = mockAdapter.executeQuery.mock.calls[2][1];
+      const params = mockAdapter.executeReadQuery.mock.calls[2][1];
       expect(params).toContain("users");
     });
   });
@@ -97,9 +97,9 @@ describe("Schema Trigger Tools", () => {
   describe("mysql_create_trigger", () => {
     it("should execute CREATE TRIGGER query", async () => {
       // Schema check
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
       // Table check
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
       // Execute CREATE
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
@@ -115,16 +115,16 @@ describe("Schema Trigger Tools", () => {
 
       expect(result.success).toBe(true);
       expect(result.data?.triggerName).toBe("testdb.test_trg");
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
       
-      const sqlCall = mockAdapter.executeQuery.mock.calls[2][0];
+      const sqlCall = mockAdapter.executeQuery.mock.calls[0][0];
       expect(sqlCall).toContain("CREATE TRIGGER `testdb`.`test_trg` BEFORE INSERT ON `users` FOR EACH ROW");
       expect(sqlCall).toContain("SET NEW.id = 1;");
     });
 
     it("should resolve triggerName, tableName, and statement aliases", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createCreateTriggerTool(mockAdapter);
@@ -138,13 +138,13 @@ describe("Schema Trigger Tools", () => {
       }, mockContext) as { success: boolean, data?: { triggerName: string } };
 
       expect(result.success).toBe(true);
-      const sqlCall = mockAdapter.executeQuery.mock.calls[2][0];
+      const sqlCall = mockAdapter.executeQuery.mock.calls[0][0];
       expect(sqlCall).toContain("CREATE TRIGGER `testdb`.`test_trg` BEFORE INSERT ON `users` FOR EACH ROW SET NEW.id = 1;");
     });
 
     it("should support ifNotExists", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createCreateTriggerTool(mockAdapter);
@@ -158,13 +158,13 @@ describe("Schema Trigger Tools", () => {
         ifNotExists: true
       }, mockContext);
 
-      const sqlCall = mockAdapter.executeQuery.mock.calls[2][0];
+      const sqlCall = mockAdapter.executeQuery.mock.calls[0][0];
       expect(sqlCall).toContain("CREATE TRIGGER IF NOT EXISTS `testdb`.`test_trg`");
     });
 
     it("should support FOLLOWS ordering", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createCreateTriggerTool(mockAdapter);
@@ -179,13 +179,13 @@ describe("Schema Trigger Tools", () => {
         otherTrigger: "test_trg1"
       }, mockContext);
 
-      const sqlCall = mockAdapter.executeQuery.mock.calls[2][0];
+      const sqlCall = mockAdapter.executeQuery.mock.calls[0][0];
       expect(sqlCall).toContain("FOR EACH ROW FOLLOWS `test_trg1` SET");
     });
 
     it("should clear schema cache on success", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createCreateTriggerTool(mockAdapter);
@@ -202,7 +202,7 @@ describe("Schema Trigger Tools", () => {
     });
 
     it("should return false when schema does not exist", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createCreateTriggerTool(mockAdapter);
       const result = await tool.handler({
@@ -219,8 +219,8 @@ describe("Schema Trigger Tools", () => {
     });
 
     it("should return false when table does not exist", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createCreateTriggerTool(mockAdapter);
       const result = await tool.handler({
@@ -237,8 +237,8 @@ describe("Schema Trigger Tools", () => {
     });
 
     it("should return structured error when trigger already exists", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ TABLE_NAME: "users" }]));
       mockAdapter.executeQuery.mockRejectedValueOnce(new Error("Trigger 'testdb.test_trg' already exists"));
 
       const tool = createCreateTriggerTool(mockAdapter);
@@ -258,7 +258,7 @@ describe("Schema Trigger Tools", () => {
 
   describe("mysql_drop_trigger", () => {
     it("should execute DROP TRIGGER query", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ TRIGGER_NAME: "test_trg" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
@@ -270,12 +270,12 @@ describe("Schema Trigger Tools", () => {
 
       expect(result.success).toBe(true);
       expect(result.data?.triggerName).toBe("testdb.test_trg");
-      const sqlCall = mockAdapter.executeQuery.mock.calls[2][0];
+      const sqlCall = mockAdapter.executeQuery.mock.calls[1][0];
       expect(sqlCall).toContain("DROP TRIGGER `testdb`.`test_trg`");
     });
 
     it("should handle ifExists true when trigger exists", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ TRIGGER_NAME: "test_trg" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
@@ -287,12 +287,12 @@ describe("Schema Trigger Tools", () => {
       }, mockContext) as { success: boolean };
 
       expect(result.success).toBe(true);
-      const sqlCall = mockAdapter.executeQuery.mock.calls[2][0];
+      const sqlCall = mockAdapter.executeQuery.mock.calls[1][0];
       expect(sqlCall).toContain("DROP TRIGGER IF EXISTS `testdb`.`test_trg`");
     });
 
     it("should skip when ifExists true and trigger does not exist", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // triggers absent
 
       const tool = createDropTriggerTool(mockAdapter);
@@ -304,11 +304,11 @@ describe("Schema Trigger Tools", () => {
 
       expect(result.success).toBe(true);
       expect(result.data?.skipped).toBe(true);
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2); // schema check, trigger check
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1); // trigger check
     });
 
     it("should return error when ifExists false and trigger does not exist", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // triggers absent
 
       const tool = createDropTriggerTool(mockAdapter);
@@ -323,7 +323,7 @@ describe("Schema Trigger Tools", () => {
     });
 
     it("should resolve triggerName alias", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([{ SCHEMA_NAME: "testdb" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([{ TRIGGER_NAME: "test_trg" }]));
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
@@ -333,12 +333,12 @@ describe("Schema Trigger Tools", () => {
         schema: "testdb"
       }, mockContext);
 
-      const sqlCall = mockAdapter.executeQuery.mock.calls[2][0];
+      const sqlCall = mockAdapter.executeQuery.mock.calls[1][0];
       expect(sqlCall).toContain("DROP TRIGGER `testdb`.`test_trg`");
     });
 
     it("should return false when schema does not exist", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createDropTriggerTool(mockAdapter);
       const result = await tool.handler({

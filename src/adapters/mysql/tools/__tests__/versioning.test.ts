@@ -9,6 +9,7 @@ import {
   createMockMySQLAdapter,
   createMockRequestContext,
 } from "../../../../__tests__/mocks/index.js";
+import { validateSqlSafety } from "../../../database-adapter/validation.js";
 
 describe("Versioning Tools", () => {
   let adapter: any;
@@ -53,6 +54,26 @@ describe("Versioning Tools", () => {
         expect.stringContaining("CREATE TRIGGER `_mcp_ver_my_table_"),
         []
       );
+    });
+
+    it("should emit trigger SQL that passes validateSqlSafety", async () => {
+      const capturedSql: string[] = [];
+      const localAdapter = createMockMySQLAdapter();
+      localAdapter.describeTable.mockResolvedValueOnce({
+        columns: [{ name: "id" }],
+      });
+      localAdapter.executeWriteQuery.mockImplementation(async (sql: string) => {
+        capturedSql.push(sql);
+        return { rowsAffected: 0 };
+      });
+
+      const tool = createEnableVersioningTool(localAdapter as unknown as Parameters<typeof createEnableVersioningTool>[0]);
+      const result = (await tool.handler({ table: "orders" }, context)) as Record<string, unknown>;
+      expect(result.success).toBe(true);
+
+      const triggerSql = capturedSql.find((sql) => sql.startsWith("CREATE TRIGGER "));
+      expect(triggerSql).toBeDefined();
+      expect(() => validateSqlSafety(triggerSql ?? "", false)).not.toThrow();
     });
 
     it("should only ensure trigger if _version column already exists", async () => {

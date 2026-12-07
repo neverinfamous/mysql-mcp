@@ -22,8 +22,11 @@ describe("Migration Core Tools", () => {
 
     // Default mock behavior
     mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+      if (query.includes("information_schema.SCHEMATA")) {
+        return createMockQueryResult([{ schema_exists: 1 }]);
+      }
       if (query.includes("SELECT DATABASE()")) {
-        return createMockQueryResult([{ db: "testdb" }]);
+        return createMockQueryResult([{ db: "testdb", table_exists: 0 }]);
       }
       if (query.includes("information_schema.TABLES")) {
         // Assume table does not exist by default for init test
@@ -69,6 +72,8 @@ describe("Migration Core Tools", () => {
 
     it("should return correct metrics if table already exists", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+        if (query.includes("information_schema.SCHEMATA"))
+          return createMockQueryResult([{ schema_exists: 1 }]);
         if (query.includes("information_schema.TABLES"))
           return createMockQueryResult([{ table_exists: 1 }]);
         if (query.includes("COUNT(*)"))
@@ -119,6 +124,12 @@ describe("Migration Core Tools", () => {
 
     it("should reject duplicate applied migrations", async () => {
       mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+        if (query.includes("SELECT DATABASE()")) {
+          return createMockQueryResult([{ db: "testdb", table_exists: 1 }]);
+        }
+        if (query.includes("information_schema.TABLES")) {
+          return createMockQueryResult([{ table_exists: 1 }]);
+        }
         if (query.includes("SELECT id, version, status")) {
           // Simulate duplicate
           return createMockQueryResult([

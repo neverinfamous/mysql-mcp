@@ -45,9 +45,9 @@ export type {
 
 export interface TestResponse {
   success: boolean;
-  data?: any;
+  data?: unknown;
   error?: string;
   code?: string;
   category?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }

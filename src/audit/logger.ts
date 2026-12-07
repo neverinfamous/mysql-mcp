@@ -1,175 +1,250 @@
 /**
  * mysql-mcp — Audit Logger
  *
- * Async-buffered JSONL writer for the audit trail. Appends one
- * JSON object per line to a configurable file path, or writes to
- * stderr for containerised deployments (`--audit-log stderr`).
- *
- * Non-throwing by design: audit failures log to stderr but never
- * propagate to tool callers.
+ * Async-buffered JSONL writer for the audit trail with sanitized payloads,
+ * isolated SQLite retry queue, and safe tail reading.
  */
 
-import { appendFile, mkdir, open, rename, stat } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { AuditConfig, AuditEntry, AuditCategory } from "./types.js";
+import type { AuditConfig, AuditEntry } from "./types.js";
 import type { SystemDb } from "../observability/system-db.js";
+import {
+  type AuditInsertRow,
+  type BufferedAuditEntry,
+  getCachedAuditSearchStmt,
+  getInsertTx,
+  getRecentStmt,
+  mapRowToAuditEntry,
+  toAuditEntry,
+} from "./logger-db.js";
+import {
+  appendAuditFileNoFollow,
+  lstatAuditNoSymlink,
+  openAuditReadNoFollow,
+  rotateAuditFilesNoFollow,
+} from "./logger-io.js";
+import { sanitizeLogText, sanitizeLogValue } from "../utils/log-sanitizer.js";
+import {
+  getNumber,
+  isRecord,
+} from "../utils/type-guards.js";
 
-interface AuditLogRow {
-  timestamp: string;
-  requestId: string;
-  tool: string;
-  category: string;
-  scope: string;
-  user: string | null;
-  scopesJson: string | null;
-  durationMs: number;
-  success: number;
-  tokenEstimate: number | null;
-  completionTokens: number | null;
-  error: string | null;
-  argsJson: string | null;
-  backupPath: string | null;
+const BUFFER_HIGH_WATER = 50;
+const FLUSH_INTERVAL_MS = 100;
+const DEFAULT_RECENT_COUNT = 50;
+const STDERR_SENTINEL = "stderr";
+const TAIL_READ_BYTES = 65_536;
+const MAX_AUDIT_ARGS_BYTES = 32_768;
+const MAX_AUDIT_LINE_BYTES = 49_152;
+const MAX_SQLITE_RETRY_LINES = 500;
+
+/** Entry accepted by log(): read-category entries omit user/scopes. */
+export type AuditLogInput = Omit<AuditEntry, "user" | "scopes"> & {
+  user?: string | null | undefined;
+  scopes?: string[] | undefined;
+};
+
+function sanitizedArgs(args: Record<string, unknown>): { args?: Record<string, unknown> } {
+  const clean: unknown = sanitizeLogValue(args);
+  return isRecord(clean) ? { args: clean } : {};
 }
 
-/** Maximum entries to buffer before forcing a flush */
-const BUFFER_HIGH_WATER = 50;
+function sanitizeAuditEntry(entry: AuditLogInput): AuditLogInput {
+  return {
+    ...entry,
+    ...(entry.user != null ? { user: sanitizeLogText(entry.user) } : {}),
+    ...(entry.error !== undefined ? { error: sanitizeLogText(entry.error) } : {}),
+    ...(entry.args !== undefined ? sanitizedArgs(entry.args) : {}),
+  };
+}
 
-/** Auto-flush interval in milliseconds */
-const FLUSH_INTERVAL_MS = 100;
-
-/** Default number of recent entries returned by `recent()` */
-const DEFAULT_RECENT_COUNT = 50;
-
-/** Special logPath value that routes audit output to stderr */
-const STDERR_SENTINEL = "stderr";
-
-/**
- * Maximum bytes to read from the end of the audit log for `recent()`.
- * 64 KB is enough for ~100+ typical JSONL audit entries (~500 bytes each).
- * Files smaller than this are read in full; larger files only read the tail.
- */
-const TAIL_READ_BYTES = 65_536;
+function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry {
+  const scopesJson =
+    cleanEntry.scopes !== undefined ? JSON.stringify(cleanEntry.scopes) : null;
+  const cleanArgs = cleanEntry.args;
+  let argsJson: string | null;
+  let baseJson: string;
+  let rowEntry: AuditInsertRow;
+  if (cleanEntry.scopes !== undefined || cleanArgs !== undefined) {
+    const stripped: Record<string, unknown> = {};
+    for (const key in cleanEntry) {
+      if (Object.hasOwn(cleanEntry, key) && key !== "args" && key !== "scopes") {
+        stripped[key] = Reflect.get(cleanEntry, key);
+      }
+    }
+    baseJson = JSON.stringify(stripped);
+    rowEntry = {
+      timestamp: cleanEntry.timestamp,
+      requestId: cleanEntry.requestId,
+      tool: cleanEntry.tool,
+      category: cleanEntry.category,
+      scope: cleanEntry.scope,
+      durationMs: cleanEntry.durationMs,
+      success: cleanEntry.success,
+      ...(cleanEntry.user !== undefined ? { user: cleanEntry.user } : {}),
+      ...(cleanEntry.tokenEstimate !== undefined ? { tokenEstimate: cleanEntry.tokenEstimate } : {}),
+      ...(cleanEntry.completionTokens !== undefined ? { completionTokens: cleanEntry.completionTokens } : {}),
+      ...(cleanEntry.error !== undefined ? { error: cleanEntry.error } : {}),
+      ...(cleanEntry.backup !== undefined ? { backup: cleanEntry.backup } : {}),
+    };
+  } else {
+    baseJson = JSON.stringify(cleanEntry);
+    rowEntry = cleanEntry;
+  }
+  const extras: string[] = [];
+  if (scopesJson !== null) extras.push(`"scopes":${scopesJson}`);
+  try {
+    argsJson = cleanArgs ? JSON.stringify(cleanArgs) : null;
+    if (argsJson !== null) {
+      const argsBytes = Buffer.byteLength(argsJson, "utf-8");
+      if (argsBytes > MAX_AUDIT_ARGS_BYTES) {
+        argsJson = JSON.stringify({ _truncated: true, originalBytes: argsBytes });
+      }
+      extras.push(`"args":${argsJson}`);
+    }
+  } catch {
+    argsJson = '{"error":"Unserializable args"}';
+    extras.push(`"args":${argsJson}`);
+  }
+  let json = extras.length === 0 ? baseJson : `${baseJson.slice(0, -1)},${extras.join(",")}}`;
+  const lineBytes = Buffer.byteLength(json, "utf-8");
+  if (lineBytes > MAX_AUDIT_LINE_BYTES) {
+    const truncArgs = JSON.stringify({ _truncated: true, originalBytes: lineBytes });
+    argsJson = truncArgs;
+    const boundedExtras = scopesJson !== null ? [`"scopes":${scopesJson}`, `"args":${truncArgs}`] : [`"args":${truncArgs}`];
+    json = `${baseJson.slice(0, -1)},${boundedExtras.join(",")}}`;
+  }
+  return { json, entry: rowEntry, scopesJson, argsJson };
+}
 
 export class AuditLogger {
   readonly config: AuditConfig;
 
-  private buffer: string[] = [];
-  private flushTimer: ReturnType<typeof setInterval> | null = null;
+  private buffer: BufferedAuditEntry[] = [];
+  private sqliteRetryQueue: BufferedAuditEntry[] = [];
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private activeFlush: Promise<void> | null = null;
   private closed = false;
   private dirEnsured = false;
+  private estimatedLogBytes: number | null = null;
   private readonly stderrMode: boolean;
   private systemDb: SystemDb | null = null;
 
   constructor(config: AuditConfig) {
     this.config = config;
-    this.stderrMode = config.logPath.toLowerCase() === STDERR_SENTINEL;
+    this.stderrMode = config.logPath.trim().toLowerCase() === STDERR_SENTINEL;
+  }
 
-    if (config.enabled) {
-      // Use unref() so the timer doesn't keep the process alive
-      this.flushTimer = setInterval(() => {
-        void this.flush();
-      }, FLUSH_INTERVAL_MS);
-      this.flushTimer.unref();
-    }
+  private scheduleFlush(): void {
+    if (!this.config.enabled || this.closed || this.flushTimer !== null) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      void this.flush();
+    }, FLUSH_INTERVAL_MS);
+    this.flushTimer.unref();
   }
 
   /**
-   * Append an audit entry to the buffer.
-   * Non-blocking — the entry is serialised and queued; the
-   * actual file write happens on the next flush cycle.
+   * Append an audit entry to the buffer after redaction and sanitization.
    */
-  log(entry: AuditEntry): void {
+  log(entry: AuditLogInput): void {
     if (this.closed || !this.config.enabled) return;
 
-    this.buffer.push(JSON.stringify(entry));
-
-    // Eagerly flush when the buffer is full
-    if (this.buffer.length >= BUFFER_HIGH_WATER) {
-      void this.flush();
+    try {
+      const cleanEntry = sanitizeAuditEntry(entry);
+      this.buffer.push(buildBufferedAuditEntry(cleanEntry));
+      if (this.buffer.length >= BUFFER_HIGH_WATER) {
+        void this.flush();
+      } else {
+        this.scheduleFlush();
+      }
+    } catch (err) {
+      const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
+      process.stderr.write(`[AUDIT] Entry sanitization failed: ${message}\n`);
+      return;
     }
   }
 
-  /**
-   * Set the SystemDb instance for persisting audit logs.
-   */
   setSystemDb(systemDb: SystemDb): void {
     this.systemDb = systemDb;
   }
 
-  /**
-   * Flush the buffer to disk and SystemDb.
-   * Safe to call concurrently — serialises via `this.activeFlush` Promise.
-   */
+  private flushToSystemDb(entries: BufferedAuditEntry[]): void {
+    if (!this.systemDb) return;
+    const batch =
+      this.sqliteRetryQueue.length > 0
+        ? [...this.sqliteRetryQueue, ...entries]
+        : entries;
+    if (batch.length === 0) return;
+
+    try {
+      const db = this.systemDb.getDb();
+      const transaction = getInsertTx(db);
+      if (typeof transaction.immediate === "function") {
+        transaction.immediate(batch);
+      } else {
+        transaction(batch);
+      }
+      this.sqliteRetryQueue = [];
+    } catch (err) {
+      const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
+      process.stderr.write(`[AUDIT] SystemDb write failed: ${message}\n`);
+      this.sqliteRetryQueue = batch.slice(-MAX_SQLITE_RETRY_LINES);
+      if (this.sqliteRetryQueue.length > 0) this.scheduleFlush();
+    }
+  }
+
+  // [INVARIANT]: Serialize concurrent flush()/close()/recent() calls across log rotation and buffer swaps.
+  private async waitForActiveFlush(): Promise<void> {
+    if (!this.activeFlush) return;
+    await this.activeFlush;
+    return this.waitForActiveFlush();
+  }
+
   async flush(): Promise<void> {
-    // If a flush is currently running, wait for it to finish
-    if (this.activeFlush) {
-      await this.activeFlush;
-      // If the buffer is empty after waiting, return
-      if (this.buffer.length === 0) return;
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    if (this.activeFlush !== null) {
+      await this.waitForActiveFlush();
     }
 
-    if (this.buffer.length === 0) return;
+    if (this.buffer.length === 0 && this.sqliteRetryQueue.length === 0) {
+      return;
+    }
 
     const doFlush = async (): Promise<void> => {
-      // Rotate before writing if the log exceeds the configured size
-      await this.rotateIfNeeded();
-
-      // Swap the buffer so new entries can accumulate while we write
-      const lines = this.buffer;
+      const items = this.buffer;
       this.buffer = [];
 
-      try {
-        if (this.stderrMode) {
-          // Stderr mode: write directly, no buffering to disk
-          process.stderr.write(lines.join("\n") + "\n");
-        } else {
-          await this.ensureDirectory();
-          // One appendFile call with all buffered lines — each terminated by \n
-          await appendFile(
-            this.config.logPath,
-            lines.join("\n") + "\n",
-            "utf-8",
-          );
+      const MAX_BUFFER_RETRY = 10_000;
+
+      if (items.length > 0) {
+        await this.rotateIfNeeded();
+        try {
+          const payload = items.map((item) => item.json).join("\n") + "\n";
+          if (this.stderrMode) {
+            process.stderr.write(payload);
+          } else {
+            await this.ensureDirectory();
+            await appendAuditFileNoFollow(this.config.logPath, payload);
+            this.estimatedLogBytes =
+              (this.estimatedLogBytes ?? 0) + Buffer.byteLength(payload, "utf-8");
+          }
+          this.flushToSystemDb(items);
+        } catch (err) {
+          const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
+          process.stderr.write(`[AUDIT] Write failed: ${message}\n`);
+          const combined = [...items, ...this.buffer];
+          this.buffer =
+            combined.length > MAX_BUFFER_RETRY
+              ? combined.slice(-MAX_BUFFER_RETRY)
+              : combined;
         }
-
-        if (this.systemDb) {
-          const db = this.systemDb.getDb();
-          const stmt = db.prepare(`
-            INSERT INTO audit_logs (timestamp, requestId, tool, category, scope, user, scopesJson, durationMs, success, tokenEstimate, completionTokens, error, argsJson, backupPath)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `);
-
-          const transaction = db.transaction((entries: string[]) => {
-            for (const line of entries) {
-              const log = JSON.parse(line) as AuditEntry;
-              stmt.run(
-                log.timestamp,
-                log.requestId,
-                log.tool,
-                log.category,
-                log.scope,
-                log.user ?? null,
-                log.scopes !== undefined ? JSON.stringify(log.scopes) : null,
-                log.durationMs,
-                log.success ? 1 : 0,
-                log.tokenEstimate ?? null,
-                log.completionTokens ?? null,
-                log.error ?? null,
-                log.args ? JSON.stringify(log.args) : null,
-                log.backup ?? null,
-              );
-            }
-          });
-
-          transaction(lines);
-        }
-      } catch (err) {
-        // Never throw — audit must not break tool execution
-        const message = err instanceof Error ? err.message : String(err);
-        process.stderr.write(`[AUDIT] Write failed: ${message}\n`);
-        // Re-queue the failed lines so they aren't lost
-        this.buffer.unshift(...lines);
+      } else if (this.sqliteRetryQueue.length > 0) {
+        this.flushToSystemDb([]);
       }
     };
 
@@ -181,88 +256,42 @@ export class AuditLogger {
     }
   }
 
-  /**
-   * Gracefully close the logger — flush remaining entries and stop the timer.
-   */
   async close(): Promise<void> {
     this.closed = true;
 
     if (this.flushTimer) {
-      clearInterval(this.flushTimer);
+      clearTimeout(this.flushTimer);
       this.flushTimer = null;
     }
 
     await this.flush();
   }
 
-  /**
-   * Read the most recent audit entries from the log file.
-   * Uses a streaming tail-read: only the last TAIL_READ_BYTES (64 KB) are
-   * read from disk, preventing O(n) memory spikes for large audit logs.
-   * Used by the `mysql://audit` resource.
-   *
-   * @param count Maximum number of entries to return (default 50)
-   */
   async recent(count: number = DEFAULT_RECENT_COUNT): Promise<AuditEntry[]> {
-    // Stderr mode has no file to read from
     if (this.stderrMode) return [];
 
-    // Force flush buffered entries to ensure the read includes up-to-the-millisecond events
     await this.flush();
 
     if (this.systemDb) {
       try {
         const db = this.systemDb.getDb();
-        const rows = db
-          .prepare(
-            `
-          SELECT * FROM audit_logs
-          ORDER BY timestamp DESC
-          LIMIT ?
-        `,
-          )
-          .all(count) as AuditLogRow[];
-
-        return rows.map((row) => ({
-          timestamp: row.timestamp,
-          requestId: row.requestId,
-          tool: row.tool,
-          category: row.category as AuditCategory,
-          scope: row.scope,
-          user: row.user,
-          scopes: row.scopesJson ? (JSON.parse(row.scopesJson) as string[]) : [],
-          durationMs: row.durationMs,
-          success: row.success === 1,
-          tokenEstimate: row.tokenEstimate ?? undefined,
-          completionTokens: row.completionTokens ?? undefined,
-          error: row.error ?? undefined,
-          args: row.argsJson
-            ? (JSON.parse(row.argsJson) as Record<string, unknown>)
-            : undefined,
-          backup: row.backupPath ?? undefined,
-        }));
-      } catch {
-        // Fall back to file
+        const rows: unknown[] = getRecentStmt(db).all(count);
+        return rows.map((row) => mapRowToAuditEntry(row));
+      } catch (err) {
+        const message = sanitizeLogText(err instanceof Error ? err.message : String(err));
+        process.stderr.write(`[AUDIT] SystemDb recent read failed: ${message}\n`);
       }
     }
 
     try {
-      // Open directly — avoids TOCTOU race between stat() and open()
-      let fh: Awaited<ReturnType<typeof open>>;
-      try {
-        fh = await open(this.config.logPath, "r");
-      } catch {
-        // File does not exist yet
-        return [];
-      }
+      const fh = await openAuditReadNoFollow(this.config.logPath);
+      if (fh === null) return [];
 
       try {
-        // stat after open — file is guaranteed to exist since we hold the FD
-        const info = await stat(this.config.logPath);
+        const info = await fh.stat();
         const fileSize = info.size;
         if (fileSize === 0) return [];
 
-        // Read only the tail of the file — avoids loading entire log into memory
         const readSize = Math.min(fileSize, TAIL_READ_BYTES);
         const startOffset = fileSize - readSize;
 
@@ -270,71 +299,57 @@ export class AuditLogger {
         await fh.read(buf, 0, readSize, startOffset);
         const chunk = buf.toString("utf-8");
 
-        // Split into lines: if we started mid-file, discard the first
-        // (likely partial) line
         const rawLines = chunk.split("\n").filter(Boolean);
         const lines = startOffset > 0 ? rawLines.slice(1) : rawLines;
         const tail = lines.slice(-count);
 
         return tail.reduce<AuditEntry[]>((acc, line) => {
           try {
-            acc.push(JSON.parse(line) as AuditEntry);
-          } catch {
-            // Gracefully ignore corrupted or partial log entries
+            acc.push(toAuditEntry(JSON.parse(line)));
+          } catch (err) {
+            const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+            process.stderr.write(`[AUDIT] Skipping malformed log line: ${msg}\n`);
           }
           return acc;
         }, []);
       } finally {
         await fh.close();
       }
-    } catch {
+    } catch (err) {
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+      process.stderr.write(`[AUDIT] Tail read failed: ${msg}\n`);
       return [];
     }
   }
 
-  /**
-   * Ensure the parent directory of the log file exists.
-   */
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
-    try {
-      await mkdir(dirname(this.config.logPath), { recursive: true });
-      this.dirEnsured = true;
-    } catch {
-      // Directory may already exist — that's fine
-      this.dirEnsured = true;
-    }
+    await mkdir(dirname(this.config.logPath), { recursive: true, mode: 0o700 });
+    this.dirEnsured = true;
   }
 
-  /**
-   * Rotate the log file if it exceeds the configured size limit.
-   * Keeps up to 5 rotated files (`.1` through `.5`); older data is discarded.
-   * Rotation failure is non-fatal — audit must not block tool execution.
-   */
   private async rotateIfNeeded(): Promise<void> {
     if (this.stderrMode || !this.config.maxSizeBytes) return;
     try {
-      const info = await stat(this.config.logPath).catch(() => null);
-      if (!info || info.size < this.config.maxSizeBytes) return;
-
-      // Cascade rename from .4 to .5, .3 to .4, etc. to keep 5 backups
-      for (let i = 4; i >= 1; i--) {
-        const oldFile = `${this.config.logPath}.${String(i)}`;
-        const newFile = `${this.config.logPath}.${String(i + 1)}`;
-        await rename(oldFile, newFile).catch(() => null); // ignore if .i does not exist
+      if (this.estimatedLogBytes === null) {
+        const info = await lstatAuditNoSymlink(this.config.logPath).catch(() => null);
+        this.estimatedLogBytes = info ? info.size : 0;
+      }
+      if (this.estimatedLogBytes < this.config.maxSizeBytes) return;
+      const info = await lstatAuditNoSymlink(this.config.logPath);
+      if (!info || info.size < this.config.maxSizeBytes) {
+        this.estimatedLogBytes = info ? info.size : 0;
+        return;
       }
 
-      // Rename current to .1
-      const rotatedPath = `${this.config.logPath}.1`;
-      await rename(this.config.logPath, rotatedPath);
-    } catch {
-      // Rotation failure must not block logging
+      await rotateAuditFilesNoFollow(this.config.logPath);
+      this.estimatedLogBytes = 0;
+    } catch (err) {
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+      process.stderr.write(`[AUDIT] Log rotation failed: ${msg}\n`);
     }
   }
 
-  /**
-   * Search and filter audit entries from the SystemDb.
-   */
   async search(filters: {
     tool?: string | undefined;
     category?: string | undefined;
@@ -354,79 +369,41 @@ export class AuditLogger {
 
     try {
       const db = this.systemDb.getDb();
-      let sql = "SELECT * FROM audit_logs WHERE 1=1";
-      let countSql = "SELECT COUNT(*) as c FROM audit_logs WHERE 1=1";
+      let whereClause = " WHERE 1=1";
       const params: unknown[] = [];
 
-      if (filters.tool) {
-        sql += " AND tool = ?";
-        countSql += " AND tool = ?";
-        params.push(filters.tool);
-      }
-      if (filters.category) {
-        sql += " AND category = ?";
-        countSql += " AND category = ?";
-        params.push(filters.category);
-      }
-      if (filters.success !== undefined) {
-        sql += " AND success = ?";
-        countSql += " AND success = ?";
-        params.push(filters.success ? 1 : 0);
-      }
-      if (filters.requestId) {
-        sql += " AND requestId = ?";
-        countSql += " AND requestId = ?";
-        params.push(filters.requestId);
-      }
-      if (filters.fromTimestamp) {
-        sql += " AND timestamp >= ?";
-        countSql += " AND timestamp >= ?";
-        params.push(filters.fromTimestamp);
-      }
-      if (filters.toTimestamp) {
-        sql += " AND timestamp <= ?";
-        countSql += " AND timestamp <= ?";
-        params.push(filters.toTimestamp);
-      }
+      if (filters.tool) { whereClause += " AND tool = ?"; params.push(filters.tool); }
+      if (filters.category) { whereClause += " AND category = ?"; params.push(filters.category); }
+      if (filters.success !== undefined) { whereClause += " AND success = ?"; params.push(filters.success ? 1 : 0); }
+      if (filters.requestId) { whereClause += " AND requestId = ?"; params.push(filters.requestId); }
+      if (filters.fromTimestamp) { whereClause += " AND timestamp >= ?"; params.push(filters.fromTimestamp); }
+      if (filters.toTimestamp) { whereClause += " AND timestamp <= ?"; params.push(filters.toTimestamp); }
       if (filters.search) {
-        sql += " AND (error LIKE ? OR argsJson LIKE ? OR tool LIKE ?)";
-        countSql += " AND (error LIKE ? OR argsJson LIKE ? OR tool LIKE ?)";
+        whereClause += " AND (error LIKE ? OR argsJson LIKE ? OR tool LIKE ?)";
         const searchTerm = `%${filters.search}%`;
         params.push(searchTerm, searchTerm, searchTerm);
       }
 
-      const totalCount = (db.prepare(countSql).get(...params) as { c: number })
-        .c;
+      const limit = filters.limit ?? 50;
+      const offset = filters.offset ?? 0;
+      const sql = `SELECT *, COUNT(*) OVER() AS __total_count FROM audit_logs${whereClause} ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?`;
+      const rows: unknown[] = getCachedAuditSearchStmt(db, sql).all(...params, limit, offset);
 
-      sql += " ORDER BY timestamp DESC LIMIT ? OFFSET ?";
-      params.push(filters.limit ?? 50);
-      params.push(filters.offset ?? 0);
+      let totalCount = 0;
+      const firstRow = rows[0];
+      if (isRecord(firstRow) && typeof firstRow["__total_count"] === "number") {
+        totalCount = firstRow["__total_count"];
+      } else if (offset > 0) {
+        const countSql = `SELECT COUNT(*) as c FROM audit_logs${whereClause}`;
+        const countRow: unknown = getCachedAuditSearchStmt(db, countSql).get(...params);
+        totalCount = isRecord(countRow) ? getNumber(countRow, "c") : 0;
+      }
 
-      const rows = db.prepare(sql).all(...params) as AuditLogRow[];
-
-      const entries = rows.map((row) => ({
-        timestamp: row.timestamp,
-        requestId: row.requestId,
-        tool: row.tool,
-        category: row.category as AuditCategory,
-        scope: row.scope,
-        user: row.user,
-        scopes: row.scopesJson ? (JSON.parse(row.scopesJson) as string[]) : [],
-        durationMs: row.durationMs,
-        success: row.success === 1,
-        tokenEstimate: row.tokenEstimate ?? undefined,
-        completionTokens: row.completionTokens ?? undefined,
-        error: row.error ?? undefined,
-        args: row.argsJson
-          ? (JSON.parse(row.argsJson) as Record<string, unknown>)
-          : undefined,
-        backup: row.backupPath ?? undefined,
-      }));
-
-      return { entries, totalCount };
-    } catch {
-      return { entries: [], totalCount: 0 };
+      return { entries: rows.map((row) => mapRowToAuditEntry(row)), totalCount };
+    } catch (err) {
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+      process.stderr.write(`[AUDIT] SystemDb search failed: ${msg}\n`);
+      throw new Error(`Audit log search failed: ${msg}`, { cause: err });
     }
   }
 }
-

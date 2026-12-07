@@ -15,15 +15,10 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-// Mock McpServer partially
-vi.mock("../server/mcp-server/index.js", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../server/mcp-server/index.js")>();
-  return {
-    ...actual,
-    createServer: mocks.createServer,
-  };
-});
+// Mock createServer directly so lazy import in main() does not load the full server graph
+vi.mock("../server/mcp-server/index.js", () => ({
+  createServer: mocks.createServer,
+}));
 
 // Mock MySQLAdapter
 vi.mock("../adapters/mysql/mysql-adapter/index.js", () => ({

@@ -6,9 +6,12 @@
  */
 
 import { createRequire } from "node:module";
+import { isRecord } from "./utils/type-guards.js";
 
 const require = createRequire(import.meta.url);
-const pkg = require("../package.json") as { version: string };
+const pkg: unknown = require("../package.json");
+const pkgVersion: unknown = isRecord(pkg) ? pkg["version"] : undefined;
 
 /** Package version sourced from package.json (single source of truth) */
-export const VERSION: string = pkg.version;
+export const VERSION: string =
+  typeof pkgVersion === "string" ? pkgVersion : "0.0.0";

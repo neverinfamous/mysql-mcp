@@ -16,7 +16,7 @@ describe("Schema View Tools", () => {
 
   describe("mysql_list_views", () => {
     it("should query INFORMATION_SCHEMA for views", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { TABLE_NAME: "user_view", VIEW_DEFINITION: "SELECT * FROM users" },
         ]),
@@ -25,14 +25,14 @@ describe("Schema View Tools", () => {
       const tool = createListViewsTool(mockAdapter);
       const result = await tool.handler({ schema: "testdb" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      const call = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
+      const call = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(call).toContain("information_schema.VIEWS");
       expect(result).toBeDefined();
     });
 
     it("should return exists false for nonexistent schema", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createListViewsTool(mockAdapter);
       const result = (await tool.handler(

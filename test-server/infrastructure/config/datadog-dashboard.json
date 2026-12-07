@@ -43,7 +43,7 @@
     {
       "definition": {
         "check": "proxysql.can_connect",
-        "group": "application:test,proxysql_port:6032,proxysql_server:localhost,host:docker-desktop",
+        "group": "*",
         "group_by": [
           "proxysql_server",
           "proxysql_port"
@@ -69,6 +69,7 @@
     {
       "definition": {
         "check": "proxysql.backend.status",
+        "group": "*",
         "group_by": [],
         "grouping": "cluster",
         "tags": [

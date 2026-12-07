@@ -15,7 +15,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   dropTable: "table",
   listTables: "database",
   getIndexes: "table",
-  dropIndex: "name",
+  "core.createIndex": ["table", "name", "columns"],
   createTable: ["name", "columns"],
   createIndex: ["table", "name", "columns"],
   enableVersioning: "table",
@@ -32,7 +32,6 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   listStoredProcedures: "database",
   listTriggers: "table",
   listConstraints: "table",
-  listEvents: "pattern",
   createView: ["name", "sql"],
   dropView: "name",
 
@@ -42,6 +41,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   insert: ["table", "column", "path", "value", "where"],
   remove: ["table", "column", "path", "where"],
   contains: ["table", "column", "value"],
+  "spatial.contains": ["table", "spatialColumn", "polygon"],
   keys: ["table", "column", "path", "where"],
   replace: ["table", "column", "path", "value", "where"],
   get: ["table", "column", "path", "where"],
@@ -82,6 +82,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   begin: "isolationLevel",
   commit: "transactionId",
   rollback: "transactionId",
+  "migration.rollback": "version",
   savepoint: ["transactionId", "name"],
   createSavepoint: ["transactionId", "name"],
   addSavepoint: ["transactionId", "name"],
@@ -155,7 +156,8 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
 
   // ============ BACKUP GROUP ============
   createDump: "database",
-  exportTable: ["table", "outputPath"],
+  "backup.exportTable": ["table", "format", "where"],
+  exportTable: ["table", "format", "where"],
   importData: ["table", "data"],
   restoreDump: ["filename", "database"],
   auditListBackups: "target",
@@ -231,6 +233,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   apply: "migrationSql",
   history: "limit",
   status: "database",
+  "proxysql.status": "summary",
 
   // ============ REPLICATION GROUP ============
   binlogEvents: ["logFile", "position"],
@@ -256,7 +259,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   vectorRangeSearch: ["table", "column", "queryVector", "maxDistance"],
   vectorHybridSearch: ["table", "vectorColumn", "textColumn", "queryText"],
   vectorInfo: ["table", "column"],
-  vectorCreateIndex: ["table", "column", "metric"],
+  vectorCreateIndex: ["table", "column"],
   vectorOptimize: "table",
   vectorStats: ["table", "column"],
 
@@ -279,10 +282,12 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
 
   // ============ SPATIAL GROUP ============
   createColumn: ["table", "column", "type"],
+  "spatial.createIndex": ["table", "column", "indexName"],
   distance: ["table", "spatialColumn"],
   distanceSphere: ["table", "spatialColumn"],
   point: ["longitude", "latitude"],
-  polygon: ["table", "spatialColumn", "coordinates"],
+  "spatial.polygon": ["polygon", "srid"],
+  polygon: ["polygon", "srid"],
   within: ["table", "spatialColumn", "geometry"],
   intersection: ["geometry1", "geometry2"],
   buffer: ["geometry", "distance"],
@@ -290,9 +295,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   geojson: "geometry",
 
   // ============ SHELL GROUP ============
-  // Note: exportTable omitted — conflicts with backup group's exportTable
-  version: "includeComponents",
-  mysqlsh_version: "includeComponents",
+  "shell.exportTable": ["table", "outputPath", "schema"],
   checkUpgrade: "targetVersion",
   mysqlsh_check_upgrade: "targetVersion",
   runScript: ["script", "language"],

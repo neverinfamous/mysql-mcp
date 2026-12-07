@@ -8,7 +8,7 @@ export default defineConfig({
   format: ["esm"],
   dts: false,
   clean: true,
-  treeshake: true,
+  treeshake: false,
   splitting: true,
   sourcemap: false,
   minify: false,
@@ -19,11 +19,15 @@ export default defineConfig({
     "@modelcontextprotocol/server",
     "@modelcontextprotocol/core",
     "@modelcontextprotocol/node",
-    "@modelcontextprotocol/server-legacy",
+    "@opentelemetry/api",
+    "better-sqlite3",
+    "redis",
     "zod",
     "jose",
     "isolated-vm",
-    "acorn"
+    "acorn",
+    "yaml",
+    "picocolors"
   ],
   tsconfig: "tsconfig.json",
 });

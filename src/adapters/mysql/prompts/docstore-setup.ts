@@ -6,13 +6,7 @@
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 import { getSkillDirective } from "./index.js";
 
-export function createSetupDocstorePrompt(): PromptDefinition {
-  return {
-    name: "mysql_setup_docstore",
-    description: "Complete MySQL Document Store and X DevAPI setup guide",
-    arguments: [],
-    handler: (_args: Record<string, string>, _context: RequestContext) => {
-      return Promise.resolve(`# MySQL Document Store Setup Guide
+const DOCSTORE_SETUP_GUIDE = `# MySQL Document Store Setup Guide
 
 MySQL Document Store allows you to store and query JSON documents using collections, similar to NoSQL databases.
 
@@ -118,7 +112,14 @@ db.users.createIndex("email_idx", {
 2. **Connection refused**: Verify mysqlx plugin is running
 3. **Schema not found**: Create database first
 
-Start by listing collections with \`mysql_doc_list_collections\`.${getSkillDirective()}`);
-    },
+Start by listing collections with \`mysql_doc_list_collections\`.`;
+
+export function createSetupDocstorePrompt(): PromptDefinition {
+  return {
+    name: "mysql_setup_docstore",
+    description: "Complete MySQL Document Store and X DevAPI setup guide",
+    arguments: [],
+    handler: (_args: Record<string, string>, _context: RequestContext) =>
+      Promise.resolve(`${DOCSTORE_SETUP_GUIDE}${getSkillDirective()}`),
   };
 }

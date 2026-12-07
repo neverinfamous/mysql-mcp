@@ -7,6 +7,7 @@
 import type { TokenClaims } from "./types.js";
 import type { TokenValidator } from "./token-validator.js";
 import {
+  OAuthError,
   TokenMissingError,
   InvalidTokenError,
   InsufficientScopeError,
@@ -47,16 +48,21 @@ export interface AuthMiddlewareConfig {
 export function extractBearerToken(
   authHeader: string | undefined,
 ): string | null {
-  if (!authHeader) {
+  if (!authHeader || authHeader.length < 7) {
     return null;
   }
 
-  const parts = authHeader.split(" ");
-  if (parts.length !== 2 || parts[0]?.toLowerCase() !== "bearer") {
+  if (authHeader.slice(0, 6).toLowerCase() !== "bearer") {
     return null;
   }
 
-  return parts[1] ?? null;
+  const rest = authHeader.slice(6);
+  const firstChar = rest[0];
+  if (firstChar === undefined || !/\s/.test(firstChar)) {
+    return null;
+  }
+
+  return rest.trim();
 }
 
 /**
@@ -94,7 +100,6 @@ export async function validateAuth(
 ): Promise<AuthenticatedContext> {
   const token = extractBearerToken(authHeader);
 
-  // Check if token is required
   if (!token) {
     if (config.required !== false) {
       throw new TokenMissingError();
@@ -102,7 +107,6 @@ export async function validateAuth(
     return { authenticated: false, scopes: [] };
   }
 
-  // Validate the token
   const result = await config.tokenValidator.validate(token);
 
   if (!result.valid || !result.claims) {
@@ -115,7 +119,6 @@ export async function validateAuth(
     scopes: result.claims.scopes,
   };
 
-  // Check required scopes
   if (config.requiredScopes && config.requiredScopes.length > 0) {
     if (!hasAnyScope(context.scopes, config.requiredScopes)) {
       throw new InsufficientScopeError(config.requiredScopes);
@@ -192,31 +195,13 @@ export function requireToolScope(
  */
 export function formatOAuthError(error: unknown): {
   status: number;
+  wwwAuthenticate?: string;
   body: object;
 } {
-  if (error instanceof TokenMissingError) {
-    return {
-      status: 401,
-      body: {
-        error: "invalid_token",
-        error_description: error.message,
-      },
-    };
-  }
-
-  if (error instanceof InvalidTokenError) {
-    return {
-      status: 401,
-      body: {
-        error: "invalid_token",
-        error_description: error.message,
-      },
-    };
-  }
-
   if (error instanceof InsufficientScopeError) {
     return {
-      status: 403,
+      status: error.httpStatus,
+      wwwAuthenticate: error.wwwAuthenticate,
       body: {
         error: "insufficient_scope",
         error_description: error.message,
@@ -225,7 +210,30 @@ export function formatOAuthError(error: unknown): {
     };
   }
 
-  // Generic error
+  if (error instanceof TokenMissingError) {
+    return {
+      status: error.httpStatus,
+      wwwAuthenticate: error.wwwAuthenticate,
+      body: {
+        error: "invalid_token",
+        error_description: error.message,
+      },
+    };
+  }
+
+  if (error instanceof OAuthError) {
+    return {
+      status: error.httpStatus,
+      wwwAuthenticate: error.wwwAuthenticate,
+      body: {
+        error: error.code === "AUTH_DISCOVERY_FAILED" || error.code === "AUTH_JWKS_FETCH_FAILED"
+          ? "server_error"
+          : "invalid_token",
+        error_description: error.message,
+      },
+    };
+  }
+
   return {
     status: 500,
     body: {

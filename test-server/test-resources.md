@@ -17,12 +17,12 @@ mysql-mcp exposes core mysql:// observability resources (plus help). Many query 
 node test-server/infrastructure/scripts/reset-database.mjs
 
 # 2. Seed resource data (warms up statistics, creates test events)
-Get-Content .\test-server\test-resources.sql -Raw | docker exec -i mysql-node1 mysql -uroot -proot testdb
+Get-Content .\test-server\test-seed.sql -Raw | docker exec -i mysql-node1 mysql -uroot -proot testdb
 ```
 
 ## Prompt
 
-**Step 1:** Read `C:\Users\chris\Desktop\mysql-mcp\test-server\test-resources.sql` to understand what resource seed data has been set up.
+**Step 1:** Read `test-server/test-seed.sql` to understand what resource seed data has been set up.
 
 **Step 2:** Seed the in-memory insights manager by executing `await mysql.admin.appendInsight({ insight: "Test Insight" });` via the `mysql_execute_code` tool. This ensures `mysql://insights` has data to return.
 
@@ -54,7 +54,7 @@ Get-Content .\test-server\test-resources.sql -Raw | docker exec -i mysql-node1 m
 | 20  | `mysql://metrics`      | `{ tools, resources, timestamp }`              | Returns populated metrics object tracking telemetry                       |
 | 21  | `mysql://audit`        | `{ summary, recent }`                          | Returns forensic audit trail object                                       |
 | 22  | `mysql://help`         | `{ groups: [...] }`                            | Returns `application/json` directory of enabled groups and tools          |
-| 23  | `mysql://help/{group}` | `{ resources: [...] }`                         | Returns JSON Schemas for the specified group (e.g. `mysql://help/core`)   |
+| 23  | `mysql://help/{group}` | `{ group, description, toolCount, tools, helpContent }` | Returns group description, filtered tool summaries, and help markdown (e.g. `mysql://help/core`) |
 
 ### How to Read Resources
 

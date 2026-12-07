@@ -1,4 +1,4 @@
-import { TestFileEntry } from './lib/types';
+import type { TestFileEntry } from './lib/types.js';
 
 export const TEST_FILES: TestFileEntry[] = [
   {
@@ -36,6 +36,15 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysql_execute_code"
     ],
     "contentPartial": "test-codemode-advanced-types-json.content.md"
+  },
+  {
+    "filename": "test-codemode-advanced-ecosystem.md",
+    "directory": "test-advanced",
+    "group": "codemode",
+    "tools": [
+      "mysql_execute_code"
+    ],
+    "contentPartial": "test-codemode-advanced-ecosystem.content.md"
   },
   {
     "filename": "test-usability-transactions-part1.md",
@@ -239,7 +248,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysql_gr_status",
       "mysql_gr_members"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-cluster-group-replication-part3.md",
@@ -248,7 +257,7 @@ export const TEST_FILES: TestFileEntry[] = [
     "tools": [
       "mysql_gr_primary"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-cluster-group-replication-part2.md",
@@ -258,7 +267,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysql_gr_transactions",
       "mysql_gr_flow_control"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-cluster-innodb-part1.md",
@@ -268,7 +277,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysql_cluster_status",
       "mysql_cluster_instances"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-cluster-innodb-part3.md",
@@ -277,7 +286,7 @@ export const TEST_FILES: TestFileEntry[] = [
     "tools": [
       "mysql_cluster_topology"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-cluster-innodb-part2.md",
@@ -287,7 +296,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysql_cluster_router_status",
       "mysql_cluster_switchover"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-core-read-part1.md",
@@ -764,7 +773,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "proxysql_query_rules",
       "proxysql_users"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-proxysql-config-part2.md",
@@ -774,7 +783,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "proxysql_global_variables",
       "proxysql_commands"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-proxysql-status-part1a.md",
@@ -784,7 +793,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "proxysql_status",
       "proxysql_servers"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-proxysql-status-part1b.md",
@@ -794,7 +803,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "proxysql_connection_pool",
       "proxysql_runtime_status"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-proxysql-status-part2a.md",
@@ -804,7 +813,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "proxysql_memory_stats",
       "proxysql_process_list"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-proxysql-status-part2b.md",
@@ -813,7 +822,7 @@ export const TEST_FILES: TestFileEntry[] = [
     "tools": [
       "proxysql_query_digest"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-replication-part1.md",
@@ -892,7 +901,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysql_router_status",
       "mysql_router_routes"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-router-core-part2.md",
@@ -902,7 +911,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysql_router_metadata_status",
       "mysql_router_pool_status"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-router-routes-part1.md",
@@ -912,7 +921,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysql_router_route_status",
       "mysql_router_route_health"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-router-routes-part2.md",
@@ -922,7 +931,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysql_router_route_destinations",
       "mysql_router_route_blocked_hosts"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-router-routes-part3.md",
@@ -931,7 +940,7 @@ export const TEST_FILES: TestFileEntry[] = [
     "tools": [
       "mysql_router_route_connections"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-schema-management-part1a.md",
@@ -1058,7 +1067,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysqlsh_version",
       "mysqlsh_check_upgrade"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-shell-data-part1b.md",
@@ -1068,7 +1077,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysqlsh_export_table",
       "mysqlsh_import_table"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-shell-data-part2a.md",
@@ -1078,7 +1087,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysqlsh_import_json",
       "mysqlsh_dump_instance"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-shell-data-part2b.md",
@@ -1088,7 +1097,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysqlsh_dump_schemas",
       "mysqlsh_dump_tables"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-shell-utils.md",
@@ -1098,7 +1107,7 @@ export const TEST_FILES: TestFileEntry[] = [
       "mysqlsh_load_dump",
       "mysqlsh_run_script"
     ],
-    "contentPartial": "test-tool-groups.content.md"
+    "contentPartial": "test-tool-groups-ecosystem.content.md"
   },
   {
     "filename": "test-spatial-geometry.md",

@@ -4,6 +4,7 @@
  * Enterprise backup planning with RTO/RPO considerations.
  */
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import { getSkillDirective } from "./index.js";
 
 export function createBackupStrategyPrompt(): PromptDefinition {
@@ -28,9 +29,9 @@ export function createBackupStrategyPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
-      const rpo = args["rpo"] ?? "to be determined";
-      const rto = args["rto"] ?? "to be determined";
-      const dataSize = args["data_size"] ?? "unknown";
+      const rpo = sanitizeLogText(args["rpo"] ?? "to be determined");
+      const rto = sanitizeLogText(args["rto"] ?? "to be determined");
+      const dataSize = sanitizeLogText(args["data_size"] ?? "unknown");
 
       return Promise.resolve(`# MySQL Backup Strategy Planning
 

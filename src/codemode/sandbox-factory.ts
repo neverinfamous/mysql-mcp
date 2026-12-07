@@ -14,6 +14,10 @@ import type { SandboxOptions, PoolOptions, SandboxResult } from "./types.js";
  */
 export type SandboxMode = "isolate";
 
+export interface SandboxExecuteOptions {
+  skipAstValidation?: boolean;
+}
+
 /**
  * Unified sandbox interface
  */
@@ -22,6 +26,7 @@ export interface ISandbox {
     code: string,
     apiBindings: Record<string, unknown>,
     timeoutMs?: number,
+    options?: SandboxExecuteOptions,
   ): Promise<SandboxResult>;
   isHealthy(): boolean;
   dispose(): void;
@@ -36,6 +41,7 @@ export interface ISandboxPool {
     code: string,
     apiBindings: Record<string, unknown>,
     timeoutMs?: number,
+    options?: SandboxExecuteOptions,
   ): Promise<SandboxResult>;
   getStats(): { available: number; inUse: number; max: number; idle?: number };
   dispose(): void;
@@ -52,7 +58,6 @@ export interface SandboxModeInfo {
   requirements: string;
 }
 
-// Default mode (module-level state)
 let defaultMode: SandboxMode = "isolate";
 
 /**

@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getCoreTools } from "../core/index.js";
+import { DropTableSchemaBase } from "../../schemas/core/tables.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import {
   createMockMySQLAdapter,
@@ -156,7 +157,7 @@ describe("Handler Execution", () => {
       );
 
       expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-        "SELECT * FROM users LIMIT 50",
+        "SELECT * FROM users LIMIT 51",
         undefined,
         undefined,
       );
@@ -172,7 +173,7 @@ describe("Handler Execution", () => {
       );
 
       expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-        "SELECT * FROM users WHERE id = ? LIMIT 50",
+        "SELECT * FROM users WHERE id = ? LIMIT 51",
         [1],
         undefined,
       );
@@ -187,7 +188,7 @@ describe("Handler Execution", () => {
       );
 
       expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-        "SELECT * FROM users LIMIT 50",
+        "SELECT * FROM users LIMIT 51",
         undefined,
         "txn-123",
       );
@@ -341,6 +342,21 @@ describe("Handler Execution", () => {
       await tool.handler({ table: "users" }, mockContext);
 
       expect(mockAdapter.describeTable).toHaveBeenCalledWith("users");
+    });
+
+    it("should accept tbl and table_name aliases in inputSchema and handler", async () => {
+      const tool = tools.find((t) => t.name === "mysql_describe_table");
+      if (!tool) throw new Error("Tool not found");
+      expect(tool.inputSchema.safeParse({ tbl: "users" }).success).toBe(true);
+      expect(tool.inputSchema.safeParse({ table_name: "users" }).success).toBe(
+        true,
+      );
+
+      await tool.handler({ tbl: "users" }, mockContext);
+      expect(mockAdapter.describeTable).toHaveBeenCalledWith("users");
+
+      await tool.handler({ table_name: "orders" }, mockContext);
+      expect(mockAdapter.describeTable).toHaveBeenCalledWith("orders");
     });
   });
 
@@ -646,6 +662,11 @@ describe("Handler Execution", () => {
       expect((result as Record<string, unknown>).error).toContain(
         "Access denied",
       );
+    });
+
+    it("DropTableSchemaBase should accept tbl and table_name aliases for Direct MCP parity", () => {
+      expect(DropTableSchemaBase.safeParse({ tbl: "users" }).success).toBe(true);
+      expect(DropTableSchemaBase.safeParse({ table_name: "users" }).success).toBe(true);
     });
   });
 

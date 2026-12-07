@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { ConnectionPool } from "../connection-pool.js";
+import { ConnectionPool, toExecuteParams, toExecuteValue } from "../connection-pool.js";
 import type { ConnectionPoolConfig } from "../connection-pool.js";
 import mysql from "mysql2/promise";
 
@@ -74,6 +74,26 @@ describe("ConnectionPool", () => {
       await pool.initialize(); // Should not throw
       expect(pool.isInitialized()).toBe(true);
     });
+
+    it("should release the connection exactly once if initialization fails", async () => {
+      const poolWithBadInit = new ConnectionPool({
+        ...config,
+        initializationSql: ["SET INVALID"],
+      });
+      const mockPool = mysql.createPool({}) as unknown as {
+        getConnection: ReturnType<typeof vi.fn>;
+      };
+      const failingConn = {
+        query: vi.fn().mockRejectedValue(new Error("Syntax error")),
+        release: vi.fn(),
+      };
+      mockPool.getConnection.mockResolvedValueOnce(failingConn);
+
+      await expect(poolWithBadInit.initialize()).rejects.toThrow(
+        "Failed to initialize connection pool",
+      );
+      expect(failingConn.release).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("getConnection", () => {
@@ -140,7 +160,7 @@ describe("ConnectionPool", () => {
       await expect(poolWithInit.getConnection()).rejects.toThrow(
         "Failed to initialize connection: Syntax error",
       );
-      expect(mockConn.release).toHaveBeenCalled();
+      expect(mockConn.release).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -321,6 +341,64 @@ describe("ConnectionPool with SSL", () => {
     });
     await pool.initialize();
     expect(pool.isInitialized()).toBe(true);
+  });
+
+  it("should enable allowPublicKeyRetrieval by default on non-TLS loopback hosts only", async () => {
+    const createPoolSpy = vi.spyOn(mysql, "createPool");
+    createPoolSpy.mockClear();
+
+    const loopbackPool = new ConnectionPool({
+      host: "127.0.0.1",
+      port: 6446,
+      user: "root",
+      password: "root",
+      database: "testdb",
+    });
+    await loopbackPool.initialize();
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowPublicKeyRetrieval: true }),
+    );
+
+    const remotePool = new ConnectionPool({
+      host: "db.example.com",
+      port: 3306,
+      user: "root",
+      password: "root",
+      database: "testdb",
+    });
+    await remotePool.initialize();
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ allowPublicKeyRetrieval: true }),
+    );
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ allowPublicKeyRetrieval: false }),
+    );
+
+    const explicitOptOut = new ConnectionPool({
+      host: "127.0.0.1",
+      port: 6446,
+      user: "root",
+      password: "root",
+      database: "testdb",
+      allowPublicKeyRetrieval: false,
+    });
+    await explicitOptOut.initialize();
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowPublicKeyRetrieval: false }),
+    );
+
+    const explicitRemoteOptIn = new ConnectionPool({
+      host: "db.example.com",
+      port: 3306,
+      user: "root",
+      password: "root",
+      database: "testdb",
+      allowPublicKeyRetrieval: "true",
+    });
+    await explicitRemoteOptIn.initialize();
+    expect(createPoolSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ allowPublicKeyRetrieval: true }),
+    );
   });
 });
 
@@ -529,5 +607,20 @@ describe("ConnectionPool Error Handling", () => {
     const health = await pool.checkHealth();
     expect(health.connected).toBe(false);
     expect(health.error).toContain("Health check failed");
+  });
+
+  it("should preserve Buffer and Uint8Array values in toExecuteValue and toExecuteParams", () => {
+    const buf = Buffer.from([0x00, 0xff, 0xfe, 0x80]);
+    const u8 = new Uint8Array([0x01, 0x02, 0x03]);
+    expect(toExecuteValue(buf)).toBe(buf);
+    expect(toExecuteValue(u8)).toBe(u8);
+    expect(toExecuteValue(undefined)).toBeNull();
+    expect(toExecuteValue({ a: 1 })).toBe('{"a":1}');
+
+    const params = [1, buf, u8, "ok", null];
+    const result = toExecuteParams(params);
+    expect(result).toBe(params);
+    expect(result[1]).toBeInstanceOf(Buffer);
+    expect(result[2]).toBeInstanceOf(Uint8Array);
   });
 });

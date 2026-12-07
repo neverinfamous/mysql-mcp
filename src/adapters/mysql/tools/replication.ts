@@ -6,6 +6,34 @@
  */
 
 import type { MySQLAdapter } from "../mysql-adapter/index.js";
+import { getErrorCode, getOptionalString, isRecord, toFiniteNumber } from "../../../utils/type-guards.js";
+import { escapeSqlStringLiteral } from "../../../utils/validators.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
+
+function sanitizeReplicaStatusRow(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...row };
+  for (const k of ["Last_Error", "Last_IO_Error", "Last_SQL_Error", "last_error"] as const) {
+    if (typeof out[k] === "string") {
+      out[k] = sanitizeLogText(out[k]);
+    }
+  }
+  return out;
+}
+
+/** [BOUNDARY] Narrow an unknown thrown value to the fields inspected here. */
+function describeDbError(error: unknown): {
+  code: string | undefined;
+  errno: number | undefined;
+  message: string | undefined;
+} {
+  const errno = isRecord(error) ? error["errno"] : undefined;
+  const message = isRecord(error) ? error["message"] : undefined;
+  return {
+    code: getErrorCode(error),
+    errno: typeof errno === "number" ? errno : undefined,
+    message: typeof message === "string" ? message : undefined,
+  };
+}
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import { ErrorCategory, MySQLMcpError } from "../../../types/index.js";
 import {
@@ -24,10 +52,8 @@ import {
   withTokenEstimate,
 } from "./core/error-helpers.js";
 import { READ_ONLY } from "../../../utils/annotations.js";
+import { logger } from "../../../utils/logger.js";
 
-/**
- * Get replication tools
- */
 export function getReplicationTools(adapter: MySQLAdapter): ToolDefinition[] {
   return [
     createMasterStatusTool(adapter),
@@ -58,17 +84,17 @@ function createMasterStatusTool(adapter: MySQLAdapter): ToolDefinition {
         return formatHandlerErrorResponse(e);
       }
       try {
-        const result = await adapter.executeQuery("SHOW BINARY LOG STATUS");
+        const result = await adapter.executeReadQuery("SHOW BINARY LOG STATUS");
         const response = {
           success: true as const,
           data: { status: result.rows?.[0] },
         };
         return withTokenEstimate(response);
       } catch (error) {
-        const e = error as { code?: string; errno?: number; message?: string };
+        const e = describeDbError(error);
         if (e.code === "ER_PARSE_ERROR" || e.errno === 1064 || e.message?.toLowerCase().includes("syntax")) {
           try {
-            const result = await adapter.executeQuery("SHOW MASTER STATUS");
+            const result = await adapter.executeReadQuery("SHOW MASTER STATUS");
             const response = {
               success: true as const,
               data: { status: result.rows?.[0] },
@@ -122,31 +148,33 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
         return formatHandlerErrorResponse(e);
       }
       
-      const channelClause = channel ? ` FOR CHANNEL '${channel.replace(/\\/g, '\\\\').replace(/'/g, "''")}'` : "";
+      const channelClause =
+        channel !== undefined && channel !== ""
+          ? ` FOR CHANNEL '${escapeSqlStringLiteral(channel)}'`
+          : "";
 
-      // Try new syntax first
       try {
-        const result = await adapter.executeQuery(`SHOW REPLICA STATUS${channelClause}`);
+        const result = await adapter.executeReadQuery(`SHOW REPLICA STATUS${channelClause}`);
         const status = result.rows?.[0];
         if (status) {
-          const response = { success: true as const, data: { status } };
+          const response = { success: true as const, data: { status: sanitizeReplicaStatusRow(status) } };
           return withTokenEstimate(response);
         }
       } catch (error) {
-        const e = error as { code?: string; errno?: number; message?: string };
+        const e = describeDbError(error);
         if (e.code === "ER_PARSE_ERROR" || e.errno === 1064 || e.message?.toLowerCase().includes("syntax")) {
           try {
-            const result = await adapter.executeQuery(`SHOW SLAVE STATUS${channelClause}`);
+            const result = await adapter.executeReadQuery(`SHOW SLAVE STATUS${channelClause}`);
             const status = result.rows?.[0];
             if (status) {
-              const response = { success: true as const, data: { status } };
+              const response = { success: true as const, data: { status: sanitizeReplicaStatusRow(status) } };
               return withTokenEstimate(response);
             }
           } catch (error2) {
-            const e2 = error2 as { message?: string };
+            const e2 = describeDbError(error2);
             return formatHandlerErrorResponse(
               new MySQLMcpError(
-                `Failed to retrieve slave status: ${stripErrorPrefix(e2.message || String(error2))}`,
+                `Failed to retrieve slave status: ${stripErrorPrefix(e2.message ?? String(error2))}`,
                 "QUERY_ERROR",
                 ErrorCategory.QUERY
               )
@@ -155,7 +183,7 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
         } else {
           return formatHandlerErrorResponse(
             new MySQLMcpError(
-              `Failed to retrieve replica status: ${stripErrorPrefix(e.message || String(error))}`,
+              `Failed to retrieve replica status: ${stripErrorPrefix(e.message ?? String(error))}`,
               "QUERY_ERROR",
               ErrorCategory.QUERY
             )
@@ -170,6 +198,109 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
+async function resolveEffectiveBinlogFile(
+  adapter: MySQLAdapter,
+  logFile: string | undefined,
+): Promise<string | undefined> {
+  if (logFile) return logFile;
+  try {
+    let masterResult;
+    try {
+      masterResult = await adapter.executeReadQuery("SHOW BINARY LOG STATUS");
+    } catch (innerErr: unknown) {
+      const innerInfo = describeDbError(innerErr);
+      if (
+        innerInfo.code === "ER_PARSE_ERROR" ||
+        innerInfo.errno === 1064 ||
+        innerInfo.message?.toLowerCase().includes("syntax")
+      ) {
+        masterResult = await adapter.executeReadQuery("SHOW MASTER STATUS");
+      } else {
+        throw innerErr;
+      }
+    }
+    const firstRow = masterResult.rows?.[0];
+    const currentFile = firstRow ? getOptionalString(firstRow, "File") : undefined;
+    return currentFile || undefined;
+  } catch (err: unknown) {
+    logger.warn("Failed to resolve default binlog file; running SHOW BINLOG EVENTS without IN clause", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return undefined;
+  }
+}
+
+async function executeBinlogEvents(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { logFile, position, limit } = BinlogEventsSchema.parse(params);
+
+    if (limit === 0) {
+      return withTokenEstimate({ success: true as const, data: { events: [] } });
+    }
+
+    const effectiveLogFile = await resolveEffectiveBinlogFile(adapter, logFile);
+    const parts: string[] = [];
+    if (effectiveLogFile) {
+      parts.push(
+        `IN '${escapeSqlStringLiteral(effectiveLogFile)}'`,
+      );
+    }
+    if (position != null) {
+      parts.push(`FROM ${position}`);
+    }
+    parts.push(`LIMIT ${limit}`);
+    const sql = `SHOW BINLOG EVENTS ${parts.join(" ")}`;
+
+    try {
+      const result = await adapter.executeReadQuery(sql);
+      const events = (result.rows ?? []).map((row: Record<string, unknown>) => {
+        let info = typeof row["Info"] === "string" ? sanitizeLogText(row["Info"]) : row["Info"];
+        if (typeof info === "string" && info.length > 50) {
+          info = info.substring(0, 47) + "...";
+        }
+        return {
+          pos: row["Pos"],
+          type: row["Event_type"],
+          end: row["End_log_pos"],
+          info,
+        };
+      });
+      return withTokenEstimate({ success: true as const, data: { events } });
+    } catch (e) {
+      const message = stripErrorPrefix(
+        e instanceof Error ? e.message : String(e),
+      );
+      const targetFile = effectiveLogFile || logFile;
+      if (
+        targetFile &&
+        // [BOUNDARY]: MySQL/ProxySQL drops the connection ("Connection lost") on invalid SHOW BINLOG EVENTS IN targets.
+        (message.includes("Could not find target log") ||
+          message.includes("Connection lost"))
+      ) {
+        return formatHandlerErrorResponse(
+          new MySQLMcpError(
+            `Binlog file '${targetFile}' not found (or server rejected file)`,
+            "DOMAIN_ERROR",
+            ErrorCategory.RESOURCE,
+          ),
+        );
+      }
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Failed to read binlog events: ${message}`,
+          "QUERY_ERROR",
+          ErrorCategory.QUERY,
+        ),
+      );
+    }
+  } catch (e) {
+    return formatHandlerErrorResponse(e);
+  }
+}
+
 function createBinlogEventsTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_binlog_events",
@@ -181,98 +312,8 @@ function createBinlogEventsTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: BinlogEventsOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { logFile, position, limit } = BinlogEventsSchema.parse(params);
-
-        // Guard: LIMIT 0 on SHOW BINLOG EVENTS returns ALL events (unlike SELECT LIMIT 0)
-        if (limit === 0) {
-          const response = { success: true as const, data: { events: [] } };
-          return withTokenEstimate(response);
-        }
-
-        // Resolve effective log file: use provided or fetch current from master status
-        let effectiveLogFile = logFile;
-        if (!effectiveLogFile) {
-          try {
-            let masterResult;
-            try {
-              masterResult = await adapter.executeQuery(
-                "SHOW BINARY LOG STATUS",
-              );
-            } catch {
-              masterResult = await adapter.executeQuery("SHOW MASTER STATUS");
-            }
-            const currentFile = masterResult.rows?.[0]?.["File"] as
-              | string
-              | undefined;
-            if (currentFile) {
-              effectiveLogFile = currentFile;
-            }
-          } catch {
-            // Binary logging may not be enabled; fall through to default behavior
-          }
-        }
-
-        let sql = "SHOW BINLOG EVENTS";
-        const parts: string[] = [];
-
-        if (effectiveLogFile) {
-          parts.push(`IN '${effectiveLogFile.replace(/\\/g, '\\\\').replace(/'/g, "''")}'`);
-        }
-        if (position != null) {
-          parts.push(`FROM ${position}`);
-        }
-        parts.push(`LIMIT ${limit}`);
-
-        sql += " " + parts.join(" ");
-
-        try {
-          const result = await adapter.executeQuery(sql);
-          
-          // Strip repetitive columns to save tokens and prevent payload bloat
-          const events = (result.rows ?? []).map((row: Record<string, unknown>) => {
-            let info = row["Info"];
-            if (typeof info === "string" && info.length > 50) {
-              info = info.substring(0, 47) + "...";
-            }
-            return {
-              pos: row["Pos"],
-              type: row["Event_type"],
-              end: row["End_log_pos"],
-              info
-            };
-          });
-
-          const response = {
-            success: true as const,
-            data: { events },
-          };
-          return withTokenEstimate(response);
-        } catch (e) {
-          const message = stripErrorPrefix(e instanceof Error ? e.message : String(e));
-          const targetFile = effectiveLogFile || logFile;
-          if (targetFile && (message.includes("Could not find target log") || message.includes("Connection lost"))) {
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(
-                `Binlog file '${targetFile}' not found (or server rejected file)`,
-                "DOMAIN_ERROR",
-                ErrorCategory.RESOURCE
-              )
-            );
-          }
-          return formatHandlerErrorResponse(
-            new MySQLMcpError(
-              `Failed to read binlog events: ${message}`,
-              "QUERY_ERROR",
-              ErrorCategory.QUERY
-            )
-          );
-        }
-      } catch (e) {
-        return formatHandlerErrorResponse(e);
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeBinlogEvents(adapter, params),
   };
 }
 
@@ -296,7 +337,7 @@ function createGtidStatusTool(adapter: MySQLAdapter): ToolDefinition {
         return formatHandlerErrorResponse(e);
       }
       try {
-        const result = await adapter.executeQuery(
+        const result = await adapter.executeReadQuery(
           "SHOW GLOBAL VARIABLES LIKE 'gtid_%'",
         );
 
@@ -326,104 +367,127 @@ function createGtidStatusTool(adapter: MySQLAdapter): ToolDefinition {
   };
 }
 
-function createReplicationLagTool(adapter: MySQLAdapter): ToolDefinition {
-  const handlerSchema = z.object({
-    channel: z.string().max(64).optional().describe("Optional replication channel name"),
-  }).strict();
-  const inputSchema = z.object({
-    channel: z.string().max(64).optional().describe("Optional replication channel name"),
-  }).strict();
+const ReplicationLagChannelSchema = z
+  .object({
+    channel: z
+      .string()
+      .max(64)
+      .optional()
+      .describe("Optional replication channel name"),
+  })
+  .strict();
 
+async function fetchLegacySlaveLag(
+  adapter: MySQLAdapter,
+  channelClause: string,
+): Promise<unknown> {
+  try {
+    const result = await adapter.executeReadQuery(
+      `SHOW SLAVE STATUS${channelClause}`,
+    );
+    const status = result.rows?.[0];
+    if (status != null) {
+      return withTokenEstimate({
+        success: true as const,
+        data: {
+          lagSeconds: toFiniteNumber(status["Seconds_Behind_Master"]),
+          ioRunning: status["Slave_IO_Running"],
+          sqlRunning: status["Slave_SQL_Running"],
+          lastError:
+            typeof status["Last_Error"] === "string"
+              ? sanitizeLogText(status["Last_Error"])
+              : status["Last_Error"],
+        },
+      });
+    }
+    return withTokenEstimate({
+      success: true as const,
+      data: { lagSeconds: null },
+    });
+  } catch (error2) {
+    const e2 = describeDbError(error2);
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        `Failed to retrieve slave status: ${stripErrorPrefix(e2.message || String(error2))}`,
+        "QUERY_ERROR",
+        ErrorCategory.QUERY,
+      ),
+    );
+  }
+}
+
+async function executeReplicationLag(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  let channel: string | undefined;
+  try {
+    channel = ReplicationLagChannelSchema.parse(params).channel;
+  } catch (e) {
+    return formatHandlerErrorResponse(e);
+  }
+  const channelClause = channel
+    ? ` FOR CHANNEL '${escapeSqlStringLiteral(channel)}'`
+    : "";
+
+  try {
+    const result = await adapter.executeReadQuery(
+      `SHOW REPLICA STATUS${channelClause}`,
+    );
+    const status = result.rows?.[0];
+    if (status != null) {
+      return withTokenEstimate({
+        success: true as const,
+        data: {
+          lagSeconds:
+            toFiniteNumber(status["Seconds_Behind_Source"]) ??
+            toFiniteNumber(status["Seconds_Behind_Master"]),
+          ioRunning:
+            status["Replica_IO_Running"] ?? status["Slave_IO_Running"],
+          sqlRunning:
+            status["Replica_SQL_Running"] ?? status["Slave_SQL_Running"],
+          lastError:
+            typeof status["Last_Error"] === "string"
+              ? sanitizeLogText(status["Last_Error"])
+              : status["Last_Error"],
+        },
+      });
+    }
+  } catch (error) {
+    const e = describeDbError(error);
+    if (
+      e.code === "ER_PARSE_ERROR" ||
+      e.errno === 1064 ||
+      e.message?.toLowerCase().includes("syntax")
+    ) {
+      return fetchLegacySlaveLag(adapter, channelClause);
+    }
+    return formatHandlerErrorResponse(
+      new MySQLMcpError(
+        `Failed to retrieve replica status: ${stripErrorPrefix(e.message || String(error))}`,
+        "QUERY_ERROR",
+        ErrorCategory.QUERY,
+      ),
+    );
+  }
+
+  return withTokenEstimate({
+    success: true as const,
+    data: { lagSeconds: null },
+  });
+}
+
+function createReplicationLagTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_replication_lag",
     title: "MySQL Replication Lag",
     description: "Calculate replication lag in seconds.",
     group: "replication",
-    inputSchema: inputSchema,
+    inputSchema: ReplicationLagChannelSchema,
     outputSchema: ReplicationLagOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (_params: unknown, _context: RequestContext) => {
-      let channel: string | undefined;
-      try {
-        const parsed = handlerSchema.parse(_params);
-        channel = parsed.channel;
-      } catch (e) {
-        return formatHandlerErrorResponse(e);
-      }
-      const channelClause = channel ? ` FOR CHANNEL '${channel.replace(/\\/g, '\\\\').replace(/'/g, "''")}'` : "";
-
-      // Try to get Seconds_Behind_Master from replica status
-      try {
-        const result = await adapter.executeQuery(`SHOW REPLICA STATUS${channelClause}`);
-        const status = result.rows?.[0];
-
-        if (status != null) {
-          const response = {
-            success: true as const,
-            data: {
-              lagSeconds:
-                status["Seconds_Behind_Source"] != null
-                  ? Number(status["Seconds_Behind_Source"])
-                  : status["Seconds_Behind_Master"] != null
-                  ? Number(status["Seconds_Behind_Master"])
-                  : null,
-              ioRunning:
-                status["Replica_IO_Running"] ?? status["Slave_IO_Running"],
-              sqlRunning:
-                status["Replica_SQL_Running"] ?? status["Slave_SQL_Running"],
-              lastError: status["Last_Error"],
-            },
-          };
-          return withTokenEstimate(response);
-        }
-      } catch (error) {
-        const e = error as { code?: string; errno?: number; message?: string };
-        if (e.code === "ER_PARSE_ERROR" || e.errno === 1064 || e.message?.toLowerCase().includes("syntax")) {
-          try {
-            const result = await adapter.executeQuery(`SHOW SLAVE STATUS${channelClause}`);
-            const status = result.rows?.[0];
-
-            if (status != null) {
-              const response = {
-                success: true as const,
-                data: {
-                  lagSeconds:
-                    status["Seconds_Behind_Master"] != null
-                      ? Number(status["Seconds_Behind_Master"])
-                      : null,
-                  ioRunning: status["Slave_IO_Running"],
-                  sqlRunning: status["Slave_SQL_Running"],
-                  lastError: status["Last_Error"],
-                },
-              };
-              return withTokenEstimate(response);
-            }
-          } catch (error2) {
-            const e2 = error2 as { message?: string };
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(
-                `Failed to retrieve slave status: ${stripErrorPrefix(e2.message || String(error2))}`,
-                "QUERY_ERROR",
-                ErrorCategory.QUERY
-              )
-            );
-          }
-        } else {
-          return formatHandlerErrorResponse(
-            new MySQLMcpError(
-              `Failed to retrieve replica status: ${stripErrorPrefix(e.message || String(error))}`,
-              "QUERY_ERROR",
-              ErrorCategory.QUERY
-            )
-          );
-        }
-      }
-
-      return withTokenEstimate({
-        success: true as const,
-        data: { lagSeconds: null },
-      });
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      executeReplicationLag(adapter, params),
   };
 }

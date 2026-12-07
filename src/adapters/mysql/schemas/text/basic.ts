@@ -1,5 +1,18 @@
 import { z } from "zod";
+import { coerceStrictBoolean, coerceStrictInt } from "../../../../utils/validators.js";
 import { defaultToEmpty } from "../preprocess-utils.js";
+
+const strictBoolDefaultFalse = z
+  .preprocess((v) => coerceStrictBoolean(v, true), z.boolean())
+  .optional()
+  .default(false);
+const strictLimitOpt = z
+  .preprocess(coerceStrictInt, z.number().int().positive().max(1000))
+  .optional();
+const strictStringOrNumOpt = z
+  .union([z.string().max(1000), z.number()])
+  .transform(String)
+  .optional();
 
 // --- RegexpMatch ---
 export const RegexpMatchSchemaBase = z.object({
@@ -36,25 +49,25 @@ export const RegexpMatchSchema = z
   .preprocess(
     defaultToEmpty,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      pattern: z.coerce.string().optional(),
-      query: z.coerce.string().optional(),
-      sql: z.coerce.string().optional(),
-      value: z.coerce.string().optional(),
-      search: z.coerce.string().optional(),
-      regex: z.coerce.string().optional(),
-      regexp: z.coerce.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      pattern: strictStringOrNumOpt,
+      query: strictStringOrNumOpt,
+      sql: strictStringOrNumOpt,
+      value: strictStringOrNumOpt,
+      search: strictStringOrNumOpt,
+      regex: strictStringOrNumOpt,
+      regexp: strictStringOrNumOpt,
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      includeSourceColumn: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? data.table_name ?? "",
@@ -65,19 +78,19 @@ export const RegexpMatchSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.pattern !== "", {
-    message: "pattern (or query/sql alias) is required",
+    error: "pattern (or query/sql alias) is required",
   })
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- LikeSearch ---
@@ -113,23 +126,23 @@ export const LikeSearchSchema = z
   .preprocess(
     defaultToEmpty,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      pattern: z.coerce.string().optional(),
-      query: z.coerce.string().optional(),
-      sql: z.coerce.string().optional(),
-      value: z.coerce.string().optional(),
-      search: z.coerce.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      pattern: strictStringOrNumOpt,
+      query: strictStringOrNumOpt,
+      sql: strictStringOrNumOpt,
+      value: strictStringOrNumOpt,
+      search: strictStringOrNumOpt,
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      includeSourceColumn: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? data.table_name ?? "",
@@ -140,19 +153,19 @@ export const LikeSearchSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.pattern !== "", {
-    message: "pattern (or query/sql alias) is required",
+    error: "pattern (or query/sql alias) is required",
   })
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- Soundex ---
@@ -187,22 +200,22 @@ export const SoundexSchema = z
   .preprocess(
     defaultToEmpty,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      value: z.coerce.string().optional(),
-      query: z.coerce.string().optional(),
-      search: z.coerce.string().optional(),
-      pattern: z.coerce.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      value: strictStringOrNumOpt,
+      query: strictStringOrNumOpt,
+      search: strictStringOrNumOpt,
+      pattern: strictStringOrNumOpt,
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      includeSourceColumn: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? data.table_name ?? "",
@@ -213,19 +226,19 @@ export const SoundexSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.value !== "", {
-    message: "value (or query/search alias) is required",
+    error: "value (or query/search alias) is required",
   })
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );
 
 // --- Substring ---
@@ -261,23 +274,23 @@ export const SubstringSchema = z
   .preprocess(
     defaultToEmpty,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
-      column: z.string().optional(),
-      col: z.string().optional(),
-      start: z.union([z.string(), z.number()]).optional(),
-      pos: z.union([z.string(), z.number()]).optional(),
-      position: z.union([z.string(), z.number()]).optional(),
-      length: z.coerce.number().optional(),
-      len: z.coerce.number().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
+      column: z.string().max(64).optional(),
+      col: z.string().max(64).optional(),
+      start: z.preprocess(coerceStrictInt, z.number().int().min(-1_000_000).max(1_000_000)).optional(),
+      pos: z.preprocess(coerceStrictInt, z.number().int().min(-1_000_000).max(1_000_000)).optional(),
+      position: z.preprocess(coerceStrictInt, z.number().int().min(-1_000_000).max(1_000_000)).optional(),
+      length: z.preprocess(coerceStrictInt, z.number().int().positive().max(1_000_000)).optional(),
+      len: z.preprocess(coerceStrictInt, z.number().int().positive().max(1_000_000)).optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      includeSourceColumn: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? data.table_name ?? "",
@@ -289,24 +302,15 @@ export const SubstringSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine(
-    (data) => data.start !== undefined && !Number.isNaN(Number(data.start)),
-    { message: "start is required and must be a number" },
-  )
-  .transform((data) => ({
-    ...data,
-    start: Number(data.start),
-  }))
-  .refine(
-    (data) =>
-      data.limit === undefined ||
-      (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    (data): data is typeof data & { start: number } =>
+      typeof data.start === "number" && Number.isSafeInteger(data.start),
+    { error: "start is required and must be an integer" },
   );
 
 // --- Concat ---
@@ -348,22 +352,22 @@ export const ConcatSchema = z
   .preprocess(
     defaultToEmpty,
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
-      columns: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).optional(),
-      cols: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).optional(),
-      column: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).optional(),
-      separator: z.string().optional().default(" "),
-      alias: z.string().optional(),
-      as: z.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      includeSourceColumns: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
+      columns: z.union([z.array(z.string().max(64)).max(50), z.string().max(1000)]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).pipe(z.array(z.string().max(64)).max(50)).optional(),
+      cols: z.union([z.array(z.string().max(64)).max(50), z.string().max(1000)]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).pipe(z.array(z.string().max(64)).max(50)).optional(),
+      column: z.union([z.array(z.string().max(64)).max(50), z.string().max(1000)]).transform(v => Array.isArray(v) ? (v.length === 1 && typeof v[0] === "string" && v[0].includes(",") ? v[0].split(",").map(s => s.trim()) : v) : (typeof v === "string" && v.includes(",") ? v.split(",").map(s => s.trim()) : [v])).pipe(z.array(z.string().max(64)).max(50)).optional(),
+      separator: z.string().max(64).optional().default(" "),
+      alias: z.string().max(64).optional(),
+      as: z.string().max(64).optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      includeSourceColumns: strictBoolDefaultFalse,
+      limit: strictLimitOpt,
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? data.table_name ?? "",
@@ -375,11 +379,11 @@ export const ConcatSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine(
     (data) => Array.isArray(data.columns) && data.columns.length > 0,
-    { message: "columns must be an array with at least one column" }
+    { error: "columns must be an array with at least one column" }
   )
   .transform((data) => ({
     ...data,
@@ -389,5 +393,5 @@ export const ConcatSchema = z
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );

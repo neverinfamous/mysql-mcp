@@ -2,87 +2,160 @@ import type { MySQLAdapter } from "../../adapters/mysql/mysql-adapter/index.js";
 import type { ToolDefinition } from "../../types/index.js";
 import type { AuditInterceptor } from "../../audit/interceptor.js";
 import { METHOD_ALIASES } from "./constants/index.js";
-import { normalizeParams } from "./params.js";
+import { normalizeParams, resolveParamConfig } from "./params.js";
+import { isReadonlyContextActive, runInReadonlyContext } from "../readonly-context.js";
 import { formatHandlerErrorResponse } from "../../adapters/mysql/tools/core/error-helpers.js";
 
 import { z } from "zod";
+import { preserveUnknownKeysIfStripMode } from "../../adapters/database-adapter/tool-formatting.js";
+import { isRecord } from "../../utils/type-guards.js";
+
+function isZodType(val: unknown): val is z.ZodType {
+  return isRecord(val) && typeof val["safeParse"] === "function";
+}
+
+const GROUP_PREFIX_MAP: Readonly<Record<string, string>> = {
+  shell: "mysqlsh_",
+};
+
+const KEEP_PREFIX_GROUPS: ReadonlySet<string> = new Set([
+  "fulltext",
+  "sysschema",
+  "docstore",
+  "transactions",
+  "cluster",
+  "roles",
+  "events",
+  "replication",
+  "vector",
+]);
+
+function toRawShape(val: unknown): Record<string, z.ZodType> {
+  const shape: Record<string, z.ZodType> = {};
+  if (!isRecord(val)) return shape;
+  for (const [k, v] of Object.entries(val)) {
+    if (isZodType(v)) shape[k] = v;
+  }
+  return shape;
+}
+
+function createToolMethodWrapper(
+  adapter: MySQLAdapter,
+  groupName: string,
+  tool: ToolDefinition,
+  methodName: string,
+  auditInterceptor: AuditInterceptor | null | undefined,
+  isReadonly: boolean,
+): (...args: unknown[]) => Promise<unknown> {
+  const skipOuterValidation = tool.selfValidating === true;
+  const rawSchema: z.ZodType | null = skipOuterValidation
+    ? null
+    : isZodType(tool.inputSchema)
+      ? tool.inputSchema
+      : z.object(toRawShape(tool.inputSchema));
+  const schema: z.ZodType | null =
+    rawSchema !== null ? preserveUnknownKeysIfStripMode(rawSchema) : null;
+  const paramConfig = resolveParamConfig(methodName, groupName);
+
+  return async (...args: unknown[]) => {
+    const normalizedParams = normalizeParams(methodName, args, groupName, paramConfig) ?? {};
+
+    try {
+      let validatedParams: unknown = normalizedParams;
+      if (schema !== null) {
+        const validationResult = schema.safeParse(normalizedParams);
+        if (!validationResult.success) {
+          return formatHandlerErrorResponse(validationResult.error);
+        }
+        validatedParams = validationResult.data;
+      }
+
+      const context = adapter.createContext();
+      context.isCodeMode = true;
+
+      const needsReadonlyWrapper = isReadonly && !isReadonlyContextActive();
+
+      if (!auditInterceptor) {
+        return needsReadonlyWrapper
+          ? await runInReadonlyContext(true, () =>
+              tool.handler(validatedParams, context),
+            )
+          : await tool.handler(validatedParams, context);
+      }
+
+      // [INVARIANT]: Pass tool.name so BackupManager.shouldSnapshot fires for destructive inner calls, with logAs for Code Mode attribution.
+      const executeWithAudit = (): Promise<unknown> =>
+        auditInterceptor.around(
+          tool.name,
+          validatedParams,
+          context.requestId,
+          () => tool.handler(validatedParams, context),
+          { logAs: "mysql_execute_code" },
+        );
+
+      return needsReadonlyWrapper
+        ? await runInReadonlyContext(true, executeWithAudit)
+        : await executeWithAudit();
+    } catch (err) {
+      return formatHandlerErrorResponse(err);
+    }
+  };
+}
 
 /**
  * Dynamic API generator for tool groups.
  * Creates methods for each tool in the group.
  *
- * §1: When an auditInterceptor is provided, all handler calls are wrapped
- * with audit logging + pre-mutation snapshots. This closes the Code Mode
- * blindspot where sandbox tool calls previously bypassed the audit trail.
- * Each auditInterceptor.around() adds ~2ms latency per inner tool call.
+ * When an auditInterceptor is provided, all handler calls are wrapped
+ * with audit logging + pre-mutation snapshots so sandbox tool calls are
+ * included in the audit trail (~2ms latency per inner tool call).
  */
 export function createGroupApi(
   adapter: MySQLAdapter,
   groupName: string,
   tools: ToolDefinition[],
   auditInterceptor?: AuditInterceptor | null,
+  isReadonly = false,
+  includeHelp = true,
 ): Record<string, (...args: unknown[]) => Promise<unknown>> {
   const api: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
 
   for (const tool of tools) {
-    // Convert tool name to method name
-    // e.g., mysql_read_query -> readQuery, mysql_json_extract -> extract
     const methodName = toolNameToMethodName(tool.name, groupName);
-
-    api[methodName] = async (...args: unknown[]) => {
-      // Normalize positional arguments to object parameters
-      const normalizedParams = normalizeParams(methodName, args) ?? {};
-      
-      // Perform Zod validation on normalized params before calling the handler
-      let schema: z.ZodType;
-      if (typeof (tool.inputSchema as z.ZodType).safeParse === "function") {
-        schema = tool.inputSchema as z.ZodType;
-      } else {
-        schema = z.object(tool.inputSchema as z.ZodRawShape);
-      }
-
-      const validationResult = schema.safeParse(normalizedParams);
-      if (!validationResult.success) {
-        return formatHandlerErrorResponse(validationResult.error);
-      }
-
-      const context = adapter.createContext();
-      context.isCodeMode = true;
-
-      try {
-        // §1: Wrap with audit interceptor when available
-        if (auditInterceptor) {
-          return await auditInterceptor.around(
-            tool.name,
-            validationResult.data,
-            context.requestId,
-            () => tool.handler(validationResult.data, context),
-            { logAs: "mysql_execute_code" },
-          );
-        }
-        return await tool.handler(validationResult.data, context);
-      } catch (err) {
-        return formatHandlerErrorResponse(err);
-      }
-    };
+    api[methodName] = createToolMethodWrapper(
+      adapter,
+      groupName,
+      tool,
+      methodName,
+      auditInterceptor,
+      isReadonly,
+    );
   }
 
-  // Add method aliases for this group
   const aliases = METHOD_ALIASES[groupName];
   if (aliases !== undefined) {
     for (const [aliasName, canonicalName] of Object.entries(aliases)) {
-      if (api[canonicalName] !== undefined) {
+      if (api[canonicalName] !== undefined && api[aliasName] === undefined) {
         api[aliasName] = api[canonicalName];
       }
     }
   }
 
-  // Add help method for this group
-  api["help"] = () => Promise.resolve({
-    success: true,
-    data: { methods: Object.keys(api) },
-    metrics: { tokenEstimate: 20 },
-  });
+  if (includeHelp) {
+    let cachedHelp: {
+      success: true;
+      data: { methods: string[] };
+      metrics: { tokenEstimate: number };
+    } | null = null;
+    api["help"] = () => {
+      cachedHelp ??= {
+        success: true,
+        data: { methods: Object.keys(api) },
+        metrics: { tokenEstimate: 20 },
+      };
+      return Promise.resolve(cachedHelp);
+    };
+  }
 
   return api;
 }
@@ -99,42 +172,13 @@ export function toolNameToMethodName(
   toolName: string,
   groupName: string,
 ): string {
-  // Remove mysql_ prefix
   let name = toolName.replace(/^mysql_/, "");
 
-  // Map group name to its tool name prefix
-  // Some groups use different prefixes in tool names
-  const groupPrefixMap: Record<string, string> = {
-    sysschema: "sys_",
-    fulltext: "fulltext_",
-    docstore: "doc_",
-    transactions: "transaction_",
-    shell: "mysqlsh_",
-    // Default: use groupName + "_"
-  };
+  const groupPrefix = GROUP_PREFIX_MAP[groupName] ?? groupName + "_";
 
-  const groupPrefix = groupPrefixMap[groupName] ?? groupName + "_";
-
-  // For certain groups, keep the prefix as part of the method name
-  // because the tool names use a prefix that differs from the group
-  const keepPrefix = new Set([
-    "fulltext",
-    "sysschema",
-    "docstore",
-    "transactions",
-    "cluster",
-    "roles",
-    "events",
-    "replication",
-    "vector",
-  ]);
-
-  if (!keepPrefix.has(groupName) && name.startsWith(groupPrefix)) {
+  if (!KEEP_PREFIX_GROUPS.has(groupName) && name.startsWith(groupPrefix)) {
     name = name.substring(groupPrefix.length);
   }
 
-  // Convert snake_case to camelCase
   return name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 }
-
-// Type alias for group API record

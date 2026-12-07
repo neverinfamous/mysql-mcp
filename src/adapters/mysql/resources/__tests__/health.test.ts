@@ -19,9 +19,9 @@ describe("Health Resource", () => {
 
   it("should return default values when status variables are missing", async () => {
     // Empty status result
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
     // Missing max_connections (default 151)
-    mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
     const resource = createHealthResource(
       mockAdapter as unknown as MySQLAdapter,
@@ -39,13 +39,13 @@ describe("Health Resource", () => {
   });
 
   it("should handle zero buffer pool requests (avoid div by zero)", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "Innodb_buffer_pool_read_requests", Value: "0" },
         { Variable_name: "Innodb_buffer_pool_reads", Value: "0" },
       ]),
     );
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ Value: "100" }]),
     );
 
@@ -61,13 +61,13 @@ describe("Health Resource", () => {
   });
 
   it("should handle zero table lock waits (avoid div by zero)", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "Table_locks_waited", Value: "0" },
         { Variable_name: "Table_locks_immediate", Value: "0" },
       ]),
     );
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ Value: "100" }]),
     );
 
@@ -83,7 +83,7 @@ describe("Health Resource", () => {
   });
 
   it("should calculate metrics correctly with values", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([
         { Variable_name: "Uptime", Value: "3600" },
         { Variable_name: "Threads_connected", Value: "50" },
@@ -93,7 +93,7 @@ describe("Health Resource", () => {
         { Variable_name: "Table_locks_immediate", Value: "80" }, // 20% contention
       ]),
     );
-    mockAdapter.executeQuery.mockResolvedValueOnce(
+    mockAdapter.executeReadQuery.mockResolvedValueOnce(
       createMockQueryResult([{ Value: "100" }]),
     ); // Max connections
 
@@ -112,7 +112,7 @@ describe("Health Resource", () => {
   });
 
   it("should include pool stats if available", async () => {
-    mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+    mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
     const mockPool = {
       getStats: vi.fn().mockReturnValue({ total: 10, active: 5, idle: 5 }),

@@ -64,8 +64,30 @@ describe("Prompt Handler Execution", () => {
       const prompt = findPrompt("mysql_query_builder");
       const result = String(await prompt!.handler({ operation: "SELECT", table: "users", description: "test" }, mockContext));
       expect(result).toContain("/custom/skill/path.md");
+      expect(result).toContain("skill://mysql-mcp/SKILL.md");
       expect(result).toContain("CRITICAL");
       delete process.env.MYSQL_SKILL_PATH;
+    });
+
+    it("should prefer skill:// URIs and default fallback paths for observability", async () => {
+      const prompt = findPrompt("mysql_setup_observability");
+      const result = String(await prompt!.handler({}, mockContext));
+      expect(result).toContain("skill://datadog/SKILL.md");
+      expect(result).toContain("skill://opentelemetry/SKILL.md");
+      expect(result).toContain("skill://mysql-mcp-infrastructure/SKILL.md");
+      expect(result).toContain("skills/datadog/SKILL.md");
+    });
+
+    it("should honor MYSQL_DD_SKILL_PATH as the observability fallback", async () => {
+      process.env.MYSQL_DD_SKILL_PATH = "/custom/dd.md";
+      try {
+        const prompt = findPrompt("mysql_setup_observability");
+        const result = String(await prompt!.handler({}, mockContext));
+        expect(result).toContain("/custom/dd.md");
+        expect(result).toContain("skill://datadog/SKILL.md");
+      } finally {
+        delete process.env.MYSQL_DD_SKILL_PATH;
+      }
     });
   });
 
@@ -92,6 +114,34 @@ describe("Prompt Handler Execution", () => {
       const result = await prompt!.handler({}, mockContext);
       expect(typeof result).toBe("string");
       expect(result).toContain("tool");
+    });
+
+    it("should filter tool index when getEnabledTools is set without codemode", async () => {
+      const filteredAdapter = createMockMySQLAdapter();
+      vi.spyOn(filteredAdapter, "getToolDefinitions").mockReturnValue([
+        {
+          name: "mysql_read_query",
+          description: "Execute read query",
+          group: "core",
+          requiredScopes: ["read"],
+          handler: async () => ({}),
+        },
+        {
+          name: "mysql_admin_tool",
+          description: "Admin tool",
+          group: "admin",
+          requiredScopes: ["admin"],
+          handler: async () => ({}),
+        },
+      ]);
+      (filteredAdapter as unknown as { getEnabledTools: () => ReadonlySet<string> }).getEnabledTools = () =>
+        new Set(["mysql_read_query"]);
+      const filteredPrompts = getMySQLPrompts(filteredAdapter);
+      const indexPrompt = filteredPrompts.find((p) => p.name === "mysql_tool_index");
+      const result = String(await indexPrompt!.handler({}, mockContext));
+      expect(result).toContain("1 MySQL tools");
+      expect(result).toContain("mysql_read_query");
+      expect(result).not.toContain("mysql_admin_tool");
     });
   });
 
@@ -348,13 +398,15 @@ describe("Prompt Handler Execution", () => {
   });
 
   describe("mysql_mcp_heal", () => {
-    it("should return healing guidance", async () => {
+    it("should return healing guidance referencing parseArgs and CLI_OPTIONS", async () => {
       const prompt = findPrompt("mysql_mcp_heal");
       expect(prompt).toBeDefined();
 
-      const result = await prompt!.handler({}, mockContext);
-      expect(typeof result).toBe("string");
+      const result = String(await prompt!.handler({}, mockContext));
       expect(result).toContain("mysql-mcp");
+      expect(result).toContain("CLI_OPTIONS");
+      expect(result).toContain("parseArgs");
+      expect(result).not.toMatch(/\bcommander\b/i);
     });
   });
 });

@@ -18,16 +18,17 @@ test.describe.configure({ mode: "serial" });
 test.describe("ProxySQL Metrics Generation & Verification", () => {
   let client: Client;
   const PORT = 3105 + Number(process.env.TEST_WORKER_INDEX || 0); // Use a dedicated port to avoid conflicts
+  const PROXYSQL_HOST = process.env.PROXYSQL_HOST || "127.0.0.1";
 
   test.beforeAll(async () => {
     // Start a dedicated server pointing to ProxySQL Data Port
     await startServer(PORT, [
       "--mysql",
-      "mysql://cluster_admin:cluster_admin@192.168.55.39:6033/testdb",
+      `mysql://cluster_admin:cluster_admin@${PROXYSQL_HOST}:6033/testdb`,
       "--pool-size",
       "5"
     ], "proxysql-test", {
-      PROXYSQL_HOST: "192.168.55.39",
+      PROXYSQL_HOST,
       PROXYSQL_PORT: "6032",
       PROXYSQL_USER: "radmin",
       PROXYSQL_PASSWORD: "radmin",
@@ -37,8 +38,11 @@ test.describe("ProxySQL Metrics Generation & Verification", () => {
   });
 
   test.afterAll(async () => {
-    await client.close();
-    stopServer(PORT);
+    try {
+      if (client) await client.close();
+    } finally {
+      stopServer(PORT);
+    }
   });
 
   test("generates and verifies query cache metrics", async () => {
@@ -47,7 +51,7 @@ test.describe("ProxySQL Metrics Generation & Verification", () => {
     // does not cache prepared statements (COM_STMT_EXECUTE) by default.
     // mysql_read_query always uses prepared statements.
     const conn = await mysql.createConnection({
-      host: '192.168.55.39',
+      host: PROXYSQL_HOST,
       port: 6033,
       user: 'cluster_admin',
       password: 'cluster_admin',

@@ -23,7 +23,7 @@ describe("Schema Management Tools", () => {
         mockAdapter,
       );
 
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           { name: "db1", charset: "utf8", collation: "utf8_bin" },
           { name: "db2", charset: "utf8mb4", collation: "utf8mb4_unicode_ci" },
@@ -32,7 +32,7 @@ describe("Schema Management Tools", () => {
 
       const result = await tool.handler({ pattern: "db%" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
         expect.stringContaining("LIKE ?"),
         ["db%"],
       );
@@ -44,11 +44,11 @@ describe("Schema Management Tools", () => {
       const tool = createListSchemasTool(
         mockAdapter,
       );
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       await tool.handler({}, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
         expect.not.stringContaining("LIKE ?"),
         [],
       );
@@ -60,15 +60,13 @@ describe("Schema Management Tools", () => {
       const tool = createCreateSchemaTool(
         mockAdapter,
       );
-      // Pre-check returns no rows (schema does not exist)
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
-      // CREATE DATABASE succeeds
+      // CREATE DATABASE succeeds (no SCHEMATA pre-check when ifNotExists is false)
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const result = await tool.handler({ name: "new_db" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const sql = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      const sql = mockAdapter.executeQuery.mock.calls[0][0];
       expect(sql).toContain("CREATE DATABASE `new_db`");
       expect(sql).not.toContain("IF NOT EXISTS");
       expect(sql).toContain("utf8mb4"); // defaults
@@ -130,8 +128,8 @@ describe("Schema Management Tools", () => {
         mockContext,
       );
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const sql = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      const sql = mockAdapter.executeQuery.mock.calls[0][0];
       expect(sql).toContain("CREATE DATABASE `custom_db`"); // no IF NOT EXISTS
       expect(sql).toContain("latin1");
       expect(sql).toContain("latin1_swedish_ci");
@@ -141,11 +139,9 @@ describe("Schema Management Tools", () => {
       const tool = createCreateSchemaTool(
         mockAdapter,
       );
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(createMockQueryResult([]))
-        .mockRejectedValueOnce(
-          new Error("Can't create database 'existing_db'; database exists"),
-        );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("Can't create database 'existing_db'; database exists"),
+      );
 
       const result = (await tool.handler(
         { name: "existing_db", ifNotExists: false },
@@ -187,17 +183,13 @@ describe("Schema Management Tools", () => {
   describe("mysql_drop_schema", () => {
     it("should drop schema without IF EXISTS by default", async () => {
       const tool = createDropSchemaTool(mockAdapter);
-      // Pre-check returns schema exists
-      mockAdapter.executeQuery.mockResolvedValueOnce(
-        createMockQueryResult([{ SCHEMA_NAME: "old_db" }]),
-      );
-      // DROP DATABASE succeeds
+      // DROP DATABASE succeeds (no SCHEMATA pre-check when ifExists is false)
       mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const result = await tool.handler({ name: "old_db" }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const sql = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      const sql = mockAdapter.executeQuery.mock.calls[0][0];
       expect(sql).toBe("DROP DATABASE `old_db`");
       expect(result).toHaveProperty("success", true);
     });
@@ -239,20 +231,16 @@ describe("Schema Management Tools", () => {
 
       await tool.handler({ name: "db", ifExists: false }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
-      const sql = mockAdapter.executeQuery.mock.calls[1][0];
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      const sql = mockAdapter.executeQuery.mock.calls[0][0];
       expect(sql).toBe("DROP DATABASE `db`");
     });
 
     it("should return success false when schema does not exist", async () => {
       const tool = createDropSchemaTool(mockAdapter);
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce(
-          createMockQueryResult([{ SCHEMA_NAME: "gone_db" }]),
-        )
-        .mockRejectedValueOnce(
-          new Error("Can't drop database 'gone_db'; database does not exist"),
-        );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("Can't drop database 'gone_db'; database does not exist"),
+      );
 
       const result = (await tool.handler(
         { name: "gone_db", ifExists: false },
@@ -284,6 +272,25 @@ describe("Schema Management Tools", () => {
       expect(result.data?.reason).toBe("Schema did not exist");
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("mysql_create_schema healing hints", () => {
+    it("recommends mysql_create_table when table or columns are passed", async () => {
+      const tool = createCreateSchemaTool(mockAdapter);
+      const resTable = (await tool.handler(
+        { name: "db1", table: "t1" },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(resTable.success).toBe(false);
+      expect(resTable.error).toContain("mysql_create_table");
+
+      const resCols = (await tool.handler(
+        { name: "db1", columns: [{ name: "id" }] },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(resCols.success).toBe(false);
+      expect(resCols.error).toContain("mysql_create_table");
     });
   });
 });

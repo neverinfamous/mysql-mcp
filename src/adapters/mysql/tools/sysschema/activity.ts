@@ -6,6 +6,9 @@
  */
 
 import { z } from "zod";
+import { toRecord } from "../../../../utils/type-guards.js";
+import { copyWithoutAliases } from "../../schemas/preprocess/core.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -15,91 +18,81 @@ import {
   SysHostSummaryOutputSchema,
 } from "../../schemas/sysschema.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  MySQLMcpError,
+  ErrorCategory,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { cleanSysRow } from "./resources.js";
 
-// =============================================================================
-// Helpers
-// =============================================================================
-
-// =============================================================================
-// Zod Schemas
-// =============================================================================
 
 const UserSummarySchemaBase = z.object({
-  user: z.string().optional().describe("Filter by specific user. Anti-Hallucination: Pass 'user', not 'userName' or 'account'."),
-  username: z.string().optional().describe("Alias for user"),
-  userName: z.string().optional().describe("Alias for user"),
-  user_name: z.string().optional().describe("Alias for user"),
-  account: z.string().optional().describe("Alias for user"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  user: z.string().max(64).optional().describe("Filter by specific user. Anti-Hallucination: Pass 'user', not 'userName' or 'account'."),
+  username: z.string().max(64).optional().describe("Alias for user"),
+  userName: z.string().max(64).optional().describe("Alias for user"),
+  user_name: z.string().max(64).optional().describe("Alias for user"),
+  account: z.string().max(64).optional().describe("Alias for user"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
+
+const USER_SUMMARY_STRIP_SET: ReadonlySet<string> = new Set([
+  "user", "username", "userName", "user_name", "account", "limit", "max", "count",
+]);
+const HOST_SUMMARY_STRIP_SET: ReadonlySet<string> = new Set([
+  "host", "hostname", "hostName", "host_name", "ip", "address", "limit", "max", "count",
+]);
 
 const UserSummarySchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = val as Record<string, unknown> & { user?: unknown; username?: unknown; userName?: unknown; user_name?: unknown; account?: unknown; limit?: unknown; max?: unknown; count?: unknown };
-    const resolvedUser = v.user ?? v.username ?? v.userName ?? v.user_name ?? v.account;
-    return {
-      ...v,
-      user: resolvedUser === "" ? undefined : resolvedUser,
-      limit: v.limit ?? v.max ?? v.count,
-    };
+    const raw = toRecord(val);
+    const resolvedUser = raw["user"] ?? raw["username"] ?? raw["userName"] ?? raw["user_name"] ?? raw["account"];
+    const resolvedLimit = raw["limit"] ?? raw["max"] ?? raw["count"];
+    const v = copyWithoutAliases(raw, USER_SUMMARY_STRIP_SET);
+    if (resolvedUser !== undefined && resolvedUser !== "") v["user"] = resolvedUser;
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
+    return v;
   },
   z.object({
-    user: z.string().optional(),
-    limit: z.coerce.number().int().positive().default(5),
-    username: z.any().optional(),
-    userName: z.any().optional(),
-    user_name: z.any().optional(),
-    account: z.any().optional(),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    user: z.string().max(64).optional(),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
   }).strict()
 );
 
 const HostSummarySchemaBase = z.object({
-  host: z.string().optional().describe("Filter by specific host. Anti-Hallucination: Pass 'host', not 'hostName' or 'ip'."),
-  hostname: z.string().optional().describe("Alias for host"),
-  hostName: z.string().optional().describe("Alias for host"),
-  host_name: z.string().optional().describe("Alias for host"),
-  ip: z.string().optional().describe("Alias for host"),
-  address: z.string().optional().describe("Alias for host"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  host: z.string().max(255).optional().describe("Filter by specific host. Anti-Hallucination: Pass 'host', not 'hostName' or 'ip'."),
+  hostname: z.string().max(255).optional().describe("Alias for host"),
+  hostName: z.string().max(255).optional().describe("Alias for host"),
+  host_name: z.string().max(255).optional().describe("Alias for host"),
+  ip: z.string().max(255).optional().describe("Alias for host"),
+  address: z.string().max(255).optional().describe("Alias for host"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const HostSummarySchema = z.preprocess(
   (val: unknown) => {
     if (val === undefined || val === null || typeof val !== "object") {
       return val;
     }
-    const v = val as Record<string, unknown> & { host?: unknown; hostname?: unknown; hostName?: unknown; host_name?: unknown; ip?: unknown; address?: unknown; limit?: unknown; max?: unknown; count?: unknown };
-    const resolvedHost = v.host ?? v.hostname ?? v.hostName ?? v.host_name ?? v.ip ?? v.address;
-    return {
-      ...v,
-      host: resolvedHost === "" ? undefined : resolvedHost,
-      limit: v.limit ?? v.max ?? v.count,
-    };
+    const raw = toRecord(val);
+    const resolvedHost = raw["host"] ?? raw["hostname"] ?? raw["hostName"] ?? raw["host_name"] ?? raw["ip"] ?? raw["address"];
+    const resolvedLimit = raw["limit"] ?? raw["max"] ?? raw["count"];
+    const v = copyWithoutAliases(raw, HOST_SUMMARY_STRIP_SET);
+    if (resolvedHost !== undefined && resolvedHost !== "") v["host"] = resolvedHost;
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
+    return v;
   },
   z.object({
-    host: z.string().optional(),
-    limit: z.coerce.number().int().positive().default(5),
-    hostname: z.any().optional(),
-    hostName: z.any().optional(),
-    host_name: z.any().optional(),
-    ip: z.any().optional(),
-    address: z.any().optional(),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    host: z.string().max(255).optional(),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
   }).strict()
 );
 
@@ -149,43 +142,86 @@ export function createSysUserSummaryTool(
 
         query += ` LIMIT ${String(actualLimit)}`;
 
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "0 ps" && value !== "  0 ps" && value !== "0 bytes" && value !== "   0 bytes" && value !== "" && value !== null) {
-              cleaned[key] = value;
-            }
-          }
-          return cleaned;
-        };
-
-        const result = await adapter.executeQuery(query, queryParams);
+        const result = await adapter.executeReadQuery(query, queryParams);
 
         if (user !== undefined && (!result.rows || result.rows.length === 0)) {
-          return withTokenEstimate({
-            success: false,
-            error: `User '${user}' not found`,
-            code: "NOT_FOUND_ERROR",
-            category: "resource",
-            recoverable: false,
-          });
+          return formatHandlerErrorResponse(
+            new MySQLMcpError(
+              `User '${user}' not found`,
+              "NOT_FOUND_ERROR",
+              ErrorCategory.RESOURCE,
+              { recoverable: false },
+            ),
+          );
         }
 
         return withTokenEstimate({
           success: true,
           data: {
-            rows: (result.rows ?? []).map(cleanRow),
+            rows: (result.rows ?? []).map(cleanSysRow),
             count: result.rows?.length ?? 0,
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },
   };
+}
+
+async function handleSysHostSummary(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { host, limit } = HostSummarySchema.parse(params);
+    const actualLimit = Math.min(limit, 100);
+
+    let query = `
+      WITH sys_query AS (
+      SELECT
+          host,
+          statements,
+          statement_latency,
+          statement_avg_latency,
+          table_scans,
+          file_ios,
+          file_io_latency,
+          current_connections,
+          total_connections
+      FROM sys.host_summary
+      ) SELECT * FROM sys_query
+    `;
+
+    const queryParams: unknown[] = [];
+    if (host !== undefined) {
+      query += " WHERE host = ?";
+      queryParams.push(host);
+    }
+    query += ` LIMIT ${String(actualLimit)}`;
+
+    const result = await adapter.executeReadQuery(query, queryParams);
+    if (host !== undefined && (!result.rows || result.rows.length === 0)) {
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Host '${host}' not found`,
+          "NOT_FOUND_ERROR",
+          ErrorCategory.RESOURCE,
+          { recoverable: false },
+        ),
+      );
+    }
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        rows: (result.rows ?? []).map(cleanSysRow),
+        count: result.rows?.length ?? 0,
+      },
+    });
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
 }
 
 /**
@@ -203,71 +239,7 @@ export function createSysHostSummaryTool(
     outputSchema: SysHostSummaryOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { host, limit } = HostSummarySchema.parse(params);
-
-        const actualLimit = Math.min(limit, 100);
-
-        let query = `
-                WITH sys_query AS (
-                SELECT
-                    host,
-                    statements,
-                    statement_latency,
-                    statement_avg_latency,
-                    table_scans,
-                    file_ios,
-                    file_io_latency,
-                    current_connections,
-                    total_connections
-                FROM sys.host_summary
-                ) SELECT * FROM sys_query
-            `;
-
-        const queryParams: unknown[] = [];
-        if (host !== undefined) {
-          query += " WHERE host = ?";
-          queryParams.push(host);
-        }
-
-        query += ` LIMIT ${String(actualLimit)}`;
-
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "0 ps" && value !== "  0 ps" && value !== "0 bytes" && value !== "   0 bytes" && value !== "" && value !== null) {
-              cleaned[key] = value;
-            }
-          }
-          return cleaned;
-        };
-
-        const result = await adapter.executeQuery(query, queryParams);
-
-        if (host !== undefined && (!result.rows || result.rows.length === 0)) {
-          return withTokenEstimate({
-            success: false,
-            error: `Host '${host}' not found`,
-            code: "NOT_FOUND_ERROR",
-            category: "resource",
-            recoverable: false,
-          });
-        }
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            rows: (result.rows ?? []).map(cleanRow),
-            count: result.rows?.length ?? 0,
-          },
-        });
-      } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleSysHostSummary(adapter, params),
   };
 }

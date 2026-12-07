@@ -69,6 +69,18 @@ describe("Audit Search Tool", () => {
       );
       expect(result).toHaveProperty("success", false);
       expect(result).toHaveProperty("error");
+
+      const badCategory = await tool.handler(
+        { category: "nonexistent" },
+        mockContext,
+      );
+      expect(badCategory).toHaveProperty("success", false);
+
+      const badBool = await tool.handler(
+        { success: "not-a-boolean" },
+        mockContext,
+      );
+      expect(badBool).toHaveProperty("success", false);
     });
   });
 });

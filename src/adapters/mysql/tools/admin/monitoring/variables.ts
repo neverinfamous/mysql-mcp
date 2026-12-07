@@ -8,8 +8,10 @@ import {
   ShowVariablesSchemaBase,
   ShowVariablesOutputSchema,
 } from "../../../schemas/index.js";
-import { formatHandlerErrorResponse } from "../../core/error-helpers.js";
+import { formatHandlerErrorResponse, withTokenEstimate } from "../../core/error-helpers.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
+import { escapeLikePattern } from "../../../../../utils/validators.js";
+import { redactSensitiveVariableMap } from "../../../../../utils/log-sanitizer.js";
 
 export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -30,27 +32,25 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
 
         // SHOW commands don't support parameter binding - build SQL directly
         if (typeof like === "string") {
-          // Escape the like pattern for safety
-          const escapedLike = like.replace(/\\/g, "\\\\").replace(/'/g, "''");
-          sql += ` LIKE '${escapedLike}'`;
+          sql += ` LIKE '${escapeLikePattern(like)}'`;
         }
 
-        const result = await adapter.executeQuery(sql);
+        const result = await adapter.executeReadQuery(sql);
 
-        // Convert to object
         // Handle both uppercase and Pascal case column names
         const variables: Record<string, string> = {};
         for (const row of result.rows ?? []) {
           const rawName = row["Variable_name"] ?? row["VARIABLE_NAME"] ?? row["variable_name"];
-          const name = typeof rawName === "string" ? rawName : "";
+          const name = typeof rawName === "string" || typeof rawName === "number" || typeof rawName === "boolean" ? String(rawName) : "";
           const rawValue = row["Value"] ?? row["VALUE"] ?? row["value"];
-          const value = typeof rawValue === "string" ? rawValue : "";
+          const value = typeof rawValue === "string" || typeof rawValue === "number" || typeof rawValue === "boolean" ? String(rawValue) : "";
           if (name) {
             variables[name] = value;
           }
         }
 
-        const totalAvailable = Object.keys(variables).length;
+        const safeVariables = redactSensitiveVariableMap(variables);
+        const totalAvailable = Object.keys(safeVariables).length;
         
         let data: Record<string, unknown> = {};
 
@@ -62,7 +62,7 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
           ];
           const summaryObj: Record<string, string> = {};
           for (const k of summaryKeys) {
-            if (variables[k] !== undefined) summaryObj[k] = variables[k];
+            if (safeVariables[k] !== undefined) summaryObj[k] = safeVariables[k];
           }
           data = {
             variables: {},
@@ -71,11 +71,11 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
             summary: summaryObj
           };
         } else {
-          const entries = Object.entries(variables);
+          const entries = Object.entries(safeVariables);
           const limited = entries.length > effectiveLimit;
           const truncated = limited
             ? Object.fromEntries(entries.slice(0, effectiveLimit))
-            : variables;
+            : safeVariables;
 
           data = {
             variables: truncated,
@@ -84,10 +84,7 @@ export function createShowVariablesTool(adapter: MySQLAdapter): ToolDefinition {
             ...(limited && { limited: true }),
           };
         }
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(JSON.stringify({ success: true, data }), "utf8") / 4,
-        );
-        return { success: true, data, metrics: { tokenEstimate } };
+        return withTokenEstimate({ success: true, data });
       } catch (err) {
         return formatHandlerErrorResponse(err);
       }

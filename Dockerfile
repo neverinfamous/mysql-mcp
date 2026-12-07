@@ -10,7 +10,7 @@
 # -----------------
 FROM node:26-alpine AS builder
 
-ARG PNPM_VERSION=11.9.0
+ARG PNPM_VERSION=12.26.0
 
 WORKDIR /app
 
@@ -42,7 +42,7 @@ RUN pnpm run build
 # -----------------
 FROM node:26-alpine AS runtime
 
-ARG PNPM_VERSION=11.9.0
+ARG PNPM_VERSION=12.26.0
 
 # MCP Registry label for package validation
 LABEL io.modelcontextprotocol.server.name="io.github.neverinfamous/mysql-mcp"
@@ -56,7 +56,7 @@ ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 RUN apk upgrade --no-cache
 
 # Security Notes:
-# - Last Docker Scout scan: 2026-11-05 on node:26-alpine (Node v26.13.0, Alpine 3.24), 0 critical / 0 high / 0 medium / 0 low / 0 unspecified (0 vulnerabilities across 60 packages).
+# - Last Docker Scout scan: 2026-12-06 on node:26-alpine, 0 critical / 0 high / 0 medium / 0 low / 0 unspecified (0 vulnerabilities across 59 packages).
 # - Alpine OS packages are upgraded via `apk upgrade --no-cache` plus `musl`/`musl-utils >=1.2.6-r6` from Alpine edge (fixes CVE-2026-107891).
 # - Runtime vs bundled: production dependencies are installed via `pnpm install --prod --frozen-lockfile`,
 #   and both `pnpm` and `npm`/`npx` are completely removed from the runtime image after installation
@@ -88,11 +88,11 @@ RUN apk add --no-cache python3 make g++ && \
 # Upgrade musl and musl-utils from Alpine edge after build tools (musl-dev) are removed (fixes CVE-2026-107891)
 RUN apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'musl>=1.2.6-r6' 'musl-utils>=1.2.6-r6'
 
-# Copy built application from builder
+# Copy built application from builder as root:root (read-only for non-root UID 1001)
 COPY --from=builder /app/dist ./dist
-
-# Set ownership to non-root user
-RUN chown -R app:app /app
+# Bundled SEP-2640 agent skills served over MCP (resolved as ../skills from dist/)
+COPY skills ./skills
+RUN mkdir -p /app/data && chown app:app /app/data
 
 # Switch to non-root user
 USER app

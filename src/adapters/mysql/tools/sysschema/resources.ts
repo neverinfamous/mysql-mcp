@@ -6,6 +6,9 @@
  */
 
 import { z } from "zod";
+import { copyWithoutAliases } from "../../schemas/preprocess/core.js";
+import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
+import { redactSqlCredentials } from "../../../../utils/sql-secret-redactor.js";
 import {
   formatHandlerErrorResponse,
   withTokenEstimate,
@@ -16,80 +19,240 @@ import {
   SysMemorySummaryOutputSchema,
 } from "../../schemas/sysschema.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  type ToolDefinition,
+  type RequestContext,
+  MySQLMcpError,
+  ValidationError,
+  ErrorCategory,
 } from "../../../../types/index.js";
 import { READ_ONLY } from "../../../../utils/annotations.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../../utils/validators.js";
 
-// =============================================================================
-// Helpers
-// =============================================================================
 
-// =============================================================================
-// Zod Schemas
-// =============================================================================
+const LIMIT_STRIP_SET: ReadonlySet<string> = new Set(["limit", "max", "count"]);
+const SCHEMA_STATS_STRIP_SET: ReadonlySet<string> = new Set([
+  "schema", "database", "db", "schemaName", "limit", "max", "count",
+]);
 
 const LimitSchemaBase = z.object({
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results to return"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results to return"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const LimitSchema = z.preprocess(
   (val: unknown) => {
-    if (val === undefined || val === null || typeof val !== "object") {
+    if (!isRecord(val)) {
       return val;
     }
-    const v = val as { limit?: unknown; max?: unknown; count?: unknown };
-    return {
-      ...val,
-      limit: v.limit ?? v.max ?? v.count,
-    };
+    const resolvedLimit = val["limit"] ?? val["max"] ?? val["count"];
+    const v = copyWithoutAliases(val, LIMIT_STRIP_SET);
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
+    return v;
   },
   z.object({
-    limit: z.coerce.number().int().positive().default(5),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
   }).strict()
 );
 
 const SchemaStatsSchemaBase = z.object({
   schema: z
     .string()
+    .max(64)
     .optional()
     .describe("Schema name (defaults to current database)"),
-  database: z.string().optional().describe("Alias for schema"),
-  db: z.string().optional().describe("Alias for schema"),
-  schemaName: z.string().optional().describe("Alias for schema"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results"),
-  max: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-  count: z.union([z.number(), z.string()]).optional().describe("Alias for limit"),
-}).loose();
+  database: z.string().max(64).optional().describe("Alias for schema"),
+  db: z.string().max(64).optional().describe("Alias for schema"),
+  schemaName: z.string().max(64).optional().describe("Alias for schema"),
+  limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of results"),
+  max: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+  count: z.union([z.number(), z.string().max(16)]).optional().describe("Alias for limit"),
+}).strict();
 
 const SchemaStatsSchema = z.preprocess(
   (val: unknown) => {
-    if (val === undefined || val === null || typeof val !== "object") {
+    if (!isRecord(val)) {
       return val;
     }
-    const v = val as { schema?: unknown; database?: unknown; db?: unknown; schemaName?: unknown; limit?: unknown; max?: unknown; count?: unknown };
-    const resolvedSchema = v.schema ?? v.database ?? v.db ?? v.schemaName;
-    return {
-      ...val,
-      schema: resolvedSchema === "" ? undefined : resolvedSchema,
-      limit: v.limit ?? v.max ?? v.count,
-    };
+    const resolvedSchema = val["schema"] ?? val["database"] ?? val["db"] ?? val["schemaName"];
+    const resolvedLimit = val["limit"] ?? val["max"] ?? val["count"];
+    const v = copyWithoutAliases(val, SCHEMA_STATS_STRIP_SET);
+    if (resolvedSchema !== undefined && resolvedSchema !== "") v["schema"] = resolvedSchema;
+    if (resolvedLimit !== undefined) v["limit"] = resolvedLimit;
+    return v;
   },
   z.object({
-    schema: z.string().optional(),
-    limit: z.coerce.number().int().positive().default(5),
-    database: z.any().optional(),
-    db: z.any().optional(),
-    schemaName: z.any().optional(),
-    max: z.any().optional(),
-    count: z.any().optional(),
+    schema: z.string().max(64).optional(),
+    limit: z.preprocess(coerceStrictInt, z.number().int().positive().max(1000)).default(5),
   }).strict()
 );
+
+export function cleanSysRow(row: Record<string, unknown>): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (
+      value !== 0 &&
+      value !== "0" &&
+      value !== "0 ps" &&
+      value !== "  0 ps" &&
+      value !== "0 bytes" &&
+      value !== "   0 bytes" &&
+      value !== "" &&
+      value !== null
+    ) {
+      const strVal =
+        typeof value === "string" && (key === "waiting_query" || key === "blocking_query")
+          ? redactSqlCredentials(value)
+          : value;
+      cleaned[key] =
+        typeof strVal === "string" ? sanitizeLogText(strVal) : sanitizeLogValue(strVal);
+    }
+  }
+  return cleaned;
+}
+
+async function resolveSysSchemaName(
+  adapter: MySQLAdapter,
+  schema: string | undefined,
+): Promise<{ schemaName?: string; error?: ReturnType<typeof formatHandlerErrorResponse> }> {
+  if (schema) {
+    const schemaCheck = await adapter.executeReadQuery(
+      "WITH sys_query AS (SELECT schema_name FROM information_schema.schemata WHERE schema_name = ?) SELECT * FROM sys_query",
+      [schema],
+    );
+    if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
+      return {
+        error: formatHandlerErrorResponse(
+          new MySQLMcpError(
+            `Schema '${schema}' does not exist`,
+            "NOT_FOUND_ERROR",
+            ErrorCategory.RESOURCE,
+            { recoverable: false },
+          ),
+        ),
+      };
+    }
+    return { schemaName: schema };
+  }
+
+  const dbResult = await adapter.executeReadQuery(
+    "WITH sys_query AS (SELECT DATABASE() as db) SELECT * FROM sys_query",
+  );
+  const dbRow = (dbResult.rows ?? [])[0];
+  if (typeof dbRow?.["db"] !== "string" || dbRow["db"] === "") {
+    return {
+      error: formatHandlerErrorResponse(
+        new ValidationError(
+          "No database selected and no schema provided. Please specify a schema.",
+        ),
+      ),
+    };
+  }
+  return { schemaName: dbRow["db"] };
+}
+
+function buildSysSchemaQueries(actualLimit: number): {
+  tableStatsQuery: string;
+  indexStatsQuery: string;
+  autoIncQuery: string;
+} {
+  return {
+    tableStatsQuery: `
+      WITH sys_query AS (
+      SELECT
+          t.table_schema, t.table_name, t.rows_fetched,
+          sys.format_time(t.fetch_latency) AS fetch_latency,
+          t.rows_inserted, sys.format_time(t.insert_latency) AS insert_latency,
+          t.rows_updated, sys.format_time(t.update_latency) AS update_latency,
+          t.rows_deleted, sys.format_time(t.delete_latency) AS delete_latency
+      FROM sys.x$schema_table_statistics t
+      WHERE t.table_schema = COALESCE(?, DATABASE())
+      ORDER BY (t.fetch_latency + t.insert_latency + t.update_latency + t.delete_latency) DESC
+      LIMIT ${String(actualLimit)}
+      ) SELECT * FROM sys_query
+    `,
+    indexStatsQuery: `
+      WITH sys_query AS (
+      SELECT
+          t.table_schema, t.table_name, t.index_name, t.rows_selected,
+          sys.format_time(t.select_latency) AS select_latency,
+          t.rows_inserted, sys.format_time(t.insert_latency) AS insert_latency,
+          t.rows_updated, sys.format_time(t.update_latency) AS update_latency,
+          t.rows_deleted, sys.format_time(t.delete_latency) AS delete_latency
+      FROM sys.x$schema_index_statistics t
+      WHERE t.table_schema = COALESCE(?, DATABASE())
+      ORDER BY (t.select_latency + t.insert_latency + t.update_latency + t.delete_latency) DESC
+      LIMIT ${String(actualLimit)}
+      ) SELECT * FROM sys_query
+    `,
+    autoIncQuery: `
+      WITH sys_query AS (
+      SELECT
+          table_schema, table_name, column_name, data_type, column_type, auto_increment_ratio
+      FROM sys.schema_auto_increment_columns
+      WHERE table_schema = COALESCE(?, DATABASE())
+      ORDER BY auto_increment_ratio DESC
+      LIMIT ${String(actualLimit)}
+      ) SELECT * FROM sys_query
+    `,
+  };
+}
+
+async function handleSysSchemaStats(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { schema, limit } = SchemaStatsSchema.parse(params);
+    const actualLimit = Math.min(limit, 100);
+    const { tableStatsQuery, indexStatsQuery, autoIncQuery } =
+      buildSysSchemaQueries(actualLimit);
+
+    let resolved: Awaited<ReturnType<typeof resolveSysSchemaName>>;
+    let tableStats: Awaited<ReturnType<typeof adapter.executeReadQuery>>;
+    let indexStats: Awaited<ReturnType<typeof adapter.executeReadQuery>>;
+    let autoIncStats: Awaited<ReturnType<typeof adapter.executeReadQuery>>;
+
+    if (schema !== undefined && schema !== "") {
+      resolved = await resolveSysSchemaName(adapter, schema);
+      if (resolved.error !== undefined) {
+        return resolved.error;
+      }
+      [tableStats, indexStats, autoIncStats] = await Promise.all([
+        adapter.executeReadQuery(tableStatsQuery, [schema]),
+        adapter.executeReadQuery(indexStatsQuery, [schema]),
+        adapter.executeReadQuery(autoIncQuery, [schema]),
+      ]);
+    } else {
+      [resolved, tableStats, indexStats, autoIncStats] = await Promise.all([
+        resolveSysSchemaName(adapter, undefined),
+        adapter.executeReadQuery(tableStatsQuery, [null]),
+        adapter.executeReadQuery(indexStatsQuery, [null]),
+        adapter.executeReadQuery(autoIncQuery, [null]),
+      ]);
+      if (resolved.error !== undefined) {
+        return resolved.error;
+      }
+    }
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        tableStatistics: (tableStats.rows ?? []).map(cleanSysRow),
+        indexStatistics: (indexStats.rows ?? []).map(cleanSysRow),
+        autoIncrementStatus: sanitizeLogValue(autoIncStats.rows ?? []),
+        tableStatisticsCount: (tableStats.rows ?? []).length,
+        indexStatisticsCount: (indexStats.rows ?? []).length,
+        autoIncrementStatusCount: (autoIncStats.rows ?? []).length,
+        schemaName: resolved.schemaName,
+      },
+    });
+  } catch (err) {
+    return formatHandlerErrorResponse(err);
+  }
+}
 
 /**
  * Get schema object statistics
@@ -107,143 +270,8 @@ export function createSysSchemaStatsTool(
     outputSchema: SysSchemaStatsOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { schema, limit } = SchemaStatsSchema.parse(params);
-        const actualLimit = Math.min(limit, 100);
-
-        // P154: Schema existence check when explicitly provided
-        if (schema) {
-          const schemaCheck = await adapter.executeQuery(
-            "WITH sys_query AS (SELECT schema_name FROM information_schema.schemata WHERE schema_name = ?) SELECT * FROM sys_query",
-            [schema],
-          );
-          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-            return withTokenEstimate({
-              success: false,
-              error: `Schema '${schema}' does not exist`,
-              code: "NOT_FOUND_ERROR",
-              category: "not_found",
-              recoverable: false,
-            });
-          }
-        }
-
-        // Resolve actual database name for response
-        let resolvedSchema = schema;
-        if (!resolvedSchema) {
-          const dbResult = await adapter.executeQuery(
-            "WITH sys_query AS (SELECT DATABASE() as db) SELECT * FROM sys_query",
-          );
-          const rows = dbResult.rows ?? [];
-          const dbRow = rows[0];
-          
-          if (typeof dbRow?.["db"] !== "string" || dbRow["db"] === "") {
-            return withTokenEstimate({
-              success: false,
-              error: "No database selected and no schema provided. Please specify a schema.",
-              code: "VALIDATION_ERROR",
-              category: "validation",
-              recoverable: true,
-            });
-          }
-          
-          resolvedSchema = dbRow["db"];
-        }
-
-        // Get table statistics
-        const tableStatsQuery = `
-                WITH sys_query AS (
-                SELECT
-                    t.table_schema,
-                    t.table_name,
-                    t.rows_fetched,
-                    sys.format_time(t.fetch_latency) AS fetch_latency,
-                    t.rows_inserted,
-                    sys.format_time(t.insert_latency) AS insert_latency,
-                    t.rows_updated,
-                    sys.format_time(t.update_latency) AS update_latency,
-                    t.rows_deleted,
-                    sys.format_time(t.delete_latency) AS delete_latency
-                FROM sys.x$schema_table_statistics t
-                WHERE t.table_schema = COALESCE(?, DATABASE())
-                ORDER BY (t.fetch_latency + t.insert_latency + t.update_latency + t.delete_latency) DESC
-                LIMIT ${String(actualLimit)}
-                ) SELECT * FROM sys_query
-            `;
-
-        // Get index statistics
-        const indexStatsQuery = `
-                WITH sys_query AS (
-                SELECT
-                    t.table_schema,
-                    t.table_name,
-                    t.index_name,
-                    t.rows_selected,
-                    sys.format_time(t.select_latency) AS select_latency,
-                    t.rows_inserted,
-                    sys.format_time(t.insert_latency) AS insert_latency,
-                    t.rows_updated,
-                    sys.format_time(t.update_latency) AS update_latency,
-                    t.rows_deleted,
-                    sys.format_time(t.delete_latency) AS delete_latency
-                FROM sys.x$schema_index_statistics t
-                WHERE t.table_schema = COALESCE(?, DATABASE())
-                ORDER BY (t.select_latency + t.insert_latency + t.update_latency + t.delete_latency) DESC
-                LIMIT ${String(actualLimit)}
-                ) SELECT * FROM sys_query
-            `;
-
-        // Get auto-increment status
-        const autoIncQuery = `
-                WITH sys_query AS (
-                SELECT
-                    table_schema,
-                    table_name,
-                    column_name,
-                    data_type,
-                    column_type,
-                    auto_increment_ratio
-                FROM sys.schema_auto_increment_columns
-                WHERE table_schema = COALESCE(?, DATABASE())
-                ORDER BY auto_increment_ratio DESC
-                LIMIT ${String(actualLimit)}
-                ) SELECT * FROM sys_query
-            `;
-
-        const tableStats = await adapter.executeQuery(tableStatsQuery, [schema ?? null]);
-        const indexStats = await adapter.executeQuery(indexStatsQuery, [schema ?? null]);
-        const autoIncStats = await adapter.executeQuery(autoIncQuery, [schema ?? null]);
-
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "0 ps" && value !== "  0 ps" && value !== "0 bytes" && value !== "   0 bytes" && value !== "" && value !== null) {
-              cleaned[key] = value;
-            }
-          }
-          return cleaned;
-        };
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            tableStatistics: (tableStats.rows ?? []).map(cleanRow),
-            indexStatistics: (indexStats.rows ?? []).map(cleanRow),
-            autoIncrementStatus: autoIncStats.rows ?? [],
-            tableStatisticsCount: (tableStats.rows ?? []).length,
-            indexStatisticsCount: (indexStats.rows ?? []).length,
-            autoIncrementStatusCount: (autoIncStats.rows ?? []).length,
-            schemaName: resolvedSchema,
-          },
-        });
-      } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
-        return formatHandlerErrorResponse(err);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleSysSchemaStats(adapter, params),
   };
 }
 
@@ -296,30 +324,17 @@ export function createSysInnoDBLockWaitsTool(
                 ) SELECT * FROM sys_query
             `;
 
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "0 ps" && value !== "  0 ps" && value !== "0 bytes" && value !== "   0 bytes" && value !== "" && value !== null) {
-              cleaned[key] = value;
-            }
-          }
-          return cleaned;
-        };
-
-        const result = await adapter.executeQuery(query);
+        const result = await adapter.executeReadQuery(query);
 
         return withTokenEstimate({
           success: true,
           data: {
-            rows: (result.rows ?? []).map(cleanRow),
+            rows: (result.rows ?? []).map(cleanSysRow),
             count: result.rows?.length ?? 0,
             hasContention: (result.rows?.length ?? 0) > 0,
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },
@@ -377,32 +392,21 @@ export function createSysMemorySummaryTool(
                 ) SELECT * FROM sys_query
             `;
 
-        const globalStats = await adapter.executeQuery(globalQuery);
-        const userStats = await adapter.executeQuery(userQuery);
-
-        const cleanRow = (row: Record<string, unknown>): Record<string, unknown> => {
-          const cleaned: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(row)) {
-            if (value !== 0 && value !== "0" && value !== "0 ps" && value !== "  0 ps" && value !== "0 bytes" && value !== "   0 bytes" && value !== "" && value !== null) {
-              cleaned[key] = value;
-            }
-          }
-          return cleaned;
-        };
+        const [globalStats, userStats] = await Promise.all([
+          adapter.executeReadQuery(globalQuery),
+          adapter.executeReadQuery(userQuery),
+        ]);
 
         return withTokenEstimate({
           success: true,
           data: {
-            globalMemory: (globalStats.rows ?? []).map(cleanRow),
-            memoryByUser: (userStats.rows ?? []).map(cleanRow),
+            globalMemory: (globalStats.rows ?? []).map(cleanSysRow),
+            memoryByUser: (userStats.rows ?? []).map(cleanSysRow),
             globalMemoryCount: (globalStats.rows ?? []).length,
             memoryByUserCount: (userStats.rows ?? []).length,
           },
         });
       } catch (err) {
-        if (err instanceof z.ZodError) {
-          return formatHandlerErrorResponse(err);
-        }
         return formatHandlerErrorResponse(err);
       }
     },

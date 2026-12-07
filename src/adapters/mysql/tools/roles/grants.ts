@@ -17,24 +17,30 @@ import {
   validateMySQLPrivilege,
 } from "../../../../utils/validators.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { redactSqlCredentials } from "../../../../utils/sql-secret-redactor.js";
+
+function nonEmptyRoleStr(val: string | undefined): string | undefined {
+  return val !== undefined && val !== "" ? val : undefined;
+}
 
 export const RoleGrantsSchemaBase = z.object({
-  role: z.coerce.string().optional().describe("Role name (e.g. 'my_role')"),
-  name: z.coerce.string().optional().describe("Alias for role"),
-  roleName: z.coerce.string().optional().describe("Alias for role"),
-});
+  role: z.string().max(128).optional().describe("Role name (e.g. 'my_role')"),
+  name: z.string().max(128).optional().describe("Alias for role"),
+  roleName: z.string().max(128).optional().describe("Alias for role"),
+}).strict();
 
 export const RoleGrantsSchema = RoleGrantsSchemaBase.refine(
-  (val) => val.role || val.name || val.roleName,
+  (val) => Boolean(nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName)),
   {
-    message: "Must provide 'role', 'name', or 'roleName'",
+    error: "Must provide 'role', 'name', or 'roleName'",
   },
 )  .transform((val) => {
-    let role = val.role || val.name || val.roleName || "";
+    let role = nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName) ?? "";
     let roleHost = "%";
-    if (role?.includes("@")) {
+    if (role.includes("@")) {
       const parts = role.split("@");
-      role = parts[0] || "";
+      role = parts[0] ?? "";
       if (parts.length > 1) {
         roleHost = parts.slice(1).join("@");
       }
@@ -43,57 +49,57 @@ export const RoleGrantsSchema = RoleGrantsSchemaBase.refine(
   });
 
 export const RoleGrantPrivilegeSchemaBase = z.object({
-  role: z.coerce.string().optional().describe("Role name"),
-  name: z.coerce.string().optional().describe("Alias for role"),
-  roleName: z.coerce.string().optional().describe("Alias for role"),
-  privileges: z.union([z.array(z.coerce.string()), z.coerce.string()]).optional().describe("Array of privileges to grant"),
-  privilege: z.coerce.string().optional().describe("Single privilege to grant"),
-  database: z.coerce.string().default("*").describe("Database name or '*'"),
-  schema: z.coerce.string().optional().describe("Alias for database"),
-  db: z.coerce.string().optional().describe("Alias for database"),
-  table: z.coerce.string().default("*").describe("Table name or '*'"),
-  tableName: z.coerce.string().optional().describe("Alias for table"),
-  on: z.coerce.string().optional().describe("Target object (e.g. 'db.table')"),
-  object: z.coerce.string().optional().describe("Alias for on"),
-});
+  role: z.string().max(128).optional().describe("Role name"),
+  name: z.string().max(128).optional().describe("Alias for role"),
+  roleName: z.string().max(128).optional().describe("Alias for role"),
+  privileges: z.union([z.array(z.string().max(64)).max(50), z.string().max(64)]).optional().describe("Array of privileges to grant"),
+  privilege: z.string().max(64).optional().describe("Single privilege to grant"),
+  database: z.string().max(64).default("*").describe("Database name or '*'"),
+  schema: z.string().max(64).optional().describe("Alias for database"),
+  db: z.string().max(64).optional().describe("Alias for database"),
+  table: z.string().max(130).default("*").describe("Table name or '*'"),
+  tableName: z.string().max(130).optional().describe("Alias for table"),
+  on: z.string().max(130).optional().describe("Target object (e.g. 'db.table')"),
+  object: z.string().max(130).optional().describe("Alias for on"),
+}).strict();
 
 export const RoleGrantPrivilegeSchema = RoleGrantPrivilegeSchemaBase.refine(
-  (val) => val.role || val.name || val.roleName,
+  (val) => Boolean(nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName)),
   {
-    message: "Must provide 'role', 'name', or 'roleName'",
+    error: "Must provide 'role', 'name', or 'roleName'",
   },
 )
   .refine(
     (val) => {
       const targetOn = val.on ?? val.object;
-      if (targetOn && targetOn.split(".").length > 2) return false;
+      if (targetOn !== undefined && targetOn !== "" && targetOn.split(".").length > 2) return false;
       return true;
     },
     {
-      message: "Column-level privileges are not supported via the 'on' parameter. Use 'database' and 'table' for table-level grants, and provide at most 'db.table'.",
+      error: "Column-level privileges are not supported via the 'on' parameter. Use 'database' and 'table' for table-level grants, and provide at most 'db.table'.",
     }
   )
   .transform((val) => {
-    let role = val.role || val.name || val.roleName || "";
+    let role = nonEmptyRoleStr(val.role) ?? nonEmptyRoleStr(val.name) ?? nonEmptyRoleStr(val.roleName) ?? "";
     let roleHost = "%";
-    if (role?.includes("@")) {
+    if (role.includes("@")) {
       const parts = role.split("@");
-      role = parts[0] || "";
+      role = parts[0] ?? "";
       if (parts.length > 1) {
         roleHost = parts.slice(1).join("@");
       }
     }
-    const privsRaw = val.privileges ?? (val.privilege ? [val.privilege] : []);
+    const privsRaw = val.privileges ?? (val.privilege !== undefined && val.privilege !== "" ? [val.privilege] : []);
     const privileges = Array.isArray(privsRaw) ? privsRaw : [privsRaw];
     let database = val.db ?? val.schema ?? val.database;
     let table = val.tableName ?? val.table;
     const targetOn = val.on ?? val.object;
 
-    if (targetOn) {
+    if (targetOn !== undefined && targetOn !== "") {
       if (targetOn.includes(".")) {
         const [db, tbl] = targetOn.split(".");
-        database = db || "*";
-        table = tbl || "*";
+        database = db !== undefined && db !== "" ? db : "*";
+        table = tbl !== undefined && tbl !== "" ? tbl : "*";
       } else {
         database = targetOn;
       }
@@ -102,11 +108,111 @@ export const RoleGrantPrivilegeSchema = RoleGrantPrivilegeSchemaBase.refine(
     return { ...val, role, roleHost, privileges, database, table };
   })
   .refine((val) => val.privileges.length > 0, {
-    message: "Must provide 'privileges' array or single 'privilege' string",
+    error: "Must provide 'privileges' array or single 'privilege' string",
   })
   .refine((val) => !(val.database === "*" && val.table !== "*"), {
-    message: "Cannot specify a table without a specific database. MySQL does not support granting on a specific table across all databases (*.table). Use database: '*' and table: '*' for global privileges, or provide a specific database.",
+    error: "Cannot specify a table without a specific database. MySQL does not support granting on a specific table across all databases (*.table). Use database: '*' and table: '*' for global privileges, or provide a specific database.",
   });
+
+async function executeRoleGrants(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { role, roleHost } = RoleGrantsSchema.parse(params);
+
+    validateMySQLUserHost(role, "role");
+    validateMySQLUserHost(roleHost, "host");
+
+    const [checkSettled, grantsSettled] = await Promise.allSettled([
+      adapter.executeReadQuery(
+        `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND (authentication_string = '' OR authentication_string IS NULL)`,
+        [role, roleHost],
+      ),
+      adapter.executeReadQuery(`SHOW GRANTS FOR '${role}'@'${roleHost}'`),
+    ]);
+
+    if (checkSettled.status === "rejected") {
+      throw checkSettled.reason;
+    }
+    const checkResult = checkSettled.value;
+    if (!checkResult.rows || checkResult.rows.length === 0) {
+      const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Role '${roleStr}' does not exist`,
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+
+    if (grantsSettled.status === "rejected") {
+      throw grantsSettled.reason;
+    }
+    const result = grantsSettled.value;
+    const grants = (result.rows ?? []).map((r) => {
+      const firstVal = Object.values(r)[0];
+      const raw =
+        typeof firstVal === "string" || typeof firstVal === "number" || typeof firstVal === "boolean"
+          ? String(firstVal)
+          : "";
+      return sanitizeLogText(redactSqlCredentials(raw));
+    });
+    return withTokenEstimate({ success: true, data: { role: sanitizeLogText(role), grants, exists: true } });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
+async function executeRoleGrant(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { role, roleHost, privileges, database, table } =
+      RoleGrantPrivilegeSchema.parse(params);
+
+    validateMySQLUserHost(role, "role");
+    validateMySQLUserHost(roleHost, "host");
+
+    for (const priv of privileges) {
+      validateMySQLPrivilege(priv);
+    }
+
+    const checkResult = await adapter.executeReadQuery(
+      `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND (authentication_string = '' OR authentication_string IS NULL)`,
+      [role, roleHost],
+    );
+    if (!checkResult.rows || checkResult.rows.length === 0) {
+      const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
+      return formatHandlerErrorResponse(
+        new MySQLMcpError(
+          `Role '${roleStr}' does not exist`,
+          "OBJECT_NOT_FOUND",
+          ErrorCategory.RESOURCE,
+        ),
+      );
+    }
+
+    if (database !== "*") validateIdentifier(database, "database");
+    if (table !== "*") validateIdentifier(table, "table");
+
+    const db = database === "*" ? "*" : `\`${database}\``;
+    const tbl = table === "*" ? "*" : `\`${table}\``;
+    const onClause = database === "*" && table !== "*" ? tbl : `${db}.${tbl}`;
+
+    await adapter.rawQuery(
+      `GRANT ${privileges.join(", ")} ON ${onClause} TO '${role}'@'${roleHost}'`,
+    );
+    return withTokenEstimate({
+      success: true,
+      data: { role, privileges, database, table },
+    });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
 
 export function getRoleGrantsTools(adapter: MySQLAdapter): ToolDefinition[] {
   return [
@@ -119,36 +225,8 @@ export function getRoleGrantsTools(adapter: MySQLAdapter): ToolDefinition[] {
       outputSchema: RoleGrantsOutputSchema,
       requiredScopes: ["read"],
       annotations: READ_ONLY,
-      handler: async (params: unknown, _context: RequestContext) => {
-        try {
-          const { role, roleHost } = RoleGrantsSchema.parse(params);
-
-          validateMySQLUserHost(role, "role");
-          validateMySQLUserHost(roleHost, "host");
-
-          const checkResult = await adapter.executeQuery(
-            `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
-            [role, roleHost],
-          );
-          if (!checkResult.rows || checkResult.rows.length === 0) {
-            const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Role '${roleStr}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-
-          const result = await adapter.rawQuery(`SHOW GRANTS FOR '${role}'@'${roleHost}'`);
-          const grants = (result.rows ?? []).map((r) => Object.values(r)[0]);
-          const data = { role, grants, exists: true };
-          const response = { success: true, data };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-          );
-          return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-        } catch (error: unknown) {
-          return formatHandlerErrorResponse(error);
-        }
-      },
+      handler: async (params: unknown, _context: RequestContext) =>
+        executeRoleGrants(adapter, params),
     },
     {
       name: "mysql_role_grant",
@@ -159,61 +237,8 @@ export function getRoleGrantsTools(adapter: MySQLAdapter): ToolDefinition[] {
       outputSchema: RoleGrantPrivilegeOutputSchema,
       requiredScopes: ["admin"],
       annotations: WRITE,
-      handler: async (params: unknown, _context: RequestContext) => {
-        try {
-          const { role, roleHost, privileges, database, table } =
-            RoleGrantPrivilegeSchema.parse(params);
-
-          validateMySQLUserHost(role, "role");
-          validateMySQLUserHost(roleHost, "host");
-
-          for (const priv of privileges) {
-            validateMySQLPrivilege(priv);
-          }
-
-          const checkResult = await adapter.executeQuery(
-            `SELECT 1 FROM mysql.user WHERE User = ? AND Host = ? AND account_locked = 'Y' AND password_expired = 'Y' AND authentication_string = ''`,
-            [role, roleHost],
-          );
-          if (!checkResult.rows || checkResult.rows.length === 0) {
-            const roleStr = roleHost === "%" ? role : `${role}@${roleHost}`;
-            return formatHandlerErrorResponse(
-              new MySQLMcpError(`Role '${roleStr}' does not exist`, "OBJECT_NOT_FOUND", ErrorCategory.RESOURCE)
-            );
-          }
-
-          const targetDb = database;
-          const targetTable = table;
-
-          if (targetDb !== "*") validateIdentifier(targetDb, "database");
-          if (targetTable !== "*") validateIdentifier(targetTable, "table");
-
-          const db = targetDb === "*" ? "*" : `\`${targetDb}\``;
-          const tbl = targetTable === "*" ? "*" : `\`${targetTable}\``;
-
-          let onClause = `${db}.${tbl}`;
-          if (targetDb === "*" && targetTable !== "*") {
-            onClause = tbl;
-          }
-
-          await adapter.rawQuery(
-            `GRANT ${privileges.join(", ")} ON ${onClause} TO '${role}'@'${roleHost}'`,
-          );
-          const data = {
-            role,
-            privileges,
-            database: targetDb,
-            table: targetTable,
-          };
-          const response = { success: true, data };
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(JSON.stringify(response), "utf8") / 4,
-          );
-          return withTokenEstimate({ ...response, metrics: { tokenEstimate } });
-        } catch (error: unknown) {
-          return formatHandlerErrorResponse(error);
-        }
-      },
+      handler: async (params: unknown, _context: RequestContext) =>
+        executeRoleGrant(adapter, params),
     },
   ];
 }

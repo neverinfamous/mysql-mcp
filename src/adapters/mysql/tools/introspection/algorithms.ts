@@ -48,6 +48,50 @@ export function detectCycles(adjacency: Map<string, string[]>): string[][] {
   return cycles;
 }
 
+function pushMinHeap(heap: string[], val: string): void {
+  heap.push(val);
+  let i = heap.length - 1;
+  while (i > 0) {
+    const parent = (i - 1) >> 1;
+    const pVal = heap[parent];
+    if (pVal === undefined || val >= pVal) break;
+    heap[i] = pVal;
+    heap[parent] = val;
+    i = parent;
+  }
+}
+
+function popMinHeap(heap: string[]): string | undefined {
+  if (heap.length === 0) return undefined;
+  const top = heap[0];
+  const last = heap.pop();
+  if (heap.length > 0 && last !== undefined) {
+    heap[0] = last;
+    let i = 0;
+    const len = heap.length;
+    while (true) {
+      const left = (i << 1) + 1;
+      if (left >= len) break;
+      const right = left + 1;
+      let smallest = left;
+      const leftVal = heap[left];
+      const rightVal = right < len ? heap[right] : undefined;
+      if (rightVal !== undefined && leftVal !== undefined && rightVal < leftVal) {
+        smallest = right;
+      }
+      const curVal = heap[i];
+      const smallVal = heap[smallest];
+      if (curVal === undefined || smallVal === undefined || curVal <= smallVal) {
+        break;
+      }
+      heap[i] = smallVal;
+      heap[smallest] = curVal;
+      i = smallest;
+    }
+  }
+  return top;
+}
+
 /**
  * Topological sort using Kahn's algorithm
  * Returns null if cycles exist
@@ -56,7 +100,6 @@ export function topologicalSort(
   adjacency: Map<string, string[]>,
   allNodes: Set<string>,
 ): string[] | null {
-  // Compute in-degrees
   const inDegree = new Map<string, number>();
   for (const node of allNodes) {
     inDegree.set(node, 0);
@@ -67,18 +110,17 @@ export function topologicalSort(
     }
   }
 
-  // Enqueue nodes with 0 in-degree
-  const queue: string[] = [];
+  // Enqueue nodes with 0 in-degree using a binary min-heap for O((V+E) log V) deterministic ordering
+  const heap: string[] = [];
   for (const [node, degree] of inDegree) {
     if (degree === 0) {
-      queue.push(node);
+      pushMinHeap(heap, node);
     }
   }
-  queue.sort(); // Deterministic ordering
 
   const result: string[] = [];
-  while (queue.length > 0) {
-    const node = queue.shift();
+  while (heap.length > 0) {
+    const node = popMinHeap(heap);
     if (node === undefined) break;
     result.push(node);
 
@@ -86,13 +128,7 @@ export function topologicalSort(
       const newDegree = (inDegree.get(neighbor) ?? 1) - 1;
       inDegree.set(neighbor, newDegree);
       if (newDegree === 0) {
-        // Insert in sorted position for deterministic output
-        const insertIdx = queue.findIndex((q) => q > neighbor);
-        if (insertIdx === -1) {
-          queue.push(neighbor);
-        } else {
-          queue.splice(insertIdx, 0, neighbor);
-        }
+        pushMinHeap(heap, neighbor);
       }
     }
   }
@@ -114,21 +150,22 @@ export function calculateMaxDepth(
 
   function dfs(node: string, depth: number, visited: Set<string>): void {
     if (visited.has(node)) return;
-    visited.add(node);
-
     const currentMax = depthMap.get(node) ?? -1;
-    if (depth > currentMax) {
-      depthMap.set(node, depth);
-      if (depth > maxDepth) maxDepth = depth;
-    }
+    if (depth <= currentMax) return;
+
+    visited.add(node);
+    depthMap.set(node, depth);
+    if (depth > maxDepth) maxDepth = depth;
 
     for (const neighbor of adjacency.get(node) ?? []) {
       dfs(neighbor, depth + 1, visited);
     }
+    visited.delete(node);
   }
 
+  const visited = new Set<string>();
   for (const root of roots) {
-    dfs(root, 0, new Set<string>());
+    dfs(root, 0, visited);
   }
 
   return maxDepth;

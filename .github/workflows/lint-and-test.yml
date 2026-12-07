@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: lint-and-test-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -37,7 +40,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           run_install: false
 
@@ -71,7 +74,7 @@ jobs:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           run_install: false
 
@@ -127,6 +130,7 @@ jobs:
             --health-cmd="wget --spider -q http://127.0.0.1:3000/health || exit 1" \
             --health-interval=2s --health-timeout=2s --health-retries=5 \
             -e MYSQLMCP_PORT=3000 -e MCP_HOST=0.0.0.0 \
+            -e MCP_ALLOW_UNAUTHENTICATED_HTTP=1 \
             -e ALLOWED_IO_ROOTS=/tmp \
             -e AUDIT_LOG_PATH=/tmp/mcp-audit.jsonl \
             -e OTEL_TRACES_EXPORTER=none -e OTEL_METRICS_EXPORTER=none -e OTEL_LOGS_EXPORTER=none \

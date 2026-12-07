@@ -39,9 +39,9 @@ export interface ErrorResponse {
   error: string;
   code: string;
   category: ErrorCategory;
-  suggestion: string | undefined;
+  suggestion?: string | undefined;
   recoverable: boolean;
-  details: Record<string, unknown> | undefined;
+  details?: Record<string, unknown> | undefined;
   metrics?: {
     tokenEstimate: number;
     [key: string]: number;

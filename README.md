@@ -3,7 +3,7 @@
 <!-- mcp-name: io.github.neverinfamous/mysql-mcp -->
 
 [![GitHub Release](https://img.shields.io/github/v/release/neverinfamous/mysql-mcp)](https://github.com/neverinfamous/mysql-mcp) [![npm](https://img.shields.io/npm/v/@neverinfamous/mysql-mcp.svg)](https://www.npmjs.com/package/@neverinfamous/mysql-mcp) [![Docker Pulls](https://img.shields.io/docker/pulls/writenotenow/mysql-mcp)](https://hub.docker.com/r/writenotenow/mysql-mcp)
-[![MCP](https://img.shields.io/badge/MCP-Registry-green.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/mysql-mcp) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Coverage](https://img.shields.io/badge/Coverage-84.3%25-yellowgreen.svg) ![E2E](https://img.shields.io/badge/E2E-311%20passing%20%C2%B7%200%20skipped-blue.svg)
+[![MCP](https://img.shields.io/badge/MCP-Registry-green.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/mysql-mcp) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Coverage](https://img.shields.io/badge/Coverage-86.2%25-green.svg) ![E2E](https://img.shields.io/badge/E2E-350%20passing%20%C2%B7%200%20skipped-blue.svg)
 
 **[📚 Full Documentation (Wiki)](https://github.com/neverinfamous/mysql-mcp/wiki)** • **[Changelog](CHANGELOG.md)** • **[Security](SECURITY.md)** • **[Release Article](https://adamic.tech/articles/mysql-mcp-server)**
 
@@ -57,6 +57,7 @@ This server exposes **a comprehensive set of resources** for database observabil
 | --- | --- | --- |
 | `mysql://schema` | Core | Full database schema |
 | `mysql://tables` | Core | Table listing with metadata |
+| `mysql://table/{name}` | Core | Dynamic table schema template (`ResourceTemplate`) |
 | `mysql://variables` | Core | Server configuration variables |
 | `mysql://status` | Core | Server status metrics |
 | `mysql://processlist` | Core | Active connections and queries |
@@ -76,8 +77,8 @@ This server exposes **a comprehensive set of resources** for database observabil
 | `mysql://insights` | Analytics | Business insights memo from mysql_append_insight |
 | `mysql://metrics` | Observability | In-memory token usage, latency, and request metrics |
 | `mysql://audit` | Observability | Forensic trail and snapshot of system errors |
-| `mysql://help` | Documentation | Critical gotchas and high-level API reference |
-| `mysql://help/{group}` | Documentation | Dynamic group-specific tool reference (e.g., `core`, `codemode`) |
+| `mysql://help` | Documentation | JSON directory of enabled tool groups and help URIs |
+| `mysql://help/{group}` | Documentation | Dynamic group-specific tool reference (e.g., `core`, `codemode`, `gotchas`) |
 
 ---
 
@@ -125,17 +126,18 @@ docker run -i --rm -v ./data:/app/data -v ./logs:/var/log/mysql-mcp writenotenow
 
 #### Enable Observability via Docker Compose
 
-Launch the full observability stack using the included template. This includes Datadog, OpenTelemetry, Prometheus, and Grafana. This spins up the MCP server, MySQL database, Redis, and observability sidecars:
+Launch the full observability stack using the included template. This includes Datadog, OpenTelemetry, Prometheus, Grafana, Loki, Grafana Alloy, and Dozzle alongside the HA MySQL cluster, Redis, and `mysql-mcp-exporter`:
 
 ```bash
-cd examples/basic-mysql-datadog
+cd examples/full-observability-ecosystem
 cp .env.example .env
 docker compose up -d
 ```
 
-- **Grafana:** Available at `http://localhost:3001` (Dashboard pre-loaded).
+- **Grafana:** Available at `http://localhost:3001` (Dashboards pre-loaded).
 - **Prometheus:** Available at `http://localhost:9090`.
-- **MCP Server:** Available at `http://localhost:3000`.
+- **Dozzle (Logs):** Available at `http://localhost:8080`.
+- **Exporter (`/metrics`):** Available at `http://localhost:3000`.
 
 #### Follow Datadog & OpenTelemetry Observability Rules
 
@@ -245,6 +247,7 @@ npx -y @neverinfamous/mysql-mcp \
   --transport http \
   --server-host 0.0.0.0 \
   --port 3000 \
+  --auth-token my-secret-token \
   --allowed-io-roots /path/to/data \
   --mysql "mysql://mcp_user:secure_password@localhost:3306/testdb"
 ```
@@ -281,7 +284,7 @@ The server manages sessions via the `Mcp-Session-Id` header.
 Use stateless deployments where sessions are not needed:
 
 ```bash
-node dist/cli.js --transport http --server-host 0.0.0.0 --port 3000 --allowed-io-roots /path/to/data --stateless --mysql "mysql://mcp_user:secure_password@..."
+node dist/cli.js --transport http --server-host 0.0.0.0 --port 3000 --auth-token my-secret-token --allowed-io-roots /path/to/data --stateless --mysql "mysql://mcp_user:secure_password@..."
 ```
 
 In stateless mode: `GET /mcp` returns 405. `DELETE /mcp` returns 204. Each `POST /mcp` instantiates a stateless HTTP transport.
@@ -349,18 +352,20 @@ This implementation follows full OAuth 2.1 for production multi-tenant deploymen
 
 - ✅ **RFC 9728** Protected Resource Metadata (`/.well-known/oauth-protected-resource`)
 - ✅ **RFC 8414** Authorization Server Discovery with caching
-- ✅ **RFC 7591** OAuth 2.1 Dynamic Client Registration
+- ✅ **RFC 7591** Metadata schema parsing (`registration_endpoint` discovery; resource server does not host a DCR server)
 - ✅ **JWT validation** with JWKS support (TTL: 1 hour)
 - ✅ **MySQL-specific scopes**: `read`, `write`, `admin`, `full`, `db:{name}`, `table:{db}:{table}`
 - ✅ **Per-tool scope enforcement** via `AsyncLocalStorage` context threading
 
-> **Note for Keycloak users:** Add an **Audience mapper** to your client. This includes the correct `aud` claim. (Client → Client scopes → dedicated scope → Add mapper → Audience)
+> **Note for Keycloak users:** Add an **Audience mapper** to your client. This includes the correct `aud` claim. (Client → Client scopes → dedicated scope → Add mapper → Audience). In dev mode on Keycloak 26.6+, use `--http-host=0.0.0.0` if running in a container.
 
 > [!NOTE]
 > **Per-tool scope enforcement:** The server enforces scopes at the tool level. Each tool group requires a specific scope. When OAuth is enabled, every tool invocation checks the calling token's scopes before execution. The server skips scope checks entirely when OAuth is not configured.
 
+Exposing `--transport http` without authentication grants unrestricted access on loopback hosts and fails closed on non-loopback hosts unless `MCP_ALLOW_UNAUTHENTICATED_HTTP=1` is set.
+
 > [!WARNING]
-> **HTTP without authentication:** Exposing `--transport http` without authentication grants unrestricted access. Always enable authentication for production HTTP deployments. See [SECURITY.md](SECURITY.md) for details.
+> **HTTP without authentication:** Always enable `--auth-token` or `--oauth-enabled` for production HTTP deployments. See [SECURITY.md](SECURITY.md) for details.
 
 ## ⚡ Simplify AI Integration with Client Configs
 
@@ -368,7 +373,9 @@ This implementation follows full OAuth 2.1 for production multi-tenant deploymen
 
 For optimal AI performance, `mysql-mcp` includes specialized agent instructions in the [`skills/`](skills) directory. These skills teach AI coding assistants (like Cline, Antigravity, or Copilot) how to effectively use the server's capabilities, tool filters, and Code Mode.
 
-To install: Copy the `.md` files from the `skills/` directory into your AI assistant's designated skills or custom instructions folder (e.g., `.cursor/rules/`, `.agents/skills/`, etc.). This enables your agent to autonomously navigate the `mysql-mcp` ecosystem without hallucinating usage patterns.
+The server also serves these bundled skills read-only over the MCP skills protocol ([SEP-2640](https://modelcontextprotocol.io)): clients that support it can use `skills/list`, `skills/get`, or read `skill://<name>/SKILL.md` resources (e.g. `skill://mysql-mcp/SKILL.md`) directly, and over HTTP the same OAuth / bearer authentication applies (`read` scope for OAuth).
+
+To install manually instead: Copy the skill folders from the `skills/` directory into your AI assistant's designated skills or custom instructions folder (e.g., `.cursor/rules/`, `.agents/skills/`, etc.). This enables your agent to autonomously navigate the `mysql-mcp` ecosystem without hallucinating usage patterns.
 
 ### Configure IDE Settings
 
@@ -413,7 +420,7 @@ Add a configuration to your IDE's MCP settings file:
 > - **InnoDB Cluster** must be configured and running with Group Replication enabled
 > - Connect to a cluster node directly (e.g., `localhost:3307`) — NOT a standalone MySQL instance
 > - Use `cluster_admin` or `root` user with appropriate privileges
-> - See [MySQL Ecosystem Setup Guide](https://github.com/neverinfamous/mysql-mcp/wiki/MySQL-Ecosystem-Setup) for cluster setup instructions
+> - See [Test Ecosystem Guide](https://github.com/neverinfamous/mysql-mcp/wiki/Test-Ecosystem) for cluster setup instructions
 
 ```json
 {
@@ -450,7 +457,7 @@ Add a configuration to your IDE's MCP settings file:
 > - **InnoDB Cluster** requires a running cluster. This enables Router REST API authentication.
 > - Router REST API uses self-signed HTTPS certificates. Set `MYSQL_ROUTER_INSECURE=true` to bypass verification.
 > - **X Protocol:** InnoDB Cluster includes the MySQL X Plugin by default. Set `MYSQL_XPORT` to the Router's X Protocol port (e.g., `6448`). This enables `mysqlsh_import_json` and `docstore` tools
-> - See [MySQL Ecosystem Setup Guide](https://github.com/neverinfamous/mysql-mcp/wiki/MySQL-Ecosystem-Setup) for detailed instructions
+> - See [Test Ecosystem Guide](https://github.com/neverinfamous/mysql-mcp/wiki/Test-Ecosystem) for detailed instructions
 
 ```json
 {
@@ -730,9 +737,11 @@ The server handles millions of ops/sec across core execution paths. This ensures
 | `--version`, `-v`         | —                       | Show version number                                 |
 | `--help`, `-h`            | —                       | Show help                                           |
 | `--json`                  | —                       | Output in JSON format                               |
-| `--transport`, `-t`       | —                       | Transport type: stdio, http, sse (default: stdio) |
+| `--transport`, `-t`       | —                       | Transport type: stdio, http (legacy `sse` alias; default: stdio) |
 | `--port`, `-p`            | `MYSQLMCP_PORT`         | HTTP port for http transport                   |
 | `--server-host`           | `MCP_HOST`              | Host to bind HTTP transport to (default: localhost) |
+| —                         | `ALLOWED_HOSTS`         | Comma-separated `Host` header allowlist for DNS-rebinding protection (e.g., for Docker, Prometheus, or Datadog scrapes) |
+| —                         | `MCP_ALLOW_UNAUTHENTICATED_HTTP` | Allow unauthenticated non-loopback HTTP/metrics binds (`1` or `true`) |
 | `--mysql`, `-m`           | —                       | MySQL connection string                             |
 | `--mysql-host`            | `MYSQL_HOST`            | MySQL host                                          |
 | `--mysql-port`            | `MYSQL_PORT`            | MySQL port                                          |
@@ -749,9 +758,9 @@ The server handles millions of ops/sec across core execution paths. This ensures
 | `--trust-proxy`           | `TRUST_PROXY`           | Trust X-Forwarded-For for client IP                 |
 | `--enable-hsts`           | `MCP_ENABLE_HSTS`       | Enable HTTP Strict Transport Security               |
 | `--metrics-export`        | `MCP_METRICS_EXPORT`    | Metrics export format (e.g., prometheus)            |
-| `--log-level`             | `LOG_LEVEL`             | Log level: debug, info, warn, error                 |
+| `--log-level`             | `LOG_LEVEL`             | Log level: debug, info, notice, warning (warn), error, critical, alert, emergency |
 | `--allowed-io-roots`      | `ALLOWED_IO_ROOTS`      | JSON array or comma list of allowed paths for all file I/O operations |
-| `--audit-log`             | `MCP_AUDIT_LOG`         | File path for writing audit logs (write-path)       |
+| `--audit-log`             | —                       | File path for writing audit logs (write-path)       |
 | —                         | `AUDIT_LOG_PATH`        | File path for the exporter to read audit logs (read-path) |
 | `--audit-backup`          | —                       | Enable pre-mutation snapshots                       |
 | `--audit-reads`           | —                       | Include read-scope tool calls in the audit log      |
@@ -775,7 +784,7 @@ The server handles millions of ops/sec across core execution paths. This ensures
 | —                         | `PROXYSQL_PASSWORD`     | ProxySQL password                                   |
 | —                         | `MYSQLSH_PATH`          | Path to MySQL Shell executable                      |
 | —                         | `MYSQL_XPORT`           | MySQL X Protocol port (default 33060)               |
-| —                         | `CODEMODE_ISOLATION`    | Code Mode isolation level (controls V8 memory limits and strictness) |
+| —                         | `CODEMODE_ISOLATION`    | Code Mode isolation mode (only `"isolate"` is supported; other values warn and fall back to `"isolate"`) |
 | —                         | `CODEMODE_MAX_RESULT_SIZE` | Max Code Mode result payload in bytes               |
 | —                         | `METADATA_CACHE_TTL_MS` | Cache TTL for schema metadata                       |
 | —                         | `REDIS_URL`             | Redis connection URL (used for rate limiting)       |
@@ -783,7 +792,7 @@ The server handles millions of ops/sec across core execution paths. This ensures
 | —                         | `CODEMODE_RATE_LIMIT_MAX`| Max Code Mode executions per minute (default 60)    |
 
 
-> **Priority:** When both `--auth-token` and `--oauth-enabled` are set, OAuth 2.1 takes precedence. If neither is configured, the server warns and runs without authentication.
+> **Priority:** When both `--auth-token` and `--oauth-enabled` are set, OAuth 2.1 takes precedence. If neither is configured, loopback binds warn and run without authentication, while non-loopback binds refuse to start unless `MCP_ALLOW_UNAUTHENTICATED_HTTP=1` is set.
 
 ### Enforce Scopes
 

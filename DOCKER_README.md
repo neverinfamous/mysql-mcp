@@ -1,11 +1,19 @@
 # MySQL MCP Server (mysql-mcp)
 
 [![GitHub Release](https://img.shields.io/github/v/release/neverinfamous/mysql-mcp)](https://github.com/neverinfamous/mysql-mcp) [![npm](https://img.shields.io/npm/v/@neverinfamous/mysql-mcp.svg)](https://www.npmjs.com/package/@neverinfamous/mysql-mcp) [![Docker Pulls](https://img.shields.io/docker/pulls/writenotenow/mysql-mcp)](https://hub.docker.com/r/writenotenow/mysql-mcp)
-[![MCP](https://img.shields.io/badge/MCP-Registry-green.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/mysql-mcp) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Coverage](https://img.shields.io/badge/Coverage-84.3%25-yellowgreen.svg) ![E2E](https://img.shields.io/badge/E2E-311%20passing%20%C2%B7%200%20skipped-blue.svg)
+[![MCP](https://img.shields.io/badge/MCP-Registry-green.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/mysql-mcp) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/neverinfamous/mysql-mcp/blob/main/LICENSE) ![Coverage](https://img.shields.io/badge/Coverage-86.2%25-green.svg) ![E2E](https://img.shields.io/badge/E2E-350%20passing%20%C2%B7%200%20skipped-blue.svg)
 
-> **Note:** Docker Hub limits descriptions to 25k characters. Some documentation may be truncated. View the **[📚 Full Documentation (Wiki)](https://github.com/neverinfamous/mysql-mcp/wiki)** or the [GitHub README](https://github.com/neverinfamous/mysql-mcp) for complete details.
+> **Note:** Docker Hub limits descriptions to 25,000 bytes. View the **[📚 Full Documentation (Wiki)](https://github.com/neverinfamous/mysql-mcp/wiki)** or the [GitHub README](https://github.com/neverinfamous/mysql-mcp) for complete details.
 
 **[📚 Full Documentation (Wiki)](https://github.com/neverinfamous/mysql-mcp/wiki)** • **[Changelog](https://github.com/neverinfamous/mysql-mcp/blob/main/CHANGELOG.md)** • **[Security](https://github.com/neverinfamous/mysql-mcp/blob/main/SECURITY.md)** • **[Release Article](https://adamic.tech/articles/mysql-mcp-server)**
+
+## Supported Tags & Variants
+
+Published as multi-architecture (`linux/amd64`, `linux/arm64`) Alpine images:
+
+- `vX.Y.Z` — Pinned SemVer release tags (recommended for production)
+- `sha-<short>` — Immutable commit-pinned builds
+- `latest` — Latest stable release (convenient for local Quick Start; pin a SemVer tag in production)
 
 ## 💎 Value Proposition
 
@@ -60,17 +68,16 @@ docker run -i --rm -v ./data:/app/data -v ./logs:/var/log/mysql-mcp writenotenow
 
 #### Enable Observability via Docker Compose
 
-Launch the full observability stack (Datadog + OpenTelemetry + Prometheus + Grafana) using the included template. This spins up the MCP server, MySQL database, Redis, and observability sidecars. See the **[Observability Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/Observability)** for deep-dive metrics configuration:
+Launch the full observability stack (Datadog + OpenTelemetry + Prometheus + Grafana + Loki + Alloy + Dozzle) using the included template. See the **[Observability Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/Observability)** for metrics configuration:
 
 ```bash
-cd examples/basic-mysql-datadog
+cd examples/full-observability-ecosystem
 cp .env.example .env
 docker compose up -d
 ```
 
-- **Grafana:** Available at `http://localhost:3001` (Dashboard pre-loaded).
-- **Prometheus:** Available at `http://localhost:9090`.
-- **MCP Server:** Available at `http://localhost:3000`.
+- **Grafana:** `http://localhost:3001` (Dashboards pre-loaded) | **Dozzle:** `http://localhost:8080`.
+- **Prometheus:** `http://localhost:9090` | **Exporter (`/metrics`):** `http://localhost:3000`.
 
 **Observability Constraints**:
 - **Datadog**: Use `pup` CLI for authentication. Avoid duplicate autodiscovery configurations. Add standard tracking labels (`tags.datadoghq.com/env`, `tags.datadoghq.com/service`, `tags.datadoghq.com/version`) to your containers. Enforce `stop_grace_period: 30s`, `mem_limit: 1536m`, and OpenMetrics timeouts of `10s`. Use `DD_HOSTNAME` and native `/etc/docker/daemon.json` cgroup configurations (`"default-cgroupns-mode": "host"`). Disable `DD_EXTRA_PERFORMANCE_METRICS`.
@@ -198,9 +205,7 @@ See the [OAuth Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/OAuth) for 
 
 ### Install Agent Skills
 
-For optimal AI performance, `mysql-mcp` includes specialized agent instructions in the [`skills/`](https://github.com/neverinfamous/mysql-mcp/tree/main/skills) directory. These skills teach AI coding assistants (like Cline, Antigravity, or Copilot) how to effectively use the server's capabilities, tool filters, and Code Mode.
-
-To install: Copy the `.md` files from the `skills/` directory into your AI assistant's designated skills or custom instructions folder (e.g., `.cursor/rules/`, `.agents/skills/`, etc.). This enables your agent to autonomously navigate the `mysql-mcp` ecosystem without hallucinating usage patterns.
+For optimal AI performance, `mysql-mcp` ships SEP-2640 skills in [`skills/`](https://github.com/neverinfamous/mysql-mcp/tree/main/skills) and serves them dynamically over MCP (`skills/list`, `skills/get`, and `skill://<name>/SKILL.md`). You can also copy the skill folders from `skills/` into your AI assistant's skills directory (e.g., `.cursor/skills/`, `.agents/skills/`) to guide tool filters and Code Mode usage.
 
 ### Configure IDE Settings
 
@@ -252,7 +257,7 @@ Add a configuration to your IDE's MCP settings file.
 > - **InnoDB Cluster** must be configured and running with Group Replication enabled
 > - Connect to a cluster node directly (e.g., `localhost:3307`) — NOT a standalone MySQL instance
 > - Use `cluster_admin` or `root` user with appropriate privileges
-> - See [MySQL Ecosystem Setup Guide](https://github.com/neverinfamous/mysql-mcp/wiki/MySQL-Ecosystem-Setup) for cluster setup instructions
+> - See [Test Ecosystem Guide](https://github.com/neverinfamous/mysql-mcp/wiki/Test-Ecosystem) for cluster setup instructions
 
 ```json
 {
@@ -296,7 +301,7 @@ Add a configuration to your IDE's MCP settings file.
 > - **InnoDB Cluster** requires a running cluster. This enables Router REST API authentication.
 > - Router REST API uses self-signed HTTPS certificates. Set `MYSQL_ROUTER_INSECURE=true` to bypass verification.
 > - **X Protocol:** InnoDB Cluster includes the MySQL X Plugin by default. Set `MYSQL_XPORT` to the Router's X Protocol port (e.g., `6448`). This enables `mysqlsh_import_json` and `docstore` tools
-> - See [MySQL Ecosystem Setup Guide](https://github.com/neverinfamous/mysql-mcp/wiki/MySQL-Ecosystem-Setup) for detailed instructions
+> - See [Test Ecosystem Guide](https://github.com/neverinfamous/mysql-mcp/wiki/Test-Ecosystem) for detailed instructions
 
 ```json
 {
@@ -389,11 +394,38 @@ Use predefined tool bundles to stay within IDE tool limits. Example: `--tool-fil
 
 mysql-mcp supports extensive configuration via CLI flags and environment variables, including transport settings, database credentials, connection pool sizing, OAuth integration, Code Mode sandboxing limits, and observability configurations.
 
+| Variable | Default | Required | Purpose |
+| --- | --- | --- | --- |
+| `MYSQL_HOST`, `MYSQL_PORT` | `localhost`, `3306` | Optional | MySQL host and port (or pass `--mysql`) |
+| `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE` | — | Optional | Database credentials and default schema |
+| `MCP_HOST`, `MYSQLMCP_PORT` | `0.0.0.0` (image), `3000` | Optional | HTTP bind address and port |
+| `MCP_AUTH_TOKEN` | — | Required on `0.0.0.0` (unless OAuth) | Bearer token for HTTP authentication |
+| `ALLOWED_IO_ROOTS` | — | Required for HTTP | Comma/JSON list of allowed file I/O paths |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Optional | Extra `Host` headers for DNS-rebinding allowlist |
+| `MCP_ALLOW_UNAUTHENTICATED_HTTP` | `false` | Optional | Set `1`/`true` to allow unauthenticated non-loopback HTTP |
+| `TOOL_FILTER` | — | Optional | Tool-group or shortcut filter (e.g., `starter`) |
+| `AUDIT_LOG_PATH` | — | Optional | Audit JSONL read path for the metrics exporter |
+| `MCP_METRICS_EXPORT` | — | Optional | Set `prometheus` to enable `/metrics` |
+| `OAUTH_ENABLED`, `OAUTH_ISSUER`, `OAUTH_AUDIENCE` | `false`, —, — | Conditional | OAuth 2.1 validation (issuer/audience required if enabled) |
+
 > **📖 View the complete list of CLI options and environment variables in the [Configuration Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/Configuration).**
 
-> **Priority:** When both `--auth-token` and `--oauth-enabled` are set, OAuth 2.1 takes precedence. If neither is configured, the server warns and runs without authentication.
+> **Priority:** When both `--auth-token` and `--oauth-enabled` are set, OAuth 2.1 takes precedence. If neither is configured, loopback binds warn and run without authentication, while non-loopback binds (including `MCP_HOST=0.0.0.0`) fail closed unless `MCP_ALLOW_UNAUTHENTICATED_HTTP=1` is set.
 
 > **📖 See the [OAuth Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/OAuth)** for Keycloak setup and detailed configuration.
+
+### Volumes, Persistence & Non-Root Permissions
+
+The container runs as non-root user `app` (`UID 1001`, `GID 1001`). Ensure host bind-mount directories are writable by `1001:1001` (e.g., `chown -R 1001:1001 ./data ./logs`) to avoid `EACCES` startup errors:
+
+- `/app/data` — File I/O sandbox root (`--allowed-io-roots /app/data`)
+- `/var/log/mysql-mcp` — Audit JSONL logs (`--audit-log /var/log/mysql-mcp/mcp-audit.jsonl`)
+
+### Supply Chain & Hardening
+
+- **Non-Root Minimal Runtime:** Runs as UID/GID `1001` on Alpine with `npm`/`npx`/`pnpm` stripped from the final stage.
+- **SBOM & Provenance:** Published with SPDX SBOM (`sbom: true`) and SLSA provenance (`provenance: mode=max`), gated in CI by Trivy and `docker scout` checks.
+- **Automated Sync:** This Docker Hub overview is synced automatically from `DOCKER_README.md` via `peter-evans/dockerhub-description`.
 
 ---
 

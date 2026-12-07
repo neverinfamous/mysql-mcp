@@ -2,7 +2,7 @@
 
 **Encapsulated Tools**: `mysql_execute_code`
 
-Execute JavaScript in a worker-thread sandbox (separate V8 isolate). Access all MySQL tools via `mysql.*` API. 70-90% token savings.
+Execute JavaScript in an isolated `isolated-vm` V8 isolate sandbox. Access all MySQL tools via `mysql.*` API. 70-90% token savings.
 
 ## Testing Architecture
 

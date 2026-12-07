@@ -4,27 +4,16 @@
  * MySQL replication configuration guide.
  */
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
 import { getSkillDirective } from "./index.js";
 
-export function createSetupReplicationPrompt(): PromptDefinition {
-  return {
-    name: "mysql_setup_replication",
-    description: "MySQL replication setup and configuration guide",
-    arguments: [
-      {
-        name: "type",
-        description: "Replication type: async, semisync, group",
-        required: false,
-      },
-    ],
-    handler: (args: Record<string, string>, _context: RequestContext) => {
-      const replicationType = args["type"] ?? "async";
-
-      return Promise.resolve(`# MySQL Replication Setup Guide
+const REPLICATION_GUIDE_INTRO = `# MySQL Replication Setup Guide
 
 Configure MySQL replication for high availability and read scaling.
 
-**Replication Type:** ${replicationType}
+**Replication Type:** `;
+
+const REPLICATION_GUIDE_MIDDLE = `
 
 ## Step 1: Check Current Replication Status
 
@@ -65,13 +54,13 @@ gtid_mode = ON
 enforce_gtid_consistency = ON
 read_only = ON
 super_read_only = ON
-${
-  replicationType === "semisync"
-    ? `
+`;
+
+const REPLICATION_SEMISYNC_CONFIG = `
 # Semi-synchronous replication
-rpl_semi_sync_replica_enabled = 1`
-    : ""
-}
+rpl_semi_sync_replica_enabled = 1`;
+
+const REPLICATION_GUIDE_SUFFIX = `
 \`\`\`
 
 ## Step 4: Initialize Replica
@@ -150,7 +139,26 @@ Regular monitoring should include:
 4. Update application connection strings
 5. Re-point other replicas to new source
 
-Start by checking current replication status with \`mysql://replication\`.${getSkillDirective()}`);
+Start by checking current replication status with \`mysql://replication\`.`;
+
+export function createSetupReplicationPrompt(): PromptDefinition {
+  return {
+    name: "mysql_setup_replication",
+    description: "MySQL replication setup and configuration guide",
+    arguments: [
+      {
+        name: "type",
+        description: "Replication type: async, semisync, group",
+        required: false,
+      },
+    ],
+    handler: (args: Record<string, string>, _context: RequestContext) => {
+      const replicationType = sanitizeLogText(args["type"] ?? "async");
+      const semisyncConfig =
+        replicationType === "semisync" ? REPLICATION_SEMISYNC_CONFIG : "";
+      return Promise.resolve(
+        `${REPLICATION_GUIDE_INTRO}${replicationType}${REPLICATION_GUIDE_MIDDLE}${semisyncConfig}${REPLICATION_GUIDE_SUFFIX}${getSkillDirective()}`,
+      );
     },
   };
 }

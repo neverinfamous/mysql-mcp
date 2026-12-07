@@ -1,9 +1,6 @@
 import { z } from "zod";
 import { BaseOutputSchema } from "../output-schemas.js";
 
-// =============================================================================
-// Output Schemas
-// =============================================================================
 
 export const JsonExtractOutputSchema = BaseOutputSchema.extend({
   data: z.object({
@@ -37,6 +34,8 @@ export const JsonReplaceOutputSchema = BaseOutputSchema.extend({
 export const JsonRemoveOutputSchema = BaseOutputSchema.extend({
   data: z.object({
     rowsAffected: z.number(),
+    changed: z.boolean().optional(),
+    suggestion: z.string().optional(),
   }).optional(),
 });
 
@@ -122,6 +121,7 @@ export const JsonStatsOutputSchema = BaseOutputSchema.extend({
       key: z.string(),
       count: z.number()
     })).optional(),
+    warnings: z.array(z.string()).optional(),
   }).optional(),
 });
 

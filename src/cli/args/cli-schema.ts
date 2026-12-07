@@ -9,7 +9,39 @@ import { z } from "zod/v4";
 
 const transportSchema = z.enum(["stdio", "http", "sse"]);
 
-const logLevelSchema = z.enum(["debug", "info", "warning", "error"]);
+const logLevelSchema = z.enum([
+  "debug",
+  "info",
+  "notice",
+  "warning",
+  "error",
+  "critical",
+  "alert",
+  "emergency",
+]);
+
+function preprocessStrictInteger(val: unknown): unknown {
+  if (val === undefined) return undefined;
+  if (typeof val === "number") return val;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "" || !/^-?\d+$/.test(trimmed)) return Number.NaN;
+    return Number(trimmed);
+  }
+  return val;
+}
+
+const strictOptionalBoundedInt = (
+  min: number,
+  max: number,
+): z.ZodType<number | undefined> =>
+  z.preprocess(preprocessStrictInteger, z.number().int().min(min).max(max).optional());
+
+const strictOptionalPositiveInt = (): z.ZodType<number | undefined> =>
+  z.preprocess(preprocessStrictInteger, z.number().int().positive().optional());
+
+const strictOptionalNonNegativeInt = (): z.ZodType<number | undefined> =>
+  z.preprocess(preprocessStrictInteger, z.number().int().nonnegative().optional());
 
 /**
  * Raw CLI args schema — all fields optional because every flag is opt-in.
@@ -19,21 +51,21 @@ const cliArgsSchema = z
     // Connection
     mysql: z.array(z.string()).optional(),
     "mysql-host": z.string().optional(),
-    "mysql-port": z.coerce.number().int().positive().optional(),
+    "mysql-port": strictOptionalBoundedInt(1, 65535),
     "mysql-user": z.string().optional(),
     "mysql-password": z.string().optional(),
     "mysql-database": z.string().optional(),
 
     // Pool
-    "pool-size": z.coerce.number().int().positive().optional(),
-    "pool-timeout": z.coerce.number().int().nonnegative().optional(),
-    "pool-queue-limit": z.coerce.number().int().nonnegative().optional(),
+    "pool-size": strictOptionalPositiveInt(),
+    "pool-timeout": strictOptionalNonNegativeInt(),
+    "pool-queue-limit": strictOptionalNonNegativeInt(),
 
     // Server
     config: z.string().optional(),
     "dump-config": z.boolean().optional(),
     transport: transportSchema.optional(),
-    port: z.coerce.number().int().positive().optional(),
+    port: strictOptionalBoundedInt(1, 65535),
     "server-host": z.string().optional(),
     "tool-filter": z.string().optional(),
     name: z.string().optional(),
@@ -43,7 +75,7 @@ const cliArgsSchema = z
     "oauth-issuer": z.string().optional(),
     "oauth-audience": z.string().optional(),
     "oauth-jwks-uri": z.string().optional(),
-    "oauth-clock-tolerance": z.coerce.number().int().nonnegative().optional(),
+    "oauth-clock-tolerance": strictOptionalNonNegativeInt(),
 
     // Security
     "auth-token": z.string().optional(),
@@ -57,10 +89,10 @@ const cliArgsSchema = z
     "audit-log": z.string().optional(),
     "audit-redact": z.boolean().optional(),
     "audit-reads": z.boolean().optional(),
-    "audit-log-max-size": z.coerce.number().int().nonnegative().optional(),
+    "audit-log-max-size": strictOptionalNonNegativeInt(),
     "audit-backup": z.boolean().optional(),
     "audit-backup-data": z.boolean().optional(),
-    "audit-backup-max-size": z.coerce.number().int().nonnegative().optional(),
+    "audit-backup-max-size": strictOptionalNonNegativeInt(),
 
     // I/O
     "allowed-io-roots": z.string().optional(),
@@ -85,10 +117,11 @@ export type ValidatedCliArgs = z.infer<typeof cliArgsSchema>;
 export function validateCliArgs(
   values: Record<string, string | boolean | string[] | undefined>,
 ): ValidatedCliArgs {
-  // Normalise "warn" → "warning" before Zod sees the value
+  // Normalise log-level (case-insensitive RFC 5424 + "warn" → "warning") before Zod parses
   const raw = { ...values };
-  if (typeof raw["log-level"] === "string" && raw["log-level"].toLowerCase() === "warn") {
-    raw["log-level"] = "warning";
+  if (typeof raw["log-level"] === "string") {
+    const normalized = raw["log-level"].trim().toLowerCase();
+    raw["log-level"] = normalized === "warn" ? "warning" : normalized;
   }
 
   // Normalise transport to lowercase

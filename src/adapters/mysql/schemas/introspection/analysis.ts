@@ -1,0 +1,309 @@
+import { z } from "zod";
+import { BaseOutputSchema } from "../output-schemas.js";
+import { parseQualifiedTable, coerceStrictBoolean, coerceStrictInt } from "../../../../utils/validators.js";
+import { safePreprocessCsvSplit } from "../preprocess-utils.js";
+
+/**
+ * mysql_schema_snapshot input
+ */
+export const SchemaSnapshotSchemaBase = z.object({
+  schema: z
+    .string()
+    .optional()
+    .describe("Schema to snapshot (REQUIRED. Note: Pass schema, not tableName)"),
+  database: z.string().optional().describe("Alias for schema"),
+  db: z.string().optional().describe("Alias for schema"),
+  table: z
+    .string()
+    .optional()
+    .describe(
+      "Note: schemaSnapshot does not filter by table. Use mysql_describe_table instead.",
+    ),
+  tableName: z
+    .string()
+    .optional()
+    .describe(
+      "Note: schemaSnapshot does not filter by table. Use mysql_describe_table instead.",
+    ),
+  includeSystem: z
+    .boolean()
+    .optional()
+    .describe(
+      "Include system schemas like mysql, information_schema (default: false)",
+    ),
+  sections: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .describe("Specific sections to include (default: all)"),
+  compact: z
+    .boolean()
+    .optional()
+    .describe(
+      "Omit column details from tables section for reduced payload size (default: true). Set to false to include full column schemas.",
+    ),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum objects per section (default: 100, max: 500)"),
+});
+
+export const SchemaSnapshotSchema = z
+  .object({
+    schema: z.string().max(64).optional(),
+    database: z.string().max(64).optional(),
+    db: z.string().max(64).optional(),
+    table: z.string().max(130).optional(),
+    tableName: z.string().max(130).optional(),
+    includeSystem: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional()),
+    sections: z.preprocess(
+      (val) => {
+        if (typeof val === "string") return safePreprocessCsvSplit(val);
+        return val;
+      },
+      z
+        .array(
+          z.enum([
+            "tables",
+            "views",
+            "indexes",
+            "constraints",
+            "functions",
+            "triggers",
+          ]),
+        )
+        .max(6)
+        .optional(),
+    ),
+    compact: z.preprocess((val) => coerceStrictBoolean(val, true), z.boolean().optional().default(true)),
+    limit: z.preprocess(
+      coerceStrictInt,
+      z.number().int().min(1).max(500).optional().default(100),
+    ),
+  })
+  .strict()
+  .transform((val) => {
+    if (val.database && !val.schema) val.schema = val.database;
+    if (val.db && !val.schema) val.schema = val.db;
+    return val;
+  })
+  .refine((val) => val.schema !== undefined && val.schema.trim().length > 0, {
+    error: "schema parameter is required",
+    path: ["schema"],
+  })
+  .refine((val) => val.table === undefined && val.tableName === undefined, {
+    error:
+      "mysql_schema_snapshot does not support filtering by table. Please use mysql_describe_table instead to inspect a specific table.",
+    path: ["table"],
+  });
+
+/**
+ * mysql_constraint_analysis input
+ */
+export const ConstraintAnalysisSchemaBase = z.object({
+  schema: z.string().optional().describe("Schema to analyze (REQUIRED)"),
+  database: z.string().optional().describe("Alias for schema"),
+  db: z.string().optional().describe("Alias for schema"),
+  table: z
+    .string()
+    .optional()
+    .describe("Analyze constraints for a specific table only"),
+  tables: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .describe(
+      "Alias for table. Anti-Hallucination: This tool only supports filtering by a single table at a time.",
+    ),
+  tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
+  checks: z
+    .array(
+      z.enum(["missing_not_null", "missing_pk", "circular_dependency"]),
+    )
+    .optional()
+    .describe("Specific checks to run (default: all)"),
+});
+
+const ConstraintAnalysisInnerSchema = z.object({
+  schema: z.string().max(64).optional(),
+  database: z.string().max(64).optional(),
+  db: z.string().max(64).optional(),
+  table: z.string().max(130).optional(),
+  tables: z.union([z.string().max(130), z.array(z.string().max(130)).max(20)]).optional(),
+  tableName: z.string().max(130).optional(),
+  name: z.string().max(130).optional(),
+  checks: z
+    .array(
+      z.enum(["missing_not_null", "missing_pk", "circular_dependency"]),
+    )
+    .max(3)
+    .optional(),
+}).strict();
+
+export const ConstraintAnalysisSchema = z
+  .preprocess((input: unknown) => {
+    if (typeof input === "string") return { table: input };
+    return input;
+  }, ConstraintAnalysisInnerSchema.default({}))
+  .transform((val) => {
+    if (val.database && !val.schema) val.schema = val.database;
+    if (val.db && !val.schema) val.schema = val.db;
+
+    let targetTable = val.table ?? val.tableName ?? val.name;
+    if (targetTable === undefined && val.tables !== undefined) {
+      targetTable = Array.isArray(val.tables) ? val.tables[0] : val.tables;
+    }
+    if (targetTable !== undefined) val.table = targetTable;
+
+    if (
+      typeof val.table === "string" &&
+      val.table.includes(".") &&
+      !val.schema
+    ) {
+      const parsed = parseQualifiedTable(val.table);
+      if (parsed.schema !== undefined) {
+        val.schema = parsed.schema;
+        val.table = parsed.table;
+      }
+    }
+    return val;
+  })
+  .refine((val) => val.schema !== undefined && val.schema.trim().length > 0, {
+    error: "schema parameter is required (e.g., { schema: 'my_database' })",
+    path: ["schema"],
+  })
+  .refine((val) => !(Array.isArray(val.tables) && val.tables.length > 1), {
+    error:
+      "This tool only supports filtering by a single table at a time. Do not pass an array of multiple tables.",
+    path: ["tables"],
+  });
+
+const DDL_STMT_CAP = z.string().max(10_000, "DDL statement exceeds max length of 10000 characters");
+const DDL_INPUT_CAP = z.union([
+  DDL_STMT_CAP,
+  z.array(DDL_STMT_CAP).max(200, "Too many DDL statements (max 200)"),
+]);
+
+/**
+ * mysql_migration_risks input
+ */
+export const MigrationRisksSchemaBase = z.object({
+  statements: DDL_INPUT_CAP
+    .optional()
+    .describe("Array of DDL statements to analyze for risks"),
+  statement: DDL_INPUT_CAP
+    .optional()
+    .describe("Single DDL statement (alias for statements)"),
+  sql: DDL_INPUT_CAP
+    .optional()
+    .describe("Alias for statements/statement"),
+  query: DDL_INPUT_CAP
+    .optional()
+    .describe("Alias for statements/statement"),
+  queries: DDL_INPUT_CAP
+    .optional()
+    .describe("Alias for statements/statement"),
+  ddlQuery: DDL_INPUT_CAP
+    .optional()
+    .describe("Alias for statements/statement"),
+  schema: z
+    .string()
+    .optional()
+    .describe("Target schema context (defaults to current database)"),
+  database: z.string().optional().describe("Alias for schema"),
+  db: z.string().optional().describe("Alias for schema"),
+});
+
+export const MigrationRisksSchema = z
+  .object({
+    statements: DDL_INPUT_CAP.optional(),
+    statement: DDL_INPUT_CAP.optional(),
+    sql: DDL_INPUT_CAP.optional(),
+    query: DDL_INPUT_CAP.optional(),
+    queries: DDL_INPUT_CAP.optional(),
+    ddlQuery: DDL_INPUT_CAP.optional(),
+    schema: z.string().max(64).optional(),
+    database: z.string().max(64).optional(),
+    db: z.string().max(64).optional(),
+  })
+  .strict()
+  .transform((val) => {
+    if (val.database && !val.schema) val.schema = val.database;
+    if (val.db && !val.schema) val.schema = val.db;
+
+    let stmts: string[] = [];
+    if (Array.isArray(val.statements)) {
+      stmts = val.statements;
+    } else if (typeof val.statements === "string") {
+      stmts = [val.statements];
+    }
+
+    const addStrings = (field: string | string[] | undefined): void => {
+      if (field === undefined || stmts.length > 0) return;
+      if (Array.isArray(field)) {
+        stmts.push(...field);
+      } else if (typeof field === "string") {
+        stmts.push(field);
+      }
+    };
+
+    addStrings(val.statement);
+    addStrings(val.sql);
+    addStrings(val.query);
+    addStrings(val.queries);
+    addStrings(val.ddlQuery);
+
+    val.statements = stmts.map((s) => s.trim()).filter((s) => s.length > 0);
+    return val;
+  })
+  .refine((val) => val.statements !== undefined && val.statements.length > 0, {
+    error: "statements are required and cannot be empty",
+    path: ["statements"],
+  });
+
+export const SchemaSnapshotOutputSchema = BaseOutputSchema.extend({
+  data: z
+    .object({
+      tables: z.array(z.record(z.string(), z.unknown())).optional(),
+      views: z.array(z.record(z.string(), z.unknown())).optional(),
+      indexes: z.array(z.record(z.string(), z.unknown())).optional(),
+      constraints: z.array(z.record(z.string(), z.unknown())).optional(),
+      functions: z.array(z.record(z.string(), z.unknown())).optional(),
+      triggers: z.array(z.record(z.string(), z.unknown())).optional(),
+      stats: z.record(z.string(), z.unknown()).optional(),
+      hint: z.string().optional(),
+      generatedAt: z.string().optional(),
+    })
+    .optional(),
+});
+
+export const ConstraintAnalysisOutputSchema = BaseOutputSchema.extend({
+  data: z
+    .object({
+      findings: z.array(z.record(z.string(), z.unknown())).optional(),
+      summary: z
+        .object({
+          totalFindings: z.number(),
+          byType: z.record(z.string(), z.number()).optional(),
+          bySeverity: z.record(z.string(), z.number()).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+export const MigrationRisksOutputSchema = BaseOutputSchema.extend({
+  data: z
+    .object({
+      risks: z.array(z.record(z.string(), z.unknown())).optional(),
+      summary: z
+        .object({
+          totalStatements: z.number(),
+          totalRisks: z.number(),
+          highestSeverity: z.string(),
+          requiresDowntime: z.boolean(),
+          estimatedLockImpact: z.string(),
+        })
+        .optional(),
+    })
+    .optional(),
+});

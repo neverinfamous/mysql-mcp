@@ -10,6 +10,7 @@ import {
   createMockQueryResult,
   createMockRequestContext,
 } from "../../../../../__tests__/mocks/index.js";
+import { runWithAuthContext } from "../../../../../auth/auth-context.js";
 
 describe("Graph Tools", () => {
   let mockAdapter: ReturnType<typeof createMockMySQLAdapter>;
@@ -235,6 +236,71 @@ describe("Graph Tools", () => {
       );
       expect((result as Record<string, unknown>).success).toBe(true);
       expect((result as Record<string, unknown>).data.sourceTable).toBe("testdb.B");
+    });
+
+    it("allows global read scope and filters cross-schema FKs under db scope", async () => {
+      mockAdapter.executeReadQuery.mockImplementation(async (query: string) => {
+        if (query.includes("information_schema.SCHEMATA")) {
+          return createMockQueryResult([{ SCHEMA_NAME: "testdb" }]);
+        }
+        if (query.includes("information_schema.TABLES")) {
+          return createMockQueryResult([
+            { schema_name: "testdb", table_name: "A", row_count: 100, size_bytes: 1024 },
+            { schema_name: "testdb", table_name: "B", row_count: 200, size_bytes: 2048 },
+            { schema_name: "otherdb", table_name: "secret_child", row_count: 50, size_bytes: 512 },
+          ]);
+        }
+        if (query.includes("KEY_COLUMN_USAGE")) {
+          return createMockQueryResult([
+            {
+              constraint_name: "fk_a_b",
+              from_schema: "testdb",
+              from_table: "A",
+              from_column: "b_id",
+              to_schema: "testdb",
+              to_table: "B",
+              to_column: "id",
+              on_delete: "CASCADE",
+              on_update: "CASCADE",
+            },
+            {
+              constraint_name: "fk_secret_b",
+              from_schema: "otherdb",
+              from_table: "secret_child",
+              from_column: "b_id",
+              to_schema: "testdb",
+              to_table: "B",
+              to_column: "id",
+              on_delete: "CASCADE",
+              on_update: "CASCADE",
+            },
+          ]);
+        }
+        return createMockQueryResult([]);
+      });
+
+      const readResult = await runWithAuthContext(
+        { authenticated: true, scopes: ["read"], claims: {} },
+        () =>
+          tool.handler(
+            { schema: "testdb", table: "B", operation: "DELETE" },
+            mockContext,
+          ),
+      );
+      expect(readResult).toMatchObject({ success: true });
+
+      const scopedResult = await runWithAuthContext(
+        { authenticated: true, scopes: ["db:testdb"], claims: {} },
+        () =>
+          tool.handler(
+            { schema: "testdb", table: "B", operation: "DELETE" },
+            mockContext,
+          ),
+      );
+      expect(scopedResult).toMatchObject({ success: true });
+      const serialized = JSON.stringify(scopedResult);
+      expect(serialized).toContain("A");
+      expect(serialized).not.toContain("secret_child");
     });
   });
 });

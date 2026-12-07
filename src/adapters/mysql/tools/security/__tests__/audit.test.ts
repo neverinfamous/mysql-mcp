@@ -27,12 +27,12 @@ describe("Security Audit Tools", () => {
   describe("createSecurityAuditTool", () => {
     it("should query mysql.audit_log if available", async () => {
       // Mock table check
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "audit_log" }]),
       );
 
       // Mock log query
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ user: "test", event_type: "LOGIN" }]),
       );
 
@@ -46,21 +46,21 @@ describe("Security Audit Tools", () => {
         mockContext,
       )) as { data: { source: string; events: any[] } };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(2);
       expect(result.data.source).toBe("mysql.audit_log");
       expect(result.data.events).toHaveLength(1);
 
-      const queryCall = mockAdapter.executeQuery.mock.calls[1][0];
+      const queryCall = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(queryCall).toContain("FROM mysql.audit_log");
       expect(queryCall).toContain("WHERE user LIKE ?");
       expect(queryCall).toContain("WHERE user LIKE ?");
     });
 
     it("should apply all filters in normal mode", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ TABLE_NAME: "audit_log" }]),
       );
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createSecurityAuditTool(
         mockAdapter,
@@ -74,8 +74,8 @@ describe("Security Audit Tools", () => {
         mockContext,
       );
 
-      const queryCall = mockAdapter.executeQuery.mock.calls[1][0];
-      const queryParams = mockAdapter.executeQuery.mock.calls[1][1];
+      const queryCall = mockAdapter.executeReadQuery.mock.calls[1][0];
+      const queryParams = mockAdapter.executeReadQuery.mock.calls[1][1];
 
       expect(queryCall).toContain("user LIKE ?");
       expect(queryCall).toContain("event_type = ?");
@@ -85,10 +85,10 @@ describe("Security Audit Tools", () => {
 
     it("should fallback to performance_schema if audit_log is missing", async () => {
       // Mock table check - empty result
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       // Mock fallback query
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ event: "select" }]),
       );
 
@@ -104,7 +104,7 @@ describe("Security Audit Tools", () => {
 
       expect(result.data.source).toBe("performance_schema");
 
-      const queryCall = mockAdapter.executeQuery.mock.calls[1][0];
+      const queryCall = mockAdapter.executeReadQuery.mock.calls[1][0];
       expect(queryCall).toContain(
         "FROM performance_schema.events_statements_history",
       );
@@ -114,8 +114,8 @@ describe("Security Audit Tools", () => {
     });
 
     it("should apply user filter in fallback mode", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // No audit log
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // No audit log
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createSecurityAuditTool(
         mockAdapter,
@@ -127,14 +127,15 @@ describe("Security Audit Tools", () => {
         mockContext,
       );
 
-      const queryCall = mockAdapter.executeQuery.mock.calls[1][0];
+      const [queryCall, queryParams] = mockAdapter.executeReadQuery.mock.calls[1] ?? [];
 
-      expect(queryCall).toContain("t.PROCESSLIST_USER LIKE '%test_user%'");
+      expect(queryCall).toContain("t.PROCESSLIST_USER LIKE ?");
+      expect(queryParams).toEqual(["%test\\_user%"]);
     });
 
     it("should apply eventType filter in fallback mode", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // No audit log
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // No audit log
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createSecurityAuditTool(
         mockAdapter,
@@ -146,14 +147,15 @@ describe("Security Audit Tools", () => {
         mockContext,
       );
 
-      const queryCall = mockAdapter.executeQuery.mock.calls[1][0];
+      const [queryCall, queryParams] = mockAdapter.executeReadQuery.mock.calls[1] ?? [];
 
-      expect(queryCall).toContain("e.EVENT_NAME LIKE '%CONNECT%'");
+      expect(queryCall).toContain("e.EVENT_NAME LIKE ?");
+      expect(queryParams).toEqual(["%CONNECT%"]);
     });
 
     it("should include filtersIgnored when startTime used in fallback mode", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([])); // No audit log
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([])); // No audit log
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createSecurityAuditTool(
         mockAdapter,
@@ -170,7 +172,7 @@ describe("Security Audit Tools", () => {
     });
 
     it("should return structured error for non-audit failures", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(
+      mockAdapter.executeReadQuery.mockRejectedValue(
         new Error("Connection lost to host"),
       );
 
@@ -188,23 +190,25 @@ describe("Security Audit Tools", () => {
       );
     });
 
-    it("should handle error when checking audit log", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
+    it("should handle access denied error when checking audit log", async () => {
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = createSecurityAuditTool(
         mockAdapter,
       );
       const result = (await tool.handler({ user: "test" }, mockContext)) as {
         success: boolean;
+        code: string;
         error: string;
       };
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("is not installed or enabled");
+      expect(result.code).toBe("AUTHORIZATION_ERROR");
+      expect(result.error).toContain("Access denied");
     });
 
     it("should not include duplicated message field in error response", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Access denied"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Access denied"));
 
       const tool = createSecurityAuditTool(
         mockAdapter,
@@ -223,14 +227,14 @@ describe("Security Audit Tools", () => {
   describe("createSecurityFirewallStatusTool", () => {
     it("should check firewall status when installed", async () => {
       // Mock plugin check
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Name: "mysql_firewall", Status: "ACTIVE" },
         ]),
       );
 
       // Mock variables check
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([
           { Variable_name: "mysql_firewall_mode", Value: "ON" },
         ]),
@@ -254,7 +258,7 @@ describe("Security Audit Tools", () => {
     });
 
     it("should report not installed if plugin missing", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(createMockQueryResult([]));
 
       const tool = createSecurityFirewallStatusTool(
         mockAdapter,
@@ -272,16 +276,16 @@ describe("Security Audit Tools", () => {
   describe("createSecurityFirewallRulesTool", () => {
     it("should list firewall rules", async () => {
       // Mock plugin check
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ Name: "MYSQL_FIREWALL", Status: "ACTIVE" }])
       );
       // Mock users query
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ USERHOST: "user@%", MODE: "PROTECTING" }]),
       );
 
       // Mock rules query
-      mockAdapter.executeQuery.mockResolvedValueOnce(
+      mockAdapter.executeReadQuery.mockResolvedValueOnce(
         createMockQueryResult([{ USERHOST: "user@%", RULE: "SELECT *" }]),
       );
 
@@ -294,13 +298,13 @@ describe("Security Audit Tools", () => {
         mockContext,
       )) as { data: { users: any[]; rules: any[] } };
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalledTimes(3);
       expect(result.data.users).toHaveLength(1);
       expect(result.data.rules).toHaveLength(1);
     });
 
     it("should handle errors gracefully", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Table missing"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Table missing"));
 
       const tool = createSecurityFirewallRulesTool(
         mockAdapter,
@@ -315,7 +319,7 @@ describe("Security Audit Tools", () => {
     });
 
     it("should not include duplicated message field in error response", async () => {
-      mockAdapter.executeQuery.mockRejectedValue(new Error("Table missing"));
+      mockAdapter.executeReadQuery.mockRejectedValue(new Error("Table missing"));
 
       const tool = createSecurityFirewallRulesTool(
         mockAdapter,

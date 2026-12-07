@@ -22,10 +22,6 @@ import {
   AppendInsightSchemaBase,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// Tool
-// =============================================================================
-
 export function createAppendInsightTool(): ToolDefinition {
   return {
     name: "mysql_append_insight",
@@ -35,6 +31,7 @@ export function createAppendInsightTool(): ToolDefinition {
     group: "admin",
     inputSchema: AppendInsightSchemaBase,
     outputSchema: AppendInsightOutputSchema,
+    requiredScopes: ["write"],
     annotations: {
       readOnlyHint: false,
       destructiveHint: false,

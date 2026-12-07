@@ -9,13 +9,15 @@ import {
 } from "../../core/error-helpers.js";
 import { WindowFunctionOutputSchema } from "../../../schemas/stats.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
-import { validateWhereClause } from "../../../../../utils/validators.js";
 import { StatsNtileSchemaBase, StatsNtileSchema } from "./schemas.js";
-import { selectList, partitionClause, whereClause } from "./helpers.js";
+import {
+  partitionClause,
+  resolveWindowTable,
+  selectList,
+  validateWindowClauses,
+  whereClause,
+} from "./helpers.js";
 
-// =============================================================================
-// NTILE
-// =============================================================================
 
 export function createStatsNtileTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -31,26 +33,12 @@ export function createStatsNtileTool(adapter: MySQLAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = StatsNtileSchema.parse(params);
-
-        const { parseQualifiedTable, validateQualifiedIdentifier, escapeQualifiedTable } = await import("../../../../../utils/validators.js");
-        const cleanTable = parseQualifiedTable(parsed.table);
-        const tableNameToValidate = cleanTable.schema ? `${cleanTable.schema}.${cleanTable.table}` : cleanTable.table;
-        try {
-          validateQualifiedIdentifier(tableNameToValidate);
-        } catch (e: unknown) {
-          return withTokenEstimate({
-            success: false,
-            code: "VALIDATION_ERROR", category: "validation", recoverable: false, error: e instanceof Error ? e.message : "Invalid table name",
-          });
+        const tableRes = resolveWindowTable(parsed.table, parsed.database);
+        if (!tableRes.ok) {
+          return tableRes.errorResponse;
         }
-        
-        const fullTableName = parsed.database 
-          ? `\`${parsed.database}\`.${escapeQualifiedTable(parsed.table)}` 
-          : escapeQualifiedTable(parsed.table);
 
-        validateWhereClause(parsed.where);
-        validateWhereClause(parsed.orderBy);
-        validateWhereClause(parsed.partitionBy);
+        validateWindowClauses(parsed.where, parsed.orderBy, parsed.partitionBy);
 
         const buckets = parsed.buckets;
         const partition = partitionClause(parsed.partitionBy);
@@ -58,13 +46,13 @@ export function createStatsNtileTool(adapter: MySQLAdapter): ToolDefinition {
 
         const sql = `
           SELECT ${selectList(parsed.selectColumns, windowExpr, parsed.asColumn)}
-          FROM ${fullTableName}
+          FROM ${tableRes.fullTableName}
           ${whereClause(parsed.where)}
           ORDER BY ${parsed.orderBy}
           LIMIT ${String(parsed.limit)} OFFSET ${String(parsed.offset)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await adapter.executeReadQuery(sql);
         const rows = result.rows ?? [];
 
         return withTokenEstimate({

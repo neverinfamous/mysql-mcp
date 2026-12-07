@@ -26,7 +26,7 @@ describe("createFulltextExpandTool", () => {
     expect(result.success).toBe(true);
     expect(result.data.rows).toEqual([{ title: "MySQL", relevance: 1.2 }]);
     expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
-      "WITH cte AS (SELECT *, MATCH(`title`) AGAINST(? WITH QUERY EXPANSION) as relevance FROM `articles` WHERE MATCH(`title`) AGAINST(? WITH QUERY EXPANSION)) SELECT * FROM cte ORDER BY relevance DESC LIMIT 3",
+      "WITH cte AS (SELECT *, MATCH(`title`) AGAINST(? WITH QUERY EXPANSION) as relevance FROM `articles` WHERE MATCH(`title`) AGAINST(? WITH QUERY EXPANSION)) SELECT * FROM cte ORDER BY relevance DESC LIMIT 4",
       ["MySQL", "MySQL"]
     );
   });
@@ -44,7 +44,7 @@ describe("createFulltextExpandTool", () => {
 
   it("should handle pagination with valid cursor", async () => {
     mockAdapter.executeReadQuery.mockResolvedValueOnce({
-      rows: Array(3).fill({ title: "MySQL", relevance: 1.0 }),
+      rows: Array(4).fill({ title: "MySQL", relevance: 1.0 }),
     });
 
     const cursorData = Buffer.from(JSON.stringify({ offset: 5 })).toString("base64");

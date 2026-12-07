@@ -10,6 +10,7 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -31,25 +32,87 @@ import {
 } from "../../schemas/spatial.js";
 import { WRITE } from "../../../../utils/annotations.js";
 
-// =============================================================================
 // Helpers
-// =============================================================================
 
 /** Safely extract a string field from raw params for error context */
 function paramStr(params: unknown, key: string): string {
-  if (
-    params !== null &&
-    params !== undefined &&
-    typeof params === "object" &&
-    key in params
-  ) {
-    const val = (params as Record<string, unknown>)[key];
+  if (isRecord(params) && key in params) {
+    const val = params[key];
     return typeof val === "string" ? val : "";
   }
   return "";
 }
 
-// =============================================================================
+function formatSpatialColumnError(error: unknown, params: unknown): unknown {
+  if (error instanceof ValidationError) {
+    return withTokenEstimate({ success: false, error: error.message, code: "VALIDATION_ERROR", category: "validation", recoverable: false });
+  }
+  const msg = error instanceof Error ? error.message : String(error);
+  if (msg.includes("Invalid use of NULL value")) {
+    return withTokenEstimate({
+      success: false, error: "Cannot add a NOT NULL column to a table with existing rows without a default. Please set nullable: true or clear the table.", code: "QUERY_ERROR", category: "query", recoverable: false,
+    });
+  }
+  if (msg.includes("does not exist") || msg.includes("doesn't exist")) {
+    const tbl = paramStr(params, "table") || paramStr(params, "tableName") || paramStr(params, "name");
+    return withTokenEstimate({
+      success: false, error: `Table '${tbl}' does not exist`, code: "TABLE_NOT_FOUND", category: "resource", recoverable: false,
+      details: { exists: false, table: tbl },
+    });
+  }
+  if (msg.includes("Duplicate column name")) {
+    const col = paramStr(params, "column") || paramStr(params, "columnName") || paramStr(params, "col") || paramStr(params, "spatialColumn") || paramStr(params, "geometryColumn");
+    const tbl = paramStr(params, "table") || paramStr(params, "tableName") || paramStr(params, "name");
+    return withTokenEstimate({
+      success: false, error: `Column '${col}' already exists on table '${tbl}'`, code: "QUERY_ERROR", category: "query", recoverable: false,
+    });
+  }
+  return formatHandlerErrorResponse(error);
+}
+
+async function handleSpatialCreateColumn(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { table, column, type, srid, nullable } =
+      SpatialColumnSchema.parse(params);
+
+    validateQualifiedIdentifier(table, "table");
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
+      return withTokenEstimate({
+        success: false, error: "Invalid column name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+      });
+    }
+
+    const upperType = type.toUpperCase();
+    if (!VALID_GEOMETRY_TYPES.has(upperType)) {
+      return withTokenEstimate({
+        success: false, error: `Invalid type: '${type}' — expected one of: ${[...VALID_GEOMETRY_TYPES].join(", ")}`, code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+      });
+    }
+
+    const nullClause = nullable ? "" : " NOT NULL";
+    const sridClause = srid !== undefined ? ` SRID ${String(srid)}` : "";
+    await adapter.executeQuery(
+      `ALTER TABLE ${escapeQualifiedTable(table)} ADD COLUMN \`${column}\` ${upperType}${sridClause}${nullClause}`,
+    );
+
+    adapter.clearSchemaCache();
+    return withTokenEstimate({
+      success: true,
+      data: {
+        table,
+        column,
+        type,
+        srid: srid ?? null,
+        nullable,
+      },
+    });
+  } catch (error) {
+    return formatSpatialColumnError(error, params);
+  }
+}
 
 /**
  * Add a spatial column to a table
@@ -66,76 +129,139 @@ export function createSpatialCreateColumnTool(
     outputSchema: SpatialCreateColumnOutputSchema,
     requiredScopes: ["write"],
     annotations: WRITE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, column, type, srid, nullable } =
-          SpatialColumnSchema.parse(params);
-
-        // Validate identifiers
-        validateQualifiedIdentifier(table, "table");
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
-          return withTokenEstimate({
-            success: false, error: "Invalid column name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-          });
-        }
-
-        // Validate geometry type
-        const upperType = type.toUpperCase();
-        if (!VALID_GEOMETRY_TYPES.has(upperType)) {
-          return withTokenEstimate({
-            success: false, error: `Invalid type: '${type}' — expected one of: ${[...VALID_GEOMETRY_TYPES].join(", ")}`, code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-          });
-        }
-
-        const nullClause = nullable ? "" : " NOT NULL";
-        const sridClause = srid ? ` SRID ${String(srid)}` : "";
-
-        await adapter.executeQuery(
-          `ALTER TABLE ${escapeQualifiedTable(table)} ADD COLUMN \`${column}\` ${upperType}${sridClause}${nullClause}`,
-        );
-
-        adapter.clearSchemaCache();
-        return withTokenEstimate({
-          success: true,
-          data: {
-            table,
-            column,
-            type,
-            srid: srid ?? null,
-            nullable,
-          },
-        });
-      } catch (error) {
-        if (error instanceof ValidationError) {
-          return withTokenEstimate({ success: false, error: error.message, code: "VALIDATION_ERROR", category: "validation", recoverable: false });
-        }
-        const msg = error instanceof Error ? error.message : String(error);
-        if (msg.includes("Invalid use of NULL value")) {
-          return withTokenEstimate({
-            success: false, error: "Cannot add a NOT NULL column to a table with existing rows without a default. Please set nullable: true or clear the table.", code: "QUERY_ERROR", category: "query", recoverable: false,
-          });
-        }
-        if (msg.includes("does not exist") || msg.includes("doesn't exist")) {
-          const tbl = paramStr(params, "table") || paramStr(params, "tableName") || paramStr(params, "name");
-          return withTokenEstimate({
-            success: false, error: `Table '${tbl}' does not exist`, code: "TABLE_NOT_FOUND", category: "resource", recoverable: false,
-            details: {
-              exists: false,
-              table: tbl,
-            },
-          });
-        }
-        if (msg.includes("Duplicate column name")) {
-          const col = paramStr(params, "column") || paramStr(params, "columnName") || paramStr(params, "col") || paramStr(params, "spatialColumn") || paramStr(params, "geometryColumn");
-          const tbl = paramStr(params, "table") || paramStr(params, "tableName") || paramStr(params, "name");
-          return withTokenEstimate({
-            success: false, error: `Column '${col}' already exists on table '${tbl}'`, code: "QUERY_ERROR", category: "query", recoverable: false,
-          });
-        }
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleSpatialCreateColumn(adapter, params),
   };
+}
+
+function formatSpatialIndexError(error: unknown, params: unknown): unknown {
+  if (error instanceof ValidationError) {
+    return withTokenEstimate({
+      success: false,
+      error: error.message,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      recoverable: false,
+    });
+  }
+  const msg = error instanceof Error ? error.message : String(error);
+  const tbl =
+    paramStr(params, "table") ||
+    paramStr(params, "tableName") ||
+    paramStr(params, "name");
+  if (
+    msg.includes("Table") &&
+    (msg.includes("does not exist") || msg.includes("doesn't exist"))
+  ) {
+    return withTokenEstimate({
+      success: false,
+      error: `Table '${tbl}' does not exist`,
+      code: "TABLE_NOT_FOUND",
+      category: "resource",
+      recoverable: false,
+      details: { exists: false, table: tbl },
+    });
+  }
+  const col =
+    paramStr(params, "column") ||
+    paramStr(params, "columnName") ||
+    paramStr(params, "col") ||
+    paramStr(params, "spatialColumn") ||
+    paramStr(params, "geometryColumn") ||
+    paramStr(params, "columns");
+  if (
+    msg.includes("Key column") &&
+    (msg.includes("does not exist in table") ||
+      msg.includes("doesn't exist in table"))
+  ) {
+    return withTokenEstimate({
+      success: false,
+      error: `Column '${col}' does not exist on table '${tbl}'`,
+      code: "COLUMN_NOT_FOUND",
+      category: "resource",
+      recoverable: false,
+    });
+  }
+  if (msg.includes("Cannot create SPATIAL index on nullable column")) {
+    return formatHandlerErrorResponse(error);
+  }
+  const idx = paramStr(params, "indexName") || `idx_spatial_${tbl}_${col}`;
+  if (msg.includes("Duplicate key name")) {
+    return withTokenEstimate({
+      success: false,
+      error: `Index '${idx}' already exists on table '${tbl}'`,
+      code: "QUERY_ERROR",
+      category: "query",
+      recoverable: false,
+    });
+  }
+  return formatHandlerErrorResponse(error);
+}
+
+async function handleSpatialCreateIndex(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { table, column, indexName } = SpatialIndexSchema.parse(params);
+
+    validateQualifiedIdentifier(table, "table");
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(column)) {
+      return withTokenEstimate({
+        success: false, error: "Invalid column name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+      });
+    }
+
+    const parts = table.split(".");
+    const bareTable = parts.length > 1 ? parts[1] : parts[0];
+    const idxName = indexName ?? `idx_spatial_${bareTable}_${column}`;
+    if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(idxName)) {
+      return withTokenEstimate({
+        success: false, error: "Invalid index name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
+      });
+    }
+
+    const [colInfo, existingIdx] = await Promise.all([
+      adapter.executeQuery(
+        `/* write */ SHOW COLUMNS FROM ${escapeQualifiedTable(table)} WHERE Field = ?`,
+        [column],
+      ),
+      adapter.executeQuery(
+        `/* write */ SHOW INDEX FROM ${escapeQualifiedTable(table)} WHERE Column_name = ? AND Index_type = 'SPATIAL'`,
+        [column],
+      ),
+    ]);
+    const colRow = colInfo.rows?.[0];
+    if (colRow?.["Null"] === "YES") {
+      const dataType = String(colRow["Type"]).toUpperCase();
+      return withTokenEstimate({
+        success: false, code: "QUERY_ERROR", category: "query", recoverable: false,
+        error: `Cannot create SPATIAL index on nullable column '${column}'. ` +
+          `Alter the column to NOT NULL first: ` +
+          `ALTER TABLE ${escapeQualifiedTable(table)} MODIFY \`${column}\` ${dataType} NOT NULL`,
+      });
+    }
+
+    const existingRow = existingIdx.rows?.[0];
+    if (existingRow) {
+      const existingName = String(existingRow["Key_name"]);
+      return withTokenEstimate({
+        success: false, error: `Spatial index '${existingName}' already exists on column '${column}' of table '${table}'`, code: "QUERY_ERROR", category: "query", recoverable: false,
+      });
+    }
+
+    await adapter.executeQuery(
+      `CREATE SPATIAL INDEX \`${idxName}\` ON ${escapeQualifiedTable(table)}(\`${column}\`)`,
+    );
+
+    adapter.clearSchemaCache();
+    return withTokenEstimate({
+      success: true,
+      data: { table, column, indexName: idxName },
+    });
+  } catch (error) {
+    return formatSpatialIndexError(error, params);
+  }
 }
 
 /**
@@ -154,110 +280,7 @@ export function createSpatialCreateIndexTool(
     outputSchema: SpatialCreateIndexOutputSchema,
     requiredScopes: ["write"],
     annotations: WRITE,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, column, indexName } = SpatialIndexSchema.parse(params);
-
-        // Validate identifiers
-        validateQualifiedIdentifier(table, "table");
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(column)) {
-          return withTokenEstimate({
-            success: false, error: "Invalid column name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-          });
-        }
-
-        // For qualified names (schema.table), split for index naming
-        const parts = table.split(".");
-        const bareTable = parts.length > 1 ? parts[1] : parts[0];
-
-        const idxName = indexName ?? `idx_spatial_${bareTable}_${column}`;
-        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(idxName)) {
-          return withTokenEstimate({
-            success: false, error: "Invalid index name", code: "VALIDATION_ERROR", category: "validation", recoverable: false,
-          });
-        }
-
-        // Check if column is nullable - SPATIAL indexes require NOT NULL
-        const colInfo = await adapter.executeQuery(
-          `/* write */ SHOW COLUMNS FROM ${escapeQualifiedTable(table)} WHERE Field = ?`,
-          [column],
-        );
-
-        const colRow = colInfo.rows?.[0];
-        if (colRow) {
-          const isNullable = colRow["Null"] === "YES";
-          const dataType = String(colRow["Type"]).toUpperCase();
-          if (isNullable) {
-            return withTokenEstimate({
-              success: false, code: "QUERY_ERROR", category: "query", recoverable: false, error: `Cannot create SPATIAL index on nullable column '${column}'. ` +
-                `Alter the column to NOT NULL first: ` +
-                `ALTER TABLE ${escapeQualifiedTable(table)} MODIFY \`${column}\` ${dataType} NOT NULL`,
-            });
-          }
-        }
-
-        // Check if a SPATIAL index already exists on this column (any name)
-        const existingIdx = await adapter.executeQuery(
-          `/* write */ SHOW INDEX FROM ${escapeQualifiedTable(table)} WHERE Column_name = ? AND Index_type = 'SPATIAL'`,
-          [column],
-        );
-
-        const existingRow = existingIdx.rows?.[0];
-        if (existingRow) {
-          const existingName = String(existingRow["Key_name"]);
-          return withTokenEstimate({
-            success: false, error: `Spatial index '${existingName}' already exists on column '${column}' of table '${table}'`, code: "QUERY_ERROR", category: "query", recoverable: false,
-          });
-        }
-
-        await adapter.executeQuery(
-          `CREATE SPATIAL INDEX \`${idxName}\` ON ${escapeQualifiedTable(table)}(\`${column}\`)`,
-        );
-
-        adapter.clearSchemaCache();
-        return withTokenEstimate({
-          success: true,
-          data: {
-            table,
-            column,
-            indexName: idxName,
-          },
-        });
-      } catch (error) {
-        if (error instanceof ValidationError) {
-          return withTokenEstimate({ success: false, error: error.message, code: "VALIDATION_ERROR", category: "validation", recoverable: false });
-        }
-        const msg = error instanceof Error ? error.message : String(error);
-        const tbl = paramStr(params, "table") || paramStr(params, "tableName") || paramStr(params, "name");
-        if (msg.includes("Table") && (msg.includes("does not exist") || msg.includes("doesn't exist"))) {
-          return withTokenEstimate({
-            success: false, error: `Table '${tbl}' does not exist`, code: "TABLE_NOT_FOUND", category: "resource", recoverable: false,
-            details: { exists: false, table: tbl },
-          });
-        }
-        if (
-          msg.includes("Key column") &&
-          (msg.includes("does not exist in table") || msg.includes("doesn't exist in table"))
-        ) {
-          const col = paramStr(params, "column") || paramStr(params, "columnName") || paramStr(params, "col") || paramStr(params, "spatialColumn") || paramStr(params, "geometryColumn") || paramStr(params, "columns");
-          return withTokenEstimate({
-            success: false, error: `Column '${col}' does not exist on table '${tbl}'`, code: "COLUMN_NOT_FOUND", category: "resource", recoverable: false,
-          });
-        }
-        if (msg.includes("Cannot create SPATIAL index on nullable column")) {
-          return formatHandlerErrorResponse(error);
-        }
-        const idxFromParams = paramStr(params, "indexName");
-        const colForIdx = paramStr(params, "column") || paramStr(params, "columnName") || paramStr(params, "col") || paramStr(params, "spatialColumn") || paramStr(params, "geometryColumn") || paramStr(params, "columns");
-        const idx =
-          idxFromParams || `idx_spatial_${tbl}_${colForIdx}`;
-        if (msg.includes("Duplicate key name")) {
-          return withTokenEstimate({
-            success: false, error: `Index '${idx}' already exists on table '${tbl}'`, code: "QUERY_ERROR", category: "query", recoverable: false,
-          });
-        }
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleSpatialCreateIndex(adapter, params),
   };
 }

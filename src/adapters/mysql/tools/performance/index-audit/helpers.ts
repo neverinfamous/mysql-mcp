@@ -1,13 +1,154 @@
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
-import { progressFactory, type ProgressToken } from "../../../../../progress/index.js";
 import { ValidationError } from "../../../../../types/modules/errors.js";
+import { logger } from "../../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../../utils/log-sanitizer.js";
+import { toFiniteNumber } from "../../../../../utils/type-guards.js";
+import {
+  escapeIdentifier,
+  escapeLikeLiteral,
+  escapeQualifiedTable,
+  parseQualifiedTable,
+} from "../../../../../utils/validators.js";
 import type { ExistingIndex, IndexFinding } from "./types.js";
+export { analyzeQueriesWithExplain } from "./explain-helpers.js";
 
-/** Ensure the table exists if one was specifically requested */
-export async function validateTable(adapter: MySQLAdapter, table: string): Promise<void> {
+export const MAX_AUDIT_CONCURRENCY = 8;
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  function runNext(): Promise<void> {
+    if (nextIndex >= items.length) return Promise.resolve();
+    const idx = nextIndex++;
+    const item = items[idx];
+    if (item === undefined) return runNext();
+    return fn(item, idx).then((res) => {
+      results[idx] = res;
+      return runNext();
+    });
+  }
+  await Promise.all(Array.from({ length: workerCount }, () => runNext()));
+  return results;
+}
+
+/** Ensure the table exists if one was specifically requested and return its column names */
+export async function validateTable(adapter: MySQLAdapter, table: string): Promise<string[]> {
   const tableInfo = await adapter.describeTable(table);
   if (!tableInfo.columns || tableInfo.columns.length === 0) {
     throw new ValidationError(`Table '${table}' does not exist`);
+  }
+  return tableInfo.columns.map((c) => c.name);
+}
+
+export interface BulkDatabaseMetadata {
+  indexesByTable: Map<string, ExistingIndex[]>;
+  columnsByTable: Map<string, string[]>;
+}
+
+function groupStatisticsRows(
+  statRows: Record<string, unknown>[],
+  indexesByTable: Map<string, ExistingIndex[]>,
+): void {
+  const groupedIndexes = new Map<string, ExistingIndex>();
+  for (const row of statRows) {
+    const table = row["TABLE_NAME"];
+    const indexName = row["INDEX_NAME"];
+    const colName = row["COLUMN_NAME"];
+    if (
+      typeof table !== "string" ||
+      typeof indexName !== "string" ||
+      typeof colName !== "string"
+    ) {
+      continue;
+    }
+    const groupKey = `${table}\0${indexName}`;
+    let entry = groupedIndexes.get(groupKey);
+    if (!entry) {
+      entry = {
+        name: indexName,
+        table,
+        columns: [],
+        unique: Number(row["NON_UNIQUE"] ?? 1) === 0,
+        type:
+          typeof row["INDEX_TYPE"] === "string" && row["INDEX_TYPE"] !== ""
+            ? row["INDEX_TYPE"]
+            : "BTREE",
+      };
+      groupedIndexes.set(groupKey, entry);
+      let tableList = indexesByTable.get(table);
+      if (!tableList) {
+        tableList = [];
+        indexesByTable.set(table, tableList);
+      }
+      tableList.push(entry);
+    }
+    entry.columns.push(colName);
+  }
+}
+
+/**
+ * Bulk-fetch all user-created indexes and column names from information_schema in 2 parallel queries.
+ * Returns null if information_schema is unavailable/restricted or returns unshaped rows,
+ * allowing callers to fall back to SHOW TABLES + per-table inspection.
+ */
+export async function bulkFetchDatabaseMetadata(
+  adapter: MySQLAdapter,
+): Promise<BulkDatabaseMetadata | null> {
+  try {
+    const [statsRes, colsRes] = await Promise.all([
+      adapter.executeReadQuery(
+        `SELECT TABLE_NAME, INDEX_NAME, COLUMN_NAME, NON_UNIQUE, INDEX_TYPE
+         FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE()
+         ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX`,
+      ),
+      adapter.executeReadQuery(
+        `SELECT TABLE_NAME, COLUMN_NAME
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE()
+         ORDER BY TABLE_NAME, ORDINAL_POSITION`,
+      ),
+    ]);
+
+    const statRows = statsRes.rows ?? [];
+    const colRows = colsRes.rows ?? [];
+    // [BOUNDARY]: ProxySQL or restricted information_schema queries can omit TABLE_NAME; return null to trigger SHOW TABLES fallback.
+    if (
+      (statRows.length > 0 && statRows[0]?.["TABLE_NAME"] === undefined) ||
+      (colRows.length > 0 && colRows[0]?.["TABLE_NAME"] === undefined)
+    ) {
+      return null;
+    }
+
+    const columnsByTable = new Map<string, string[]>();
+    const indexesByTable = new Map<string, ExistingIndex[]>();
+
+    for (const row of colRows) {
+      const table = row["TABLE_NAME"];
+      const col = row["COLUMN_NAME"];
+      if (typeof table !== "string" || typeof col !== "string") continue;
+      let cols = columnsByTable.get(table);
+      if (!cols) {
+        cols = [];
+        columnsByTable.set(table, cols);
+        indexesByTable.set(table, []);
+      }
+      cols.push(col);
+    }
+
+    groupStatisticsRows(statRows, indexesByTable);
+
+    return { indexesByTable, columnsByTable };
+  } catch (err: unknown) {
+    logger.debug(
+      `Bulk information_schema audit query unavailable, falling back: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
   }
 }
 
@@ -48,7 +189,7 @@ export async function getAllUserIndexes(
     throw new ValidationError(`Failed to list tables: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  for (const t of tables) {
+  await mapWithConcurrency(tables, MAX_AUDIT_CONCURRENCY, async (t) => {
     try {
       const indexes = await adapter.getTableIndexes(t);
       byTable.set(
@@ -61,10 +202,11 @@ export async function getAllUserIndexes(
           type: i.type,
         })),
       );
-    } catch {
+    } catch (err) {
       // Ignore errors for individual tables (e.g. views)
+      logger.debug(`Skipping index lookup for table '${t}': ${err instanceof Error ? err.message : String(err)}`);
     }
-  }
+  });
 
   return byTable;
 }
@@ -88,7 +230,6 @@ export function detectRedundantIndexes(
         const longer = tableIndexes[j];
         if (!longer) continue;
 
-        // Check if shorter is a prefix of longer
         if (
           shorter.columns.length < longer.columns.length &&
           shorter.columns.every((col, k) => col === longer.columns[k])
@@ -101,7 +242,7 @@ export function detectRedundantIndexes(
             redundantOf: longer.name,
             rationale: `Columns (${shorter.columns.join(", ")}) are a strict prefix of index \`${longer.name}\` (${longer.columns.join(", ")})`,
             suggestion: `Consider dropping \`${shorter.name}\` as it is redundant. The database can use \`${longer.name}\` for these queries instead.`,
-            createStatement: `DROP INDEX \`${shorter.name}\` ON \`${shorter.table}\`;`,
+            createStatement: `DROP INDEX \`${escapeIdentifier(shorter.name)}\` ON ${escapeQualifiedTable(shorter.table)};`,
           });
         }
       }
@@ -112,12 +253,23 @@ export function detectRedundantIndexes(
 }
 
 /**
+ * Format a safe MySQL-valid CREATE INDEX DDL statement for qualified or bare table names.
+ */
+function buildIndexCreateStatement(table: string, column: string): string {
+  const bareTable = parseQualifiedTable(table).table;
+  const rawName = `idx_${bareTable}_${column}`.replace(/[^a-zA-Z0-9_]/g, "_");
+  const idxName = rawName.slice(0, 64);
+  return `CREATE INDEX \`${escapeIdentifier(idxName)}\` ON ${escapeQualifiedTable(table)}(\`${escapeIdentifier(column)}\`);`;
+}
+
+/**
  * Check 2: Missing FK indexes
  */
 export async function detectMissingFkIndexes(
   adapter: MySQLAdapter,
   indexesByTable: Map<string, ExistingIndex[]>,
   targetTable?: string,
+  warnings?: string[],
 ): Promise<IndexFinding[]> {
   const findings: IndexFinding[] = [];
 
@@ -128,12 +280,14 @@ export async function detectMissingFkIndexes(
       AND table_schema = DATABASE()
   `;
 
+  const params: unknown[] = [];
   if (targetTable) {
-    query += ` AND table_name = '${targetTable.replace(/'/g, "''")}'`;
+    query += " AND table_name = ?";
+    params.push(targetTable);
   }
 
   try {
-    const result = await adapter.executeReadQuery(query);
+    const result = await adapter.executeReadQuery(query, params);
     const fks = (result.rows ?? []);
 
     for (const row of fks) {
@@ -144,7 +298,6 @@ export async function detectMissingFkIndexes(
       const isIndexed = tableIndexes.some((idx) => idx.columns[0] === column);
 
       if (!isIndexed) {
-        const idxName = `idx_${table}_${column}`;
         findings.push({
           type: "missing_fk_index",
           severity: "warning",
@@ -152,12 +305,17 @@ export async function detectMissingFkIndexes(
           column,
           rationale: `Column \`${column}\` is a foreign key but lacks an index. This slows down JOINs and cascading deletes/updates.`,
           suggestion: `Create an index on \`${column}\` to improve referential integrity checks and JOIN performance.`,
-          createStatement: `CREATE INDEX \`${idxName}\` ON \`${table}\`(\`${column}\`);`,
+          createStatement: buildIndexCreateStatement(table, column),
         });
       }
     }
-  } catch {
-    // Ignore errors reading key_column_usage
+  } catch (err: unknown) {
+    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+    logger.warn("Failed to inspect foreign keys in information_schema.key_column_usage", {
+      table: targetTable,
+      error: msg,
+    });
+    warnings?.push(`Foreign key index audit skipped: ${msg}`);
   }
 
   return findings;
@@ -170,13 +328,18 @@ export async function detectUnindexedTables(
   adapter: MySQLAdapter,
   indexesByTable: Map<string, ExistingIndex[]>,
   targetTable?: string,
+  warnings?: string[],
 ): Promise<IndexFinding[]> {
   const findings: IndexFinding[] = [];
 
-  let query = `SHOW TABLE STATUS`;
+  let query = "SHOW TABLE STATUS";
 
   if (targetTable) {
-    query += ` LIKE '${targetTable.replace(/'/g, "''")}'`;
+    const parsed = parseQualifiedTable(targetTable);
+    if (parsed.schema) {
+      query += ` FROM ${escapeIdentifier(parsed.schema)}`;
+    }
+    query += ` LIKE '${escapeLikeLiteral(parsed.table)}'`;
   }
 
   try {
@@ -190,15 +353,12 @@ export async function detectUnindexedTables(
 
       const table = typeof tableVal === "string" ? tableVal : "";
       const engine = typeof engineVal === "string" ? engineVal : "";
-      const rowCount = typeof rowsVal === "number" || typeof rowsVal === "bigint" || typeof rowsVal === "string" 
-        ? Number(rowsVal) 
-        : 0;
+      const rowCount = toFiniteNumber(rowsVal) ?? 0;
 
       // Skip views and system tables
       if (!table || !engine || rowCount < 1000) continue;
 
       const tableIndexes = indexesByTable.get(table) ?? [];
-      // Table is unindexed if it has 0 indexes OR only a PRIMARY key
       const hasSecondary = tableIndexes.some((idx) => idx.name !== "PRIMARY");
 
       if (!hasSecondary) {
@@ -211,164 +371,61 @@ export async function detectUnindexedTables(
         });
       }
     }
-  } catch {
-    // Ignore errors reading tables
+  } catch (err: unknown) {
+    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+    logger.warn("Failed to read SHOW TABLE STATUS for unindexed table detection", {
+      table: targetTable,
+      error: msg,
+    });
+    warnings?.push(`Unindexed table audit skipped: ${msg}`);
   }
 
   return findings;
 }
 
+function evaluateHeuristicColumns(
+  table: string,
+  colNames: readonly string[],
+  indexesByTable: Map<string, ExistingIndex[]>,
+  findings: IndexFinding[],
+): void {
+  const tableIndexes = indexesByTable.get(table) ?? [];
+  const indexedColumns = new Set(tableIndexes.flatMap((i) => i.columns));
 
+  for (const colName of colNames) {
+    if (indexedColumns.has(colName)) continue;
 
-/**
- * Check 4: EXPLAIN-based composite/covering index analysis
- */
-export async function analyzeQueriesWithExplain(
-  adapter: MySQLAdapter,
-  queries: string[],
-  progressToken?: ProgressToken,
-): Promise<IndexFinding[]> {
-  const findings: IndexFinding[] = [];
-  const reporter = progressFactory.create(progressToken);
+    let rationale = "";
 
-  for (let i = 0; i < queries.length; i++) {
-    const query = queries[i];
-    if (query) {
-      reporter?.progress(i, queries.length, `Analyzing query ${i + 1}/${queries.length}`);
+    if (colName.endsWith("_id") || colName === "id") {
+      rationale = "Foreign key or ID column often benefits from indexing";
+    } else if (
+      ["created_at", "updated_at", "date", "timestamp"].some((s) =>
+        colName.includes(s),
+      )
+    ) {
+      rationale = "Timestamp columns often used in range queries";
+    } else if (
+      colName === "status" ||
+      colName === "type" ||
+      colName === "category"
+    ) {
+      rationale = "Status/type columns often used in filtering";
     }
-    // Safety check: Only analyze SELECT queries
-    if (!query || !/^\s*SELECT/i.test(query)) {
-      continue;
+
+    if (rationale) {
+      findings.push({
+        type: "heuristic",
+        severity: "info",
+        table,
+        column: colName,
+        columns: [colName],
+        rationale,
+        suggestion: `Consider adding an index on \`${colName}\`.`,
+        createStatement: buildIndexCreateStatement(table, colName),
+      });
     }
-
-
-      const cleanQuery = query.replace(/^\s*EXPLAIN\s+(?:FORMAT=JSON\s+)?/i, "");
-      const explainResult = await adapter.executeReadQuery(
-        `EXPLAIN FORMAT=JSON ${cleanQuery}`,
-      );
-      const rows = explainResult.rows ?? [];
-      if (rows.length === 0) continue;
-
-      const explainRaw = rows[0]?.["EXPLAIN"];
-      if (typeof explainRaw !== "string") continue;
-      const explainStr = explainRaw;
-
-      const parsedExplain: unknown = JSON.parse(explainStr);
-
-      const isRecord = (val: unknown): val is Record<string, unknown> => typeof val === "object" && val !== null && !Array.isArray(val);
-
-      const analyzeNodeInternal = (node: unknown): void => {
-        const tableAccesses: { table: string; access: string; keys: string[] }[] = [];
-        const filterColumns: { table: string; col: string }[] = [];
-
-        const walk = (n: unknown): void => {
-          if (!isRecord(n)) return;
-
-          if (typeof n["table_name"] === "string") {
-             const keys: string[] = [];
-             const keyArray = Array.isArray(n["used_key_parts"]) ? n["used_key_parts"] : (Array.isArray(n["key_columns"]) ? n["key_columns"] : []);
-             for (const k of keyArray) {
-               if (typeof k === "string") keys.push(k);
-             }
-             tableAccesses.push({
-               table: n["table_name"],
-               access: typeof n["access_type"] === "string" ? n["access_type"] : "ALL",
-               keys
-             });
-          }
-
-          if (Array.isArray(n["filter_columns"])) {
-            for (const f of n["filter_columns"]) {
-               if (typeof f === "string") {
-                 const parts = f.split('.');
-                 const colPart = parts[parts.length - 1];
-                 const tablePart = parts.length > 1 ? parts[parts.length - 2] : "";
-                 const col = colPart?.replace(/`/g, "") ?? "";
-                 const tbl = tablePart?.replace(/`/g, "") ?? "";
-                 if (col) {
-                   filterColumns.push({ table: tbl, col });
-                 }
-               }
-            }
-          }
-
-          const cond = typeof n["attached_condition"] === "string" ? n["attached_condition"] :
-                       typeof n["attached_pushed_condition"] === "string" ? n["attached_pushed_condition"] : undefined;
-          if (cond && typeof n["table_name"] === "string") {
-            const parts = cond.split(/[^`a-zA-Z0-9_.]+/);
-            for (const part of parts) {
-               const backticked = Array.from(part.matchAll(/`([^`]+)`/g)).map(m => String(m[1]));
-               if (backticked.length > 0) {
-                 const col = String(backticked[backticked.length - 1]);
-                 const tableNameVal = n["table_name"];
-                 const tableNameStr = typeof tableNameVal === "string" ? tableNameVal : "";
-                 const tableStr = backticked.length > 1 ? backticked[backticked.length - 2] : tableNameStr;
-                 const table = String(tableStr);
-                 if (col && table === tableNameStr) {
-                    filterColumns.push({ table, col });
-                 }
-               }
-            }
-          }
-
-          for (const key in n) {
-            if (Array.isArray(n[key])) {
-              for (const item of n[key] as unknown[]) walk(item);
-            } else if (isRecord(n[key])) {
-              walk(n[key]);
-            }
-          }
-        };
-
-        walk(node);
-
-        for (const access of tableAccesses) {
-          const tableFilters = filterColumns.filter(f => !f.table || f.table === access.table).map(f => f.col);
-          const uniqueFilters = Array.from(new Set(tableFilters));
-          const missingFilters = uniqueFilters.filter(c => !access.keys.includes(c));
-          
-          if (missingFilters.length > 0) {
-            if (access.access === "table" || access.access === "ALL") {
-              const idxName = `idx_${access.table}_${missingFilters.join("_")}`;
-              findings.push({
-                type: "composite",
-                severity: "warning",
-                table: access.table,
-                columns: missingFilters,
-                rationale: `Query caused a full table scan on \`${access.table}\`. Filters found on columns: ${missingFilters.join(", ")}.`,
-                suggestion: "Consider creating a composite index on the filtered columns to avoid full table scans.",
-                createStatement: `CREATE INDEX \`${idxName}\` ON \`${access.table}\`(${missingFilters.map(c => `\`${c}\``).join(", ")});`
-              });
-            } else if (access.keys.length > 0) {
-              const compositeCols = [...access.keys, ...missingFilters];
-              const idxName = `idx_${access.table}_${compositeCols.join("_")}`;
-              findings.push({
-                type: "composite",
-                severity: "info",
-                table: access.table,
-                columns: compositeCols,
-                rationale: `Query uses index on \`${access.table}\` (${access.keys.join(", ")}) but applies additional filters on: ${missingFilters.join(", ")}.`,
-                suggestion: "Consider creating a composite index to cover all filtered columns and improve performance.",
-                createStatement: `CREATE INDEX \`${idxName}\` ON \`${access.table}\`(${compositeCols.map(c => `\`${c}\``).join(", ")});`
-              });
-            }
-          } else if (access.access === "table" || access.access === "ALL") {
-            findings.push({
-              type: "composite",
-              severity: "info",
-              table: access.table,
-              rationale: `Query caused a full table scan on \`${access.table}\` but no explicit filter columns were extracted.`,
-              suggestion: "Review the query's WHERE/JOIN clauses on this table and consider indexing those columns."
-            });
-          }
-        }
-      };
-
-      analyzeNodeInternal(parsedExplain);
-
   }
-
-  return findings;
 }
 
 /**
@@ -379,6 +436,8 @@ export async function heuristicColumnRecommendations(
   adapter: MySQLAdapter,
   indexesByTable: Map<string, ExistingIndex[]>,
   targetTable?: string,
+  warnings?: string[],
+  columnsByTable?: Map<string, string[]>,
 ): Promise<IndexFinding[]> {
   const findings: IndexFinding[] = [];
 
@@ -386,53 +445,34 @@ export async function heuristicColumnRecommendations(
     ? [targetTable]
     : Array.from(indexesByTable.keys());
 
-  for (const table of tablesToAnalyze) {
+  if (columnsByTable) {
+    for (const table of tablesToAnalyze) {
+      const colNames = columnsByTable.get(table);
+      if (!colNames) continue;
+      evaluateHeuristicColumns(table, colNames, indexesByTable, findings);
+    }
+    return findings;
+  }
+
+  await mapWithConcurrency(tablesToAnalyze, MAX_AUDIT_CONCURRENCY, async (table) => {
     try {
       const tableInfo = await adapter.describeTable(table);
-      if (!tableInfo.columns) continue;
-
-      const tableIndexes = indexesByTable.get(table) ?? [];
-      const indexedColumns = new Set(tableIndexes.flatMap((i) => i.columns));
-
-      for (const col of tableInfo.columns) {
-        if (indexedColumns.has(col.name)) continue;
-
-        const idxName = `idx_${table}_${col.name}`;
-        let rationale = "";
-
-        if (col.name.endsWith("_id") || col.name === "id") {
-          rationale = "Foreign key or ID column often benefits from indexing";
-        } else if (
-          ["created_at", "updated_at", "date", "timestamp"].some((s) =>
-            col.name.includes(s),
-          )
-        ) {
-          rationale = "Timestamp columns often used in range queries";
-        } else if (
-          col.name === "status" ||
-          col.name === "type" ||
-          col.name === "category"
-        ) {
-          rationale = "Status/type columns often used in filtering";
-        }
-
-        if (rationale) {
-          findings.push({
-            type: "heuristic",
-            severity: "info",
-            table,
-            column: col.name,
-            columns: [col.name],
-            rationale,
-            suggestion: `Consider adding an index on \`${col.name}\`.`,
-            createStatement: `CREATE INDEX \`${idxName}\` ON \`${table}\`(\`${col.name}\`);`,
-          });
-        }
-      }
-    } catch {
-      // Ignore schema describe errors
+      if (!tableInfo.columns) return;
+      evaluateHeuristicColumns(
+        table,
+        tableInfo.columns.map((c) => c.name),
+        indexesByTable,
+        findings,
+      );
+    } catch (err: unknown) {
+      const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+      logger.warn("Failed to inspect table columns for heuristic index recommendations", {
+        table,
+        error: msg,
+      });
+      warnings?.push(`Heuristic index audit skipped for ${sanitizeLogText(table)}: ${msg}`);
     }
-  }
+  });
 
   return findings;
 }

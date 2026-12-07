@@ -68,7 +68,31 @@ describe("applySdkPatch", () => {
     expect(parsed.success).toBe(false);
     expect(parsed.code).toBe("VALIDATION_ERROR");
     expect(parsed.category).toBe(ErrorCategory.VALIDATION);
+    expect(parsed.suggestion).toBe(
+      "Check parameter names, types, and required fields against the tool schema.",
+    );
     expect(parsed.error).toContain("Validation error: Invalid arguments for tool my_tool: [");
+  });
+
+  it("should redact inline secrets, strip control chars, and escape single % in validation errors", async () => {
+    const { applySdkPatch } = await import("../sdk-patch.js");
+    const proto = McpServer.prototype as Record<string, unknown>;
+    const rawError =
+      "MCP error -32602: Input validation error: mysql://admin:s3cr3tPass@localhost:3306/db 100% bad\r\nFakeLog";
+
+    proto.createToolError = vi.fn().mockReturnValue({
+      content: [{ type: "text", text: rawError }],
+      isError: true,
+    });
+
+    applySdkPatch();
+
+    const mcpServer = new McpServer({ name: "test", version: "1.0.0" });
+    const result = (mcpServer as Record<string, unknown>).createToolError(rawError);
+    const parsed = JSON.parse(result.content[0].text);
+    expect(parsed.error).not.toContain("s3cr3tPass");
+    expect(parsed.error).toContain("100%% bad");
+    expect(parsed.error).not.toContain("\r");
   });
 
   it("should handle Zod validation errors where JSON parsing fails", async () => {

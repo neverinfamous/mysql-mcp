@@ -61,7 +61,27 @@ describe("Vector Tools", () => {
       return { rows: [] };
     });
 
-    adapter.executeReadQuery.mockImplementation(async (_query: string) => {
+    adapter.executeReadQuery.mockImplementation(async (query: string) => {
+      if (query.includes("@@version") || query.includes("SHOW VARIABLES LIKE 'version'")) {
+        return { rows: [{ "@@version": "9.1.0", Value: "9.1.0" }] };
+      }
+      if (query.includes("SHOW COLUMNS")) {
+        return { rows: [
+          { Field: "vec", Type: "vector(1536)", Null: "YES", Default: null, Extra: "" }
+        ] };
+      }
+      if (query.includes("count(*)") || query.includes("COUNT(*)")) {
+        return { rows: [{ total_rows: 10, non_null_count: 8, null_count: 2, min_dimensions: 1536, max_dimensions: 1536 }] };
+      }
+      if (query.includes("VECTOR_TO_STRING")) {
+        return { rows: [{ vector_str: "[0.1, 0.2]", id: 1 }] };
+      }
+      if (query.includes("distance") || query.includes("DISTANCE") || query.includes("VECTOR_DISTANCE")) {
+        return { rows: [{ id: 1, distance: 0.1 }] };
+      }
+      if (query.includes("SELECT") && query.includes("FROM")) {
+        return { rows: [{ id: 1, distance: 0.1 }] };
+      }
       return { rows: [] };
     });
 
@@ -123,7 +143,7 @@ describe("Vector Tools", () => {
   describe("mysql_vector_create_index", () => {
     it("should create index", async () => {
       const tool = createVectorCreateIndexTool(adapter);
-      const result = await tool.handler({ table: "my_table", column: "vec", indexName: "idx_vec" }, context) as Record<string, unknown>;
+      const result = await tool.handler({ table: "my_table", column: "vec" }, context) as Record<string, unknown>;
       if (!result.success) console.error("create index error:", result.error);
       expect(result.success).toBe(true);
     });
@@ -150,11 +170,19 @@ describe("Vector Tools", () => {
   });
 
   describe("mysql_vector_store", () => {
-    it("should store a vector", async () => {
+    it("should store a vector via write-capable executeQuery (not executeReadQuery)", async () => {
       const tool = createVectorStoreTool(adapter);
       const result = await tool.handler({ table: "my_table", column: "vec", idColumn: "id", id: 1, vector: [0.1, 0.2] }, context) as Record<string, unknown>;
       if (!result.success) console.error("store error:", result.error);
       expect(result.success).toBe(true);
+      expect(adapter.executeQuery).toHaveBeenCalledWith(
+        expect.stringContaining("INSERT INTO"),
+        expect.any(Array),
+      );
+      expect(adapter.executeReadQuery).not.toHaveBeenCalledWith(
+        expect.stringContaining("INSERT INTO"),
+        expect.anything(),
+      );
     });
   });
 
@@ -173,11 +201,19 @@ describe("Vector Tools", () => {
   });
 
   describe("mysql_vector_delete", () => {
-    it("should delete vector", async () => {
+    it("should delete vector via write-capable executeQuery (not executeReadQuery)", async () => {
       const tool = createVectorDeleteTool(adapter);
       const result = await tool.handler({ table: "my_table", column: "vec", idColumn: "id", id: 1 }, context) as Record<string, unknown>;
       if (!result.success) console.error("delete error:", result.error);
       expect(result.success).toBe(true);
+      expect(adapter.executeQuery).toHaveBeenCalledWith(
+        expect.stringContaining("DELETE FROM"),
+        expect.any(Array),
+      );
+      expect(adapter.executeReadQuery).not.toHaveBeenCalledWith(
+        expect.stringContaining("DELETE FROM"),
+        expect.anything(),
+      );
     });
   });
 
@@ -235,6 +271,33 @@ describe("Vector Tools", () => {
       if (!result.success) console.error("hybrid search error:", result.error);
       expect(result.success).toBe(true);
       expect(result.data.results).toHaveLength(1);
+    });
+
+    it("should accept array aliases (query, search) for queryVector without failing queryText validation", async () => {
+      const tool = createVectorHybridSearchTool(adapter);
+      const resQueryVec = await tool.handler({
+        table: "my_table",
+        vectorColumn: "vec",
+        textColumn: "text",
+        query: [0.1, 0.2],
+      }, context) as Record<string, unknown>;
+      expect(resQueryVec.success).toBe(true);
+
+      const resSearchVec = await tool.handler({
+        table: "my_table",
+        vectorColumn: "vec",
+        textColumn: "text",
+        search: [0.1, 0.2],
+      }, context) as Record<string, unknown>;
+      expect(resSearchVec.success).toBe(true);
+
+      const resQueryText = await tool.handler({
+        table: "my_table",
+        vectorColumn: "vec",
+        textColumn: "text",
+        query: "hello",
+      }, context) as Record<string, unknown>;
+      expect(resQueryText.success).toBe(true);
     });
   });
 });

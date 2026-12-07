@@ -105,6 +105,10 @@ export class ToolRegistry {
       ...getCodeModeTools(this.adapter),
     ];
 
+    for (const tool of this.cachedToolDefinitions) {
+      tool.selfValidating = true;
+    }
+
     return this.cachedToolDefinitions;
   }
 

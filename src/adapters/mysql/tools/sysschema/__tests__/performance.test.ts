@@ -33,7 +33,7 @@ describe("Sys Schema Performance Tools", () => {
     });
 
     it("should query statement summary", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(
+      mockAdapter.executeReadQuery.mockResolvedValue(
         createMockQueryResult([
           {
             query: "SELECT 1",
@@ -46,21 +46,21 @@ describe("Sys Schema Performance Tools", () => {
       );
       const result = await tool.handler({ limit: 5 }, mockContext);
 
-      expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      expect(mockAdapter.executeReadQuery).toHaveBeenCalled();
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("sys.x");
       expect(result).toHaveProperty("data");
     });
 
     it("should allow custom ordering", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysStatementSummaryTool(
         mockAdapter,
       );
       await tool.handler({ orderBy: "exec_count" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("ORDER BY exec_count DESC");
     });
 
@@ -76,7 +76,7 @@ describe("Sys Schema Performance Tools", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("Invalid orderBy");
       expect(result.error).toContain("invalid_order");
-      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).not.toHaveBeenCalled();
     });
   });
 
@@ -89,50 +89,50 @@ describe("Sys Schema Performance Tools", () => {
     });
 
     it("should query global wait summary by default", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysWaitSummaryTool(
         mockAdapter,
       );
       await tool.handler({}, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("sys.x");
     });
 
     it("should query by host", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysWaitSummaryTool(
         mockAdapter,
       );
       await tool.handler({ type: "by_host" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("sys.x");
     });
 
     it("should query by user", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysWaitSummaryTool(
         mockAdapter,
       );
       await tool.handler({ type: "by_user" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("sys.x");
     });
 
     it("should query by instance with formatted latency", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysWaitSummaryTool(
         mockAdapter,
       );
       await tool.handler({ type: "by_instance" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain(
         "performance_schema.events_waits_summary_by_instance",
       );
@@ -154,7 +154,7 @@ describe("Sys Schema Performance Tools", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("Invalid type");
       expect(result.error).toContain("invalid_type");
-      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).not.toHaveBeenCalled();
     });
   });
 
@@ -167,26 +167,26 @@ describe("Sys Schema Performance Tools", () => {
     });
 
     it("should query table IO summary by default", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysIOSummaryTool(
         mockAdapter,
       );
       await tool.handler({}, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("sys.x");
     });
 
     it("should query file IO summary", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysIOSummaryTool(
         mockAdapter,
       );
       await tool.handler({ type: "file" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("sys.x");
       // Ensure correct column name is used (total_written, not total_write)
       expect(call).toContain("total_written");
@@ -194,14 +194,14 @@ describe("Sys Schema Performance Tools", () => {
     });
 
     it("should query global IO summary", async () => {
-      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+      mockAdapter.executeReadQuery.mockResolvedValue(createMockQueryResult([]));
 
       const tool = createSysIOSummaryTool(
         mockAdapter,
       );
       await tool.handler({ type: "global" }, mockContext);
 
-      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      const call = mockAdapter.executeReadQuery.mock.calls[0][0];
       expect(call).toContain("sys.x");
       expect(call).toContain("event_name");
     });
@@ -218,7 +218,7 @@ describe("Sys Schema Performance Tools", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("Invalid type");
       expect(result.error).toContain("invalid_type");
-      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+      expect(mockAdapter.executeReadQuery).not.toHaveBeenCalled();
     });
   });
 });

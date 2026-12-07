@@ -6,10 +6,10 @@
 
 import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
+import { toRecord, toOptionalString } from "../../../utils/type-guards.js";
+import { coerceStrictInt } from "../../../utils/validators.js";
 
-// =============================================================================
 // Router Status Types
-// =============================================================================
 
 export const RouterStatusResponseSchema = z.object({
   processId: z.number().optional(),
@@ -21,9 +21,7 @@ export const RouterStatusResponseSchema = z.object({
 
 export type RouterStatusResponse = z.infer<typeof RouterStatusResponseSchema>;
 
-// =============================================================================
 // Route Types
-// =============================================================================
 
 export const RouteSchema = z.object({
   name: z.string(),
@@ -87,9 +85,7 @@ export const BlockedHostsListSchema = z.object({
 
 export type BlockedHostsList = z.infer<typeof BlockedHostsListSchema>;
 
-// =============================================================================
 // Metadata Types
-// =============================================================================
 
 export const MetadataStatusSchema = z.object({
   refreshFailed: z.number().optional(),
@@ -102,9 +98,7 @@ export const MetadataStatusSchema = z.object({
 
 export type MetadataStatus = z.infer<typeof MetadataStatusSchema>;
 
-// =============================================================================
 // Connection Pool Types
-// =============================================================================
 
 export const ConnectionPoolStatusSchema = z.object({
   stashedServerConnections: z.number().optional(),
@@ -113,9 +107,7 @@ export const ConnectionPoolStatusSchema = z.object({
 
 export type ConnectionPoolStatus = z.infer<typeof ConnectionPoolStatusSchema>;
 
-// =============================================================================
 // Tool Input Schemas
-// =============================================================================
 
 export const RouterBaseInputSchema = z.object({}).strict();
 
@@ -134,74 +126,59 @@ export const RouteNameInputSchemaBase = z.object({
 }).strict();
 
 export const RouteNameWithLimitInputSchemaBase = RouteNameInputSchemaBase.extend({
-  limit: z.coerce.number().int().min(1).max(1000).optional().describe("Maximum number of results to return (default: 50)"),
+  limit: z.union([z.number(), z.string()]).optional().describe("Maximum number of results to return (default: 50)"),
 }).strict();
+
+function coerceRouterTargetName(val: unknown): unknown {
+  if (typeof val === "number" || typeof val === "boolean" || typeof val === "bigint") {
+    return String(val);
+  }
+  return val;
+}
 
 export const RouteNameInputSchema = z.preprocess(
   (data: unknown) => {
     if (typeof data !== "object" || data === null) return data;
-    const obj = data as Record<string, unknown>;
-    let finalName = obj["routeName"] ?? obj["route"] ?? obj["route_name"] ?? 
-                    obj["name"] ?? obj["routename"] ?? obj["routerName"] ?? 
-                    obj["clusterName"] ?? obj["cluster_name"] ?? 
+    const obj = toRecord(data);
+    const rawName = obj["routeName"] ?? obj["route"] ?? obj["route_name"] ??
+                    obj["name"] ?? obj["routename"] ?? obj["routerName"] ??
+                    obj["clusterName"] ?? obj["cluster_name"] ??
                     obj["metadataName"] ?? obj["poolName"] ?? obj["id"];
-    
-    if (finalName !== undefined) {
-      if (typeof finalName === "object" && finalName !== null) {
-        finalName = JSON.stringify(finalName);
-      } else if (typeof finalName === "number" || typeof finalName === "boolean" || typeof finalName === "bigint") {
-        finalName = String(finalName);
-      }
-    }
-    
     return {
       ...obj,
-      routeName: finalName,
+      routeName: coerceRouterTargetName(rawName),
     };
   },
   RouteNameInputSchemaBase
-).refine((data) => data.routeName !== undefined && typeof data.routeName === "string" && data.routeName.trim() !== "", {
-  message: "routeName must be a non-empty string",
+).refine((data) => typeof data.routeName === "string" && data.routeName.trim() !== "" && data.routeName.length <= 256, {
+  error: "routeName must be a non-empty string (max 256 characters)",
   path: ["routeName"]
 }).transform((data) => ({
-  routeName: (data.routeName ?? "") as string,
+  routeName: toOptionalString(data.routeName) ?? "",
 }));
 
 export const RouteNameWithLimitInputSchema = z.preprocess(
   (data: unknown) => {
     if (typeof data !== "object" || data === null) return data;
-    const obj = data as Record<string, unknown>;
-    let finalName = obj["routeName"] ?? obj["route"] ?? obj["route_name"] ?? 
-                    obj["name"] ?? obj["routename"] ?? obj["routerName"] ?? 
-                    obj["clusterName"] ?? obj["cluster_name"] ?? 
+    const obj = toRecord(data);
+    const rawName = obj["routeName"] ?? obj["route"] ?? obj["route_name"] ??
+                    obj["name"] ?? obj["routename"] ?? obj["routerName"] ??
+                    obj["clusterName"] ?? obj["cluster_name"] ??
                     obj["metadataName"] ?? obj["poolName"] ?? obj["id"];
-    
-    if (finalName !== undefined) {
-      if (typeof finalName === "object" && finalName !== null) {
-        finalName = JSON.stringify(finalName);
-      } else if (typeof finalName === "number" || typeof finalName === "boolean" || typeof finalName === "bigint") {
-        finalName = String(finalName);
-      }
-    }
-
-    let finalLimit = obj["limit"];
-    if (finalLimit !== undefined && typeof finalLimit === "string") {
-      const parsed = parseInt(finalLimit, 10);
-      if (!isNaN(parsed)) finalLimit = parsed;
-    }
-    
     return {
       ...obj,
-      routeName: finalName,
-      limit: finalLimit,
+      routeName: coerceRouterTargetName(rawName),
+      limit: obj["limit"],
     };
   },
-  RouteNameWithLimitInputSchemaBase
-).refine((data) => data.routeName !== undefined && typeof data.routeName === "string" && data.routeName.trim() !== "", {
-  message: "routeName must be a non-empty string",
+  RouteNameInputSchemaBase.extend({
+    limit: z.preprocess(coerceStrictInt, z.number().int().min(1).max(1000)).optional(),
+  }).strict()
+).refine((data) => typeof data.routeName === "string" && data.routeName.trim() !== "" && data.routeName.length <= 256, {
+  error: "routeName must be a non-empty string (max 256 characters)",
   path: ["routeName"]
 }).transform((data) => ({
-  routeName: (data.routeName ?? "") as string,
+  routeName: toOptionalString(data.routeName) ?? "",
   limit: data.limit,
 }));
 
@@ -224,30 +201,21 @@ export const MetadataNameInputSchemaBase = z.object({
 export const MetadataNameInputSchema = z.preprocess(
   (data: unknown) => {
     if (typeof data !== "object" || data === null) return data;
-    const obj = data as Record<string, unknown>;
-    let finalName = obj["metadataName"] ?? obj["metadata"] ?? obj["metadata_name"] ?? 
-                    obj["name"] ?? obj["metadataname"] ?? obj["clusterName"] ?? 
+    const obj = toRecord(data);
+    const rawName = obj["metadataName"] ?? obj["metadata"] ?? obj["metadata_name"] ??
+                    obj["name"] ?? obj["metadataname"] ?? obj["clusterName"] ??
                     obj["cluster_name"] ?? obj["routeName"] ?? obj["poolName"] ?? obj["id"];
-                         
-    if (finalName !== undefined) {
-      if (typeof finalName === "object" && finalName !== null) {
-        finalName = JSON.stringify(finalName);
-      } else if (typeof finalName === "number" || typeof finalName === "boolean" || typeof finalName === "bigint") {
-        finalName = String(finalName);
-      }
-    }
-    
     return {
       ...obj,
-      metadataName: finalName,
+      metadataName: coerceRouterTargetName(rawName),
     };
   },
   MetadataNameInputSchemaBase
-).refine((data) => data.metadataName !== undefined && typeof data.metadataName === "string" && data.metadataName.trim() !== "", {
-  message: "metadataName must not be empty",
+).refine((data) => typeof data.metadataName === "string" && data.metadataName.trim() !== "" && data.metadataName.length <= 256, {
+  error: "metadataName must be a non-empty string (max 256 characters)",
   path: ["metadataName"]
 }).transform((data) => ({
-  metadataName: (data.metadataName ?? "") as string,
+  metadataName: toOptionalString(data.metadataName) ?? "",
 }));
 
 export const ConnectionPoolNameInputSchemaBase = z.object({
@@ -266,37 +234,25 @@ export const ConnectionPoolNameInputSchemaBase = z.object({
 export const ConnectionPoolNameInputSchema = z.preprocess(
   (data: unknown) => {
     if (typeof data !== "object" || data === null) return data;
-    const obj = data as Record<string, unknown>;
-    let finalName = obj["poolName"] ?? obj["pool"] ?? obj["pool_name"] ?? 
-                    obj["name"] ?? obj["poolname"] ?? obj["clusterName"] ?? 
+    const obj = toRecord(data);
+    const rawName = obj["poolName"] ?? obj["pool"] ?? obj["pool_name"] ??
+                    obj["name"] ?? obj["poolname"] ?? obj["clusterName"] ??
                     obj["cluster_name"] ?? obj["routeName"] ?? obj["metadataName"] ?? obj["id"];
-                     
-    if (finalName !== undefined) {
-      if (typeof finalName === "object" && finalName !== null) {
-        finalName = JSON.stringify(finalName);
-      } else if (typeof finalName === "number" || typeof finalName === "boolean" || typeof finalName === "bigint") {
-        finalName = String(finalName);
-      }
-    } else {
-      finalName = "main";
-    }
-    
+    const finalName = rawName !== undefined ? coerceRouterTargetName(rawName) : "main";
     return {
       ...obj,
       poolName: finalName,
     };
   },
   ConnectionPoolNameInputSchemaBase
-).refine((data) => data.poolName !== undefined && typeof data.poolName === "string" && data.poolName.trim() !== "", {
-  message: "poolName must not be empty",
+).refine((data) => typeof data.poolName === "string" && data.poolName.trim() !== "" && data.poolName.length <= 256, {
+  error: "poolName must be a non-empty string (max 256 characters)",
   path: ["poolName"]
 }).transform((data) => ({
-  poolName: (data.poolName ?? "") as string,
+  poolName: toOptionalString(data.poolName) ?? "",
 }));
 
-// =============================================================================
 // Tool Output Schemas
-// =============================================================================
 
 export const RouterStatusOutputSchema = BaseOutputSchema.extend({
   data: RouterStatusResponseSchema.optional(),

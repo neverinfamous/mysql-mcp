@@ -7,9 +7,46 @@
 
 import mysql from "mysql2/promise";
 import type { Pool, PoolConnection } from "mysql2/promise";
+import type { ExecuteValues } from "mysql2";
 import type { PoolConfig, PoolStats, HealthStatus } from "../types/index.js";
 import { PoolError, ConnectionError } from "../types/modules/errors.js";
 import { logger } from "../utils/logger.js";
+import { buildMysqlPoolOptions } from "./pool-options.js";
+import { getErrorCode, isRecord, toError } from "../utils/type-guards.js";
+
+function isExecuteScalar(
+  v: unknown,
+): v is string | number | bigint | boolean | Date | Uint8Array | null {
+  return (
+    v === null ||
+    typeof v === "string" ||
+    typeof v === "number" ||
+    typeof v === "bigint" ||
+    typeof v === "boolean" ||
+    v instanceof Date ||
+    v instanceof Uint8Array
+  );
+}
+
+function isPlainExecuteArray(params: unknown[]): params is ExecuteValues[] {
+  for (const v of params) {
+    if (!isExecuteScalar(v)) return false;
+  }
+  return true;
+}
+
+/** [BOUNDARY] Coerce an arbitrary param into a prepared-statement value. */
+export function toExecuteValue(v: unknown): ExecuteValues {
+  if (isExecuteScalar(v)) {
+    return v;
+  }
+  return v === undefined ? null : JSON.stringify(v);
+}
+
+/** Fast-path parameterized query values without reallocating when all elements are scalar/Date/null. */
+export function toExecuteParams(params: unknown[]): ExecuteValues[] {
+  return isPlainExecuteArray(params) ? params : params.map(toExecuteValue);
+}
 
 /**
  * Connection pool configuration with defaults
@@ -22,7 +59,8 @@ export interface ConnectionPoolConfig {
   database: string;
   initializationSql?: string[];
   pool?: PoolConfig;
-  ssl?: boolean | mysql.SslOptions;
+  ssl?: boolean | string | mysql.SslOptions;
+  allowPublicKeyRetrieval?: boolean | string;
   charset?: string;
   timezone?: string;
   connectTimeout?: number;
@@ -35,7 +73,7 @@ export interface ConnectionPoolConfig {
 export class ConnectionPool {
   private pool: Pool | null = null;
   private config: ConnectionPoolConfig;
-  private initializedConnections = new WeakSet<PoolConnection>();
+  private initializedConnections = new WeakSet();
   private stats: PoolStats = {
     total: 0,
     active: 0,
@@ -49,6 +87,24 @@ export class ConnectionPool {
     this.config = config;
   }
 
+  private buildMysqlPoolOptions(): mysql.PoolOptions {
+    return buildMysqlPoolOptions(this.config);
+  }
+
+  private formatPoolInitError(error: unknown): string {
+    if (
+      error instanceof Error &&
+      error.name === "AggregateError" &&
+      "errors" in error &&
+      Array.isArray(error.errors)
+    ) {
+      return error.errors
+        .map((e) => (e instanceof Error ? e.message : String(e)))
+        .join(", ");
+    }
+    return error instanceof Error ? error.message : String(error);
+  }
+
   /**
    * Initialize the connection pool
    */
@@ -59,51 +115,14 @@ export class ConnectionPool {
     }
 
     const poolConfig = this.config.pool ?? {};
-
     try {
-      this.pool = mysql.createPool({
-        host: this.config.host,
-        port: this.config.port,
-        user: this.config.user,
-        password: this.config.password,
-        database: this.config.database,
-
-        // Pool options with defaults
-        connectionLimit: poolConfig.connectionLimit ?? 10,
-        waitForConnections: poolConfig.waitForConnections ?? true,
-        queueLimit: poolConfig.queueLimit ?? 0,
-
-        // Connection options
-        connectTimeout: this.config.connectTimeout ?? 30000,
-        charset: this.config.charset ?? "utf8mb4",
-        timezone: this.config.timezone ?? "local",
-        dateStrings: this.config.dateStrings ?? true,
-
-        // SSL - convert boolean to mysql2 compatible format
-        // mysql2 expects string | SslOptions | undefined, not boolean
-        ssl:
-          typeof this.config.ssl === "boolean"
-            ? this.config.ssl
-              ? {}
-              : undefined
-            : this.config.ssl,
-
-        // Other options
-        enableKeepAlive: poolConfig.enableKeepAlive ?? true,
-        keepAliveInitialDelay: poolConfig.keepAliveInitialDelay ?? 0,
-        supportBigNumbers: true,
-        bigNumberStrings: false,
-
-        // Namedplaceholders for better parameter handling
-        namedPlaceholders: false,
-
-        // Promise wrapper
-        Promise: Promise,
-      });
-
-      // Test the connection
+      this.pool = mysql.createPool(this.buildMysqlPoolOptions());
       const connection = await this.pool.getConnection();
-      connection.release();
+      try {
+        await this.initializeConnection(connection);
+      } finally {
+        connection.release();
+      }
 
       logger.info("Connection pool initialized", {
         host: this.config.host,
@@ -112,20 +131,88 @@ export class ConnectionPool {
         connectionLimit: poolConfig.connectionLimit ?? 10,
       });
     } catch (error) {
-      let msg: string;
-      if (error instanceof Error && error.name === "AggregateError" && "errors" in error && Array.isArray((error as { errors?: unknown[] }).errors)) {
-        msg = ((error as { errors?: unknown[] }).errors ?? []).map(e => e instanceof Error ? e.message : String(e)).join(", ");
-      } else {
-        msg = error instanceof Error ? error.message : String(error);
+      const failedPool = this.pool;
+      this.pool = null;
+      if (failedPool !== null) {
+        await failedPool.end().catch(() => undefined);
       }
       throw new ConnectionError(
-        `Failed to initialize connection pool: ${msg}`,
-        {
-          host: this.config.host,
-          port: this.config.port,
-          database: this.config.database,
-        },
+        `Failed to initialize connection pool: ${this.formatPoolInitError(error)}`,
+        { host: this.config.host, port: this.config.port, database: this.config.database },
       );
+    }
+  }
+
+  private async acquireWithTimeout(): Promise<PoolConnection> {
+    if (!this.pool) {
+      throw new PoolError("Connection pool not initialized");
+    }
+    const configuredTimeout = this.config.pool?.acquireTimeout;
+    const timeoutMs = configuredTimeout ?? 30_000;
+    if (timeoutMs <= 0) {
+      return this.pool.getConnection();
+    }
+
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // [INVARIANT]: Late-resolving getConnection() after Promise.race timeout must release conn and sink rejections to prevent pool leaks.
+    const rawAcquire = this.pool.getConnection().then((conn) => {
+      if (timedOut) {
+        conn.release();
+      }
+      return conn;
+    });
+    rawAcquire.catch(() => undefined);
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        reject(
+          new PoolError(
+            `Timed out waiting for connection after ${String(timeoutMs)}ms`,
+          ),
+        );
+      }, timeoutMs);
+      timer.unref?.();
+    });
+
+    try {
+      return await Promise.race([rawAcquire, timeoutPromise]);
+    } finally {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  /** [INVARIANT] mysql2/promise allocates a fresh PromisePoolConnection wrapper per acquire; key WeakSet on the underlying core connection. */
+  private getCoreConnectionKey(connection: PoolConnection): object {
+    if (isRecord(connection)) {
+      const inner = connection.connection;
+      if (typeof inner === "object" && inner !== null) {
+        return inner;
+      }
+    }
+    return connection;
+  }
+
+  private async initializeConnection(connection: PoolConnection): Promise<void> {
+    const connKey = this.getCoreConnectionKey(connection);
+    if (this.initializedConnections.has(connKey)) return;
+    try {
+      await connection.query(
+        "SET SESSION sql_mode = 'STRICT_ALL_TABLES,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'",
+      );
+      if (this.config.initializationSql && this.config.initializationSql.length > 0) {
+        await this.config.initializationSql.reduce(
+          (chain, sql) => chain.then(async () => { await connection.query(sql); }),
+          Promise.resolve(),
+        );
+      }
+      this.initializedConnections.add(connKey);
+    } catch (error) {
+      const err = toError(error);
+      throw new PoolError(`Failed to initialize connection: ${err.message}`);
     }
   }
 
@@ -142,33 +229,17 @@ export class ConnectionPool {
     }
 
     try {
-      const connection = await this.pool.getConnection();
-
-      // Run initialization SQL if configured and not already initialized
-      if (!this.initializedConnections.has(connection)) {
-        try {
-          // Always enforce strict mode
-          await connection.query("SET SESSION sql_mode = 'STRICT_ALL_TABLES,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
-
-          if (this.config.initializationSql && this.config.initializationSql.length > 0) {
-            for (const sql of this.config.initializationSql) {
-              await connection.query(sql);
-            }
-          }
-          this.initializedConnections.add(connection);
-        } catch (error) {
-          connection.release();
-          const err = error as Error;
-          throw new PoolError(
-            `Failed to initialize connection: ${err.message}`,
-          );
-        }
+      const connection = await this.acquireWithTimeout();
+      try {
+        await this.initializeConnection(connection);
+      } catch (initError) {
+        connection.release();
+        throw initError;
       }
-
       this.stats.active++;
       return connection;
     } catch (error) {
-      const err = error as Error;
+      const err = toError(error);
       throw new PoolError(`Failed to get connection: ${err.message}`);
     }
   }
@@ -186,10 +257,27 @@ export class ConnectionPool {
   }
 
   /**
+   * Destroy a dirty connection instead of returning it to the pool, decrementing active count.
+   */
+  destroyConnection(connection: PoolConnection): void {
+    try {
+      const destroyFn: unknown = Reflect.get(connection, "destroy");
+      if (typeof destroyFn === "function") {
+        Reflect.apply(destroyFn, connection, []);
+      } else {
+        connection.release();
+      }
+      this.stats.active = Math.max(0, this.stats.active - 1);
+    } catch (error) {
+      logger.error("Error destroying connection", { error: String(error) });
+    }
+  }
+
+  /**
    * Execute a query using a pooled connection
    * Returns full result tuple [rows, fields] for compatibility with rawQuery
    */
-  async query<T = unknown>(
+  async query<T extends mysql.QueryResult = mysql.QueryResult>(
     sql: string,
     params?: unknown[],
   ): Promise<[T, mysql.FieldPacket[]]> {
@@ -201,11 +289,13 @@ export class ConnectionPool {
 
     const connection = await this.getConnection();
     try {
-      const result = await connection.query(sql, params);
-      return result as [T, mysql.FieldPacket[]];
+      return await connection.query<T>(
+        sql,
+        params !== undefined ? toExecuteParams(params) : undefined,
+      );
     } catch (error) {
-      const err = error as Error & { code?: string };
-      throw new PoolError(`Query failed: ${err.message}`, { sql }, err.code);
+      const err = toError(error);
+      throw new PoolError(`Query failed: ${err.message}`, { sql }, getErrorCode(error));
     } finally {
       this.releaseConnection(connection);
     }
@@ -214,7 +304,7 @@ export class ConnectionPool {
   /**
    * Execute a query and return full result with metadata
    */
-  async execute<T = unknown>(
+  async execute<T extends mysql.QueryResult = mysql.QueryResult>(
     sql: string,
     params?: unknown[],
   ): Promise<[T, mysql.FieldPacket[]]> {
@@ -226,14 +316,13 @@ export class ConnectionPool {
 
     const connection = await this.getConnection();
     try {
-      const result = await connection.execute(
+      return await connection.execute<T>(
         sql,
-        params as (string | number | null)[],
+        params !== undefined ? toExecuteParams(params) : undefined,
       );
-      return result as [T, mysql.FieldPacket[]];
     } catch (error) {
-      const err = error as Error & { code?: string };
-      throw new PoolError(`Execute failed: ${err.message}`, { sql }, err.code);
+      const err = toError(error);
+      throw new PoolError(`Execute failed: ${err.message}`, { sql }, getErrorCode(error));
     } finally {
       this.releaseConnection(connection);
     }
@@ -256,8 +345,10 @@ export class ConnectionPool {
     };
   }
 
+  private inflightHealthCheck: Promise<HealthStatus> | null = null;
+
   /**
-   * Check pool health
+   * Check pool health (coalesced across concurrent callers)
    */
   async checkHealth(): Promise<HealthStatus> {
     if (!this.pool) {
@@ -267,18 +358,32 @@ export class ConnectionPool {
       };
     }
 
+    if (this.inflightHealthCheck !== null) {
+      return this.inflightHealthCheck;
+    }
+
+    const pending = this.executeHealthCheck().finally(() => {
+      if (this.inflightHealthCheck === pending) {
+        this.inflightHealthCheck = null;
+      }
+    });
+    this.inflightHealthCheck = pending;
+    return pending;
+  }
+
+  private async executeHealthCheck(): Promise<HealthStatus> {
     const startTime = Date.now();
 
     try {
-      const connection = await this.pool.getConnection();
+      const connection = await this.acquireWithTimeout();
       try {
-        // Ping to verify connection
-        await connection.ping();
-
-        // Get server version
+        // Get server version (also verifies connection liveness in 1 RTT)
         const [rows] = await connection.query("SELECT VERSION() as version");
-        const result = rows as { version: string }[];
-        const version = result[0]?.version;
+        const first: unknown = Array.isArray(rows) ? rows[0] : undefined;
+        const version =
+          isRecord(first) && typeof first["version"] === "string"
+            ? first["version"]
+            : undefined;
 
         const latencyMs = Date.now() - startTime;
 

@@ -49,12 +49,15 @@ test.describe("Vector Tools", () => {
 
   test.afterAll(async () => {
     try {
-      await callToolAndParse(client, "mysql_write_query", {
-        query: "DROP TABLE IF EXISTS temp_e2e_vectors",
-      });
-    } catch {}
-    if (client) await client.close();
-    stopServer(PORT);
+      try {
+        await callToolAndParse(client, "mysql_write_query", {
+          query: "DROP TABLE IF EXISTS temp_e2e_vectors",
+        });
+      } catch {}
+      if (client) await client.close();
+    } finally {
+      stopServer(PORT);
+    }
   });
 
   test("mysql_vector_info correctly lists vector columns", async () => {

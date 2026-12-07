@@ -1,13 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { AuditLogger } from "../logger.js";
-import { appendFile, open, rename, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, rename } from "node:fs/promises";
 import type { AuditEntry } from "../types.js";
+
+const mockWriteFh = {
+  writeFile: vi.fn().mockResolvedValue(undefined),
+  close: vi.fn().mockResolvedValue(undefined),
+};
 
 vi.mock("node:fs/promises", () => ({
   appendFile: vi.fn().mockResolvedValue(undefined),
   mkdir: vi.fn().mockResolvedValue(undefined),
-  open: vi.fn().mockResolvedValue({}),
+  open: vi.fn(),
   rename: vi.fn().mockResolvedValue(undefined),
+  lstat: vi.fn().mockResolvedValue({ size: 0, isSymbolicLink: () => false }),
   stat: vi.fn().mockResolvedValue({ size: 0 }),
 }));
 
@@ -32,6 +39,8 @@ describe("AuditLogger", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    vi.mocked(open).mockResolvedValue(mockWriteFh as unknown as Awaited<ReturnType<typeof open>>);
+    vi.mocked(lstat).mockResolvedValue({ size: 0, isSymbolicLink: () => false } as unknown as Awaited<ReturnType<typeof lstat>>);
   });
 
   afterEach(() => {
@@ -41,6 +50,18 @@ describe("AuditLogger", () => {
   it("should initialize correctly", () => {
     const logger = new AuditLogger(mockConfig);
     expect(logger.config).toEqual(mockConfig);
+  });
+
+  it("should rethrow SQLite errors in search() when systemDb is active", async () => {
+    const mockDb = {
+      prepare: vi.fn().mockImplementation(() => {
+        throw new Error("SQLITE_CORRUPT");
+      }),
+    };
+    const logger = new AuditLogger(mockConfig);
+    logger.setSystemDb({ getDb: vi.fn().mockReturnValue(mockDb) } as Record<string, unknown>);
+
+    await expect(logger.search({ limit: 5 })).rejects.toThrow("SQLITE_CORRUPT");
   });
 
   it("should not set up timer if disabled", () => {
@@ -59,25 +80,25 @@ describe("AuditLogger", () => {
     // Wait for the asynchronous flush to start and finish
     await (logger as Record<string, unknown>).activeFlush;
     
-    expect(appendFile).toHaveBeenCalledTimes(1);
-    const args = vi.mocked(appendFile).mock.calls[0];
-    expect(args[0]).toBe("/test/audit.jsonl");
-    expect(typeof args[1]).toBe("string");
+    expect(open).toHaveBeenCalledTimes(1);
+    const args = vi.mocked(mockWriteFh.writeFile).mock.calls[0];
+    expect(vi.mocked(open).mock.calls[0]?.[0]).toBe("/test/audit.jsonl");
+    expect(typeof args?.[0]).toBe("string");
     // Should contain 50 lines plus trailing newline, split by \n gives 51 items
-    expect((args[1] as string).split("\n").length).toBe(51); 
+    expect((args?.[0] as string).split("\n").length).toBe(51); 
   });
 
   it("should auto-flush on interval", async () => {
     const logger = new AuditLogger(mockConfig);
     logger.log(sampleEntry);
     
-    expect(appendFile).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
     
     // Fast-forward time to trigger interval
     vi.advanceTimersByTime(150);
     await (logger as Record<string, unknown>).activeFlush;
     
-    expect(appendFile).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
   });
 
   it("should handle stderr mode", async () => {
@@ -89,7 +110,7 @@ describe("AuditLogger", () => {
     await logger.flush();
     
     expect(stderrSpy).toHaveBeenCalledTimes(1);
-    expect(appendFile).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
     
     stderrSpy.mockRestore();
   });
@@ -116,14 +137,14 @@ describe("AuditLogger", () => {
   });
 
   it("should rotate file if size exceeded", async () => {
-    vi.mocked(stat).mockResolvedValue({ size: 2 * 1024 * 1024 } as Record<string, unknown>); // 2MB
+    vi.mocked(lstat).mockResolvedValue({ size: 2 * 1024 * 1024, isSymbolicLink: () => false } as unknown as Awaited<ReturnType<typeof lstat>>); // 2MB
     
     const logger = new AuditLogger(mockConfig);
     logger.log(sampleEntry);
     
     await logger.flush();
     
-    expect(stat).toHaveBeenCalled();
+    expect(lstat).toHaveBeenCalled();
     // Rename should be called to rotate .4 -> .5, etc. and current -> .1
     expect(rename).toHaveBeenCalledWith("/test/audit.jsonl", "/test/audit.jsonl.1");
   });
@@ -137,6 +158,7 @@ describe("AuditLogger", () => {
   it("should read from file for recent() if systemDb not set", async () => {
     const mockContent = Array(10).fill(JSON.stringify(sampleEntry)).join("\n");
     const mockFh = {
+      stat: vi.fn().mockResolvedValue({ size: mockContent.length }),
       read: vi.fn().mockImplementation(async (buf, _0, _1, _2) => {
         Buffer.from(mockContent).copy(buf);
         return { bytesRead: mockContent.length };
@@ -145,13 +167,13 @@ describe("AuditLogger", () => {
     };
     
     vi.mocked(open).mockResolvedValue(mockFh as Record<string, unknown>);
-    vi.mocked(stat).mockResolvedValue({ size: mockContent.length } as Record<string, unknown>);
+    vi.mocked(lstat).mockResolvedValue({ size: mockContent.length, isSymbolicLink: () => false } as unknown as Awaited<ReturnType<typeof lstat>>);
 
     const logger = new AuditLogger(mockConfig);
     const recent = await logger.recent(5);
     
     expect(recent).toHaveLength(5); // Requested 5
-    expect(open).toHaveBeenCalledWith("/test/audit.jsonl", "r");
+    expect(open).toHaveBeenCalledWith("/test/audit.jsonl", constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     expect(mockFh.read).toHaveBeenCalled();
     expect(mockFh.close).toHaveBeenCalled();
   });
@@ -164,7 +186,7 @@ describe("AuditLogger", () => {
     
     expect((logger as Record<string, unknown>).closed).toBe(true);
     expect((logger as Record<string, unknown>).flushTimer).toBeNull();
-    expect(appendFile).toHaveBeenCalledTimes(1); // Should flush pending log
+    expect(open).toHaveBeenCalledTimes(1); // Should flush pending log
   });
 
   describe("search", () => {
@@ -188,12 +210,13 @@ describe("AuditLogger", () => {
           tool: "test_tool",
           category: "test",
           success: 1,
+          __total_count: 1,
         }
       ];
 
       const mockDb = {
-        prepare: vi.fn().mockImplementation((query) => {
-          if (query.includes("COUNT")) {
+        prepare: vi.fn().mockImplementation((query: string) => {
+          if (query.startsWith("SELECT COUNT(*)")) {
             return { get: vi.fn().mockReturnValue({ c: 1 }) };
           }
           return { all: vi.fn().mockReturnValue(mockRows) };
@@ -213,6 +236,29 @@ describe("AuditLogger", () => {
       expect(result.entries).toHaveLength(1);
       expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining("COUNT"));
       expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining("SELECT *"));
+    });
+
+    it("should drain sqliteRetryQueue on flush when buffer is empty", async () => {
+      let shouldFail = true;
+      const runMock = vi.fn().mockImplementation(() => {
+        if (shouldFail) throw new Error("SQLITE_BUSY");
+      });
+      const mockDb = {
+        prepare: vi.fn().mockReturnValue({ run: runMock }),
+        transaction: vi.fn((fn: (entries: string[]) => void) => fn),
+      };
+      const mockSystemDb = { getDb: vi.fn().mockReturnValue(mockDb) };
+
+      const logger = new AuditLogger(mockConfig);
+      logger.setSystemDb(mockSystemDb as never);
+      logger.log(sampleEntry);
+
+      await logger.flush();
+      expect(runMock).toHaveBeenCalledTimes(1);
+
+      shouldFail = false;
+      await logger.close();
+      expect(runMock).toHaveBeenCalledTimes(2);
     });
   });
 });

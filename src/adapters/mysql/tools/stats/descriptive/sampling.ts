@@ -41,7 +41,7 @@ export function createSamplingTool(adapter: MySQLAdapter): ToolDefinition {
         // Validate column names if provided
         if (columns) {
           for (const c of columns) {
-            if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(c)) {
+            if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(c)) {
               throw new ValidationError(`Invalid column name: ${c}`);
             }
           }
@@ -77,7 +77,7 @@ export function createSamplingTool(adapter: MySQLAdapter): ToolDefinition {
                     LIMIT ${String(sampleSize)}
                 `;
         }
-        const result = await adapter.executeQuery(query);
+        const result = await adapter.executeReadQuery(query);
 
         return withTokenEstimate({
           success: true,

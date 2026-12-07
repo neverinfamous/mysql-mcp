@@ -33,7 +33,7 @@ describe("Capabilities Resource", () => {
   });
 
   it("should return server capabilities", async () => {
-    mockAdapter.executeQuery.mockResolvedValue(
+    mockAdapter.executeReadQuery.mockResolvedValue(
       createMockQueryResult([{ version: "8.0.35" }]),
     );
 
@@ -52,7 +52,7 @@ describe("Capabilities Resource", () => {
   });
 
   it("should include server features", async () => {
-    mockAdapter.executeQuery.mockResolvedValue(
+    mockAdapter.executeReadQuery.mockResolvedValue(
       createMockQueryResult([{ version: "8.0.35" }]),
     );
 
@@ -71,7 +71,7 @@ describe("Capabilities Resource", () => {
   });
 
   it("should detect features correctly for MySQL 9.x", async () => {
-    mockAdapter.executeQuery.mockResolvedValue(
+    mockAdapter.executeReadQuery.mockResolvedValue(
       createMockQueryResult([{ version: "9.6.0" }]),
     );
 
@@ -92,7 +92,7 @@ describe("Capabilities Resource", () => {
   });
 
   it("should disable version-dependent features for unknown version", async () => {
-    mockAdapter.executeQuery.mockResolvedValue(
+    mockAdapter.executeReadQuery.mockResolvedValue(
       createMockQueryResult([{ version: "unknown" }]),
     );
 

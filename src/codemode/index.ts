@@ -13,9 +13,6 @@ export type {
   SecurityConfig,
   ValidationResult,
   ExecutionRecord,
-  ExecuteCodeOptions,
-  ExecuteCodeResult,
-  GroupApi,
 } from "./types.js";
 
 export {
@@ -24,7 +21,7 @@ export {
   DEFAULT_SECURITY_CONFIG,
 } from "./types.js";
 
-// Sandbox (VM-based)
+// Sandbox (isolated-vm)
 export { CodeModeSandbox, SandboxPool } from "./sandbox.js";
 
 // Sandbox Factory (mode selection)

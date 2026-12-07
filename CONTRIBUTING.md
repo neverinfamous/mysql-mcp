@@ -205,7 +205,7 @@ Error logic should leverage the `MySQLMcpError` hierarchy. Our Auto-refinement s
 
 ### Log Structurally
 
-Use the centralized logger with structured payloads. Include: `module`, `operation`, `entityId`, `context`, and `stack` (for errors). Severity levels: `error`, `warn`, `info`, `debug`.
+Use the centralized logger with structured payloads. Include: `module`, `operation`, `entityId`, `context`, and `stack` (for errors). Severity levels: `debug`, `info`, `notice`, `warning` (`warn`), `error`, `critical`, `alert`, `emergency`.
 
 ### Follow Observability and Infrastructure Standards
 
@@ -294,27 +294,26 @@ Use our [Feature Request template](.github/ISSUE_TEMPLATE/feature_request.md).
 
 All checks must pass before merge. Security steps **hard-fail on fixable issues** — this is intentional.
 
-## 📄 Streamline Releases with Automated Changelogs
+## 📄 Commit Conventions & Automated Changelogs
 
-The project uses `bun ./.agents/scripts/commit.ts` for all commits with explicit file staging. **Do not use raw `git commit`.**
+Use [Conventional Commits](https://www.conventionalcommits.org/) (`<type>(<scope>): <summary>`) with explicit file staging so release notes can be generated automatically from commit history.
 
-Log all changes directly via the wrapper using git trailers. We use an automated workflow that generates the changelog from commit history.
-
-Example commit message:
+Example commit messages:
 ```text
-feat: add Code Mode limits
-
-Changelog-Added: Implement maximum result size for Code Mode executions.
+feat(codemode): add maximum result size limit for sandbox executions
+fix(auth): validate audience claim on OAuth 2.1 bearer tokens
+docs(readme): clarify MySQL Router TLS configuration flags
 ```
 
-Available trailers:
-- `Changelog-Added` — new features or tools
-- `Changelog-Changed` — changes to existing functionality
-- `Changelog-Fixed` — bug fixes
-- `Changelog-Removed` — removed features
-- `Changelog-Security` — vulnerability fixes
+Common commit types:
+- `feat` — new features or tools
+- `fix` — bug fixes
+- `perf` — performance improvements
+- `refactor` — internal restructuring without behavior changes
+- `security` — vulnerability or hardening fixes
+- `docs` / `test` / `chore` — documentation, tests, or build/tooling maintenance
 
-> **Do not edit `CHANGELOG.md` directly** — it is assembled automatically during the release process.
+> **Do not edit `CHANGELOG.md` directly** — it is assembled automatically from commit history during the release process.
 
 ## 🎯 Accelerate Workflows with Development Tips
 
@@ -337,7 +336,7 @@ The `mysql-mcp` project is organized into modular directories under `src/`:
 - `src/constants/` — Static strings, error codes, and configuration defaults
 - `src/filtering/` — Meta-group tool shortcuts and filtering logic
 - `src/logging/` — Console logging utilities
-- `src/observability/` — MCP resources and prompts for database diagnostics
+- `src/observability/` — Metrics registry, Prometheus exposition, OpenTelemetry tracing, and SQLite metrics persistence
 - `src/pool/` — MySQL connection pool management
 - `src/progress/` — Real-time progress notifications for long-running tasks
 - `src/server/` — Core MCP server initialization and request handling
@@ -349,7 +348,7 @@ The `mysql-mcp` project is organized into modular directories under `src/`:
 
 | Script                  | Purpose                                              |
 | ----------------------- | ---------------------------------------------------- |
-| `pnpm run build`         | Production build via tsup                            |
+| `pnpm run build`         | Production build via tsup + tsgo declarations        |
 | `pnpm run dev`           | Watch mode (fast unbundled hot reloads via tsx)      |
 | `pnpm run lint`/`test`/`test:e2e`| **Quality gate** — run lint, typecheck, build, and tests separately |
 | `pnpm run lint`          | ESLint only                                          |

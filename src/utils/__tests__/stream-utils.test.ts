@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { streamResultRows } from "../stream-utils.js";
+import { streamResultRows, streamResultRowsAsync } from "../stream-utils.js";
 import { progressFactory } from "../../progress/index.js";
 
 vi.mock("../../progress/index.js", () => ({
@@ -73,6 +73,25 @@ describe("stream-utils", () => {
       
       expect(result).toBe(2);
       expect(mockReporter.report).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("streamResultRowsAsync", () => {
+    const mockCreate = progressFactory.create as import("vitest").Mock;
+
+    it("should emit chunks and await reporter.flush()", async () => {
+      const mockReporter = {
+        report: vi.fn(),
+        flush: vi.fn().mockResolvedValue(undefined),
+      };
+      mockCreate.mockReturnValue(mockReporter as Record<string, unknown>);
+
+      const rows = Array.from({ length: 12 }, (_, i) => ({ id: i }));
+      const result = await streamResultRowsAsync("token-async", rows, 5);
+
+      expect(result).toBe(3);
+      expect(mockReporter.report).toHaveBeenCalledTimes(3);
+      expect(mockReporter.flush).toHaveBeenCalledTimes(1);
     });
   });
 });

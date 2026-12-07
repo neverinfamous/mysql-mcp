@@ -1,4 +1,3 @@
-import { ZodError } from "zod";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import {
   type ToolDefinition,
@@ -17,6 +16,7 @@ import {
 import {
   validateIdentifier,
   validateQualifiedIdentifier,
+  escapeIdentifier,
   escapeQualifiedTable,
 } from "../../../../../utils/validators.js";
 import { DESTRUCTIVE } from "../../../../../utils/annotations.js";
@@ -57,7 +57,7 @@ export function createFulltextDropTool(adapter: MySQLAdapter): ToolDefinition {
             );
           }
 
-          const sql = `DROP INDEX \`${indexName}\` ON ${escapeQualifiedTable(table)}`;
+          const sql = `DROP INDEX \`${escapeIdentifier(indexName)}\` ON ${escapeQualifiedTable(table)}`;
           await adapter.executeQuery(sql);
         } catch (err: unknown) {
           if (isCantDropKeyError(err)) {
@@ -82,9 +82,6 @@ export function createFulltextDropTool(adapter: MySQLAdapter): ToolDefinition {
           data: { indexName, table },
         });
       } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error);
-        }
         return formatHandlerErrorResponse(error);
       }
     },

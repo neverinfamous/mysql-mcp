@@ -3,7 +3,6 @@
  */
 export const DANGEROUS_QUERY_PATTERNS: RegExp[] = [
   /;\s*(?:DROP|DELETE|TRUNCATE|INSERT|UPDATE|CREATE|ALTER|GRANT|REVOKE|REPLACE|RENAME|CALL|LOAD)\s+/i,
-  /--\s*$/m, // SQL comment at end of line
   /\bINTO\s+(?:OUTFILE|DUMPFILE)\b/i,
 ];
 

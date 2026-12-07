@@ -182,6 +182,9 @@ describe("Index Audit Tool", () => {
         const unindexedFindings = result.data.findings.filter((f: any) => f.type === "unindexed_large_table");
         expect(unindexedFindings).toHaveLength(1);
         expect(unindexedFindings[0].table).toBe("logs");
+        expect(mockAdapter.executeReadQuery).toHaveBeenCalledWith(
+          "SHOW TABLE STATUS LIKE 'logs'",
+        );
       });
     });
 
@@ -226,6 +229,38 @@ describe("Index Audit Tool", () => {
         expect(compositeFindings[0].columns).toContain("status");
         expect(compositeFindings[0].columns).toContain("role");
       });
+
+      it("should analyze queries prefixed with EXPLAIN or EXPLAIN FORMAT=JSON", async () => {
+        const mockTableInfo = createMockTableInfo("users");
+        mockTableInfo.columns = [{ name: "id", type: "int", nullable: false, primaryKey: true }];
+        mockAdapter.describeTable.mockResolvedValue(mockTableInfo);
+        mockAdapter.getTableIndexes.mockResolvedValue([]);
+        mockAdapter.executeReadQuery.mockResolvedValue(
+          createMockQueryResult([
+            {
+              EXPLAIN: JSON.stringify({
+                query_block: {
+                  table: {
+                    table_name: "users",
+                    access_type: "ALL",
+                    attached_condition: "(`users`.`status` = 'active')",
+                  },
+                },
+              }),
+            },
+          ]),
+        );
+
+        const tool = createIndexRecommendationTool(mockAdapter);
+        const result = await tool.handler(
+          { table: "users", queries: ["EXPLAIN SELECT * FROM users WHERE status = 'active'"] },
+          mockContext,
+        );
+
+        const compositeFindings = result.data.findings.filter((f: any) => f.type === "composite");
+        expect(compositeFindings).toHaveLength(1);
+        expect(compositeFindings[0].columns).toContain("status");
+      });
     });
 
     describe("Legacy Heuristic Recommendations", () => {
@@ -251,6 +286,30 @@ describe("Index Audit Tool", () => {
         expect(result.data.recommendations).toHaveLength(3);
         expect(result.data.recommendations[0]).toHaveProperty("column");
         expect(result.data.recommendations[0]).toHaveProperty("reason");
+      });
+
+      it("should surface non-fatal query warnings instead of silently swallowing audit errors", async () => {
+        const mockTableInfo = createMockTableInfo("orders");
+        mockTableInfo.columns = [
+          { name: "id", type: "int", nullable: false, primaryKey: true },
+        ];
+        mockAdapter.describeTable
+          .mockResolvedValueOnce(mockTableInfo)
+          .mockRejectedValueOnce(new Error("DESCRIBE denied"));
+        mockAdapter.getTableIndexes.mockResolvedValue([]);
+        mockAdapter.executeReadQuery
+          .mockRejectedValueOnce(new Error("key_column_usage denied"))
+          .mockRejectedValueOnce(new Error("SHOW TABLE STATUS denied"));
+
+        const tool = createIndexRecommendationTool(mockAdapter);
+        const result = (await tool.handler(
+          { table: "orders" },
+          mockContext,
+        )) as { success: boolean; data: { warnings?: string[] } };
+
+        expect(result.success).toBe(true);
+        expect(result.data.warnings).toBeDefined();
+        expect(result.data.warnings?.length).toBeGreaterThanOrEqual(2);
       });
     });
   });

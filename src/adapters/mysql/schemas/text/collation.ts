@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { defaultToEmpty } from "../preprocess-utils.js";
+import { toRecord } from "../../../../utils/type-guards.js";
+import { coerceBooleanFlag, defaultToEmpty } from "../preprocess-utils.js";
 
 // --- CollationConvert ---
 export const CollationConvertSchemaBase = z.object({
@@ -36,52 +37,46 @@ export const CollationConvertSchemaBase = z.object({
 export const CollationConvertSchema = z
   .preprocess(
     (val) => {
-      const v1 = defaultToEmpty(val);
-      // Alias targetCharset to charset
-      if (
-        v1 !== null &&
-        typeof v1 === "object" &&
-        "targetCharset" in v1 &&
-        !("charset" in v1)
-      ) {
-        (v1 as Record<string, unknown>)["charset"] = (
-          v1 as Record<string, unknown>
-        )["targetCharset"];
+      const v0 = defaultToEmpty(val);
+      if (v0 === null || typeof v0 !== "object") return v0;
+      const v1 = { ...toRecord(v0) };
+      if (v1["charset"] === undefined && v1["targetCharset"] !== undefined) {
+        v1["charset"] = v1["targetCharset"];
       }
-      // Alias targetCollation to collation
-      if (
-        v1 !== null &&
-        typeof v1 === "object" &&
-        "targetCollation" in v1 &&
-        !("collation" in v1)
-      ) {
-        (v1 as Record<string, unknown>)["collation"] = (
-          v1 as Record<string, unknown>
-        )["targetCollation"];
+      if (v1["collation"] === undefined && v1["targetCollation"] !== undefined) {
+        v1["collation"] = v1["targetCollation"];
       }
       return v1;
     },
     z.object({
-      table: z.string().optional(),
-      tableName: z.string().optional(),
-      name: z.string().optional(),
-      tbl: z.string().optional(),
-      table_name: z.string().optional(),
-      column: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
-      cols: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
-      columns: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
-      col: z.union([z.array(z.string()), z.string()]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
-      charset: z.string().optional(),
-      targetCharset: z.string().optional(),
-      collation: z.string().optional(),
-      targetCollation: z.string().optional(),
-      alias: z.string().optional(),
-      as: z.string().optional(),
-      where: z.string().optional(),
-      filter: z.string().optional(),
-      includeSourceColumn: z.union([z.boolean(), z.string()]).transform(v => v === "true" || v === true).optional().default(false),
-      limit: z.coerce.number().optional(),
-    }),
+      table: z.string().max(130).optional(),
+      tableName: z.string().max(130).optional(),
+      name: z.string().max(130).optional(),
+      tbl: z.string().max(130).optional(),
+      table_name: z.string().max(130).optional(),
+      column: z.union([z.array(z.string().max(64)).max(10), z.string().max(1000)]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
+      cols: z.union([z.array(z.string().max(64)).max(10), z.string().max(1000)]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
+      columns: z.union([z.array(z.string().max(64)).max(10), z.string().max(1000)]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
+      col: z.union([z.array(z.string().max(64)).max(10), z.string().max(1000)]).transform(v => Array.isArray(v) ? (typeof v[0] === "string" && v[0].includes(",") ? (v[0].split(",")[0] || v[0]).trim() : v[0]) : (typeof v === "string" && v.includes(",") ? (v.split(",")[0] || v).trim() : v)).optional(),
+      charset: z.string().max(64).optional(),
+      targetCharset: z.string().max(64).optional(),
+      collation: z.string().max(64).optional(),
+      targetCollation: z.string().max(64).optional(),
+      alias: z.string().max(64).optional(),
+      as: z.string().max(64).optional(),
+      where: z.string().max(10_000).optional(),
+      filter: z.string().max(10_000).optional(),
+      includeSourceColumn: z.preprocess(coerceBooleanFlag, z.boolean()).optional().default(false),
+      limit: z.preprocess((v) => {
+        if (v === undefined) return undefined;
+        if (typeof v === "number") return v;
+        if (typeof v === "string") {
+          const trimmed = v.trim();
+          return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+        }
+        return v;
+      }, z.number().int().positive().max(1000).optional()),
+    }).strict(),
   )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? data.name ?? data.tbl ?? data.table_name ?? "",
@@ -94,17 +89,17 @@ export const CollationConvertSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   })
   .refine((data) => data.charset !== "", {
-    message: "charset (or targetCharset alias) is required",
+    error: "charset (or targetCharset alias) is required",
   })
   .refine(
     (data) =>
       data.limit === undefined ||
       (!Number.isNaN(data.limit) && Number.isInteger(data.limit) && data.limit > 0),
-    { message: "limit must be a positive integer" },
+    { error: "limit must be a positive integer" },
   );

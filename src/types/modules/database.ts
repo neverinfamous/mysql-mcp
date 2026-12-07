@@ -48,6 +48,12 @@ export interface MySQLOptions {
         rejectUnauthorized?: boolean;
       };
 
+  /**
+   * Allow RSA public key retrieval for caching_sha2_password over non-TLS connections
+   * (mysql2 3.26+ disables this by default; mysql-mcp defaults to true on loopback hosts only).
+   */
+  allowPublicKeyRetrieval?: boolean | string;
+
   /** Character set (default: utf8mb4) */
   charset?: string;
 
@@ -80,7 +86,7 @@ export interface PoolConfig {
   /** Wait for connections if none available (default: true) */
   waitForConnections?: boolean;
 
-  /** Maximum waiting requests (0 = unlimited, default: 0) */
+  /** Maximum waiting requests (0 = unlimited; ConnectionPool defaults to 100 when omitted, CLI `--pool-queue-limit` defaults to 0) */
   queueLimit?: number;
 
   /** Connection acquire timeout in ms (default: 30000) */

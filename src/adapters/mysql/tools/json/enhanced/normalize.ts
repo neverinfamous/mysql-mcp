@@ -1,4 +1,3 @@
-import { ZodError } from "zod";
 import type { MySQLAdapter } from "../../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -18,6 +17,87 @@ import {
 } from "../../../../../utils/validators.js";
 import { READ_ONLY } from "../../../../../utils/annotations.js";
 
+async function executeJsonNormalize(
+  adapter: MySQLAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { table, column, where, limit } = JsonNormalizeSchema.parse(params);
+
+    // Validate identifiers
+    validateQualifiedIdentifier(table, "table");
+    validateIdentifier(column, "column");
+    if (where) {
+      validateWhereClause(where);
+    }
+
+    const whereClause = where ? `WHERE (${where})` : "";
+
+    // Single-pass CTE sample + JSON_TABLE key/type aggregation (eliminates 21x table scan fanout)
+    const normalizeQuery = `
+      WITH sample AS (
+        SELECT CASE WHEN JSON_VALID(\`${column}\`) THEN \`${column}\` ELSE '{}' END AS doc
+        FROM ${escapeQualifiedTable(table)}
+        ${whereClause}
+        LIMIT ${String(limit)}
+      )
+      SELECT
+        jt.key_name,
+        JSON_TYPE(
+          JSON_EXTRACT(
+            s.doc,
+            CONCAT('$."', REPLACE(REPLACE(jt.key_name, '\\\\', '\\\\\\\\'), '"', '\\\\"'), '"')
+          )
+        ) AS value_type,
+        COUNT(*) AS count
+      FROM sample s
+      JOIN JSON_TABLE(
+        JSON_KEYS(s.doc),
+        '$[*]' COLUMNS (key_name VARCHAR(255) PATH '$')
+      ) AS jt
+      GROUP BY jt.key_name, value_type
+    `;
+
+    const result = await adapter.executeReadQuery(normalizeQuery);
+    const keyTypeMap = new Map<string, Record<string, unknown>[]>();
+    const uniqueKeys: string[] = [];
+
+    for (const row of result.rows ?? []) {
+      const keyName = row["key_name"];
+      if (typeof keyName !== "string" || keyName.length === 0) continue;
+      let types = keyTypeMap.get(keyName);
+      if (!types) {
+        types = [];
+        keyTypeMap.set(keyName, types);
+        uniqueKeys.push(keyName);
+      }
+      types.push({
+        value_type: row["value_type"] ?? null,
+        count: row["count"],
+      });
+    }
+
+    const keyStats: Record<string, unknown>[] = uniqueKeys
+      .slice(0, 20)
+      .map((key) => ({
+        key,
+        types: keyTypeMap.get(key) ?? [],
+      }));
+
+    return withTokenEstimate({
+      success: true,
+      data: {
+        uniqueKeys: uniqueKeys.slice(0, 100),
+        keyCount: uniqueKeys.length,
+        keyStats,
+        truncated: uniqueKeys.length > 20,
+      },
+    });
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error);
+  }
+}
+
 export function createJsonNormalizeTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_json_normalize",
@@ -29,70 +109,7 @@ export function createJsonNormalizeTool(adapter: MySQLAdapter): ToolDefinition {
     outputSchema: JsonNormalizeOutputSchema,
     requiredScopes: ["read"],
     annotations: READ_ONLY,
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, column, where, limit } =
-          JsonNormalizeSchema.parse(params);
-
-        // Validate identifiers
-        validateQualifiedIdentifier(table, "table");
-        validateIdentifier(column, "column");
-        if (where) {
-          validateWhereClause(where);
-        }
-
-        const whereClause = where ? `WHERE ${where}` : "";
-
-        const sampleSubquery = `(SELECT \`${column}\` FROM ${escapeQualifiedTable(table)} ${whereClause} LIMIT ${String(limit)})`;
-
-        // Get all unique top-level keys from the sample
-        const keysQuery = `
-                SELECT DISTINCT jt.key_name
-                FROM ${sampleSubquery} as sample,
-                JSON_TABLE(
-                    JSON_KEYS(CASE WHEN JSON_VALID(sample.\`${column}\`) THEN sample.\`${column}\` ELSE '{}' END),
-                    '$[*]' COLUMNS (key_name VARCHAR(255) PATH '$')
-                ) as jt
-            `;
-
-        const keysResult = await adapter.executeQuery(keysQuery);
-        const uniqueKeys = (keysResult.rows ?? []).map((r) => String(r["key_name"]));
-
-        // Get type distribution for each key
-        const keyStats: Record<string, unknown>[] = [];
-        for (const key of uniqueKeys.slice(0, 20)) {
-          // Limit to 20 keys
-          const jsonPath = '$."' + key.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-          const typeQuery = `
-                    SELECT 
-                        JSON_TYPE(JSON_EXTRACT(CASE WHEN JSON_VALID(sample.\`${column}\`) THEN sample.\`${column}\` ELSE '{}' END, ?)) as value_type,
-                        COUNT(*) as count
-                    FROM ${sampleSubquery} as sample
-                    GROUP BY value_type
-                `;
-          const typeResult = await adapter.executeQuery(typeQuery, [jsonPath]);
-          keyStats.push({
-            key,
-            types: typeResult.rows ?? [],
-          });
-        }
-
-        return withTokenEstimate({
-          success: true,
-          data: {
-            uniqueKeys: uniqueKeys.slice(0, 100),
-            keyCount: uniqueKeys.length,
-            keyStats,
-            truncated: uniqueKeys.length > 20,
-          },
-        });
-      } catch (error: unknown) {
-        if (error instanceof ZodError) {
-          return formatHandlerErrorResponse(error);
-        }
-
-        return formatHandlerErrorResponse(error);
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      executeJsonNormalize(adapter, params),
   };
 }

@@ -17,6 +17,21 @@ process.env["MYSQL_ROUTER_URL"] = "https://localhost:8443";
 // Mock child_process for WSL fallback
 vi.mock("node:child_process", () => ({
   execSync: vi.fn().mockReturnValue("172.20.1.2\n"),
+  execFile: vi.fn(
+    (
+      _file: string,
+      _args: unknown,
+      optsOrCb: unknown,
+      maybeCb?: unknown,
+    ) => {
+      const cb = typeof optsOrCb === "function" ? optsOrCb : maybeCb;
+      if (typeof cb === "function") {
+        (
+          cb as (err: Error | null, res: { stdout: string; stderr: string }) => void
+        )(new Error("WSL fallback unavailable in unit test"), { stdout: "", stderr: "" });
+      }
+    },
+  ),
 }));
 
 // Mock https module
@@ -224,15 +239,21 @@ describe("Handler Execution", () => {
         metrics: { tokenEstimate: expect.any(Number) } });
     });
 
-    it("should URL-encode route names", async () => {
-      mockHttpsResponse({});
-
+    it("should reject slashes in route names and URL-encode valid special chars", async () => {
       const tool = tools.find((t) => t.name === "mysql_router_route_status");
-      if (!tool) throw new Error('Tool not found');;
-      await tool.handler({ routeName: "route/with/slashes" }, mockContext);
+      if (!tool) throw new Error("Tool not found");
 
+      const rejected = (await tool.handler(
+        { routeName: "route/with/slashes" },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(rejected.success).toBe(false);
+      expect(mockRequest).not.toHaveBeenCalled();
+
+      mockHttpsResponse({});
+      await tool.handler({ routeName: "route with spaces" }, mockContext);
       const options = mockRequest.mock.calls[0][0] as Record<string, unknown>;
-      expect(options.path).toContain("route%2Fwith%2Fslashes");
+      expect(options.path).toContain("route%20with%20spaces");
     });
   });
 
