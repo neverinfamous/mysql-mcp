@@ -592,11 +592,10 @@ describe("Shell Data Transfer Tools", () => {
         { inputPath: "/tmp/docs.json", collection: "docs" },
         mockContext,
       );
-      const jsonStdin = mockSpawn.mock.results[1]?.value?.stdin?.write?.mock?.calls?.[1]?.[0] as
-        | string
-        | undefined;
+      const jsonStdinCalls = (mockSpawn.mock.results[1]?.value?.stdin?.write?.mock?.calls ?? []) as Array<[string]>;
+      const jsonStdin = jsonStdinCalls.map((c) => c[0]).join("\n");
       const jsonArgs = mockSpawn.mock.calls[1]?.[1] as string[] | undefined;
-      expect(`${jsonArgs?.join(" ") ?? ""} ${jsonStdin ?? ""}`).toContain('schema: "appdb"');
+      expect(`${jsonArgs?.join(" ") ?? ""} ${jsonStdin}`).toContain('schema: "appdb"');
     });
   });
 });

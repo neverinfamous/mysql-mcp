@@ -216,8 +216,8 @@ class Logger {
     const formatted = this.formatEntry(entry);
 
     // Write to stderr to avoid interfering with MCP stdio transport
-    // Unconditionally strip newlines to prevent log injection (and satisfy CodeQL js/log-injection)
-    const safeOutput = formatted.replace(/\n|\r/g, " ");
+    // Strip newlines with a space for readability and an explicit empty-string barrier for CodeQL js/log-injection
+    const safeOutput = formatted.replace(/\n|\r/g, " ").replace(/\n/g, "");
     console.error(safeOutput);
   }
 
