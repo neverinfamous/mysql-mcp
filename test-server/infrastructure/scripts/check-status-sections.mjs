@@ -167,6 +167,15 @@ export async function runFilesystemBoundariesSection(ctx) {
             console.log('❌ /workspace/mysql-mcp : Missing or unreadable');
             up = false;
         }
+
+        const scratchCheck = await dockerExecAsync(firstMysqlNode, ['sh', '-c', `test -d "${CONFIG.workspace.scratchDir}" && test -w "${CONFIG.workspace.scratchDir}" && echo ok`]);
+
+        if (scratchCheck && scratchCheck.trim() === 'ok') {
+            console.log('✅ /workspace/scratch   : Mounted and writable');
+        } else {
+            console.log('❌ /workspace/scratch   : Missing or not writable (configure MYSQLSH_SCRATCH_HOST_DIR)');
+            up = false;
+        }
     } else {
         console.log('⚠️ Filesystem Boundaries: Skipped (mysql-node1 is not running)');
     }

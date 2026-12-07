@@ -74,6 +74,8 @@ All scripts are located in the `scripts/` directory and can be executed natively
 
 Database and monitoring services use named volumes (`mysql-node1-data-v4`, `mysql-node2-data-v4`, `mysql-node3-data-v4`, `mysql-async-replica-data-v4`, `prometheus_data`, and `dozzle-data:/data` — `recreate-ecosystem.mjs` preserves `dozzle-data` across recreations while purging transient MySQL and Prometheus volumes).
 
+**MySQL Shell Scratch Mount (`/workspace/scratch`)**: `mysql-node1`..`mysql-node3` bind-mount `${MYSQLSH_SCRATCH_HOST_DIR:-/tmp/mysql-mcp-scratch}:/workspace/scratch` so containerized `mysqlsh` export/import/dump/load tools can access temporary files outside the repository. Set `MYSQLSH_SCRATCH_HOST_DIR` (WSL2/POSIX host path in gitignored `.env`) to the same directory configured in `MYSQLSH_SCRATCH_DIR` and `ALLOWED_IO_ROOTS` on the MCP server.
+
 **Auto-Healing Host Crashes**: The InnoDB cluster will not naturally reboot after a hard host crash (e.g. power loss or Windows/Docker crash) to prevent split-brain. However, a lightweight `cluster-healer` sidecar container runs continuously to detect total cluster outages and automatically executes `dba.rebootClusterFromCompleteOutage('mcpCluster')` and `STOP/START GROUP_REPLICATION` via `mysqlsh` to rebuild the cluster quorum. You do not need to intervene.
 
 To perform a complete factory wipe of the entire data tier and automatically bootstrap the cluster:

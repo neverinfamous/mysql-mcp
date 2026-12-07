@@ -41,6 +41,7 @@ export const CONFIG = {
     },
     workspace: {
         mcpPackageJson: '/workspace/mysql-mcp/package.json',
+        scratchDir: '/workspace/scratch',
         mysqlMcpDist: path.resolve(__dirname, '../../../../mysql-mcp/dist'),
     },
     expectedTables: {
