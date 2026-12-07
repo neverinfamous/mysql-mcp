@@ -38,14 +38,22 @@ vi.mock("redis", () => ({
 
 describe("HttpTransport", () => {
   let transport: HttpTransport;
+  let savedRedisUrl: string | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    savedRedisUrl = process.env["REDIS_URL"];
+    delete process.env["REDIS_URL"];
     transport = new HttpTransport({ port: 8080 });
   });
 
   afterEach(async () => {
     await transport.stop();
+    if (savedRedisUrl === undefined) {
+      delete process.env["REDIS_URL"];
+    } else {
+      process.env["REDIS_URL"] = savedRedisUrl;
+    }
   });
 
   describe("lifecycle", () => {
@@ -82,7 +90,8 @@ describe("HttpTransport", () => {
       process.env["REDIS_URL"] = "redis://127.0.0.1:6399";
       const { createClient } = await import("redis");
       const mockCreateClient = vi.mocked(createClient);
-      mockCreateClient.mockImplementationOnce((() => ({
+      const prevImpl = mockCreateClient.getMockImplementation();
+      mockCreateClient.mockImplementation((() => ({
         connect: vi.fn(() => new Promise<void>(() => {})),
         destroy: vi.fn(),
         quit: vi.fn().mockResolvedValue(undefined),
@@ -91,12 +100,14 @@ describe("HttpTransport", () => {
       })) as never);
 
       const t = new HttpTransport({ port: 8081 });
-      await expect(t.start()).resolves.toBeUndefined();
-
-      if (origUrl === undefined) delete process.env["REDIS_URL"];
-      else process.env["REDIS_URL"] = origUrl;
-
-      await t.stop();
+      try {
+        await expect(t.start()).resolves.toBeUndefined();
+      } finally {
+        if (origUrl === undefined) delete process.env["REDIS_URL"];
+        else process.env["REDIS_URL"] = origUrl;
+        if (prevImpl) mockCreateClient.mockImplementation(prevImpl);
+        await t.stop();
+      }
     });
 
     it("should stop the server gracefully", async () => {

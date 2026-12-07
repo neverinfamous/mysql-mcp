@@ -578,7 +578,9 @@ describe("Shell Data Transfer Tools", () => {
         mockContext,
       );
       const tableArgs = mockSpawn.mock.calls[0]?.[1] as string[] | undefined;
-      expect(tableArgs?.join(" ")).toContain('schema: "appdb"');
+      const tableStdinCalls = (mockSpawn.mock.results[0]?.value?.stdin?.write?.mock?.calls ?? []) as Array<[string]>;
+      const tableStdin = tableStdinCalls.map((c) => c[0]).join("\n");
+      expect(`${tableArgs?.join(" ") ?? ""} ${tableStdin}`).toContain('schema: "appdb"');
 
       setupMockSpawn(
         JSON.stringify({ success: true, result: { imported: 1 } }),

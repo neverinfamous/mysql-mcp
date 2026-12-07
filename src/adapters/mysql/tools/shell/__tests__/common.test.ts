@@ -180,11 +180,22 @@ describe("Subprocess Execution", () => {
 
 describe("execShellJS", () => {
   let mockChild: MockChildProcess;
+  let savedMysqlPassword: string | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    savedMysqlPassword = process.env["MYSQL_PASSWORD"];
+    delete process.env["MYSQL_PASSWORD"];
     mockChild = createMockChildProcess();
     vi.mocked(spawn).mockReturnValue(mockChild as unknown as ReturnType<typeof spawn>);
+  });
+
+  afterEach(() => {
+    if (savedMysqlPassword === undefined) {
+      delete process.env["MYSQL_PASSWORD"];
+    } else {
+      process.env["MYSQL_PASSWORD"] = savedMysqlPassword;
+    }
   });
 
   it("should parse JSON result", async () => {
