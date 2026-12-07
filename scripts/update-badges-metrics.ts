@@ -82,7 +82,9 @@ function compileTestIgnoreMatcher(
     }
   }
   return (relPosixPath: string) =>
-    relPosixPath === pattern || relPosixPath.endsWith(`/${pattern}`);
+    relPosixPath === pattern ||
+    relPosixPath.endsWith(`/${pattern}`) ||
+    path.posix.matchesGlob(relPosixPath, pattern);
 }
 
 export function countE2eSpecFiles(
