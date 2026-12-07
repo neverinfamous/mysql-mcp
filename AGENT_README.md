@@ -81,7 +81,7 @@ If available in your workspace customization roots, load these skills (via slash
 <!-- BEGIN: REPO_TREE -->
 ```text
 mysql-mcp/
-├── .github/ (13 files)                     # GitHub Actions CI, Docker, CodeQL, and Dependabot workflows
+├── .github/ (14 files)                     # GitHub Actions CI, Docker, CodeQL, and Dependabot workflows
 ├── examples/ (56 files)                    # Observability, deployment, and client configuration examples
 ├── releases/ (19 files)                    # Release notes archive
 ├── scripts/                                # Verification, generation, and smoke test scripts
@@ -104,7 +104,7 @@ mysql-mcp/
 │   ├── filtering/ (3 files)                # Dynamic tool-group filter parser and registry
 │   ├── logging/ (3 files)                  # Structured stderr/file logging utilities
 │   ├── observability/ (17 files)           # OpenTelemetry tracing, Prometheus metrics, and exporters
-│   ├── pool/ (2 files)                     # MySQL connection pool management
+│   ├── pool/ (3 files)                     # MySQL connection pool management
 │   ├── progress/ (3 files)                 # MCP progress token tracking and notification emitter
 │   ├── server/ (22 files)                  # MCP server initialization and request handlers
 │   ├── transports/ (19 files)              # stdio and Streamable HTTP transports
@@ -114,7 +114,7 @@ mysql-mcp/
 │   ├── index.ts                            # Programmatic library and server entrypoint
 │   └── version.ts                          # Runtime package.json version loader
 ├── test-server/                            # Deterministic testing matrices, infrastructure, and code maps
-│   ├── infrastructure/ (52 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
+│   ├── infrastructure/ (53 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
 │   ├── scripts/ (18 files)                 # Manifest-driven test generation and DB reset scripts
 │   ├── test-advanced/ (7 files)            # Deterministic second-pass Code Mode stress tests
 │   ├── test-tool-groups/ (151 files)       # Direct tool-group deterministic checklists
