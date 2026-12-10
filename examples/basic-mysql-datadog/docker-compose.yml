@@ -34,7 +34,7 @@ services:
         max-file: "3"
 
   example-basic-datadog:
-    image: gcr.io/datadoghq/agent:7.86.0
+    image: gcr.io/datadoghq/agent:7.86.1
     container_name: example-basic-datadog
     restart: unless-stopped
     pid: host

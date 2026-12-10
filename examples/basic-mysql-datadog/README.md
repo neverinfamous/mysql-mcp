@@ -6,7 +6,7 @@
 This is a lightweight infrastructure template for running a simple MySQL 26.10 database. It includes full Datadog observability (Metrics, Logs, APM, System Probes) for the `mysql-mcp` server.
 
 ## Automate Your Telemetry
-- **Zero-config Telemetry:** The Datadog Agent (`gcr.io/datadoghq/agent:7.86.0`) automatically discovers MySQL (`mysql:26.10.0`) and scrapes the bundled `mysql-mcp-exporter:1.0.0` sidecar (`:3000/metrics`, `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1`).
+- **Zero-config Telemetry:** The Datadog Agent (`gcr.io/datadoghq/agent:7.86.1`) automatically discovers MySQL (`mysql:26.10.0`) and scrapes the bundled `mysql-mcp-exporter:1.0.0` sidecar (`:3000/metrics`, `ALLOWED_HOSTS=mysql-mcp-exporter,localhost,127.0.0.1`).
 - **Lightweight:** Runs MySQL, `mysql-mcp-exporter`, and the Datadog Agent with unified service tags and OpenMetrics scraping pre-wired.
 
 ## Launch in Seconds

@@ -330,7 +330,7 @@ services:
       retries: 10
 
   redis-server:
-    image: redis:8.12.1
+    image: redis:8.12.2
     container_name: redis-server
     restart: unless-stopped
     ports:
@@ -474,7 +474,7 @@ services:
       retries: 3
 
   adminer:
-    image: adminer:6.3.1
+    image: adminer:6.3.2
     container_name: adminer
     restart: unless-stopped
     ports:
@@ -517,7 +517,7 @@ services:
       retries: 3
 
   grafana:
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.0
     container_name: grafana
     restart: unless-stopped
     ports:
@@ -562,7 +562,7 @@ services:
       disable: true
 
   alloy:
-    image: grafana/alloy:v1.22.0
+    image: grafana/alloy:v1.22.1
     container_name: alloy
     restart: unless-stopped
     ports:
@@ -590,7 +590,7 @@ services:
       start_period: 40s
 
   datadog-unified:
-    image: gcr.io/datadoghq/agent:7.86.0
+    image: gcr.io/datadoghq/agent:7.86.1
     container_name: datadog-unified
     restart: unless-stopped
     pid: host
