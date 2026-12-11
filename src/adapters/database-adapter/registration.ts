@@ -140,7 +140,6 @@ export function registerResource(
   server: McpServer,
   resource: ResourceDefinition,
 ): void {
-  // Build resource metadata with MCP 2025-11-25 enhancements
   const resourceMeta: Record<string, unknown> = {
     description: resource.description,
     mimeType: resource.mimeType ?? "application/json",
@@ -245,11 +244,9 @@ async function runPromptHandler(
     }
   }
 
-  // Check for missing required arguments
   const requiredArgs = prompt.arguments?.filter((a) => a.required) ?? [];
   const missingArgs = requiredArgs.filter((a) => !args[a.name]);
   if (missingArgs.length > 0) {
-    // Return a helpful guide listing expected arguments
     const argList = (prompt.arguments ?? [])
       .map(
         (a) =>

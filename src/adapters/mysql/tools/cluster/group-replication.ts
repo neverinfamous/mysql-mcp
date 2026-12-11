@@ -259,7 +259,6 @@ export function createGRPrimaryTool(adapter: MySQLAdapter): ToolDefinition {
           };
         }
 
-        // Check if we are the primary
         const localUuidVal = modeResult.rows?.[0]?.["serverUuid"];
         const localUuid = typeof localUuidVal === "string" ? localUuidVal : "";
 
@@ -301,7 +300,6 @@ export function createGRTransactionsTool(
           );
         }
 
-        // Get transaction statistics and GTID info in parallel
         const [statsResult, gtidResult] = await Promise.all([
           adapter.executeReadQuery(`/* readonly */
                 SELECT 
@@ -376,7 +374,6 @@ export function createGRFlowControlTool(adapter: MySQLAdapter): ToolDefinition {
           );
         }
 
-        // Get flow control configuration and queue depths in parallel
         const [configResult, queueResult] = await Promise.all([
           adapter.executeReadQuery(`/* readonly */
                 (SELECT 
@@ -398,7 +395,6 @@ export function createGRFlowControlTool(adapter: MySQLAdapter): ToolDefinition {
 
         const config = configResult.rows?.[0];
 
-        // Determine if flow control is active
         const isThrottling = (queueResult.rows ?? []).some((row) => {
           const r = row;
           const certQueue = Number(r["certifyQueue"] ?? 0);

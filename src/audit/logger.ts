@@ -36,7 +36,7 @@ const DEFAULT_RECENT_COUNT = 50;
 const STDERR_SENTINEL = "stderr";
 const TAIL_READ_BYTES = 65_536;
 const MAX_AUDIT_ARGS_BYTES = 32_768;
-const MAX_AUDIT_LINE_BYTES = 49_152;
+const MAX_AUDIT_LINE_BYTES = 49_152; // [INVARIANT]: Must stay < TAIL_READ_BYTES (64 KiB) so recent() tail reads capture >= 1 full line.
 const MAX_SQLITE_RETRY_LINES = 500;
 
 /** Entry accepted by log(): read-category entries omit user/scopes. */

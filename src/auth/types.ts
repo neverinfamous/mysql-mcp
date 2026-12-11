@@ -5,9 +5,6 @@
  * RFC 9728, RFC 8414, and RFC 7591 compliance.
  */
 
-// =============================================================================
-// RFC 9728 - Protected Resource Metadata
-// =============================================================================
 
 /**
  * OAuth 2.1 Protected Resource Metadata (RFC 9728)
@@ -41,9 +38,6 @@ export interface ProtectedResourceMetadata {
   resource_tos_uri?: string;
 }
 
-// =============================================================================
-// RFC 8414 - Authorization Server Metadata
-// =============================================================================
 
 /**
  * OAuth 2.1 Authorization Server Metadata (RFC 8414)
@@ -80,9 +74,6 @@ export interface AuthorizationServerMetadata {
   code_challenge_methods_supported?: string[] | undefined;
 }
 
-// =============================================================================
-// RFC 7591 - Dynamic Client Registration
-// =============================================================================
 
 /**
  * OAuth 2.1 Dynamic Client Registration Request (RFC 7591)
@@ -142,9 +133,6 @@ export interface ClientRegistrationResponse {
   [key: string]: unknown;
 }
 
-// =============================================================================
-// JWKS Types
-// =============================================================================
 
 /**
  * JSON Web Key (JWK)
@@ -188,9 +176,6 @@ export interface JWKSDocument {
   keys: JWK[];
 }
 
-// =============================================================================
-// Token Validation Types
-// =============================================================================
 
 /**
  * Result of token validation
@@ -244,9 +229,6 @@ export interface TokenClaims {
   [key: string]: unknown;
 }
 
-// =============================================================================
-// Configuration Types
-// =============================================================================
 
 /**
  * Resource server configuration

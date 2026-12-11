@@ -21,9 +21,6 @@ export function isTableAllowedByAuthScope(schema: string, table: string): boolea
   return hasTableScope(authCtx.scopes, schema, table);
 }
 
-// =============================================================================
-// Internal types
-// =============================================================================
 
 export interface FkEdge {
   constraintName: string;
@@ -44,9 +41,6 @@ export interface TableNode {
   sizeBytes?: number;
 }
 
-// =============================================================================
-// Shared queries
-// =============================================================================
 
 function appendFkEdgeRow(
   edgeMap: Map<string, FkEdge>,
@@ -175,9 +169,6 @@ export async function fetchTableNodes(
     .filter((node) => isTableAllowedByAuthScope(node.schema, node.table));
 }
 
-// =============================================================================
-// Utility functions
-// =============================================================================
 
 /**
  * Create qualified table name
@@ -188,7 +179,7 @@ export function qualifiedName(schema: string, table: string): string {
 
 /**
  * Check if a schema exists in the database.
- * Returns null if schema exists or no filter specified, or error response if nonexistent.
+ * Throws ValidationError if schemaFilter is specified and does not exist.
  */
 export async function checkSchemaExists(
   adapter: MySQLAdapter,
@@ -208,7 +199,7 @@ export async function checkSchemaExists(
 
 /**
  * Check if a table exists in the database.
- * Returns null if table exists or no filter specified, or error response if nonexistent.
+ * Throws ValidationError if tableFilter is specified and does not exist.
  */
 export async function checkTableExists(
   adapter: MySQLAdapter,

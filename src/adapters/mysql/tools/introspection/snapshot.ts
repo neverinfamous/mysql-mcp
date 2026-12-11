@@ -28,9 +28,6 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 
-// =============================================================================
-// mysql_schema_snapshot
-// =============================================================================
 
 function cleanValue(obj: unknown): unknown {
   if (Array.isArray(obj)) {

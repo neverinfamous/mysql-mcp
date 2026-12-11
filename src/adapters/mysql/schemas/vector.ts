@@ -53,9 +53,7 @@ function preprocessForVectorSchema(allowedKeys: readonly string[]): (input: unkn
   };
 }
 
-/**
- * Common schema fragments
- */
+// --- Common schema fragments ---
 
 const tableAliasesBase = {
   table: z.string().optional().describe("Target table name (Note: Pass table, not tableName)"),
@@ -135,9 +133,7 @@ const filterParam = z
   .optional()
   .describe("Optional SQL WHERE clause fragment to filter results");
 
-/**
- * Storage Tools
- */
+// --- Storage Tools ---
 
 export const VectorStoreSchemaBase = z.object({
   ...tableAliasesBase,
@@ -223,9 +219,7 @@ export const VectorGetSchema = z
 }).strict()
   );
 
-/**
- * Search Tools
- */
+// --- Search Tools ---
 
 export const VectorSearchSchemaBase = z.object({
   ...tableAliasesBase,
@@ -320,9 +314,7 @@ export const VectorHybridSearchSchema = z
   path: ["queryVector"],
 });
 
-/**
- * Management Tools
- */
+// --- Management Tools ---
 
 export const VectorInfoSchemaBase = z.object({
   ...tableAliasesBase,

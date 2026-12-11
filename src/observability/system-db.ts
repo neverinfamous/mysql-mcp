@@ -222,6 +222,7 @@ export class SystemDb {
       // decryption of a plain file → "file is not a database". If real
       // at-rest encryption is required in the future, migrate the database
       // and set consistent cipher parameters across all platforms first.
+      // [INVARIANT]: Bootstrap order — disable trusted_schema first and set busy_timeout before WAL.
       this.db.pragma("trusted_schema = OFF");
       this.db.pragma("busy_timeout = 5000");
       this.db.pragma("journal_mode = WAL");

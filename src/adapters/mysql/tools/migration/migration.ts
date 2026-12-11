@@ -99,9 +99,6 @@ async function recordFailedApply(
   }
 }
 
-// =============================================================================
-// mysql_migration_init
-// =============================================================================
 
 export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -185,9 +182,6 @@ async function resolveMigrationHashForWrite(
   return { ok: true, migrationHash: dupCheck.migrationHash };
 }
 
-// =============================================================================
-// mysql_migration_record
-// =============================================================================
 
 async function executeMigrationRecord(
   adapter: MySQLAdapter,
@@ -275,9 +269,6 @@ export function createMigrationRecordTool(
   };
 }
 
-// =============================================================================
-// mysql_migration_apply
-// =============================================================================
 
 async function executeMigrationApply(
   adapter: MySQLAdapter,

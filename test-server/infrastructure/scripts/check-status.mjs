@@ -128,12 +128,10 @@ console.log('=== Ecosystem Status Check ===\n');
 
 // Sections set this to false on any failure; checked at the final summary.
 let allUp = true;
-// Populated by Section 1, consumed by Section 6
+// Populated by Section 1; consumed by Sections 5, 6, 7, and 9
 let runningContainers = {};
 // Populated by Section 6, consumed by Section 7
 let ddStatus = null;
-
-// Removed host-level mysqlsh availability check.
 
 // Preflight: fire the mysqlsh cluster metadata check concurrently.
 // This overlaps the heavy mysqlsh-inside-docker startup with Sections 1-2.

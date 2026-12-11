@@ -39,14 +39,12 @@ import {
 
 // --- TransactionBegin ---
 
-// Base schema for MCP visibility
 export const TransactionBeginSchemaBase = z.object({
   isolationLevel: z.string().max(32).optional().describe("Transaction isolation level"),
   isolation_level: z.string().max(32).optional().describe("Alias for isolationLevel"),
   level: z.string().max(32).optional().describe("Alias for isolationLevel"),
 }).strict();
 
-// Transformed schema for handler parsing
 export const TransactionBeginSchema = z.preprocess(
   preprocessTransactionBeginParams,
   z.object({
@@ -72,7 +70,6 @@ export const TransactionBeginOutputSchema = BaseOutputSchema.extend({
 
 // --- TransactionId ---
 
-// Base schema for MCP visibility
 export const TransactionIdSchemaBase = z.object({
   transactionId: z
     .string()
@@ -84,7 +81,6 @@ export const TransactionIdSchemaBase = z.object({
   transaction_id: z.string().max(128).optional().describe("Alias for transactionId"),
 }).strict();
 
-// Transformed schema for handler parsing
 export const TransactionIdSchema = z
   .preprocess(preprocessTransactionIdParams, TransactionIdSchemaBase)
   .transform((data) => ({
@@ -104,7 +100,6 @@ export const TransactionIdOutputSchema = BaseOutputSchema.extend({
 
 // --- TransactionSavepoint ---
 
-// Base schema for MCP visibility
 export const TransactionSavepointSchemaBase = z.object({
   transactionId: z.string().max(128).optional().describe("Transaction ID"),
   txId: z.string().max(128).optional().describe("Alias for transactionId"),
@@ -117,7 +112,6 @@ export const TransactionSavepointSchemaBase = z.object({
   savepoint_name: z.string().max(64).optional().describe("Alias for savepoint"),
 }).strict();
 
-// Transformed schema for handler parsing
 export const TransactionSavepointSchema = z
   .preprocess(preprocessSavepointParams, TransactionSavepointSchemaBase)
   .transform((data) => ({
@@ -143,7 +137,6 @@ export const TransactionSavepointOutputSchema = BaseOutputSchema.extend({
 
 // --- TransactionExecute ---
 
-// Base schema for MCP visibility
 export const TransactionExecuteSchemaBase = z.object({
   statements: z
     .union([

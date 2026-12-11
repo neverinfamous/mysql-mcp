@@ -75,6 +75,7 @@ export class SchemaManager {
     return entry.data;
   }
 
+  // [INVARIANT]: Monotonic generation incremented in clearCache() to drop stale in-flight setCache() writes.
   private cacheGeneration = 0;
 
   /** Set cache value with bounded LRU eviction. */
@@ -97,9 +98,7 @@ export class SchemaManager {
     metrics.setCacheItems(this.metadataCache.size);
   }
 
-  /**
-   * Clear all cached metadata (useful after schema changes)
-   */
+  /** Clear all cached metadata (useful after schema changes) */
   clearCache(): void {
     this.cacheGeneration++;
     this.metadataCache.clear();

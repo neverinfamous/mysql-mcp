@@ -39,9 +39,6 @@ import {
 } from "../../../../utils/validators.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
 
-/**
- * Export all JSON helper tool creation functions
- */
 export function createJsonGetTool(adapter: MySQLAdapter): ToolDefinition {
   return {
     name: "mysql_json_get",

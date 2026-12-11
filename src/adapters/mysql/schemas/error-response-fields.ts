@@ -3,7 +3,7 @@
  *
  * Defines the ErrorResponseFields Zod schema fragment that gets extended into
  * every output schema. This ensures formatHandlerErrorResponse() responses pass
- * output schema validation (MCP SDK enforces additionalProperties: false).
+ * structuredContent validation and retain error fields in output schemas.
  */
 
 import { z } from "zod";

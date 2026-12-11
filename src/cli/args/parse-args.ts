@@ -1,8 +1,5 @@
 /**
  * CLI argument parsing — node:util parseArgs + Zod validation boundary.
- *
- * Replaces the manual for/switch parser with the stdlib parser
- * backed by `CLI_OPTIONS` and Zod coercion.
  */
 import { parseArgs as nodeParseArgs } from "node:util";
 

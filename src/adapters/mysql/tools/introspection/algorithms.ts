@@ -5,9 +5,6 @@
  * No database dependencies — operates on adjacency lists.
  */
 
-// =============================================================================
-// Graph algorithms
-// =============================================================================
 
 /**
  * Detect circular dependencies using DFS

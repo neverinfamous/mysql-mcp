@@ -6,7 +6,6 @@ import { coerceStrictInt, coerceStrictNumber } from "../../../utils/validators.j
 
 // --- IndexRecommendation ---
 
-// Base schema for MCP visibility
 export const IndexRecommendationSchemaBase = z.object({
   table: z.string().max(130).optional().describe("Table to analyze"),
   tableName: z.string().max(130).optional().describe("Alias for table"),
@@ -24,7 +23,6 @@ export const IndexRecommendationSchemaBase = z.object({
   sql: z.string().max(100_000).optional().describe("Anti-Hallucination Hint: Do NOT pass a sql string. This tool expects an array of queries in the `queries` field."),
 }).strict();
 
-// Transformed schema for handler parsing
 export const IndexRecommendationSchema = z
   .preprocess(
     (data: unknown) => {
@@ -86,7 +84,6 @@ export const IndexRecommendationSchema = z
 
 // --- ForceIndex ---
 
-// Base schema for MCP visibility
 export const ForceIndexSchemaBase = z.object({
   table: z.string().max(130).optional().describe("Table name"),
   tableName: z.string().max(130).optional().describe("Alias for table"),
@@ -102,7 +99,6 @@ export const ForceIndexSchemaBase = z.object({
   db: z.string().max(64).optional().describe("Anti-Hallucination Hint: Do NOT pass a database name. This tool executes against the current database."),
 }).strict();
 
-// Transformed schema for handler parsing
 export const ForceIndexSchema = z
   .preprocess(
     (data: unknown) => {

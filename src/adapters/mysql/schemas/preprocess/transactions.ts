@@ -1,10 +1,10 @@
+/**
+ * Transaction and query parameter preprocessors.
+ */
 import { toRecord as toRecordImported } from "../../../../utils/type-guards.js";
 import { copyWithoutAliases, safePreprocessJsonParse } from "./core.js";
 
 const localToRecord = toRecordImported;
-/**
- * Transaction and query parameter preprocessors.
- */
 
 const TX_ALIAS_KEYS = ["transactionId", "txId", "tx", "transaction_id"] as const;
 const TX_ID_STRIP_SET: ReadonlySet<string> = new Set([

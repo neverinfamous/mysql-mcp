@@ -28,7 +28,7 @@ export const KillQueryOutputSchema = BaseOutputSchema.extend({
     .optional(),
 });
 
-// --- monitoring.ts ---
+// --- monitoring/ ---
 export const ShowProcesslistOutputSchema = BaseOutputSchema.extend({
   data: z
     .object({

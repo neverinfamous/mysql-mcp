@@ -14,9 +14,6 @@ import {
   validateIdentifier,
 } from "../../../../utils/validators.js";
 
-// =============================================================================
-// Migration tracking — shared helpers
-// =============================================================================
 
 export const TRACKING_TABLE = "_mcp_schema_versions";
 
@@ -304,7 +301,7 @@ function resolveDuplicateHashConflict(
 
 /**
  * Check for an already-applied migration with the same version or SQL hash in one query.
- * Returns an error result object if duplicate/conflict found, or null if clear.
+ * Returns `{ migrationHash, duplicateError }`, where `duplicateError` is null if clear.
  */
 export async function checkDuplicateHash(
   adapter: MySQLAdapter,

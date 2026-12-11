@@ -171,9 +171,6 @@ async function collectMissingNotNullFindings(
     });
 }
 
-// =============================================================================
-// mysql_constraint_analysis
-// =============================================================================
 
 export function createConstraintAnalysisTool(
   adapter: MySQLAdapter,
@@ -243,9 +240,6 @@ export function createConstraintAnalysisTool(
   };
 }
 
-// =============================================================================
-// mysql_migration_risks
-// =============================================================================
 
 async function executeMigrationRisks(
   adapter: MySQLAdapter,
