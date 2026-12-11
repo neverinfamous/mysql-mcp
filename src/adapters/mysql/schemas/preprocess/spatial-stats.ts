@@ -158,27 +158,28 @@ export function preprocessSpatialParams(input: unknown): unknown {
 
   result["type"] ??= result["geometryType"] ?? result["geomType"];
 
+  let pointValue: unknown = result["point"];
+  if (Array.isArray(pointValue)) {
+    try {
+      pointValue = JSON.stringify(pointValue);
+    } catch {
+      pointValue = result["point"];
+    }
+  }
+
   if (result["polygon"] === undefined) {
     result["polygon"] =
       result["wkt"] ??
       result["geometry"] ??
       result["value"] ??
-      (result["point"] !== undefined
-        ? Array.isArray(result["point"])
-          ? JSON.stringify(result["point"])
-          : result["point"]
-        : undefined);
+      pointValue;
   }
 
   if (result["geometry"] === undefined) {
     result["geometry"] =
       result["wkt"] ??
       result["polygon"] ??
-      (result["point"] !== undefined
-        ? Array.isArray(result["point"])
-          ? JSON.stringify(result["point"])
-          : result["point"]
-        : undefined);
+      pointValue;
   }
 
   result["geometry1"] ??= result["geomColumn1"];

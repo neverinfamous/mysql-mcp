@@ -109,6 +109,14 @@ function escapeSqlString(raw: string): string {
   return `'${escapeSqlStringLiteral(raw)}'`;
 }
 
+function tryJsonStringify(val: unknown): string | undefined {
+  try {
+    return JSON.stringify(val);
+  } catch {
+    return undefined;
+  }
+}
+
 function formatFilterPredicate(column: string, rawVal: unknown): string | null {
   if (!COLUMN_IDENTIFIER_RE.test(column)) {
     return null;
@@ -126,7 +134,7 @@ function formatFilterPredicate(column: string, rawVal: unknown): string | null {
   if (typeof rawVal === "boolean") {
     return `${safeCol} = ${String(rawVal)}`;
   }
-  return `${safeCol} = ${escapeSqlString(JSON.stringify(rawVal) ?? "")}`;
+  return `${safeCol} = ${escapeSqlString(tryJsonStringify(rawVal) ?? "")}`;
 }
 
 function resolveWhereParam(v: Record<string, unknown>): unknown {
@@ -159,7 +167,7 @@ function resolveWhereParam(v: Record<string, unknown>): unknown {
 function coerceString(val: unknown, isWhere = false, allowObject = false): unknown {
   if (val === undefined || val === null) return undefined;
   if (typeof val === "string") return val;
-  if (allowObject && typeof val === "object") return JSON.stringify(val);
+  if (allowObject && typeof val === "object") return tryJsonStringify(val) ?? val;
   if (isWhere && (typeof val === "number" || typeof val === "boolean" || typeof val === "bigint")) {
     return val;
   }
@@ -310,7 +318,7 @@ function extractFilterAlias(result: Record<string, unknown>): unknown {
   for (const key of DOC_FILTER_ALIAS_KEYS) {
     const val = result[key];
     if (val !== undefined) {
-      return localIsRecord(val) ? JSON.stringify(val) : val;
+      return localIsRecord(val) ? (tryJsonStringify(val) ?? val) : val;
     }
   }
   return undefined;
@@ -393,7 +401,7 @@ export function preprocessDocFilterParams(val: unknown): unknown {
 
   if (result["filter"] !== undefined) {
     if (localIsRecord(result["filter"])) {
-      result["filter"] = JSON.stringify(result["filter"]);
+      result["filter"] = tryJsonStringify(result["filter"]) ?? result["filter"];
     }
     if (typeof result["filter"] === "string" && EMPTY_FILTER_STRINGS.has(result["filter"])) {
       const cleanResult: Record<string, unknown> = {};

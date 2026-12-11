@@ -196,6 +196,15 @@ function safeParseJsonString(raw: string): unknown {
   }
 }
 
+function safeJsonStringify(val: unknown): string | null {
+  try {
+    const serialized = JSON.stringify(val);
+    return typeof serialized === "string" ? serialized : null;
+  } catch {
+    return null;
+  }
+}
+
 export const JsonMergeSchema = z
   .object({
     json1: boundedJsonInput.optional().describe("First JSON document"),
@@ -214,14 +223,16 @@ export const JsonMergeSchema = z
   .transform((data) => {
     const val1 = data.json1 !== undefined ? data.json1 : data.doc1 !== undefined ? data.doc1 : data.target;
     const val2 = data.json2 !== undefined ? data.json2 : data.doc2 !== undefined ? data.doc2 : data.source !== undefined ? data.source : data.patch;
+    const str1 = typeof val1 === "string" ? val1 : safeJsonStringify(val1);
+    const str2 = typeof val2 === "string" ? val2 : safeJsonStringify(val2);
     return {
-      json1: typeof val1 === "string" ? val1 : JSON.stringify(val1),
-      json2: typeof val2 === "string" ? val2 : JSON.stringify(val2),
+      json1: str1 ?? "",
+      json2: str2 ?? "",
       mode: data.mode,
       _raw1: val1,
       _raw2: val2,
-      _parsed1: typeof val1 === "string" ? safeParseJsonString(val1) : val1,
-      _parsed2: typeof val2 === "string" ? safeParseJsonString(val2) : val2,
+      _parsed1: typeof val1 === "string" ? safeParseJsonString(val1) : str1 === null ? JSON_PARSE_ERROR : val1,
+      _parsed2: typeof val2 === "string" ? safeParseJsonString(val2) : str2 === null ? JSON_PARSE_ERROR : val2,
     };
   })
   .superRefine((data, ctx) => {
@@ -250,11 +261,13 @@ export const JsonDiffSchema = z
   .transform((data) => {
     const val1 = data.json1 !== undefined ? data.json1 : data.doc1 !== undefined ? data.doc1 : data.target;
     const val2 = data.json2 !== undefined ? data.json2 : data.doc2 !== undefined ? data.doc2 : data.source;
+    const str1 = typeof val1 === "string" ? val1 : safeJsonStringify(val1);
+    const str2 = typeof val2 === "string" ? val2 : safeJsonStringify(val2);
     return {
-      json1: typeof val1 === "string" ? val1 : JSON.stringify(val1),
-      json2: typeof val2 === "string" ? val2 : JSON.stringify(val2),
-      parsed1: typeof val1 === "string" ? safeParseJsonString(val1) : val1,
-      parsed2: typeof val2 === "string" ? safeParseJsonString(val2) : val2,
+      json1: str1 ?? "",
+      json2: str2 ?? "",
+      parsed1: typeof val1 === "string" ? safeParseJsonString(val1) : str1 === null ? JSON_PARSE_ERROR : val1,
+      parsed2: typeof val2 === "string" ? safeParseJsonString(val2) : str2 === null ? JSON_PARSE_ERROR : val2,
       _raw1: val1,
       _raw2: val2,
     };
