@@ -68,7 +68,7 @@ async function fetchMigrationHistoryData(
           COUNT(*) OVER() AS _total_count
    FROM ${qualifiedTable} m
    ${aliasedWhere}
-   ORDER BY m.applied_at DESC
+   ORDER BY m.applied_at DESC, m.id DESC
    LIMIT ? OFFSET ?`,
     [...values, limit, offset],
   );
