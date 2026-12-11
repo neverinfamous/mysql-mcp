@@ -120,19 +120,19 @@ Code executes securely in a C++ V8 isolate sandbox. It enforces strict heap limi
 
 The server handles millions of ops/sec across core execution paths. This ensures minimal latency and maximum throughput. Every component is tuned for enterprise-scale workloads. Enjoy sub-millisecond sandbox cold starts and optimized reverse lookups.
 
-**Benchmark Baselines:**
-- parseToolFilter: ~32,000-62,000 ops/sec
-- CodeModeSandbox.create cold start: ~2.78M ops/sec
-- Sandbox dispose: ~2.37M ops/sec
-- SandboxPool init: ~109k ops/sec
-- Set.has tool check: ~4.4M ops/sec
-- Map.get reverse lookup: ~4.5M ops/sec
-- Map.get URI match: ~5.1M ops/sec
-- validateCode safe short: ~173k ops/sec
-- validateCode blocked: ~298k ops/sec
-- checkRateLimit: ~205k ops/sec
-- sanitizeResult small payload: ~1.49M ops/sec
-- prompt schema parse: ~1.3M ops/sec
+**Benchmark Baselines (`pnpm run bench`, serial):**
+- `parseToolFilter`: ~122k–2.15M ops/sec
+- `CodeModeSandbox.create` cold start: ~9.27M ops/sec
+- `Sandbox` dispose: ~10.0M ops/sec
+- `SandboxPool` init (`isolated-vm`, `minInstances=2`): ~214 ops/sec (~5.0 ms)
+- `Set.has` / `Map.get` batched lookups (`x100`/`x400`): ~46.5M–152M effective lookups/sec
+- `validateCode` safe short: ~6.69M ops/sec (cached) / ~51.7k ops/sec (uncached AST + lexer)
+- `validateCode` blocked (early rejection): ~620k ops/sec
+- `checkRateLimit`: ~1.62M ops/sec
+- `sanitizeResult` small payload: ~1.18M ops/sec
+- Parameter preprocessors: ~1.57M–8.32M ops/sec
+- Live prompt handlers (`mysql_query_builder`, `mysql_tool_index`, `mysql_performance_analysis`): ~542k–3.49M ops/sec
+- `estimateObjectTokens` (50-row payload): ~64.7k ops/sec
 
 ### ⚡ Run Only Code Mode
 
