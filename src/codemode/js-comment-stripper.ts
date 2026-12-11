@@ -391,7 +391,10 @@ function scanJsSourcePass(
     } else if (code === 96) {
       const res = copyTemplateBody(source, i + 1, state.braceDepthStack, state.emitPreserve);
       i = emitJsToken(state, i, res.nextPos, state.emitPreserve ? "`" + res.text : "", " ", res.openedExpr ? "(" : "_LIT_", hasSlash);
-    } else if (isHtmlOpenCommentAt(source, i) || isHtmlCloseCommentAt(source, i)) {
+    } else if (
+      (code === 60 && isHtmlOpenCommentAt(source, i)) ||
+      (code === 45 && isHtmlCloseCommentAt(source, i))
+    ) {
       flushJsPlain(state, i, hasSlash);
       i = findNextJsLineBreak(source, i + (code === 60 ? 4 : 3));
       state.chunkStart = i;

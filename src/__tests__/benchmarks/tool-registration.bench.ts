@@ -176,7 +176,7 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
       "INSERT INTO audit_logs (timestamp, requestId, tool, category, scope, user, durationMs, success, tokenEstimate, completionTokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     rawDb.transaction(() => {
-      for (let i = 0; i < 100; i++) {
+      for (let i = 0; i < 1000; i++) {
         ins.run(
           "2026-12-01T00:00:00.000Z",
           `seed-${String(i)}`,
@@ -223,10 +223,31 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
           `req-${String(seq)}`,
           () => Promise.resolve({ success: true, rows: [{ ok: 1 }] }),
         );
+        if (!res.success) {
+          throw new Error("AuditInterceptor.around() failed");
+        }
         benchSink = res;
-      }).run({ iterations: 500, warmupIterations: 20 });
+      }).run({ iterations: 200, warmupIterations: 10 });
 
       await auditLogger.flush();
+
+      let flushSeq = 0;
+      await bench("AuditLogger.flush() 50-entry SQLite+JSONL batch", async () => {
+        for (let i = 0; i < 50; i++) {
+          flushSeq += 1;
+          auditLogger.log({
+            timestamp: "2026-12-01T00:00:00.000Z",
+            requestId: `flush-${String(flushSeq)}`,
+            tool: "mysql_read_query",
+            category: "read",
+            scope: "read",
+            durationMs: 2,
+            success: true,
+            tokenEstimate: 25,
+          });
+        }
+        await auditLogger.flush();
+      }).run({ iterations: 50, warmupIterations: 5 });
     } finally {
       await auditLogger.close();
       sysDb.close();

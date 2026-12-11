@@ -72,8 +72,8 @@ describe("AuditLogger", () => {
   it("should eagerly flush when high water mark is reached", async () => {
     const logger = new AuditLogger(mockConfig);
     
-    // BUFFER_HIGH_WATER is 50
-    for (let i = 0; i < 50; i++) {
+    // BUFFER_HIGH_WATER is 250
+    for (let i = 0; i < 250; i++) {
       logger.log(sampleEntry);
     }
     
@@ -84,8 +84,8 @@ describe("AuditLogger", () => {
     const args = vi.mocked(mockWriteFh.writeFile).mock.calls[0];
     expect(vi.mocked(open).mock.calls[0]?.[0]).toBe("/test/audit.jsonl");
     expect(typeof args?.[0]).toBe("string");
-    // Should contain 50 lines plus trailing newline, split by \n gives 51 items
-    expect((args?.[0] as string).split("\n").length).toBe(51); 
+    // Should contain 250 lines plus trailing newline, split by \n gives 251 items
+    expect((args?.[0] as string).split("\n").length).toBe(251); 
   });
 
   it("should auto-flush on interval", async () => {
@@ -235,7 +235,7 @@ describe("AuditLogger", () => {
       expect(result.totalCount).toBe(1);
       expect(result.entries).toHaveLength(1);
       expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining("COUNT"));
-      expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining("SELECT *"));
+      expect(mockDb.prepare).toHaveBeenCalledWith(expect.stringContaining("SELECT a.*"));
     });
 
     it("should drain sqliteRetryQueue on flush when buffer is empty", async () => {

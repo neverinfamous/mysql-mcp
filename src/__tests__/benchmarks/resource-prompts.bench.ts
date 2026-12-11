@@ -120,16 +120,23 @@ describe("Resource, Prompt & Preprocessor Benchmarks", () => {
     const tiHandler = toolIndex.handler;
     const paHandler = perfAnalysis.handler;
     const mockCtx = { timestamp: new Date(), requestId: "bench-prompt" };
+    const qbPreflight = await qbHandler(
+      { table: "users", operation: "SELECT", description: "Fetch active users" },
+      mockCtx,
+    );
+    if (!qbPreflight.includes("users")) {
+      throw new Error("mysql_query_builder preflight failed");
+    }
 
     await bench("mysql_query_builder prompt handler", async () => {
       benchSink = await qbHandler(
-        { tables: "users,orders", operation: "SELECT" },
+        { table: "users", operation: "SELECT", description: "Fetch active users" },
         mockCtx,
       );
     }).run({ iterations: 1000, warmupIterations: 20 });
 
     await bench("mysql_tool_index prompt handler", async () => {
-      benchSink = await tiHandler({ category: "json" }, mockCtx);
+      benchSink = await tiHandler({}, mockCtx);
     }).run({ iterations: 1000, warmupIterations: 20 });
 
     await bench("mysql_performance_analysis prompt handler", async () => {

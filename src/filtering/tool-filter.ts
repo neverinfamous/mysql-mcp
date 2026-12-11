@@ -178,7 +178,7 @@ function applyToolFilterPart(
     isGroup: targetIsGroup || targetIsMetaGroup,
   });
 
-  if (isMetaGroup(target)) {
+  if (targetIsMetaGroup && isMetaGroup(target)) {
     updateToolSet(enabledTools, getMetaGroupTools(target), isExclude);
   } else if (isToolGroup(target)) {
     updateToolSet(enabledTools, localToolGroups[target], isExclude);
@@ -202,7 +202,6 @@ export function parseToolFilter(
     return { raw: "", rules: [], enabledTools: new Set(getMetaGroupTools("starter")) };
   }
 
-  const allTools = getAllToolNames();
   const rules: ToolFilterConfig["rules"] = [];
   const parts = filterString.split(",").map((p) => p.trim()).filter((p) => p);
   const firstPart = parts[0];
@@ -211,18 +210,28 @@ export function parseToolFilter(
   }
 
   const startsWithExclude = firstPart.startsWith("-");
+  const needsAllTools =
+    startsWithExclude || parts.some((p) => p === "all" || p === "+all" || p === "-all");
+  const allTools = needsAllTools ? getAllToolNames() : [];
   const enabledTools = startsWithExclude
     ? new Set<string>(allTools)
     : new Set<string>();
 
+  let hasExcludeRule = false;
   for (const part of parts) {
-    if (part) applyToolFilterPart(part, allTools, enabledTools, rules);
+    if (part) {
+      if (part.startsWith("-")) hasExcludeRule = true;
+      applyToolFilterPart(part, allTools, enabledTools, rules);
+    }
   }
 
   // Auto-inject codemode tools (mysql_execute_code) in whitelist mode unless explicitly excluded.
   if (!startsWithExclude && enabledTools.size > 0) {
-    const excluded = getExplicitlyExcludedTools({ raw: filterString, rules, enabledTools });
-    const toInject = localToolGroups.codemode.filter((t) => !excluded.has(t));
+    const toInject = hasExcludeRule
+      ? localToolGroups.codemode.filter(
+          (t) => !getExplicitlyExcludedTools({ raw: filterString, rules, enabledTools }).has(t),
+        )
+      : localToolGroups.codemode;
     if (toInject.length > 0) {
       updateToolSet(enabledTools, toInject, false);
     }

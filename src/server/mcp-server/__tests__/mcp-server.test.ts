@@ -78,4 +78,15 @@ describe("McpServer", () => {
     expect(closeSpy).toHaveBeenCalledTimes(1);
     closeSpy.mockRestore();
   });
+
+  it("should not statically import http-transport from transport-factory (stdio lazy-load invariant)", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const src = fs.readFileSync(
+      path.resolve(import.meta.dirname, "../transport-factory.ts"),
+      "utf8",
+    );
+    const staticHttpImport = /^import\s+[\s\S]*?from\s+["'][^"']*http-transport(?:\.js)?["']/m;
+    expect(staticHttpImport.test(src)).toBe(false);
+  });
 });

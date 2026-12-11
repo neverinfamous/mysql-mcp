@@ -2,8 +2,12 @@
  * Transaction and query parameter preprocessors.
  */
 import { toRecord as toRecordImported } from "../../../../utils/type-guards.js";
-import { copyWithoutAliases, safePreprocessJsonParse } from "./core.js";
+import {
+  copyWithoutAliases as copyWithoutAliasesImported,
+  safePreprocessJsonParse,
+} from "./core.js";
 
+const localCopyWithoutAliases = copyWithoutAliasesImported;
 const localToRecord = toRecordImported;
 
 const TX_ALIAS_KEYS = ["transactionId", "txId", "tx", "transaction_id"] as const;
@@ -83,7 +87,7 @@ export function preprocessTransactionIdParams(input: unknown): unknown {
   }
   const v = localToRecord(input);
   const rawTx = v["transactionId"] ?? v["txId"] ?? v["tx"] ?? v["transaction_id"];
-  const normalized = copyWithoutAliases(v, TX_ID_STRIP_SET);
+  const normalized = localCopyWithoutAliases(v, TX_ID_STRIP_SET);
   const coercedTx = coerceTxField(rawTx, TX_ALIAS_KEYS);
   if (coercedTx !== undefined) normalized["transactionId"] = coercedTx;
   return normalized;
@@ -99,7 +103,7 @@ export function preprocessSavepointParams(input: unknown): unknown {
     v["savepointName"] ??
     v["id"] ??
     v["savepoint_name"];
-  const result = copyWithoutAliases(v, SAVEPOINT_STRIP_SET);
+  const result = localCopyWithoutAliases(v, SAVEPOINT_STRIP_SET);
   const coercedTx = coerceTxField(rawTx, TX_ALIAS_KEYS);
   if (coercedTx !== undefined) result["transactionId"] = coercedTx;
   const coercedSp = coerceTxField(rawSp, SAVEPOINT_ALIAS_KEYS);
@@ -111,7 +115,7 @@ export function preprocessTransactionBeginParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input ?? {};
   const v = localToRecord(input);
   const rawIso = v["isolationLevel"] ?? v["isolation_level"] ?? v["level"];
-  const result = copyWithoutAliases(v, ISO_STRIP_SET);
+  const result = localCopyWithoutAliases(v, ISO_STRIP_SET);
   const coerced = coerceTxField(rawIso, ISO_ALIAS_KEYS);
   const normalizedIso = typeof coerced === "string" ? coerced.toUpperCase() : coerced;
   if (normalizedIso !== undefined) result["isolationLevel"] = normalizedIso;
@@ -139,7 +143,7 @@ function normalizeStatementEntry(s: unknown): unknown {
 export function preprocessTransactionExecuteParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
   const v = localToRecord(input);
-  const result = copyWithoutAliases(v, TX_EXEC_STRIP_SET);
+  const result = localCopyWithoutAliases(v, TX_EXEC_STRIP_SET);
 
   const rawIso = v["isolationLevel"] ?? v["isolation_level"] ?? v["level"];
   const coercedIso = coerceTxField(rawIso, ISO_ALIAS_KEYS);

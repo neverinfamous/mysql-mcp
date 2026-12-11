@@ -8,7 +8,10 @@ import * as crypto from "node:crypto";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { metrics } from "../observability/metrics/index.js";
-import { sanitizeResultWithBytes } from "./sanitize.js";
+import { sanitizeResultWithBytes as sanitizeResultWithBytesImported } from "./sanitize.js";
+const localSanitizeResultWithBytes = sanitizeResultWithBytesImported;
+// eslint-disable-next-line no-control-regex
+const NON_ASCII_RE = /[^\x00-\x7F]/;
 import {
   DEFAULT_SECURITY_CONFIG,
   type SecurityConfig,
@@ -108,20 +111,27 @@ export class CodeModeSecurityManager {
       return { valid: false, errors };
     }
 
-    if (this.usesDefaultPatterns) {
-      const cachedNormalized = this.validatedCodeCache.get(code);
+    const cacheKey =
+      this.usesDefaultPatterns
+        ? code.length <= 2048
+          ? code
+          : crypto.createHash("sha256").update(code, "utf8").digest("hex")
+        : null;
+
+    if (cacheKey !== null) {
+      const cachedNormalized = this.validatedCodeCache.get(cacheKey);
       if (cachedNormalized !== undefined) {
-        this.validatedCodeCache.delete(code);
-        this.validatedCodeCache.set(code, cachedNormalized);
+        this.validatedCodeCache.delete(cacheKey);
+        this.validatedCodeCache.set(cacheKey, cachedNormalized);
         return {
           valid: true,
           errors: [],
-          normalizedCode: cachedNormalized,
+          normalizedCode: cachedNormalized === "" ? code : cachedNormalized,
         };
       }
     }
 
-    const normalizedCode = code.normalize("NFKC");
+    const normalizedCode = NON_ASCII_RE.test(code) ? code.normalize("NFKC") : code;
     const { preserveStrings: strippedCode, hasUnicodeEscape } =
       stripJsCommentsForValidation(normalizedCode);
     if (hasUnicodeEscape) {
@@ -154,14 +164,15 @@ export class CodeModeSecurityManager {
       }
     }
 
-    if (errors.length === 0 && this.usesDefaultPatterns && code.length <= 8192) {
+    if (errors.length === 0 && cacheKey !== null) {
       if (this.validatedCodeCache.size >= MAX_VALIDATED_CODE_CACHE) {
         const oldestKey = this.validatedCodeCache.keys().next().value;
         if (oldestKey !== undefined) {
           this.validatedCodeCache.delete(oldestKey);
         }
       }
-      this.validatedCodeCache.set(code, normalizedCode);
+      const storedValue = code.length > 2048 && normalizedCode === code ? "" : normalizedCode;
+      this.validatedCodeCache.set(cacheKey, storedValue);
     }
 
     return {
@@ -258,7 +269,7 @@ export class CodeModeSecurityManager {
     fromParsedJson = false,
     knownByteLength?: number,
   ): { value: unknown; byteLength: number } {
-    return sanitizeResultWithBytes(result, this.config.maxResultSize, fromParsedJson, knownByteLength);
+    return localSanitizeResultWithBytes(result, this.config.maxResultSize, fromParsedJson, knownByteLength);
   }
 
   sanitizeResult(result: unknown): unknown {

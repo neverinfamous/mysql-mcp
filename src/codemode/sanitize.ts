@@ -107,6 +107,34 @@ function sanitizeArrayCow(
       bytes += sepBytes;
       if (budget) budget.bytes += sepBytes;
       const item: unknown = arr[i];
+      if (item === null || typeof item === "boolean") {
+        const b = item === null ? 4 : item ? 4 : 5;
+        bytes += b;
+        if (budget) budget.bytes += b;
+        continue;
+      }
+      if (typeof item === "number") {
+        const finite = Number.isFinite(item);
+        const b = finite ? (budget !== undefined ? String(item).length : 0) : 4;
+        bytes += b;
+        if (budget) budget.bytes += b;
+        if (!finite) {
+          cloned ??= arr.slice();
+          cloned[i] = null;
+        }
+        continue;
+      }
+      if (typeof item === "string") {
+        const safe = localRedactInlineSecrets(item);
+        const b = budget !== undefined ? estimateJsonStringBytes(safe) : 0;
+        bytes += b;
+        if (budget) budget.bytes += b;
+        if (safe !== item) {
+          cloned ??= arr.slice();
+          cloned[i] = safe;
+        }
+        continue;
+      }
       const next = sanitizeValueCow(item, ancestors, budget, fromParsedJson);
       const itemBytes = next.omit ? 4 : next.bytes;
       bytes += itemBytes;
@@ -252,7 +280,30 @@ function sanitizeRecordCow(
         setSafeOwnProp(cloned, key, "[REDACTED]");
         continue;
       }
-      if (typeof orig === "function" || typeof orig === "symbol") {
+      if (typeof orig === "function" || typeof orig === "symbol") continue;
+      if (orig === null || typeof orig === "boolean") {
+        const b = orig === null ? 4 : orig ? 4 : 5;
+        first = false;
+        bytes += sepBytes + keyBytes + b;
+        if (budget) budget.bytes += sepBytes + keyBytes + b;
+        continue;
+      }
+      if (typeof orig === "number") {
+        first = false;
+        const finite = Number.isFinite(orig);
+        const b = finite ? (budget !== undefined ? String(orig).length : 0) : 4;
+        bytes += sepBytes + keyBytes + b;
+        if (budget) budget.bytes += sepBytes + keyBytes + b;
+        if (!finite) { cloned ??= { ...val }; setSafeOwnProp(cloned, key, null); }
+        continue;
+      }
+      if (typeof orig === "string") {
+        const safe = localRedactInlineSecrets(orig);
+        const b = budget !== undefined ? estimateJsonStringBytes(safe) : 0;
+        first = false;
+        bytes += sepBytes + keyBytes + b;
+        if (budget) budget.bytes += sepBytes + keyBytes + b;
+        if (safe !== orig) { cloned ??= { ...val }; setSafeOwnProp(cloned, key, safe); }
         continue;
       }
       if (budget) budget.bytes += sepBytes + keyBytes;

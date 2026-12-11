@@ -11,6 +11,16 @@ import {
   isCreateTemporaryTable,
 } from "./sql-safety-helpers.js";
 
+const READ_ONLY_LOCKING_RE =
+  /\b(?:FOR\s+(?:UPDATE|SHARE)|LOCK\s+IN\s+SHARE\s+MODE)\b/i;
+
+function isAllWhitespace(str: string): boolean {
+  for (let i = 0; i < str.length; i++) {
+    if (str.charCodeAt(i) > 32) return false;
+  }
+  return true;
+}
+
 const WRITE_KEYWORD_SET: ReadonlySet<string> = new Set(WRITE_KEYWORDS);
 
 const TOP_LEVEL_WRITE_KEYWORDS: ReadonlySet<string> = new Set([
@@ -407,10 +417,7 @@ function enforceReadOnlyQuery(
     validateReadOnlyTopLevelTokens(firstKeyword, sanitizedSql);
   }
 
-  if (
-    /\bFOR\s+(?:UPDATE|SHARE)\b/i.test(sanitizedSql) ||
-    /\bLOCK\s+IN\s+SHARE\s+MODE\b/i.test(sanitizedSql)
-  ) {
+  if (READ_ONLY_LOCKING_RE.test(sanitizedSql)) {
     throw new ValidationError(
       "Read-only mode: locking or file export clauses are not allowed",
     );
@@ -432,7 +439,7 @@ export function validateSqlSafety(
   const { sanitized, hasTrailingDashComment } =
     lexSqlSinglePass(sql, false);
 
-  if (sanitized.trim().length === 0) {
+  if (isAllWhitespace(sanitized)) {
     throw new ValidationError("Query must be a non-empty string");
   }
 
@@ -440,7 +447,9 @@ export function validateSqlSafety(
     throw new ValidationError("Query contains potentially dangerous patterns");
   }
 
+  const hasSemi = sanitized.includes(";");
   for (const pattern of DANGEROUS_QUERY_PATTERNS) {
+    if (!hasSemi && pattern.source.includes(";")) continue;
     if (pattern.test(sanitized)) {
       throw new ValidationError(
         "Query contains potentially dangerous patterns",

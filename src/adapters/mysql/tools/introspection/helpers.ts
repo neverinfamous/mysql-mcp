@@ -12,6 +12,16 @@ import { hasTableScope } from "../../../../auth/scopes.js";
 import { hasResourceScopeRestrictions } from "../../../../auth/scope-enforcement.js";
 import { toFiniteNumber } from "../../../../utils/type-guards.js";
 
+/** Resolve the active OAuth table-scope predicate once per request, or null when unrestricted. */
+export function createTableScopeFilter(): ((schema: string, table: string) => boolean) | null {
+  const authCtx = getAuthContext();
+  if (authCtx === undefined || !hasResourceScopeRestrictions(authCtx.scopes)) {
+    return null;
+  }
+  const scopes = authCtx.scopes;
+  return (schema: string, table: string) => hasTableScope(scopes, schema, table);
+}
+
 /** Return true when `schema.table` is permitted by active resource-scoped OAuth claims. */
 export function isTableAllowedByAuthScope(schema: string, table: string): boolean {
   const authCtx = getAuthContext();
@@ -124,11 +134,11 @@ export async function fetchForeignKeys(
     appendFkEdgeRow(edgeMap, row);
   }
 
-  return Array.from(edgeMap.values()).filter(
-    (fk) =>
-      isTableAllowedByAuthScope(fk.fromSchema, fk.fromTable) &&
-      isTableAllowedByAuthScope(fk.toSchema, fk.toTable),
-  );
+  const edges = Array.from(edgeMap.values());
+  const isAllowed = createTableScopeFilter();
+  return isAllowed === null
+    ? edges
+    : edges.filter((fk) => isAllowed(fk.fromSchema, fk.fromTable) && isAllowed(fk.toSchema, fk.toTable));
 }
 
 /**
@@ -159,14 +169,16 @@ export async function fetchTableNodes(
     params.length > 0 ? params : undefined,
   );
 
-  return (result.rows ?? [])
-    .map((row) => ({
-      schema: typeof row["schema_name"] === "string" ? row["schema_name"] : "",
-      table: typeof row["table_name"] === "string" ? row["table_name"] : "",
-      rowCount: toFiniteNumber(row["row_count"]) ?? 0,
-      sizeBytes: toFiniteNumber(row["size_bytes"]) ?? 0,
-    }))
-    .filter((node) => isTableAllowedByAuthScope(node.schema, node.table));
+  const nodes = (result.rows ?? []).map((row) => ({
+    schema: typeof row["schema_name"] === "string" ? row["schema_name"] : "",
+    table: typeof row["table_name"] === "string" ? row["table_name"] : "",
+    rowCount: toFiniteNumber(row["row_count"]) ?? 0,
+    sizeBytes: toFiniteNumber(row["size_bytes"]) ?? 0,
+  }));
+  const isAllowed = createTableScopeFilter();
+  return isAllowed === null
+    ? nodes
+    : nodes.filter((node) => isAllowed(node.schema, node.table));
 }
 
 

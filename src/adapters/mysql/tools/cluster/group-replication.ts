@@ -29,10 +29,20 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 
 const EmptyArgsSchema = z.object({}).strict().describe("Takes no arguments.");
 
+const GR_ACTIVE_CACHE_TTL_MS = 30_000;
+const grActiveCache = new WeakMap<MySQLAdapter, { active: boolean; expiresAt: number }>();
+
 export async function isGroupReplicationActive(adapter: MySQLAdapter): Promise<boolean> {
+  const now = Date.now();
+  const cached = grActiveCache.get(adapter);
+  if (cached && now < cached.expiresAt) {
+    return cached.active;
+  }
   const pluginResult = await adapter.executeReadQuery("/* readonly */ SHOW PLUGINS");
   const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
-  return grPlugin?.["Status"] === "ACTIVE";
+  const active = grPlugin?.["Status"] === "ACTIVE";
+  grActiveCache.set(adapter, { active, expiresAt: now + GR_ACTIVE_CACHE_TTL_MS });
+  return active;
 }
 
 async function executeGRStatus(

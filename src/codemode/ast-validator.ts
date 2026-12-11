@@ -8,8 +8,10 @@
 import { createHash } from "node:crypto";
 import * as acorn from "acorn";
 import type { SandboxResult } from "./types.js";
-import { isRecord } from "../utils/type-guards.js";
+import { isRecord as isRecordImported } from "../utils/type-guards.js";
 import { ValidationError } from "../types/modules/errors.js";
+
+const isRecord = isRecordImported;
 
 const astHashCache = new Set<string>();
 const MAX_AST_CACHE_SIZE = 500;
@@ -278,6 +280,9 @@ function validateAstNode(
       continue;
     }
     const value = node[key];
+    if (typeof value !== "object" || value === null) {
+      continue;
+    }
     if (Array.isArray(value)) {
       for (const item of value) {
         if (isRecord(item)) {

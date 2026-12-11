@@ -14,7 +14,10 @@ import {
   generateCompactIndex,
   generateDiscoveryPrompt,
 } from "../../../utils/prompt-generator.js";
-import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
+import { sanitizeLogText as sanitizeLogTextImported } from "../../../utils/log-sanitizer.js";
+
+const localSanitizeLogText = sanitizeLogTextImported;
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
 // Modular prompt imports
 import { createDatabaseHealthCheckPrompt } from "./health-check.js";
@@ -93,9 +96,9 @@ function createQueryBuilderPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const safeOp = sanitizeLogText(args["operation"] ?? "");
-      const safeTable = sanitizeLogText(args["table"] ?? "");
-      const safeDesc = sanitizeLogText(args["description"] ?? "");
+      const safeOp = localSanitizeLogText(args["operation"] ?? "");
+      const safeTable = localSanitizeLogText(args["table"] ?? "");
+      const safeDesc = localSanitizeLogText(args["description"] ?? "");
       return Promise.resolve(`
 You are a MySQL query expert. Help build a ${safeOp} query for the table "${safeTable}".
 
@@ -124,6 +127,10 @@ function createToolIndexPrompt(
   adapter: MySQLAdapter,
   toolDefs: ToolDefinition[],
 ): PromptDefinition {
+  let cachedEnabled: ReadonlySet<string> | null | undefined;
+  let cachedExcluded: ReadonlySet<string> | undefined;
+  let cachedMarkdown: string | undefined;
+
   return {
     name: "mysql_tool_index",
     description: "Show all available MySQL tools organized by category",
@@ -136,7 +143,15 @@ function createToolIndexPrompt(
       const excluded =
         typeof adapter.getExcludedTools === "function"
           ? adapter.getExcludedTools()
-          : new Set<string>();
+          : EMPTY_STRING_SET;
+
+      if (
+        cachedMarkdown !== undefined &&
+        enabled === cachedEnabled &&
+        excluded === cachedExcluded
+      ) {
+        return Promise.resolve(cachedMarkdown);
+      }
 
       let filteredDefs = toolDefs;
       if (enabled !== null) {
@@ -150,7 +165,9 @@ function createToolIndexPrompt(
       const compactIndex = generateCompactIndex(filteredDefs);
       const discovery = generateDiscoveryPrompt(filteredDefs);
 
-      return Promise.resolve(`
+      cachedEnabled = enabled;
+      cachedExcluded = excluded;
+      cachedMarkdown = `
 # MySQL MCP Tool Index
 
 This server provides ${String(filteredDefs.length)} MySQL tools for database operations.
@@ -161,7 +178,8 @@ ${discovery}
 ${compactIndex}
 
 **Usage**: Call any tool by name with the required arguments. Use \`mysql_read_query\` for SELECT queries and \`mysql_write_query\` for INSERT/UPDATE/DELETE.
-`);
+`;
+      return Promise.resolve(cachedMarkdown);
     },
   };
 }
@@ -188,7 +206,7 @@ function createQuickQueryPrompt(): PromptDefinition {
       const toolName =
         queryType === "write" ? "mysql_write_query" : "mysql_read_query";
 
-      const safeSql = sanitizeLogText(args["sql"] ?? "");
+      const safeSql = localSanitizeLogText(args["sql"] ?? "");
       const safeFenceSql = safeSql.replace(/```/g, "` ` `");
       const serializedQueryArgs = JSON.stringify({ query: safeSql }).replace(/`/g, "\\u0060");
       return Promise.resolve(`
@@ -222,7 +240,7 @@ function createQuickSchemaPrompt(): PromptDefinition {
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
       if (args["table"]) {
-        const safeTable = sanitizeLogText(args["table"]).trim();
+        const safeTable = localSanitizeLogText(args["table"]).trim();
         const serializedArgs = JSON.stringify({ table: safeTable }).replace(/`/g, "\\u0060");
         return Promise.resolve(`
 Describe the structure of table **${safeTable}** using the \`mysql_describe_table\` tool:
@@ -263,8 +281,8 @@ function createSchemaDesignPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
-      const safeEntity = sanitizeLogText(args["entity"] ?? "");
-      const safeReqs = args["requirements"] ? sanitizeLogText(args["requirements"]) : "";
+      const safeEntity = localSanitizeLogText(args["entity"] ?? "");
+      const safeReqs = args["requirements"] ? localSanitizeLogText(args["requirements"]) : "";
       return Promise.resolve(`
 Design a MySQL schema for: ${safeEntity}
 
@@ -303,8 +321,8 @@ function createPerformanceAnalysisPrompt(): PromptDefinition {
       },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
-      const safeQuery = sanitizeLogText(args["query"] ?? "").replace(/```/g, "` ` `");
-      const safeContext = args["context"] ? sanitizeLogText(args["context"]) : "";
+      const safeQuery = localSanitizeLogText(args["query"] ?? "").replace(/```/g, "` ` `");
+      const safeContext = args["context"] ? localSanitizeLogText(args["context"]) : "";
       return Promise.resolve(`
 You are a MySQL performance expert. Analyze this query:
 
@@ -352,8 +370,8 @@ function createMigrationPrompt(): PromptDefinition {
       { name: "table", description: "Target table name", required: true },
     ],
     handler: (args: Record<string, string>, _context: RequestContext) => {
-      const safeChange = sanitizeLogText(args["change"] ?? "");
-      const safeTable = sanitizeLogText(args["table"] ?? "");
+      const safeChange = localSanitizeLogText(args["change"] ?? "");
+      const safeTable = localSanitizeLogText(args["table"] ?? "");
       return Promise.resolve(`
 You are a MySQL migration expert. Create a migration for: ${safeChange}
 

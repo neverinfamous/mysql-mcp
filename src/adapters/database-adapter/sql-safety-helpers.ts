@@ -18,23 +18,12 @@ export const POOLED_SESSION_STATE_KEYWORDS = new Set([
   "HANDLER",
 ]);
 
-const POOLED_SESSION_STATE_EXPR_PATTERNS: readonly RegExp[] = [
-  /\bINTO\s*@/i,
-  /:=/,
-  /\b(?:GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS|IS_FREE_LOCK|IS_USED_LOCK)\s*\(/i,
-  /\bWITH\s+READ\s+LOCK\b/i,
-  /\bFOR\s+EXPORT\b/i,
-  /\bGET\s+(?:(?:CURRENT|STACKED)\s+)?DIAGNOSTICS\b/i,
-];
+const POOLED_SESSION_STATE_EXPR_RE =
+  /(?:\bINTO\s*@|:=|\b(?:GET_LOCK|RELEASE_LOCK|RELEASE_ALL_LOCKS|IS_FREE_LOCK|IS_USED_LOCK)\s*\(|\bWITH\s+READ\s+LOCK\b|\bFOR\s+EXPORT\b|\bGET\s+(?:(?:CURRENT|STACKED)\s+)?DIAGNOSTICS\b)/i;
 
 /** Return true if stripped SQL contains pooled session-state mutations (INTO @var, :=, lock functions, WITH READ LOCK, FOR EXPORT, GET DIAGNOSTICS). */
 export function hasPooledSessionStateMutation(sanitizedSql: string): boolean {
-  for (const pattern of POOLED_SESSION_STATE_EXPR_PATTERNS) {
-    if (pattern.test(sanitizedSql)) {
-      return true;
-    }
-  }
-  return false;
+  return POOLED_SESSION_STATE_EXPR_RE.test(sanitizedSql);
 }
 
 /** Return true if non-whitespace tokens (even parenthesized) follow a top-level semicolon. */

@@ -32,7 +32,7 @@
     "generate:code-map": "tsx scripts/update-code-map.ts",
     "generate:tests": "bun test-server/scripts/generate-tests.ts",
     "heal:cluster": "node test-server/infrastructure/scripts/heal-primary.mjs",
-    "bench": "vitest bench --run",
+    "bench": "vitest bench --run --no-file-parallelism",
     "prepublishOnly": "pnpm run build"
   },
   "keywords": [

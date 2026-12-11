@@ -2,24 +2,33 @@
  * JSON column and Docstore parameter preprocessors.
  */
 
-import { escapeIdentifier, escapeSqlStringLiteral } from "../../../../utils/validators.js";
+import {
+  escapeIdentifier as escapeIdentifierImported,
+  escapeSqlStringLiteral,
+} from "../../../../utils/validators.js";
 import {
   coerceBooleanFlag,
-  copyWithoutAliases,
+  copyWithoutAliases as copyWithoutAliasesImported,
   ensureJsonPath as ensureJsonPathImported,
   MAX_PREPROCESS_STRING_BYTES,
   safePreprocessCsvSplit,
   safePreprocessJsonParse,
 } from "./core.js";
 import {
-  isRecord,
+  isRecord as isRecordImported,
   toRecord as toRecordImported,
   toOptionalString as toOptionalStringImported,
 } from "../../../../utils/type-guards.js";
 
+const localEscapeIdentifier = escapeIdentifierImported;
+const localCopyWithoutAliases = copyWithoutAliasesImported;
+const localIsRecord = isRecordImported;
 const localEnsureJsonPath = ensureJsonPathImported;
 const localToRecord = toRecordImported;
 const localToOptionalString = toOptionalStringImported;
+
+const EMPTY_FILTER_STRINGS: ReadonlySet<string> = new Set(["{}", "[]", '""', ""]);
+const DOC_NUM_KEYS = ["limit", "offset"] as const;
 
 const COLUMN_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 const JSON_PATH_ALIAS_SET: ReadonlySet<string> = new Set([
@@ -95,7 +104,7 @@ function formatFilterPredicate(column: string, rawVal: unknown): string | null {
   if (!COLUMN_IDENTIFIER_RE.test(column)) {
     return null;
   }
-  const safeCol = `\`${escapeIdentifier(column)}\``;
+  const safeCol = `\`${localEscapeIdentifier(column)}\``;
   if (rawVal === null) {
     return `${safeCol} IS NULL`;
   }
@@ -179,7 +188,7 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
   const stripIdCol =
     (v["rowId"] !== undefined || v["id"] !== undefined) &&
     Object.hasOwn(v, "idColumn");
-  const result = copyWithoutAliases(v, JSON_PATH_ALIAS_SET);
+  const result = localCopyWithoutAliases(v, JSON_PATH_ALIAS_SET);
   if (stripIdCol) {
     const cleanResult: Record<string, unknown> = {};
     for (const k in result) {
@@ -249,7 +258,7 @@ function coerceDocStringField(val: unknown): unknown {
 export function preprocessDocCollectionParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
   const v = localToRecord(input);
-  const result = copyWithoutAliases(v, DOC_COLLECTION_ALIAS_SET);
+  const result = localCopyWithoutAliases(v, DOC_COLLECTION_ALIAS_SET);
   const resolvedName =
     v["name"] ??
     v["collection"] ??
@@ -303,7 +312,7 @@ function extractFilterAlias(result: Record<string, unknown>): unknown {
   for (const key of DOC_FILTER_ALIAS_KEYS) {
     const val = result[key];
     if (val !== undefined) {
-      return isRecord(val) ? JSON.stringify(val) : val;
+      return localIsRecord(val) ? JSON.stringify(val) : val;
     }
   }
   return undefined;
@@ -327,7 +336,7 @@ export function preprocessDocFilterParams(val: unknown): unknown {
   const base = localToRecord(preprocessDocCollectionParams(val));
   const filterAlias = extractFilterAlias(base);
   const setAlias = base["patch"] ?? base["update"];
-  const result = copyWithoutAliases(base, DOC_FILTER_STRIP_SET);
+  const result = localCopyWithoutAliases(base, DOC_FILTER_STRIP_SET);
 
   if (result["schema"] === undefined && base["database"] !== undefined) {
     result["schema"] = base["database"];
@@ -354,10 +363,10 @@ export function preprocessDocFilterParams(val: unknown): unknown {
   }
 
   if (result["filter"] !== undefined) {
-    if (isRecord(result["filter"])) {
+    if (localIsRecord(result["filter"])) {
       result["filter"] = JSON.stringify(result["filter"]);
     }
-    if (typeof result["filter"] === "string" && ["{}", "[]", '""', ""].includes(result["filter"])) {
+    if (typeof result["filter"] === "string" && EMPTY_FILTER_STRINGS.has(result["filter"])) {
       const cleanResult: Record<string, unknown> = {};
       for (const k in result) {
         if (Object.hasOwn(result, k) && k !== "filter") {
@@ -378,7 +387,7 @@ function finalizeDocFilterTail(result: Record<string, unknown>): Record<string, 
       // Keep raw string for downstream Zod validation
     }
   }
-  for (const numKey of ["limit", "offset"] as const) {
+  for (const numKey of DOC_NUM_KEYS) {
     const raw = result[numKey];
     if (typeof raw === "string") {
       const trimmed = raw.trim();
@@ -400,7 +409,7 @@ function finalizeDocFilterTail(result: Record<string, unknown>): Record<string, 
 export function preprocessDocIndexParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
   const v = localToRecord(val);
-  const result = copyWithoutAliases(v, DOC_INDEX_STRIP_SET);
+  const result = localCopyWithoutAliases(v, DOC_INDEX_STRIP_SET);
 
   result["collection"] ??=
     v["collectionName"] ?? v["table"] ?? v["tableName"] ?? v["tbl"];

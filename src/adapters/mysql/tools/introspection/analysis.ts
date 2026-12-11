@@ -18,8 +18,8 @@ import {
 import {
   checkSchemaExists,
   checkTableExists,
+  createTableScopeFilter,
   fetchForeignKeys,
-  isTableAllowedByAuthScope,
   qualifiedName,
 } from "./helpers.js";
 import { detectCycles } from "./algorithms.js";
@@ -61,14 +61,18 @@ async function collectMissingPkFindings(
      ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME`,
     schemaParams.length > 0 ? schemaParams : undefined,
   );
-  return (result.rows ?? [])
-    .filter((row) =>
-      isTableAllowedByAuthScope(
-        typeof row["schema_name"] === "string" ? row["schema_name"] : "",
-        typeof row["table_name"] === "string" ? row["table_name"] : "",
-      ),
-    )
-    .map((row) => ({
+  const isAllowed = createTableScopeFilter();
+  const rows = result.rows ?? [];
+  const filteredRows =
+    isAllowed === null
+      ? rows
+      : rows.filter((row) =>
+          isAllowed(
+            typeof row["schema_name"] === "string" ? row["schema_name"] : "",
+            typeof row["table_name"] === "string" ? row["table_name"] : "",
+          ),
+        );
+  return filteredRows.map((row) => ({
       type: "missing_pk",
       severity: "error",
       table: qualifiedName(
@@ -147,14 +151,18 @@ async function collectMissingNotNullFindings(
      ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME`,
     schemaParams.length > 0 ? schemaParams : undefined,
   );
-  return (result.rows ?? [])
-    .filter((row) =>
-      isTableAllowedByAuthScope(
-        typeof row["schema_name"] === "string" ? row["schema_name"] : "",
-        typeof row["table_name"] === "string" ? row["table_name"] : "",
-      ),
-    )
-    .map((row) => {
+  const isAllowed = createTableScopeFilter();
+  const rows = result.rows ?? [];
+  const filteredRows =
+    isAllowed === null
+      ? rows
+      : rows.filter((row) =>
+          isAllowed(
+            typeof row["schema_name"] === "string" ? row["schema_name"] : "",
+            typeof row["table_name"] === "string" ? row["table_name"] : "",
+          ),
+        );
+  return filteredRows.map((row) => {
       const tbl = qualifiedName(
         typeof row["schema_name"] === "string" ? row["schema_name"] : "",
         typeof row["table_name"] === "string" ? row["table_name"] : "",

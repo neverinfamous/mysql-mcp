@@ -12,7 +12,7 @@ import type {
   OAuthConfig,
 } from "../../types/index.js";
 import type { AuditConfig, BackupConfig } from "../../audit/types.js";
-import { logger, type logger as LoggerInstance } from "../../utils/logger.js";
+import type { logger as LoggerInstance } from "../../utils/logger.js";
 import { getErrorCode, isStringArray } from "../../utils/type-guards.js";
 import { printHelp } from "./print-help.js";
 import { cliVersion } from "../output.js";
@@ -81,6 +81,7 @@ function buildCliDatabases(
   poolConfig: PoolConfig,
   parseMySQLConnectionString: (connStr: string) => DatabaseConfig,
   parseBoundedInt: (raw: string | undefined, min: number, max: number) => number | undefined,
+  cliLogger: typeof LoggerInstance,
 ): DatabaseConfig[] {
   const cliDatabases: DatabaseConfig[] = [];
   if (validated.mysql) {
@@ -120,7 +121,7 @@ function buildCliDatabases(
         pool: poolConfig,
       });
     } else {
-      logger.warn(
+      cliLogger.warn(
         "Partial MySQL CLI flags ignored: both --mysql-user (or MYSQL_USER) and --mysql-database (or MYSQL_DATABASE) are required.",
       );
     }
@@ -420,7 +421,7 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
     ...(validated["pool-timeout"] !== undefined ? { acquireTimeout: validated["pool-timeout"] } : {}),
   };
 
-  const cliDatabases = buildCliDatabases(validated, poolConfig, parseMySQLConnectionString, parseBoundedInt);
+  const cliDatabases = buildCliDatabases(validated, poolConfig, parseMySQLConnectionString, parseBoundedInt, logger);
   const { cliConfig, cliOauth, cliAudit } = buildCliConfigAndOauth(validated, {
     parseMetricsExportValue,
     parseAllowedIoRoots,

@@ -53,7 +53,6 @@ const LiveErrorRowArraySchema = z.array(
   z.object({ tool: z.string(), error: z.string().nullable(), cnt: z.number() }),
 );
 const PercentileRowArraySchema = z.array(PercentileRowSchema);
-const CacheSnapshotRowArraySchema = z.array(CacheSnapshotRowSchema);
 const ResourceSnapshotRowArraySchema = z.array(ResourceSnapshotRowSchema);
 
 interface CachedLoaderStatements {
@@ -128,9 +127,9 @@ function getLoaderStatements(db: SqliteDbHandle): CachedLoaderStatements {
   if (cached) return cached;
   cached = {
     snapshotsLatest: db.prepare(
-      `SELECT tool, calls as max_calls, errors as max_errors, tokens as max_tokens, completion_tokens as max_completion_tokens, p50, p95, p99, categories_json, errors_json
-       FROM metrics_snapshots
-       WHERE id IN (SELECT MAX(id) FROM metrics_snapshots GROUP BY tool)`,
+      `SELECT m.tool, m.calls as max_calls, m.errors as max_errors, m.tokens as max_tokens, m.completion_tokens as max_completion_tokens, m.p50, m.p95, m.p99, m.categories_json, m.errors_json
+       FROM metrics_snapshots m
+       JOIN (SELECT MAX(id) AS max_id FROM metrics_snapshots GROUP BY tool) latest ON m.id = latest.max_id`,
     ),
     lastSnapshotTs: db.prepare("SELECT MAX(timestamp) as last_ts FROM metrics_snapshots"),
     liveDeltas: db.prepare(
@@ -140,11 +139,11 @@ function getLoaderStatements(db: SqliteDbHandle): CachedLoaderStatements {
               SUM(COALESCE(tokenEstimate, 0)) as live_tokens,
               SUM(COALESCE(completionTokens, 0)) as live_completion_tokens
        FROM audit_logs
-       WHERE timestamp > ? AND (category IS NULL OR category != 'resource')
-       GROUP BY tool`,
+       WHERE timestamp > ? AND category != 'resource'
+       GROUP BY +tool`,
     ),
     liveErrors: db.prepare(
-      "SELECT tool, error, COUNT(*) as cnt FROM audit_logs WHERE timestamp > ? AND success = 0 AND (category IS NULL OR category != 'resource') GROUP BY tool, error",
+      "SELECT tool, error, COUNT(*) as cnt FROM audit_logs WHERE timestamp > ? AND success = 0 AND category != 'resource' GROUP BY tool, error",
     ),
     percentiles: db.prepare(
       `WITH ranked AS (
@@ -153,7 +152,7 @@ function getLoaderStatements(db: SqliteDbHandle): CachedLoaderStatements {
           durationMs,
           ROW_NUMBER() OVER (PARTITION BY tool ORDER BY durationMs) AS rn,
           COUNT(*) OVER (PARTITION BY tool) AS cnt
-        FROM (SELECT tool, durationMs FROM audit_logs WHERE (category IS NULL OR category != 'resource') ORDER BY id DESC LIMIT 10000)
+        FROM (SELECT tool, durationMs FROM audit_logs WHERE category != 'resource' ORDER BY id DESC LIMIT 10000)
       )
       SELECT
         tool,
@@ -169,9 +168,9 @@ function getLoaderStatements(db: SqliteDbHandle): CachedLoaderStatements {
        WHERE id = (SELECT MAX(id) FROM cache_metrics_snapshots)`,
     ),
     resourceLatest: db.prepare(
-      `SELECT uri, reads as max_reads, COALESCE(read_bytes, 0) as max_read_bytes
-       FROM resource_metrics_snapshots
-       WHERE id IN (SELECT MAX(id) FROM resource_metrics_snapshots GROUP BY uri)`,
+      `SELECT r.uri, r.reads as max_reads, COALESCE(r.read_bytes, 0) as max_read_bytes
+       FROM resource_metrics_snapshots r
+       JOIN (SELECT MAX(id) AS max_id FROM resource_metrics_snapshots GROUP BY uri) latest ON r.id = latest.max_id`,
     ),
   };
   loaderStmtCache.set(db, cached);
@@ -421,9 +420,9 @@ function loadSqliteAssetSnapshots(
   cache: CacheMetric,
 ): void {
   const stmts = getLoaderStatements(db);
-  const cacheRows = stmts.cacheLatest.all();
-  const firstCache = CacheSnapshotRowArraySchema.parse(cacheRows)[0];
-  if (firstCache) {
+  const cacheRow: unknown = stmts.cacheLatest.get();
+  if (cacheRow !== undefined) {
+    const firstCache = CacheSnapshotRowSchema.parse(cacheRow);
     cache.hits = Math.max(cache.hits, firstCache.max_hits);
     cache.misses = Math.max(cache.misses, firstCache.max_misses);
   }

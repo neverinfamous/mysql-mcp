@@ -24,19 +24,8 @@ const NON_RETURNABLE =
   /^(?:return\b|throw\b|debugger\b|const\b|let\b|var\b|if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class\b|function\b|async\s+function\b|[A-Za-z_$][A-Za-z0-9_$]*\s*:|\{|\})/;
 
 const TRAILING_CONT_KEYWORDS = new Set([
-  "await",
-  "return",
-  "throw",
-  "in",
-  "instanceof",
-  "typeof",
-  "void",
-  "delete",
-  "new",
-  "else",
-  "do",
-  "case",
-  "of",
+  "await", "return", "throw", "in", "instanceof", "typeof", "void",
+  "delete", "new", "else", "do", "case", "of",
 ]);
 
 const LEADING_CONT_RE =
@@ -241,10 +230,12 @@ function isNewlineContinuation(
   return EXPR_CONTINUING_PREFIX_RE.test(nextCode) && canContinueWithCallOrIndex(lastToken);
 }
 
-const IDENT_TOKEN_STICKY_RE = /[A-Za-z0-9_$]+/y;
-
 // [INVARIANT]: Shared scratch token; callers must destructure .token/.step before the next consumeIdentifierOrOp() call.
 const reusableIdentToken = { token: "", step: 1 };
+
+function isIdentContCode(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 36;
+}
 
 function consumeIdentifierOrOp(
   code: string,
@@ -253,9 +244,11 @@ function consumeIdentifierOrOp(
   nextUnit: number,
 ): { token: string; step: number } {
   if (isIdentStartCode(codeUnit)) {
-    IDENT_TOKEN_STICKY_RE.lastIndex = i;
-    const match = IDENT_TOKEN_STICKY_RE.exec(code);
-    const token = match ? match[0] : code.charAt(i);
+    let j = i + 1;
+    while (j < code.length && isIdentContCode(code.charCodeAt(j))) {
+      j++;
+    }
+    const token = code.slice(i, j);
     reusableIdentToken.token = token;
     reusableIdentToken.step = token.length;
     return reusableIdentToken;
@@ -405,7 +398,11 @@ function findLastStatementStart(code: string): {
       updateHeaderOnToken(hdr, tok, lastToken, depth);
       lastToken = tok;
       trackJsToken(tracker, "_LIT_");
-    } else if ((codeUnit === 47 && nextUnit === 47) || isHtmlOpenCommentAt(code, i) || isHtmlCloseCommentAt(code, i)) {
+    } else if (
+      (codeUnit === 47 && nextUnit === 47) ||
+      (codeUnit === 60 && isHtmlOpenCommentAt(code, i)) ||
+      (codeUnit === 45 && isHtmlCloseCommentAt(code, i))
+    ) {
       const nl = findNextLineBreak(code, i + (codeUnit === 60 ? 4 : codeUnit === 45 ? 3 : 2));
       if (nl === -1) break;
       i = nl;
@@ -481,10 +478,12 @@ export function transformAutoReturn(code: string): string {
     }
   }
 
-  if (autoReturnCache.size >= MAX_AUTO_RETURN_CACHE) {
-    const oldestKey = autoReturnCache.keys().next().value;
-    if (oldestKey !== undefined) autoReturnCache.delete(oldestKey);
+  if (code.length <= 8192) {
+    if (autoReturnCache.size >= MAX_AUTO_RETURN_CACHE) {
+      const oldestKey = autoReturnCache.keys().next().value;
+      if (oldestKey !== undefined) autoReturnCache.delete(oldestKey);
+    }
+    autoReturnCache.set(code, transformed);
   }
-  autoReturnCache.set(code, transformed);
   return transformed;
 }

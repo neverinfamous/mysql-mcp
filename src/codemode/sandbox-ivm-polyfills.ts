@@ -319,7 +319,19 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         }
         return true;
       }
-      return false;
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null) return false;
+      if (typeof v.toJSON === "function") return false;
+      const keys = Object.keys(v);
+      for (let i = 0; i < keys.length; i++) {
+        const val = v[keys[i]];
+        if (val !== null && typeof val === "object") {
+          if (!isFastJsonSafe(val, depth + 1)) return false;
+        } else if (typeof val === "bigint") {
+          return false;
+        }
+      }
+      return true;
     };
     const serializeRpcArgs = (args) => {
       let safeStr;

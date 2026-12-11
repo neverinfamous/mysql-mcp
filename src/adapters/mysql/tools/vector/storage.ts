@@ -253,6 +253,7 @@ async function handleVectorGet(
       SELECT \`${safeIdCol}\`, VECTOR_TO_STRING(\`${safeCol}\`) as vector_str
       FROM ${escapeQualifiedTable(table)}
       WHERE \`${safeIdCol}\` = ?
+      LIMIT 1
     `;
 
     const result = await adapter.executeReadQuery(query, [validated.id]);

@@ -49,3 +49,27 @@ export function buildAllowedHosts(config: HttpTransportConfig): string[] {
   }
   return hosts;
 }
+
+const SIMPLE_PATHNAME_RE = /^\/[^\s\\?#]*$/;
+
+export function extractRequestPathname(
+  rawUrl: string | undefined,
+  hostHeader: string | undefined,
+): string | null {
+  const pathStr = rawUrl ?? "/";
+  if (pathStr.startsWith("/") && !pathStr.startsWith("//")) {
+    const qIdx = pathStr.indexOf("?");
+    const hIdx = pathStr.indexOf("#");
+    const cutIdx =
+      qIdx === -1 ? hIdx : hIdx === -1 ? qIdx : Math.min(qIdx, hIdx);
+    const candidate = cutIdx === -1 ? pathStr : pathStr.slice(0, cutIdx);
+    if (SIMPLE_PATHNAME_RE.test(candidate)) {
+      return candidate;
+    }
+  }
+  try {
+    return new URL(pathStr, `http://${hostHeader ?? "localhost"}`).pathname;
+  } catch {
+    return null;
+  }
+}

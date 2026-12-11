@@ -21,8 +21,8 @@ import {
 import {
   assertHttpBindIsSafe,
   buildAllowedHosts,
+  extractRequestPathname,
 } from "../../transports/http/server/allowed-hosts.js";
-import { extractRequestPathname } from "../../transports/http/server/http-transport.js";
 import {
   registerAuditResource,
   registerDynamicTableResource,

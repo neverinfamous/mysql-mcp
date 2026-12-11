@@ -260,7 +260,7 @@ async function executeConditionalUpdate(
 
     if (result.rowsAffected === 0) {
       const checkResult = await adapter.executeReadQuery(
-        `SELECT _version FROM ${safeTable} WHERE ${whereSql}`,
+        `SELECT _version FROM ${safeTable} WHERE ${whereSql} LIMIT 1`,
         whereParams,
       );
       if (!checkResult.rows || checkResult.rows.length === 0) {

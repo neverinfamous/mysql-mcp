@@ -107,7 +107,7 @@ describe("Code Mode Benchmarks", () => {
       const apiBindings = localCreateMysqlApi(adapter, true).createSandboxBindings();
 
       const livePreflight = await sandbox.execute(
-        "const info = mysql.core.help(); return typeof info;",
+        "const info = await mysql.core.help(); return typeof info;",
         apiBindings,
       );
       if (!livePreflight.success) {
@@ -116,7 +116,7 @@ describe("Code Mode Benchmarks", () => {
 
       await bench("CodeModeSandbox execute with live MysqlApi bindings", async () => {
         const res = await sandbox.execute(
-          "const info = mysql.core.help(); return typeof info;",
+          "const info = await mysql.core.help(); return typeof info;",
           apiBindings,
         );
         if (!res.success) throw new Error(res.error ?? "Execute failed");
@@ -125,7 +125,7 @@ describe("Code Mode Benchmarks", () => {
 
       await bench("isolated-vm pool execute with live MysqlApi bindings", async () => {
         const res = await ivmPool.execute(
-          "const info = mysql.core.help(); return typeof info;",
+          "const info = await mysql.core.help(); return typeof info;",
           apiBindings,
         );
         if (!res.success) throw new Error(res.error ?? "Pool execute failed");
@@ -172,6 +172,16 @@ describe("Code Mode Benchmarks", () => {
     if (!security.validateCode(cachedShort).valid) {
       throw new Error("validateCode preflight failed");
     }
+    if (!security.validateCode(largeCode).valid) {
+      throw new Error("validateCode largeCode preflight failed");
+    }
+    if (security.validateCode('require("fs").readFileSync("/etc/passwd")').valid) {
+      throw new Error("validateCode blocked preflight failed");
+    }
+    const sanitizedPreflight = security.sanitizeResult({ users: [{ id: 1, name: "test" }] });
+    if (sanitizedPreflight === undefined) {
+      throw new Error("sanitizeResult preflight failed");
+    }
 
     await bench("validateCode() safe short code (cached)", () => {
       benchSink = security.validateCode(cachedShort);
@@ -182,7 +192,7 @@ describe("Code Mode Benchmarks", () => {
       benchSink = security.validateCode(code);
     }).run({ iterations: 600, warmupIterations: 20 });
 
-    await bench("validateCode() safe large code (10KB cached)", () => {
+    await bench("validateCode() safe large code (~16KB cached)", () => {
       benchSink = security.validateCode(largeCode);
     }).run({ iterations: 1000, warmupIterations: 10 });
 
