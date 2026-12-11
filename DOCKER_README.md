@@ -406,6 +406,7 @@ mysql-mcp supports extensive configuration via CLI flags and environment variabl
 | `TOOL_FILTER` | — | Optional | Tool-group or shortcut filter (e.g., `starter`) |
 | `AUDIT_LOG_PATH` | — | Optional | Audit JSONL read path for the metrics exporter |
 | `MCP_METRICS_EXPORT` | — | Optional | Set `prometheus` to enable `/metrics` |
+| `MCP_OPENTELEMETRY` | `false` | Optional | Set `true`/`1` to enable experimental MCP SDK OpenTelemetry spans and metrics |
 | `OAUTH_ENABLED`, `OAUTH_ISSUER`, `OAUTH_AUDIENCE` | `false`, —, — | Conditional | OAuth 2.1 validation (issuer/audience required if enabled) |
 
 > **📖 View the complete list of CLI options and environment variables in the [Configuration Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/Configuration).**

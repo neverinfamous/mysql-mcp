@@ -758,6 +758,7 @@ The server handles millions of ops/sec across core execution paths. This ensures
 | `--trust-proxy`           | `TRUST_PROXY`           | Trust X-Forwarded-For for client IP                 |
 | `--enable-hsts`           | `MCP_ENABLE_HSTS`       | Enable HTTP Strict Transport Security               |
 | `--metrics-export`        | `MCP_METRICS_EXPORT`    | Metrics export format (e.g., prometheus)            |
+| `--opentelemetry`         | `MCP_OPENTELEMETRY`     | Enable experimental MCP SDK OpenTelemetry spans and metrics (default: false) |
 | `--log-level`             | `LOG_LEVEL`             | Log level: debug, info, notice, warning (warn), error, critical, alert, emergency |
 | `--allowed-io-roots`      | `ALLOWED_IO_ROOTS`      | JSON array or comma list of allowed paths for all file I/O operations |
 | `--audit-log`             | —                       | File path for writing audit logs (write-path)       |
