@@ -84,6 +84,7 @@ const cliArgsSchema = z
     "trust-proxy": z.boolean().optional(),
     "log-level": logLevelSchema.optional(),
     "metrics-export": z.string().optional(),
+    opentelemetry: z.boolean().optional(),
 
     // Audit
     "audit-log": z.string().optional(),

@@ -72,6 +72,7 @@ const ConfigFileSchema = z.object({
     .union([z.literal("prometheus"), z.boolean()])
     .transform((v) => (v === true ? ("prometheus" as const) : v))
     .optional(),
+  openTelemetry: z.boolean().optional(),
   toolFilter: z.string().optional(),
   auditConfig: AuditConfigSchema.optional(),
   allowedIoRoots: z

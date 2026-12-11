@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { logger } from "../../utils/logger.js";
@@ -62,7 +62,7 @@ export function registerTool(
   server.registerTool(
     tool.name,
     toolOptions,
-    async (params: unknown, ctx?: unknown) => {
+    async (params: unknown, ctx?: ServerContext) => {
       try {
         const denied = checkRuntimeScope(
           adapter,

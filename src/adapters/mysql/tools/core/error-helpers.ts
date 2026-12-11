@@ -160,10 +160,10 @@ export function formatHandlerErrorResponse(
 /**
  * Add `tokenEstimate` metrics to a tool response and sanitize error/control fields.
  */
-export function withTokenEstimate(
-  response: Record<string, unknown>,
-): Record<string, unknown> {
-  let normalized = response;
+export function withTokenEstimate<T extends Record<string, unknown>>(
+  response: T,
+): T & { metrics: { tokenEstimate: number } } {
+  let normalized: Record<string, unknown> = response;
   if (response["success"] === false) {
     const clean: Record<string, unknown> = { ...response };
     if (typeof clean["error"] === "string") {
@@ -182,8 +182,12 @@ export function withTokenEstimate(
     }
   }
   const tokenEstimate = Math.ceil(estimateObjectBytes(normalized) / 4);
-  return {
-    ...normalized,
+  const out: T & { metrics: { tokenEstimate: number } } = {
+    ...response,
     metrics: { tokenEstimate },
   };
+  if (normalized !== response) {
+    Object.assign(out, normalized);
+  }
+  return out;
 }

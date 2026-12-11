@@ -185,6 +185,11 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
     description: "Enable metrics export endpoint (prometheus)", envVar: "MCP_METRICS_EXPORT",
     group: "security",
   },
+  opentelemetry: {
+    long: "opentelemetry", type: "boolean",
+    description: "Enable experimental MCP SDK OpenTelemetry spans and metrics", envVar: "MCP_OPENTELEMETRY",
+    group: "security",
+  },
 
   // ── Audit ───────────────────────────────────────────────────
   "audit-log": {

@@ -43,6 +43,14 @@ function parseEnvBoolean(raw: string | undefined): boolean | undefined {
   return undefined;
 }
 
+function parseStrictEnvBoolean(raw: string, envName: string): boolean {
+  const parsed = parseEnvBoolean(raw);
+  if (parsed !== undefined) return parsed;
+  throw new Error(
+    `Invalid ${envName} value '${raw}'. Expected 'true', 'false', '1', or '0'.`,
+  );
+}
+
 function loadOauthEnvConfig(): Partial<OAuthConfig> | undefined {
   const oauthEnabled = parseEnvBoolean(process.env["OAUTH_ENABLED"]);
   const oauthIssuer = process.env["OAUTH_ISSUER"];
@@ -109,6 +117,11 @@ export function loadEnvConfig(
   const metricsExportRaw = process.env["MCP_METRICS_EXPORT"];
   if (metricsExportRaw !== undefined) {
     config.metricsExport = parseMetricsExportValue(metricsExportRaw, "MCP_METRICS_EXPORT");
+  }
+
+  const openTelemetryRaw = process.env["MCP_OPENTELEMETRY"];
+  if (openTelemetryRaw !== undefined) {
+    config.openTelemetry = parseStrictEnvBoolean(openTelemetryRaw, "MCP_OPENTELEMETRY");
   }
 
   const oauth = loadOauthEnvConfig();

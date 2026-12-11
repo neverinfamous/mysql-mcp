@@ -224,6 +224,7 @@ function buildCliConfigAndOauth(
   if (validated.stateless) cliConfig.stateless = true;
   if (validated["enable-hsts"]) cliConfig.enableHSTS = true;
   if (validated["trust-proxy"]) cliConfig.trustProxy = true;
+  if (validated.opentelemetry) cliConfig.openTelemetry = true;
   if (validated["allowed-io-roots"]) {
     const parsedRoots = deps.parseAllowedIoRoots(validated["allowed-io-roots"]);
     if (parsedRoots !== undefined) cliConfig.allowedIoRoots = parsedRoots;

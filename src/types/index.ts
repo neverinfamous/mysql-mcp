@@ -52,10 +52,12 @@ export type {
   AdapterCapabilities,
   ToolAnnotations,
   ToolDefinition,
+  TypedToolDefinition,
   ResourceAnnotations,
   ResourceDefinition,
   PromptDefinition,
 } from "./modules/tools.js";
+export { defineTool } from "./modules/tools.js";
 
 // Error classes
 export {

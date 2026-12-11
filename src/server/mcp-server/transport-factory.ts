@@ -30,6 +30,7 @@ import {
   registerObservabilityResource,
 } from "./resources.js";
 import { setupSubscriptions } from "./subscriptions.js";
+import { buildSdkServerOptions } from "./sdk-options.js";
 
 interface HttpTransportHandle {
   start(): Promise<void>;
@@ -49,17 +50,8 @@ export function createSessionSdkServer(
   const stateless = options?.stateless === true;
 
   const sessionServer = new SdkMcpServer(
-    {
-      name: config.name,
-      version: config.version,
-    },
-    {
-      capabilities: {
-        logging: {},
-        resources: stateless ? {} : { subscribe: true },
-      },
-      instructions: mcpServer.getInstructions(),
-    },
+    { name: config.name, version: config.version },
+    buildSdkServerOptions(config, mcpServer.getInstructions(), { stateless }),
   );
 
   if (!stateless) {

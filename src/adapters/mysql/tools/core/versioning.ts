@@ -1,5 +1,5 @@
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
-import type { ToolDefinition, RequestContext } from "../../../../types/index.js";
+import { defineTool, type ToolDefinition, type RequestContext } from "../../../../types/index.js";
 import { MySQLMcpError, ConflictError } from "../../../../types/modules/errors.js";
 import { ErrorCategory } from "../../../../types/modules/error-types.js";
 import { DESTRUCTIVE, READ_ONLY, WRITE } from "../../../../utils/annotations.js";
@@ -42,7 +42,7 @@ function isTableNotFoundErr(error: unknown): boolean {
 export function createEnableVersioningTool(
   adapter: MySQLAdapter,
 ): ToolDefinition {
-  return {
+  return defineTool({
     name: "mysql_enable_versioning",
     title: "MySQL Enable Versioning",
     description:
@@ -107,7 +107,7 @@ export function createEnableVersioningTool(
         return formatHandlerErrorResponse(error);
       }
     },
-  };
+  });
 }
 
 /**

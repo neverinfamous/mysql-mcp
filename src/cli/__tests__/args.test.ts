@@ -561,6 +561,29 @@ describe("CLI Args", () => {
       vi.unstubAllEnvs();
     });
 
+    it("should handle --opentelemetry, MCP_OPENTELEMETRY (fail-closed), and config-file openTelemetry parity", async () => {
+      const fromCli = await parseArgs(["--opentelemetry"]);
+      expect(fromCli.config.openTelemetry).toBe(true);
+
+      vi.stubEnv("MCP_OPENTELEMETRY", "true");
+      const fromEnvTrue = await parseArgs([]);
+      expect(fromEnvTrue.config.openTelemetry).toBe(true);
+
+      vi.stubEnv("MCP_OPENTELEMETRY", "0");
+      const fromEnvFalse = await parseArgs([]);
+      expect(fromEnvFalse.config.openTelemetry).toBe(false);
+
+      vi.stubEnv("MCP_OPENTELEMETRY", "yes");
+      await expect(parseArgs([])).rejects.toThrow(/Invalid MCP_OPENTELEMETRY/);
+      vi.unstubAllEnvs();
+
+      vi.mocked(fs.promises.readFile).mockResolvedValueOnce(
+        JSON.stringify({ openTelemetry: true }),
+      );
+      const fromFile = await parseArgs(["--config", "config.json"]);
+      expect(fromFile.config.openTelemetry).toBe(true);
+    });
+
     it("should reject blank --config, --audit-log, and --allowed-io-roots values with healing prefix", async () => {
       await expect(parseArgs(["--config", "   "])).rejects.toThrow(/🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --config cannot be blank\./);
       await expect(parseArgs(["--audit-log", "   "])).rejects.toThrow(/🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --audit-log cannot be blank\./);
