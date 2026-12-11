@@ -10,7 +10,7 @@
 # -----------------
 FROM node:26-alpine AS builder
 
-ARG PNPM_VERSION=12.26.0
+ARG PNPM_VERSION=12.29.0
 
 WORKDIR /app
 
@@ -42,7 +42,7 @@ RUN pnpm run build
 # -----------------
 FROM node:26-alpine AS runtime
 
-ARG PNPM_VERSION=12.26.0
+ARG PNPM_VERSION=12.29.0
 
 # MCP Registry label for package validation
 LABEL io.modelcontextprotocol.server.name="io.github.neverinfamous/mysql-mcp"
@@ -56,14 +56,14 @@ ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 RUN apk upgrade --no-cache
 
 # Security Notes:
-# - Last Docker Scout scan: 2026-12-06 on node:26-alpine, 0 critical / 0 high / 0 medium / 0 low / 0 unspecified (0 vulnerabilities across 59 packages).
+# - Last Docker Scout scan: 2026-12-11 on node:26-alpine, 0 critical / 0 high / 0 medium / 0 low / 0 unspecified (0 vulnerabilities across 60 packages).
 # - Alpine OS packages are upgraded via `apk upgrade --no-cache` plus `musl`/`musl-utils >=1.2.6-r6` from Alpine edge (fixes CVE-2026-107891).
 # - Runtime vs bundled: production dependencies are installed via `pnpm install --prod --frozen-lockfile`,
 #   and both `pnpm` and `npm`/`npx` are completely removed from the runtime image after installation
 #   to eliminate bundled npm CVEs (undici, brace-expansion, ip-address, minimatch, glob, tar).
 # - Transitive runtime and build-time packages are pinned via `pnpm-workspace.yaml` / `package.json`
-#   `overrides` and `resolutions` (`@hono/node-server`, `hono`, `esbuild`, `brace-expansion`, `ip-address`,
-#   `undici`, `postcss`, `fast-uri`, `minimatch`, `glob`, `tar`, `vite`).
+#   `overrides` and `resolutions` (`@hono/node-server`, `hono`, `esbuild`, `brace-expansion`,
+#   `postcss`, `minimatch`, `vite`).
 
 # Create non-root user for security
 RUN addgroup -g 1001 app && \

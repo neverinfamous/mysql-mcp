@@ -74,17 +74,17 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "packageManager": "pnpm@12.26.0",
+  "packageManager": "pnpm@12.29.0",
   "dependencies": {
-    "@modelcontextprotocol/core": "^2.4.0",
+    "@modelcontextprotocol/core": "^2.5.0",
     "@modelcontextprotocol/node": "^2.1.2",
-    "@modelcontextprotocol/server": "^2.4.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@opentelemetry/api": "^1.10.0",
     "acorn": "^8.19.0",
     "better-sqlite3": "npm:better-sqlite3-multiple-ciphers@^13.2.0",
     "isolated-vm": "7.0.2",
-    "jose": "^6.3.0",
-    "mysql2": "^3.26.1",
+    "jose": "^6.3.1",
+    "mysql2": "^3.26.5",
     "picocolors": "^1.1.1",
     "redis": "^6.4.0",
     "yaml": "^2.9.1",
@@ -92,7 +92,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/client": "^2.5.0",
     "@playwright/test": "1.65.2",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
@@ -104,35 +104,25 @@
     "tsup": "^9.0.0",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.74.0",
+    "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
   },
   "resolutions": {
-    "@hono/node-server": "2.1.6",
-    "hono": "4.13.16",
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.24",
     "esbuild": "0.28.2",
-    "brace-expansion": "5.0.12",
-    "ip-address": "10.7.6",
-    "undici": "8.12.4",
-    "postcss": "8.5.32",
-    "fast-uri": "4.2.3",
-    "minimatch": "11.0.10",
-    "glob": "14.0.3",
-    "tar": "7.5.22",
-    "vite": "8.3.6"
+    "brace-expansion": "^5.1.4",
+    "postcss": "^8.5.34",
+    "minimatch": "^11.0.12",
+    "vite": "^8.4.2"
   },
   "overrides": {
-    "@hono/node-server": "2.1.6",
-    "hono": "4.13.16",
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.24",
     "esbuild": "0.28.2",
-    "brace-expansion": "5.0.12",
-    "ip-address": "10.7.6",
-    "undici": "8.12.4",
-    "postcss": "8.5.32",
-    "fast-uri": "4.2.3",
-    "minimatch": "11.0.10",
-    "glob": "14.0.3",
-    "tar": "7.5.22",
-    "vite": "8.3.6"
+    "brace-expansion": "^5.1.4",
+    "postcss": "^8.5.34",
+    "minimatch": "^11.0.12",
+    "vite": "^8.4.2"
   }
 }
