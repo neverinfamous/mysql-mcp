@@ -463,11 +463,13 @@ function findLastStatementStart(code: string): {
 
 /** Transform user code so the last expression statement gets an implicit `return`. */
 export function transformAutoReturn(code: string): string {
-  const cached = autoReturnCache.get(code);
-  if (cached !== undefined) {
-    autoReturnCache.delete(code);
-    autoReturnCache.set(code, cached);
-    return cached;
+  if (code.length <= 8192) {
+    const cached = autoReturnCache.get(code);
+    if (cached !== undefined) {
+      autoReturnCache.delete(code);
+      autoReturnCache.set(code, cached);
+      return cached;
+    }
   }
   const trimmed = code.trimEnd();
   let transformed = code;

@@ -4,6 +4,35 @@
  * Extracted from validation.ts to keep files under the 500-line ceiling.
  */
 
+export const TOP_LEVEL_WRITE_KEYWORDS: ReadonlySet<string> = new Set([
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "DROP",
+  "CREATE",
+  "ALTER",
+  "TRUNCATE",
+  "REPLACE",
+  "GRANT",
+  "REVOKE",
+  "RENAME",
+  "LOAD",
+  "CALL",
+  "HANDLER",
+  "PREPARE",
+  "EXECUTE",
+  "DEALLOCATE",
+  "LOCK",
+  "UNLOCK",
+  "FLUSH",
+  "RESET",
+  "PURGE",
+  "KILL",
+  "SHUTDOWN",
+  "INSTALL",
+  "UNINSTALL",
+]);
+
 export const POOLED_SESSION_STATE_KEYWORDS = new Set([
   "USE",
   "SET",

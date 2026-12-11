@@ -157,29 +157,13 @@ ${SANDBOX_POLYFILLS_JS}
 
   const wrappedProxyTargets = new WeakMap();
 
-  const escapeJsonString = (s) => {
-    let out = '"';
-    for (let i = 0; i < s.length; i++) {
-      const code = callCharCodeAt(s, i);
-      if (code === 34) out += '\\\\"';
-      else if (code === 92) out += '\\\\\\\\';
-      else if (code === 8) out += '\\\\b';
-      else if (code === 12) out += '\\\\f';
-      else if (code === 10) out += '\\\\n';
-      else if (code === 13) out += '\\\\r';
-      else if (code === 9) out += '\\\\t';
-      else if (code < 32) out += '\\\\u00' + (code < 16 ? '0' : '') + nativeApply(nativeNumToString, code, [16]);
-      else out += strSlice(s, i, i + 1);
-    }
-    return out + '"';
-  };
   const buildTruncatedJson = (origSize, maxLen, preview) =>
     '{"_truncated":true,"_originalSize":' +
     nativeString(nativeNumber(origSize)) +
     ',"_maxSize":' +
     nativeString(nativeNumber(maxLen)) +
     ',"preview":' +
-    escapeJsonString(preview) +
+    nativeJsonStringify(preview) +
     "}";
 
   const nullProto = (obj) => nativeSetPrototypeOf(obj, null);

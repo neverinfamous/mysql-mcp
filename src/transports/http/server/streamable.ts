@@ -87,7 +87,7 @@ function getSessionOwnerKey(authContext?: AuthenticatedContext): string | undefi
       ? authContext.claims.client_id.trim()
       : "";
   if (sub === "" && clientId === "") return undefined;
-  return JSON.stringify([sub, clientId]);
+  return `${String(sub.length)}:${sub}:${clientId}`;
 }
 
 function isSessionOwnerAuthorized(

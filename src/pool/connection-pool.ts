@@ -144,28 +144,22 @@ export class ConnectionPool {
   }
 
   private async acquireWithTimeout(): Promise<PoolConnection> {
-    if (!this.pool) {
+    const pool = this.pool;
+    if (!pool) {
       throw new PoolError("Connection pool not initialized");
     }
     const configuredTimeout = this.config.pool?.acquireTimeout;
     const timeoutMs = configuredTimeout ?? 30_000;
     if (timeoutMs <= 0) {
-      return this.pool.getConnection();
+      return pool.getConnection();
     }
 
-    let timedOut = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    // [INVARIANT]: Late-resolving getConnection() after Promise.race timeout must release conn and sink rejections to prevent pool leaks.
-    const rawAcquire = this.pool.getConnection().then((conn) => {
-      if (timedOut) {
-        conn.release();
-      }
-      return conn;
-    });
-    rawAcquire.catch(() => undefined);
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
+    return new Promise<PoolConnection>((resolve, reject) => {
+      let timedOut = false;
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
         timedOut = true;
         reject(
           new PoolError(
@@ -174,15 +168,29 @@ export class ConnectionPool {
         );
       }, timeoutMs);
       timer.unref?.();
-    });
 
-    try {
-      return await Promise.race([rawAcquire, timeoutPromise]);
-    } finally {
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
-    }
+      // [INVARIANT]: Late-resolving getConnection() after timeout must release conn and sink rejections to prevent pool leaks.
+      pool.getConnection().then(
+        (conn) => {
+          if (timedOut) {
+            conn.release();
+            return;
+          }
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            resolve(conn);
+          }
+        },
+        (err: unknown) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            reject(err instanceof Error ? err : new Error(String(err)));
+          }
+        },
+      );
+    });
   }
 
   /** [INVARIANT] mysql2/promise allocates a fresh PromisePoolConnection wrapper per acquire; key WeakSet on the underlying core connection. */

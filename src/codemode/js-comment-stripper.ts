@@ -96,7 +96,9 @@ const REGEX_PRECEDING_KEYWORDS = new Set([
 
 function skipWsBackward(str: string, from: number): number {
   let i = from;
-  while (i >= 0 && /\s/.test(str[i] ?? "")) {
+  while (i >= 0) {
+    const c = str.charCodeAt(i);
+    if (c !== 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12 && c !== 11) break;
     i--;
   }
   return i;
@@ -107,7 +109,15 @@ function extractTrailingWord(
   endIdx: number,
 ): { word: string; prevIdx: number } {
   let i = endIdx;
-  while (i >= 0 && /[a-zA-Z0-9_$]/.test(str[i] ?? "")) {
+  while (i >= 0) {
+    const c = str.charCodeAt(i);
+    const isWord =
+      (c >= 97 && c <= 122) ||
+      (c >= 65 && c <= 90) ||
+      (c >= 48 && c <= 57) ||
+      c === 95 ||
+      c === 36;
+    if (!isWord) break;
     i--;
   }
   return { word: str.slice(i + 1, endIdx + 1), prevIdx: i };

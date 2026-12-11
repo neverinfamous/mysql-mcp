@@ -285,33 +285,36 @@ function scanTokenRange(
     scanTokenRange(tokens, nestedStart, nestedEnd, nonTableFromMask, parenClose, nestedTargets, state);
   let i = startIdx;
   while (i < endIdx) {
-    const nextStmt = handleStatementKeyword(
-      tokens,
-      i,
-      startIdx,
-      endIdx,
-      parenClose,
-      targets,
-      scanNested,
-      state,
-    );
-    if (nextStmt !== undefined) {
-      i = nextStmt;
-      continue;
-    }
-    const nextDml = handleQueryDmlKeyword(
-      tokens,
-      i,
-      startIdx,
-      endIdx,
-      nonTableFromMask,
-      parenClose,
-      targets,
-      scanNested,
-    );
-    if (nextDml !== undefined) {
-      i = nextDml;
-      continue;
+    const curTok = tokens[i];
+    if (curTok?.kind === "word") {
+      const nextStmt = handleStatementKeyword(
+        tokens,
+        i,
+        startIdx,
+        endIdx,
+        parenClose,
+        targets,
+        scanNested,
+        state,
+      );
+      if (nextStmt !== undefined) {
+        i = nextStmt;
+        continue;
+      }
+      const nextDml = handleQueryDmlKeyword(
+        tokens,
+        i,
+        startIdx,
+        endIdx,
+        nonTableFromMask,
+        parenClose,
+        targets,
+        scanNested,
+      );
+      if (nextDml !== undefined) {
+        i = nextDml;
+        continue;
+      }
     }
     const dbTok = tokens[i];
     const dotTok = tokens[i + 1];

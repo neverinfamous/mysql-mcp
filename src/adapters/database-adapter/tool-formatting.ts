@@ -17,6 +17,7 @@ import {
   sanitizeLogText,
   sanitizeLogValue,
   stripControlCharsDeep,
+  isPayloadSanitized,
 } from "../../utils/log-sanitizer.js";
 import type { ToolDefinition } from "../../types/index.js";
 import { estimateObjectBytes } from "../../utils/tokens.js";
@@ -63,8 +64,8 @@ export function patchSchemaForMcp<T extends z.ZodType>(schema: T): T {
   let cachedOutput: Record<string, unknown> | null = null;
 
   function cloneAndStrip(raw: Record<string, unknown>): Record<string, unknown> {
-    const parsed: unknown = JSON.parse(JSON.stringify(raw));
-    const cloned: Record<string, unknown> = isRecord(parsed) ? parsed : {};
+    const clonedRaw: unknown = structuredClone(raw);
+    const cloned: Record<string, unknown> = isRecord(clonedRaw) ? clonedRaw : {};
     stripAdditionalProperties(cloned);
     return cloned;
   }
@@ -177,9 +178,15 @@ function serializeWithTokenEstimate(
   pretty: boolean,
 ): { text: string; tokenEstimate: number } {
   const indent = pretty ? 2 : undefined;
-  const normalized = Object.hasOwn(payload, "_meta")
-    ? Object.fromEntries(Object.entries(payload).filter(([k]) => k !== "_meta"))
-    : payload;
+  let normalized: Record<string, unknown> = payload;
+  if (Object.hasOwn(payload, "_meta")) {
+    normalized = {};
+    for (const k in payload) {
+      if (k !== "_meta" && Object.hasOwn(payload, k)) {
+        normalized[k] = payload[k];
+      }
+    }
+  }
   // [INVARIANT]: _meta must stay last in the spread so lastIndexOf patches the envelope tokenEstimate in a single JSON.stringify pass.
   const initial = JSON.stringify(
     { ...normalized, _meta: { tokenEstimate: 0 } },
@@ -196,30 +203,36 @@ function serializeWithTokenEstimate(
 }
 
 /** Format a tool handler return value into MCP CallToolResult */
+function sanitizeToolRecord(
+  result: Record<string, unknown>,
+  isError: boolean,
+): Record<string, unknown> {
+  if (isPayloadSanitized(result)) return result;
+  if (!isError) {
+    const stripped = stripControlCharsDeep(result);
+    return isRecord(stripped) ? stripped : result;
+  }
+  const sanitized: Record<string, unknown> = { ...result };
+  if (typeof sanitized["error"] === "string") {
+    sanitized["error"] = escapeSinglePercent(sanitizeLogText(sanitized["error"]));
+  }
+  if (typeof sanitized["suggestion"] === "string") {
+    sanitized["suggestion"] = sanitizeLogText(sanitized["suggestion"]);
+  }
+  if (sanitized["details"] !== undefined) {
+    const safeDetails = sanitizeLogValue(sanitized["details"]);
+    if (isRecord(safeDetails)) sanitized["details"] = safeDetails;
+  }
+  return sanitized;
+}
+
 export function formatSuccessToolResult(
   result: unknown,
   hasOutputSchema: boolean,
 ): CallToolResult {
   if (isRecord(result)) {
     const isError = result["success"] === false;
-    let payload: Record<string, unknown> = result;
-    if (isError) {
-      const sanitized: Record<string, unknown> = { ...result };
-      if (typeof sanitized["error"] === "string") {
-        sanitized["error"] = escapeSinglePercent(sanitizeLogText(sanitized["error"]));
-      }
-      if (typeof sanitized["suggestion"] === "string") {
-        sanitized["suggestion"] = sanitizeLogText(sanitized["suggestion"]);
-      }
-      if (sanitized["details"] !== undefined) {
-        const safeDetails = sanitizeLogValue(sanitized["details"]);
-        if (isRecord(safeDetails)) sanitized["details"] = safeDetails;
-      }
-      payload = sanitized;
-    } else {
-      const stripped = stripControlCharsDeep(result);
-      if (isRecord(stripped)) payload = stripped;
-    }
+    const payload = sanitizeToolRecord(result, isError);
     const { text: finalText, tokenEstimate } = serializeWithTokenEstimate(
       payload,
       true,

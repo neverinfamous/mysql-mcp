@@ -9,6 +9,7 @@ import type { MySQLAdapter } from "../mysql-adapter/index.js";
 import { getErrorCode, getOptionalString, isRecord, toFiniteNumber } from "../../../utils/type-guards.js";
 import { escapeSqlStringLiteral } from "../../../utils/validators.js";
 import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
+import { hasLegacyReplicationFallback, markLegacyReplicationFallback } from "../resources/replication.js";
 
 function sanitizeReplicaStatusRow(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
@@ -84,22 +85,18 @@ function createMasterStatusTool(adapter: MySQLAdapter): ToolDefinition {
         return formatHandlerErrorResponse(e);
       }
       try {
-        const result = await adapter.executeReadQuery("SHOW BINARY LOG STATUS");
-        const response = {
-          success: true as const,
-          data: { status: result.rows?.[0] },
-        };
-        return withTokenEstimate(response);
+        const sql = hasLegacyReplicationFallback(adapter, "SHOW BINARY LOG STATUS")
+          ? "SHOW MASTER STATUS"
+          : "SHOW BINARY LOG STATUS";
+        const result = await adapter.executeReadQuery(sql);
+        return withTokenEstimate({ success: true as const, data: { status: result.rows?.[0] } });
       } catch (error) {
         const e = describeDbError(error);
         if (e.code === "ER_PARSE_ERROR" || e.errno === 1064 || e.message?.toLowerCase().includes("syntax")) {
+          markLegacyReplicationFallback(adapter, "SHOW BINARY LOG STATUS");
           try {
             const result = await adapter.executeReadQuery("SHOW MASTER STATUS");
-            const response = {
-              success: true as const,
-              data: { status: result.rows?.[0] },
-            };
-            return withTokenEstimate(response);
+            return withTokenEstimate({ success: true as const, data: { status: result.rows?.[0] } });
           } catch (error2) {
             return formatHandlerErrorResponse(
               new MySQLMcpError(
@@ -154,15 +151,18 @@ function createSlaveStatusTool(adapter: MySQLAdapter): ToolDefinition {
           : "";
 
       try {
-        const result = await adapter.executeReadQuery(`SHOW REPLICA STATUS${channelClause}`);
+        const useLegacy = hasLegacyReplicationFallback(adapter, "SHOW REPLICA STATUS");
+        const result = await adapter.executeReadQuery(
+          `${useLegacy ? "SHOW SLAVE STATUS" : "SHOW REPLICA STATUS"}${channelClause}`,
+        );
         const status = result.rows?.[0];
         if (status) {
-          const response = { success: true as const, data: { status: sanitizeReplicaStatusRow(status) } };
-          return withTokenEstimate(response);
+          return withTokenEstimate({ success: true as const, data: { status: sanitizeReplicaStatusRow(status) } });
         }
       } catch (error) {
         const e = describeDbError(error);
         if (e.code === "ER_PARSE_ERROR" || e.errno === 1064 || e.message?.toLowerCase().includes("syntax")) {
+          markLegacyReplicationFallback(adapter, "SHOW REPLICA STATUS");
           try {
             const result = await adapter.executeReadQuery(`SHOW SLAVE STATUS${channelClause}`);
             const status = result.rows?.[0];
@@ -431,8 +431,9 @@ async function executeReplicationLag(
     : "";
 
   try {
+    const useLegacy = hasLegacyReplicationFallback(adapter, "SHOW REPLICA STATUS");
     const result = await adapter.executeReadQuery(
-      `SHOW REPLICA STATUS${channelClause}`,
+      `${useLegacy ? "SHOW SLAVE STATUS" : "SHOW REPLICA STATUS"}${channelClause}`,
     );
     const status = result.rows?.[0];
     if (status != null) {
@@ -460,6 +461,7 @@ async function executeReplicationLag(
       e.errno === 1064 ||
       e.message?.toLowerCase().includes("syntax")
     ) {
+      markLegacyReplicationFallback(adapter, "SHOW REPLICA STATUS");
       return fetchLegacySlaveLag(adapter, channelClause);
     }
     return formatHandlerErrorResponse(

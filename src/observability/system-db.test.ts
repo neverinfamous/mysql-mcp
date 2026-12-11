@@ -96,10 +96,25 @@ describe("SystemDb", () => {
       .all() as { detail: string }[];
     expect(searchCountPlan.map((r) => r.detail).join(" ")).toContain("USING COVERING INDEX");
 
-    const pruneDeletePlan = sqlite
-      .prepare("EXPLAIN QUERY PLAN DELETE FROM audit_logs WHERE id IN (SELECT id FROM audit_logs WHERE (timestamp < '2026-12-11' OR (timestamp = '2026-12-11' AND id <= 10)) ORDER BY timestamp ASC, id ASC LIMIT 1500)")
+    const searchTopIdsPlan = sqlite
+      .prepare("EXPLAIN QUERY PLAN WITH top_ids AS (SELECT id FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT 50 OFFSET 0) SELECT a.* FROM top_ids CROSS JOIN audit_logs a ON a.id = top_ids.id ORDER BY a.timestamp DESC, a.id DESC")
       .all() as { detail: string }[];
-    expect(pruneDeletePlan.map((r) => r.detail).join(" ")).toContain("idx_audit_logs_ts_id");
+    const topIdsDetail = searchTopIdsPlan.map((r) => r.detail).join(" ");
+    expect(topIdsDetail).toContain("SEARCH a USING INTEGER PRIMARY KEY");
+    expect(topIdsDetail).not.toContain("SCAN a ");
+
+    for (const table of [
+      "audit_logs",
+      "metrics_snapshots",
+      "cache_metrics_snapshots",
+      "resource_metrics_snapshots",
+    ] as const) {
+      const prunePlan = sqlite
+        .prepare(`EXPLAIN QUERY PLAN DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE (timestamp, id) <= ('2026-12-11', 10) ORDER BY timestamp ASC, id ASC LIMIT 1500)`)
+        .all() as { detail: string }[];
+      const pruneDetail = prunePlan.map((r) => r.detail).join(" ");
+      expect(pruneDetail).toContain(`SEARCH ${table} USING COVERING INDEX`);
+    }
 
     db.close();
   });

@@ -16,7 +16,6 @@ import type { SystemDb } from "../system-db.js";
 import type { AuditLogger } from "../../audit/logger.js";
 import { logger } from "../../utils/logger.js";
 import { TOOL_GROUPS } from "../../filtering/tool-constants.js";
-import type { Histogram, Counter } from "@opentelemetry/api";
 
 import { ToolMetric, ResourceMetric, CacheMetric, RedisMetric } from "./models.js";
 import type { JsonlState, PoolStats, MetricSummary, ResourceMetricSummary } from "./types.js";
@@ -63,9 +62,7 @@ export class MetricsRegistry {
   private promHttpCache: string | null = null;
 
   // OTel instruments (no-op when no MeterProvider is registered)
-  private otelToolDuration: Histogram | null = null;
-  private otelToolCalls: Counter | null = null;
-  private otelTokenUsage: Counter | null = null;
+  private otelInstruments = createOtelInstruments();
 
   setPoolStatsProvider(fn: () => PoolStats): void {
     this.poolStatsProvider = fn;
@@ -91,14 +88,6 @@ export class MetricsRegistry {
       this.tools.set(toolName, new ToolMetric());
     }
 
-    this.initOtelInstruments();
-  }
-
-  private initOtelInstruments(): void {
-    const instruments = createOtelInstruments();
-    this.otelToolDuration = instruments.toolDuration;
-    this.otelToolCalls = instruments.toolCalls;
-    this.otelTokenUsage = instruments.tokenUsage;
   }
 
   private scheduleDeferredSync(includeFlush: boolean): void {
@@ -268,7 +257,7 @@ export class MetricsRegistry {
     this.promPrefixCache = null;
 
     recordToolOtelMetrics(
-      { toolDuration: this.otelToolDuration, toolCalls: this.otelToolCalls, tokenUsage: this.otelTokenUsage },
+      this.otelInstruments,
       toolName,
       durationMs,
       success,

@@ -448,7 +448,7 @@ export class AuditLogger {
         return { entries: [], totalCount };
       }
 
-      const sql = `WITH top_ids AS (SELECT id FROM audit_logs${whereClause} ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?) SELECT a.* FROM top_ids JOIN audit_logs a ON a.id = top_ids.id ORDER BY a.timestamp DESC, a.id DESC`;
+      const sql = `WITH top_ids AS (SELECT id FROM audit_logs${whereClause} ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?) SELECT a.* FROM top_ids CROSS JOIN audit_logs a ON a.id = top_ids.id ORDER BY a.timestamp DESC, a.id DESC`;
       const rows: unknown[] = getCachedAuditSearchStmt(db, sql).all(...params, limit, offset);
 
       return { entries: rows.map((row) => mapRowToAuditEntry(row)), totalCount };

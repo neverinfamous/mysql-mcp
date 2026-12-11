@@ -161,7 +161,10 @@ export class CodeModeSecurityManager {
     }
 
     if (errors.length === 0) {
-      const astErr = validateAstOrError(normalizedCode);
+      const astErr = validateAstOrError(
+        normalizedCode,
+        normalizedCode === code ? (cacheKey ?? undefined) : undefined,
+      );
       if (astErr !== null) {
         errors.push(astErr.error ?? "AST validation failed");
       }

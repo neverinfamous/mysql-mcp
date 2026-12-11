@@ -204,7 +204,6 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
       maxSizeBytes: 10 * 1024 * 1024,
     });
     auditLogger.setSystemDb(sysDb);
-    const interceptor = createAuditInterceptor(auditLogger);
 
     try {
       await bench("SystemDb warm init(), prune() & close()", async () => {
@@ -215,9 +214,17 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
       }).run({ iterations: 25, warmupIterations: 3 });
 
       let seq = 0;
+      const interceptorLogger = new AuditLogger({
+        enabled: true,
+        logPath: "stderr",
+        redact: true,
+        auditReads: true,
+        backup: { enabled: false, maxPayloadBytes: 65536, maxAgeDays: 7, maxTotalBytes: 10 * 1024 * 1024, includeData: false },
+      });
+      const isolatedInterceptor = createAuditInterceptor(interceptorLogger);
       await bench("AuditInterceptor.around() read query logging", async () => {
         seq += 1;
-        const res = await interceptor.around(
+        const res = await isolatedInterceptor.around(
           "mysql_read_query",
           { query: "SELECT 1" },
           `req-${String(seq)}`,
@@ -228,8 +235,10 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
         }
         benchSink = res;
       }).run({ iterations: 200, warmupIterations: 10 });
+      await interceptorLogger.close();
 
       await auditLogger.flush();
+      sysDb.getDb().pragma("wal_checkpoint(TRUNCATE)");
 
       let flushSeq = 0;
       await bench("AuditLogger.flush() 50-entry SQLite+JSONL batch", async () => {

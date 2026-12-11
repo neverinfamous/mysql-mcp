@@ -299,12 +299,13 @@ function validateAstNode(
  * Validate user code AST before execution in an isolate.
  * Returns null if valid, or a SandboxResult error payload on failure.
  */
-export function validateAstOrError(code: string): SandboxResult | null {
+export function validateAstOrError(code: string, precomputedHash?: string): SandboxResult | null {
   try {
     const codeHash =
-      code.length <= 2048
+      precomputedHash ??
+      (code.length <= 2048
         ? code
-        : createHash("sha256").update(code, "utf8").digest("hex");
+        : createHash("sha256").update(code, "utf8").digest("hex"));
     if (astHashCache.has(codeHash)) {
       // Refresh LRU recency
       astHashCache.delete(codeHash);

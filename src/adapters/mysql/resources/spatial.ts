@@ -35,6 +35,7 @@ async function querySpatialOverview(
                                'multipoint', 'multilinestring', 'multipolygon', 'geometrycollection')
               AND TABLE_SCHEMA = DATABASE()
             ORDER BY TABLE_NAME, COLUMN_NAME
+            LIMIT 500
         `),
     adapter.executeReadQuery(`
             SELECT 
@@ -45,6 +46,7 @@ async function querySpatialOverview(
             WHERE INDEX_TYPE = 'SPATIAL'
               AND TABLE_SCHEMA = DATABASE()
             ORDER BY TABLE_NAME, INDEX_NAME
+            LIMIT 500
         `),
   ]);
 

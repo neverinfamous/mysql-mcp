@@ -350,7 +350,11 @@ export function redactSensitiveVariableMap(
   return out;
 }
 
-export { stripControlCharsDeep } from "./control-char-sanitizer.js";
+export {
+  stripControlCharsDeep,
+  markPayloadSanitized,
+  isPayloadSanitized,
+} from "./control-char-sanitizer.js";
 
 /**
  * Safely stringify arbitrary objects after sanitization without throwing on

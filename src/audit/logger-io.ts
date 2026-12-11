@@ -14,11 +14,18 @@ const WRITE_FLAGS = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT 
 const READ_FLAGS = constants.O_RDONLY | NOFOLLOW_FLAG;
 
 /**
+ * Open an audit log file for appending without following symlinks.
+ */
+export async function openAuditWriteNoFollow(logPath: string): Promise<FileHandle> {
+  if (NOFOLLOW_FLAG === 0) await lstatAuditNoSymlink(logPath);
+  return await open(logPath, WRITE_FLAGS, 0o600);
+}
+
+/**
  * Append a UTF-8 payload to an audit log file without following symlinks.
  */
 export async function appendAuditFileNoFollow(logPath: string, payload: string): Promise<void> {
-  if (NOFOLLOW_FLAG === 0) await lstatAuditNoSymlink(logPath);
-  const fh = await open(logPath, WRITE_FLAGS, 0o600);
+  const fh = await openAuditWriteNoFollow(logPath);
   try {
     await fh.writeFile(payload, { encoding: "utf-8" });
   } finally {

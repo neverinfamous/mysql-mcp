@@ -51,13 +51,7 @@ export const ReadQuerySchemaBase = z.object({
 }).strict();
 
 export const ReadQuerySchema = z
-  .preprocess((val) => {
-    const res = preprocessQueryParams(val);
-    if (typeof res === "object" && res !== null) {
-      Reflect.deleteProperty(res, "transaction_id");
-    }
-    return res;
-  }, ReadQuerySchemaBase)
+  .preprocess(preprocessQueryParams, ReadQuerySchemaBase)
   .transform((data) => {
     const transactionId = data.transactionId ?? data.txId ?? data.tx;
     return {
@@ -111,13 +105,7 @@ export const WriteQuerySchemaBase = z.object({
 }).strict();
 
 export const WriteQuerySchema = z
-  .preprocess((val) => {
-    const res = preprocessQueryParams(val);
-    if (typeof res === "object" && res !== null) {
-      Reflect.deleteProperty(res, "transaction_id");
-    }
-    return res;
-  }, WriteQuerySchemaBase)
+  .preprocess(preprocessQueryParams, WriteQuerySchemaBase)
   .transform((data) => {
     const transactionId = data.transactionId ?? data.txId ?? data.tx;
     return {

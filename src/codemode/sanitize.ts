@@ -188,7 +188,7 @@ export function sanitizeValueCow(
     }
     if (ancestors.has(val)) throw CIRCULAR_ERR;
 
-    const toJsonFn: unknown = Reflect.get(val, "toJSON");
+    const toJsonFn: unknown = "toJSON" in val ? Reflect.get(val, "toJSON") : undefined;
     if (typeof toJsonFn === "function") {
       ancestors.add(val);
       try {
@@ -291,7 +291,7 @@ function sanitizeRecordCow(
       if (typeof orig === "number") {
         first = false;
         const finite = Number.isFinite(orig);
-        const b = finite ? (budget !== undefined ? String(orig).length : 0) : 4;
+        const b = !finite ? 4 : budget === undefined ? 0 : (orig | 0) === orig && orig >= 0 && orig < 10000 ? (orig < 10 ? 1 : orig < 100 ? 2 : orig < 1000 ? 3 : 4) : String(orig).length;
         bytes += sepBytes + keyBytes + b;
         if (budget) budget.bytes += sepBytes + keyBytes + b;
         if (!finite) { cloned ??= { ...val }; setSafeOwnProp(cloned, key, null); }

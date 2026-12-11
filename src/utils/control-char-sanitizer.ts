@@ -124,6 +124,23 @@ function stripControlObject(
   }
 }
 
+const sanitizedPayloadCache = new WeakSet();
+
+/**
+ * Mark a freshly constructed response payload as already sanitized so downstream
+ * MCP formatting can skip duplicate full-payload walks.
+ */
+export function markPayloadSanitized(payload: object): void {
+  sanitizedPayloadCache.add(payload);
+}
+
+/**
+ * Check whether a response payload was already sanitized in the current call path.
+ */
+export function isPayloadSanitized(payload: object): boolean {
+  return sanitizedPayloadCache.has(payload);
+}
+
 /**
  * Recursively strip ANSI escapes and C0/C1 control characters from nested payloads.
  * Leaf strings are sanitized at any depth; containers past depth 12 or node cap are truncated.

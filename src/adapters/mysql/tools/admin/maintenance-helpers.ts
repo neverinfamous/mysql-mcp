@@ -41,14 +41,22 @@ export async function checkTablesExist(
   await Promise.all(
     batchEntries.map(async ([schemaKey, group]) => {
       const bareNames = group.map((g) => g.bareName);
-      const placeholders = bareNames.map(() => "?").join(", ");
-      const query =
-        schemaKey !== ""
-          ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (${placeholders})`
-          : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (${placeholders})`;
-      const args = schemaKey !== "" ? [schemaKey, ...bareNames] : bareNames;
-      const res = await adapter.executeReadQuery(query, args);
-      const rows = res.rows ?? [];
+      const chunks: string[][] = [];
+      for (let i = 0; i < bareNames.length; i += 250) {
+        chunks.push(bareNames.slice(i, i + 250));
+      }
+      const chunkResults = await Promise.all(
+        chunks.map((chunk) => {
+          const placeholders = chunk.map(() => "?").join(", ");
+          const query =
+            schemaKey !== ""
+              ? `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (${placeholders})`
+              : `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (${placeholders})`;
+          const args = schemaKey !== "" ? [schemaKey, ...chunk] : chunk;
+          return adapter.executeReadQuery(query, args);
+        }),
+      );
+      const rows = chunkResults.flatMap((res) => res.rows ?? []);
       const hasTableNameCol = rows.some((r) => typeof r["TABLE_NAME"] === "string");
       if (!hasTableNameCol && rows.length > 0) {
         for (const item of group) {
@@ -123,19 +131,16 @@ function buildHistogramColumnsQuery(
      FROM information_schema.COLUMNS c
      WHERE c.TABLE_SCHEMA = ${schemaExpr} AND c.TABLE_NAME IN (${placeholders})
        AND NOT EXISTS (
-         SELECT 1 FROM information_schema.STATISTICS s
-         WHERE s.TABLE_SCHEMA = c.TABLE_SCHEMA
-           AND s.TABLE_NAME = c.TABLE_NAME
-           AND s.COLUMN_NAME = c.COLUMN_NAME
-           AND s.NON_UNIQUE = 0
-           AND s.SEQ_IN_INDEX = 1
-           AND NOT EXISTS (
-             SELECT 1 FROM information_schema.STATISTICS s2
-             WHERE s2.TABLE_SCHEMA = s.TABLE_SCHEMA
-               AND s2.TABLE_NAME = s.TABLE_NAME
-               AND s2.INDEX_NAME = s.INDEX_NAME
-               AND s2.SEQ_IN_INDEX > 1
-           )
+         SELECT 1 FROM (
+           SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, MAX(COLUMN_NAME) AS COLUMN_NAME
+           FROM information_schema.STATISTICS
+           WHERE TABLE_SCHEMA = ${schemaExpr} AND TABLE_NAME IN (${placeholders}) AND NON_UNIQUE = 0
+           GROUP BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME
+           HAVING COUNT(*) = 1
+         ) u
+         WHERE u.TABLE_SCHEMA = c.TABLE_SCHEMA
+           AND u.TABLE_NAME = c.TABLE_NAME
+           AND u.COLUMN_NAME = c.COLUMN_NAME
        )
      ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION`;
 }
@@ -163,19 +168,29 @@ export async function getTableColumnLists(
   await Promise.all(
     Array.from(bySchema.entries()).map(async ([schemaKey, group]) => {
       const bareNames = group.map((g) => g.bareName);
-      const placeholders = bareNames.map(() => "?").join(", ");
-      const query = buildHistogramColumnsQuery(schemaKey !== "", placeholders);
-      const args = schemaKey !== "" ? [schemaKey, ...bareNames] : bareNames;
-      const res = await adapter.executeReadQuery(query, args);
+      const chunks: string[][] = [];
+      for (let i = 0; i < bareNames.length; i += 250) {
+        chunks.push(bareNames.slice(i, i + 250));
+      }
+      const chunkResults = await Promise.all(
+        chunks.map((chunk) => {
+          const placeholders = chunk.map(() => "?").join(", ");
+          const query = buildHistogramColumnsQuery(schemaKey !== "", placeholders);
+          const args = schemaKey !== "" ? [schemaKey, ...chunk, schemaKey, ...chunk] : [...chunk, ...chunk];
+          return adapter.executeReadQuery(query, args);
+        }),
+      );
       const colsByTable = new Map<string, string[]>();
-      for (const row of res.rows ?? []) {
-        const tbl = row["tableName"];
-        const col = row["columnName"];
-        if (typeof tbl === "string" && typeof col === "string" && col.length > 0) {
-          const list = colsByTable.get(tbl.toLowerCase());
-          const escaped = `\`${escapeIdentifier(col)}\``;
-          if (list) list.push(escaped);
-          else colsByTable.set(tbl.toLowerCase(), [escaped]);
+      for (const res of chunkResults) {
+        for (const row of res.rows ?? []) {
+          const tbl = row["tableName"];
+          const col = row["columnName"];
+          if (typeof tbl === "string" && typeof col === "string" && col.length > 0) {
+            const list = colsByTable.get(tbl.toLowerCase());
+            const escaped = `\`${escapeIdentifier(col)}\``;
+            if (list) list.push(escaped);
+            else colsByTable.set(tbl.toLowerCase(), [escaped]);
+          }
         }
       }
       for (const item of group) {

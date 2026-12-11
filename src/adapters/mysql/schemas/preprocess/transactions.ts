@@ -10,6 +10,7 @@ import {
 const localCopyWithoutAliases = copyWithoutAliasesImported;
 const localToRecord = toRecordImported;
 
+const QUERY_STRIP_SET: ReadonlySet<string> = new Set(["transaction_id"]);
 const TX_ALIAS_KEYS = ["transactionId", "txId", "tx", "transaction_id"] as const;
 const TX_ID_STRIP_SET: ReadonlySet<string> = new Set([
   "transactionId",
@@ -63,16 +64,17 @@ function coerceTxField(raw: unknown, aliasKeys: readonly string[]): unknown {
 
 export function preprocessQueryParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
-  const result = { ...localToRecord(input) };
-  if (result["query"] === undefined && result["sql"] !== undefined) {
-    result["query"] = result["sql"];
+  const v = localToRecord(input);
+  const result = localCopyWithoutAliases(v, QUERY_STRIP_SET);
+  if (result["query"] === undefined && v["sql"] !== undefined) {
+    result["query"] = v["sql"];
   }
   if (result["transactionId"] === undefined) {
-    const txAlias = result["txId"] ?? result["tx"] ?? result["transaction_id"];
+    const txAlias = v["txId"] ?? v["tx"] ?? v["transaction_id"];
     if (txAlias !== undefined) result["transactionId"] = txAlias;
   }
   if (result["params"] === undefined) {
-    const pAlias = result["parameters"] ?? result["values"];
+    const pAlias = v["parameters"] ?? v["values"];
     if (pAlias !== undefined) result["params"] = pAlias;
   }
   if (result["params"] !== undefined && !Array.isArray(result["params"])) {

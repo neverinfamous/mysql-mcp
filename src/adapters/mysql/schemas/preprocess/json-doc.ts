@@ -76,7 +76,15 @@ const DOC_FILTER_ALIAS_KEYS = [
   "where",
   "search",
 ] as const;
-const DOC_FILTER_STRIP_SET: ReadonlySet<string> = new Set([
+const DOC_FILTER_COMBINED_STRIP_SET: ReadonlySet<string> = new Set([
+  "collectionName",
+  "table",
+  "tableName",
+  "tbl",
+  "database",
+  "document",
+  "data",
+  "items",
   "criteria",
   "condition",
   "update",
@@ -251,11 +259,6 @@ function normalizeCollectionDocs(docs: unknown): unknown {
   });
 }
 
-function coerceDocStringField(val: unknown): unknown {
-  if (val === undefined || typeof val === "string") return val;
-  return val;
-}
-
 export function preprocessDocCollectionParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
   const v = localToRecord(input);
@@ -284,12 +287,6 @@ export function preprocessDocCollectionParams(input: unknown): unknown {
   }
   if (result["documents"] !== undefined) {
     result["documents"] = normalizeCollectionDocs(result["documents"]);
-  }
-  if (result["name"] !== undefined) {
-    result["name"] = coerceDocStringField(result["name"]);
-  }
-  if (result["collection"] !== undefined) {
-    result["collection"] = coerceDocStringField(result["collection"]);
   }
   if (typeof result["schema"] === "number" || typeof result["schema"] === "boolean") {
     result["schema"] = String(result["schema"]);
@@ -333,14 +330,46 @@ function parseJsonOrCsvList(raw: string): unknown[] {
 
 export function preprocessDocFilterParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  const base = localToRecord(preprocessDocCollectionParams(val));
-  const filterAlias = extractFilterAlias(base);
-  const setAlias = base["patch"] ?? base["update"];
-  const result = localCopyWithoutAliases(base, DOC_FILTER_STRIP_SET);
+  const v = localToRecord(val);
+  const result = localCopyWithoutAliases(v, DOC_FILTER_COMBINED_STRIP_SET);
 
-  if (result["schema"] === undefined && base["database"] !== undefined) {
-    result["schema"] = base["database"];
+  const resolvedName =
+    v["name"] ??
+    v["collection"] ??
+    v["collectionName"] ??
+    v["table"] ??
+    v["tableName"] ??
+    v["tbl"];
+  if (resolvedName !== undefined) {
+    result["name"] = resolvedName;
   }
+  if (v["collection"] === undefined && result["name"] !== undefined) {
+    result["collection"] = result["name"];
+  }
+  if (result["schema"] === undefined && v["database"] !== undefined) {
+    result["schema"] = v["database"];
+  }
+  if (result["documents"] === undefined) {
+    const rawDoc = v["document"] ?? v["data"] ?? v["items"];
+    if (rawDoc !== undefined) {
+      result["documents"] = Array.isArray(rawDoc) ? rawDoc : [rawDoc];
+    }
+  }
+  if (result["documents"] !== undefined) {
+    result["documents"] = normalizeCollectionDocs(result["documents"]);
+  }
+  if (typeof result["schema"] === "number" || typeof result["schema"] === "boolean") {
+    result["schema"] = String(result["schema"]);
+  }
+  if (result["ifNotExists"] !== undefined) {
+    result["ifNotExists"] = coerceBooleanFlag(result["ifNotExists"]);
+  }
+  if (result["ifExists"] !== undefined) {
+    result["ifExists"] = coerceBooleanFlag(result["ifExists"]);
+  }
+
+  const filterAlias = extractFilterAlias(v);
+  const setAlias = v["patch"] ?? v["update"];
   if (result["filter"] === undefined && filterAlias !== undefined) {
     result["filter"] = filterAlias;
   }

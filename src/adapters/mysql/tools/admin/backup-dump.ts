@@ -242,17 +242,25 @@ async function verifyTablesExist(
   tables: string[],
 ): Promise<unknown> {
   try {
-    const placeholders = tables.map(() => "?").join(", ");
-    const tableCheck = await adapter.executeReadQuery(
-      `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (${placeholders})`,
-      [database, ...tables],
+    const chunks: string[][] = [];
+    for (let i = 0; i < tables.length; i += 250) {
+      chunks.push(tables.slice(i, i + 250));
+    }
+    const checkResults = await Promise.all(
+      chunks.map((chunk) => {
+        const placeholders = chunk.map(() => "?").join(", ");
+        return adapter.executeReadQuery(
+          `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (${placeholders})`,
+          [database, ...chunk],
+        );
+      }),
     );
-
-    const existingTables = new Set(
-      (tableCheck.rows ?? []).map((r) =>
-        String(Object.values(r)[0]).toLowerCase(),
-      ),
-    );
+    const existingTables = new Set<string>();
+    for (const tableCheck of checkResults) {
+      for (const r of tableCheck.rows ?? []) {
+        existingTables.add(String(Object.values(r)[0]).toLowerCase());
+      }
+    }
     const missingTable = tables.find(
       (t) => !existingTables.has(t.toLowerCase()),
     );

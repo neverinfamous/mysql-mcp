@@ -6,6 +6,7 @@ import {
 } from "./constants.js";
 import {
   POOLED_SESSION_STATE_KEYWORDS,
+  TOP_LEVEL_WRITE_KEYWORDS,
   hasContentAfterTopLevelSemicolon,
   hasPooledSessionStateMutation,
   isCreateTemporaryTable,
@@ -13,6 +14,10 @@ import {
 
 const READ_ONLY_LOCKING_RE =
   /\b(?:FOR\s+(?:UPDATE|SHARE)|LOCK\s+IN\s+SHARE\s+MODE)\b/i;
+const ANALYZE_KW_RE = /\bANALYZE\b/i;
+const DANGEROUS_PATTERN_REQUIRES_SEMI = DANGEROUS_QUERY_PATTERNS.map((p) =>
+  p.source.includes(";"),
+);
 
 function isAllWhitespace(str: string): boolean {
   for (let i = 0; i < str.length; i++) {
@@ -22,35 +27,6 @@ function isAllWhitespace(str: string): boolean {
 }
 
 const WRITE_KEYWORD_SET: ReadonlySet<string> = new Set(WRITE_KEYWORDS);
-
-const TOP_LEVEL_WRITE_KEYWORDS: ReadonlySet<string> = new Set([
-  "INSERT",
-  "UPDATE",
-  "DELETE",
-  "DROP",
-  "CREATE",
-  "ALTER",
-  "TRUNCATE",
-  "REPLACE",
-  "GRANT",
-  "REVOKE",
-  "RENAME",
-  "LOAD",
-  "CALL",
-  "HANDLER",
-  "PREPARE",
-  "EXECUTE",
-  "DEALLOCATE",
-  "LOCK",
-  "UNLOCK",
-  "FLUSH",
-  "RESET",
-  "PURGE",
-  "KILL",
-  "SHUTDOWN",
-  "INSTALL",
-  "UNINSTALL",
-]);
 
 interface LexedSqlResult {
   sanitized: string;
@@ -168,8 +144,8 @@ function handleBlockOrExecComment(
 }
 
 interface LexCursorState {
-  sanitizedParts: string[];
-  unwrappedParts: string[];
+  sanitizedParts: string[] | null;
+  unwrappedParts: string[] | null;
   sanitizedChunkStart: number;
   unwrappedChunkStart: number;
   hasTrailingDashComment: boolean;
@@ -183,16 +159,18 @@ function appendCommentReplacement(
   needUnwrapped: boolean,
   state: LexCursorState,
 ): void {
+  const sParts = (state.sanitizedParts ??= []);
   if (tokenStart > state.sanitizedChunkStart) {
-    state.sanitizedParts.push(sql.slice(state.sanitizedChunkStart, tokenStart));
+    sParts.push(sql.slice(state.sanitizedChunkStart, tokenStart));
   }
-  state.sanitizedParts.push(" ");
+  sParts.push(" ");
   state.sanitizedChunkStart = nextPos;
   if (needUnwrapped) {
+    const uParts = (state.unwrappedParts ??= []);
     if (tokenStart > state.unwrappedChunkStart) {
-      state.unwrappedParts.push(sql.slice(state.unwrappedChunkStart, tokenStart));
+      uParts.push(sql.slice(state.unwrappedChunkStart, tokenStart));
     }
-    state.unwrappedParts.push(" ");
+    uParts.push(" ");
     state.unwrappedChunkStart = nextPos;
   }
 }
@@ -208,8 +186,8 @@ function lexSqlSinglePass(
   needUnwrapped = true,
 ): LexedSqlResult {
   const state: LexCursorState = {
-    sanitizedParts: [],
-    unwrappedParts: [],
+    sanitizedParts: null,
+    unwrappedParts: null,
     sanitizedChunkStart: 0,
     unwrappedChunkStart: 0,
     hasTrailingDashComment: false,
@@ -219,25 +197,26 @@ function lexSqlSinglePass(
   const len = sql.length;
 
   while (i < len) {
-    const ch = sql[i] ?? "";
-    const next = sql[i + 1] ?? "";
+    const code = sql.charCodeAt(i);
 
-    if (ch === "'" || ch === '"' || ch === "`") {
-      const end = ch === "`" ? consumeBacktickIdent(sql, i) : consumeQuotedString(sql, i, ch);
-      if (i > state.sanitizedChunkStart) state.sanitizedParts.push(sql.slice(state.sanitizedChunkStart, i));
-      state.sanitizedParts.push(ch === "`" ? " `__ID__` " : " '__STR__' ");
+    if (code === 39 || code === 34 || code === 96) {
+      const ch = sql[i] ?? "";
+      const end = code === 96 ? consumeBacktickIdent(sql, i) : consumeQuotedString(sql, i, ch);
+      const sParts = (state.sanitizedParts ??= []);
+      if (i > state.sanitizedChunkStart) sParts.push(sql.slice(state.sanitizedChunkStart, i));
+      sParts.push(code === 96 ? " `__ID__` " : " '__STR__' ");
       state.sanitizedChunkStart = end;
       i = end;
-    } else if (isDashCommentStart(sql, i) || ch === "#") {
-      const res = consumeLineToEnd(sql, ch === "#" ? i + 1 : i + 2);
+    } else if ((code === 45 && isDashCommentStart(sql, i)) || code === 35) {
+      const res = consumeLineToEnd(sql, code === 35 ? i + 1 : i + 2);
       if (res.trailingEmpty) state.hasTrailingDashComment = true;
       appendCommentReplacement(sql, i, res.nextPos, needUnwrapped, state);
       i = res.nextPos;
-    } else if (state.execDepth > 0 && ch === "*" && next === "/") {
+    } else if (state.execDepth > 0 && code === 42 && sql.charCodeAt(i + 1) === 47) {
       state.execDepth--;
       appendCommentReplacement(sql, i, i + 2, needUnwrapped, state);
       i += 2;
-    } else if (ch === "/" && next === "*") {
+    } else if (code === 47 && sql.charCodeAt(i + 1) === 42) {
       const res = handleBlockOrExecComment(sql, i, state.execDepth);
       state.execDepth = res.nextExecDepth;
       appendCommentReplacement(sql, i, res.nextPos, needUnwrapped, state);
@@ -252,14 +231,14 @@ function lexSqlSinglePass(
   }
 
   const sanitized =
-    state.sanitizedChunkStart === 0
+    state.sanitizedParts === null
       ? sql
       : (state.sanitizedParts.push(sql.slice(state.sanitizedChunkStart)), state.sanitizedParts.join(""));
 
   let strippedLeading = "";
   if (needUnwrapped) {
     const unwrapped =
-      state.unwrappedChunkStart === 0
+      state.unwrappedParts === null
         ? sql
         : (state.unwrappedParts.push(sql.slice(state.unwrappedChunkStart)), state.unwrappedParts.join(""));
     strippedLeading = unwrapped.trimStart();
@@ -290,7 +269,7 @@ export function sanitizeSqlForKeywordScan(sql: string): string {
 
 const TOP_LEVEL_TOKEN_REGEX = /\(|\)|;|[A-Za-z_][A-Za-z0-9_]*|=/g;
 
-function extractTopLevelTokens(sanitizedSql: string): string[] {
+function extractTopLevelTokens(sanitizedSql: string, maxTokens?: number): string[] {
   const tokens: string[] = [];
   let depth = 0;
   TOP_LEVEL_TOKEN_REGEX.lastIndex = 0;
@@ -304,6 +283,7 @@ function extractTopLevelTokens(sanitizedSql: string): string[] {
       if (depth > 0) depth--;
     } else if (depth === 0) {
       tokens.push(tok.toUpperCase());
+      if (maxTokens !== undefined && tokens.length >= maxTokens) break;
     }
   }
 
@@ -346,8 +326,9 @@ function extractFirstKeyword(sql: string): string {
 function validateReadOnlyTopLevelTokens(
   firstKeyword: string,
   sanitizedSql: string,
+  hasSemi: boolean,
 ): void {
-  if (hasContentAfterTopLevelSemicolon(sanitizedSql)) {
+  if (hasSemi && hasContentAfterTopLevelSemicolon(sanitizedSql)) {
     throw new ValidationError(
       "Query contains potentially dangerous patterns",
     );
@@ -373,9 +354,10 @@ function validateReadOnlyTopLevelTokens(
     }
   } else if (
     // [INVARIANT]: DESCRIBE/DESC ANALYZE executes the target statement in MySQL and must enforce TOP_LEVEL_WRITE_KEYWORDS parity with EXPLAIN ANALYZE.
-    firstKeyword === "EXPLAIN" ||
-    firstKeyword === "DESCRIBE" ||
-    firstKeyword === "DESC"
+    (firstKeyword === "EXPLAIN" ||
+      firstKeyword === "DESCRIBE" ||
+      firstKeyword === "DESC") &&
+    ANALYZE_KW_RE.test(sanitizedSql)
   ) {
     const topLevelTokens = extractTopLevelTokens(sanitizedSql);
     if (topLevelTokens.includes("ANALYZE")) {
@@ -393,6 +375,7 @@ function validateReadOnlyTopLevelTokens(
 function enforceReadOnlyQuery(
   sanitizedSql: string,
   firstKeyword: string,
+  hasSemi: boolean,
 ): void {
 
   if (WRITE_KEYWORD_SET.has(firstKeyword)) {
@@ -412,9 +395,9 @@ function enforceReadOnlyQuery(
     firstKeyword === "EXPLAIN" ||
     firstKeyword === "DESCRIBE" ||
     firstKeyword === "DESC" ||
-    sanitizedSql.includes(";")
+    hasSemi
   ) {
-    validateReadOnlyTopLevelTokens(firstKeyword, sanitizedSql);
+    validateReadOnlyTopLevelTokens(firstKeyword, sanitizedSql, hasSemi);
   }
 
   if (READ_ONLY_LOCKING_RE.test(sanitizedSql)) {
@@ -448,8 +431,9 @@ export function validateSqlSafety(
   }
 
   const hasSemi = sanitized.includes(";");
-  for (const pattern of DANGEROUS_QUERY_PATTERNS) {
-    if (!hasSemi && pattern.source.includes(";")) continue;
+  for (let i = 0; i < DANGEROUS_QUERY_PATTERNS.length; i++) {
+    const pattern = DANGEROUS_QUERY_PATTERNS[i];
+    if (!pattern || (!hasSemi && DANGEROUS_PATTERN_REQUIRES_SEMI[i])) continue;
     if (pattern.test(sanitized)) {
       throw new ValidationError(
         "Query contains potentially dangerous patterns",
@@ -465,12 +449,12 @@ export function validateSqlSafety(
   }
 
   if (isReadOnly) {
-    enforceReadOnlyQuery(sanitized, firstKeyword);
+    enforceReadOnlyQuery(sanitized, firstKeyword, hasSemi);
   }
 
   // [BOUNDARY]: isStoredBody intentionally bypasses semicolon and pooled session-state checks for stored DDL bodies only.
   if (!options?.isStoredBody) {
-    if (!isReadOnly && hasContentAfterTopLevelSemicolon(sanitized)) {
+    if (!isReadOnly && hasSemi && hasContentAfterTopLevelSemicolon(sanitized)) {
       throw new ValidationError(
         "Multiple statements separated by semicolons are not allowed on pooled connections.",
       );
@@ -480,7 +464,7 @@ export function validateSqlSafety(
         `${firstKeyword} statements are not allowed on shared pooled connections.`,
       );
     }
-    if (firstKeyword === "CREATE" && isCreateTemporaryTable(extractTopLevelTokens(sanitized))) {
+    if (firstKeyword === "CREATE" && isCreateTemporaryTable(extractTopLevelTokens(sanitized, 5))) {
       throw new ValidationError(
         "CREATE TEMPORARY TABLE statements are not allowed on shared pooled connections.",
       );

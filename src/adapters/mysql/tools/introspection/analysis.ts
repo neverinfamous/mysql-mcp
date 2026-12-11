@@ -58,7 +58,8 @@ async function collectMissingPkFindings(
          WHERE pk.TABLE_SCHEMA = c.TABLE_SCHEMA AND pk.TABLE_NAME = c.TABLE_NAME AND pk.CONSTRAINT_TYPE = 'PRIMARY KEY'
        )
        ${schemaWhere} ${tableWhere}
-     ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME`,
+     ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME
+     LIMIT 500`,
     schemaParams.length > 0 ? schemaParams : undefined,
   );
   const isAllowed = createTableScopeFilter();
@@ -138,17 +139,10 @@ async function collectMissingNotNullFindings(
        AND c.IS_NULLABLE = 'YES'
        AND c.TABLE_SCHEMA NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys')
        AND c.COLUMN_NAME IN ('id', 'uuid', 'email', 'name', 'created_at', 'updated_at', 'status', 'type')
-       AND NOT EXISTS (
-         SELECT 1 FROM information_schema.KEY_COLUMN_USAGE kcu
-         JOIN information_schema.TABLE_CONSTRAINTS pk
-           ON pk.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
-           AND pk.TABLE_SCHEMA = kcu.TABLE_SCHEMA
-           AND pk.TABLE_NAME = kcu.TABLE_NAME
-         WHERE kcu.TABLE_SCHEMA = c.TABLE_SCHEMA AND kcu.TABLE_NAME = c.TABLE_NAME AND kcu.COLUMN_NAME = c.COLUMN_NAME
-           AND pk.CONSTRAINT_TYPE = 'PRIMARY KEY'
-       )
+       AND c.COLUMN_KEY != 'PRI'
        ${schemaWhere} ${tableWhere.replace("c.TABLE_NAME", "t.TABLE_NAME")}
-     ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME`,
+     ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME
+     LIMIT 500`,
     schemaParams.length > 0 ? schemaParams : undefined,
   );
   const isAllowed = createTableScopeFilter();

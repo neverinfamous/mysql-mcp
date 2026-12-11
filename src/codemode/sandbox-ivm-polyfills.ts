@@ -303,16 +303,17 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       }
       return v;
     };
-    const isFastJsonSafe = (v, depth) => {
+    const isFastJsonSafe = (v, depth, budget) => {
       if (v === null || typeof v !== "object") return typeof v !== "bigint";
       if (v instanceof Error) return false;
       if (v instanceof Uint8Array) return Boolean(NativeBuf && v instanceof NativeBuf);
-      if (depth >= 2) return false;
+      if (depth >= 4 || budget.remaining <= 0) return false;
+      budget.remaining -= 1;
       if (Array.isArray(v)) {
         for (let i = 0; i < v.length; i++) {
           const item = v[i];
           if (item !== null && typeof item === "object") {
-            if (!isFastJsonSafe(item, depth + 1)) return false;
+            if (!isFastJsonSafe(item, depth + 1, budget)) return false;
           } else if (typeof item === "bigint") {
             return false;
           }
@@ -322,11 +323,11 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       const proto = Object.getPrototypeOf(v);
       if (proto !== Object.prototype && proto !== null) return false;
       if (typeof v.toJSON === "function") return false;
-      const keys = Object.keys(v);
-      for (let i = 0; i < keys.length; i++) {
-        const val = v[keys[i]];
+      for (const k in v) {
+        if (!nativeHasOwn.call(v, k)) continue;
+        const val = v[k];
         if (val !== null && typeof val === "object") {
-          if (!isFastJsonSafe(val, depth + 1)) return false;
+          if (!isFastJsonSafe(val, depth + 1, budget)) return false;
         } else if (typeof val === "bigint") {
           return false;
         }
@@ -336,7 +337,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
     const serializeRpcArgs = (args) => {
       let safeStr;
       try {
-        safeStr = isFastJsonSafe(args, 0)
+        safeStr = isFastJsonSafe(args, 0, { remaining: 64 })
           ? nativeJsonStringify(args)
           : nativeJsonStringify(args, fastRpcArgReplacer);
       } catch {

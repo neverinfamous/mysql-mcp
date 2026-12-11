@@ -41,11 +41,17 @@ describe("Code Mode Benchmarks", () => {
   });
 
   test("Sandbox Creation", async ({ bench }) => {
-    await bench("CodeModeSandbox.create() cold start", () => {
+    await bench("CodeModeSandbox.create() wrapper allocation", () => {
       const sandbox = LocalCodeModeSandbox.create();
       benchSink = sandbox;
       sandbox.dispose();
     }).run({ iterations: 200, warmupIterations: 5 });
+
+    await bench("CodeModeSandbox.prepareWarm() isolate+context cold start", async () => {
+      const sandbox = LocalCodeModeSandbox.create();
+      await sandbox.prepareWarm();
+      sandbox.dispose();
+    }).run({ iterations: 50, warmupIterations: 3 });
 
     await bench("sandbox dispose() (idempotent)", () => {
       const sandbox = LocalCodeModeSandbox.create();
@@ -82,7 +88,7 @@ describe("Code Mode Benchmarks", () => {
     const sandbox = LocalCodeModeSandbox.create();
     const ivmPool = createSandboxPool(
       "isolate",
-      { minInstances: 1, maxInstances: 4, idleTimeoutMs: 60000 },
+      { minInstances: 2, maxInstances: 4, idleTimeoutMs: 60000 },
       { timeoutMs: 30000, memoryLimitMb: 128, cpuLimitMs: 10000 },
     );
     await ivmPool.initialize();
@@ -131,6 +137,18 @@ describe("Code Mode Benchmarks", () => {
         if (!res.success) throw new Error(res.error ?? "Pool execute failed");
         benchSink = res.result;
       }).run({ iterations: 50, warmupIterations: 5, time: 5000 });
+
+      let uncachedSeq = 0;
+      const uncachedScripts = Array.from(
+        { length: 100 },
+        (_, i) => `const v${String(i)} = ${String(i)}; return v${String(i)};`,
+      );
+      await bench("CodeModeSandbox execute uncached code (rotating)", async () => {
+        const script = uncachedScripts[uncachedSeq++ % uncachedScripts.length] ?? "return 0;";
+        const res = await sandbox.execute(script, {});
+        if (!res.success) throw new Error(res.error ?? "Uncached execute failed");
+        benchSink = res.result;
+      }).run({ iterations: 100, warmupIterations: 5, time: 5000 });
 
       await bench("console output capture", async () => {
         const res = await sandbox.execute(
@@ -213,8 +231,26 @@ describe("Code Mode Benchmarks", () => {
       benchSink = security.sanitizeResult({ users: [{ id: 1, name: "test" }] });
     }).run({ iterations: 3000, warmupIterations: 30 });
 
+    const mediumWithSecret = {
+      data: Array.from({ length: 100 }, (_, i) => ({
+        id: i,
+        name: `user_${String(i)}`,
+        apiKey: i === 50 ? "sk_live_secret_value" : "none",
+      })),
+    };
+    const mediumJsonBytes = Buffer.byteLength(JSON.stringify(medium), "utf8");
+    const mediumSecretBytes = Buffer.byteLength(JSON.stringify(mediumWithSecret), "utf8");
+
     await bench("sanitizeResult() medium payload (100 rows)", () => {
       benchSink = security.sanitizeResult(medium);
+    }).run({ iterations: 1000, warmupIterations: 10 });
+
+    await bench("sanitizeResultWithBytes() production JSON path (100 rows)", () => {
+      benchSink = security.sanitizeResultWithBytes(medium, true, mediumJsonBytes);
+    }).run({ iterations: 1000, warmupIterations: 10 });
+
+    await bench("sanitizeResultWithBytes() redacted CoW path (100 rows)", () => {
+      benchSink = security.sanitizeResultWithBytes(mediumWithSecret, true, mediumSecretBytes);
     }).run({ iterations: 1000, warmupIterations: 10 });
 
     void benchSink;

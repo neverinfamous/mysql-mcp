@@ -12,7 +12,20 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 
-const legacyFallbackCache = new WeakMap<MySQLAdapter, Set<string>>();
+export const legacyFallbackCache = new WeakMap<MySQLAdapter, Set<string>>();
+
+export function hasLegacyReplicationFallback(adapter: MySQLAdapter, key: string): boolean {
+  return legacyFallbackCache.get(adapter)?.has(key) === true;
+}
+
+export function markLegacyReplicationFallback(adapter: MySQLAdapter, key: string): void {
+  let set = legacyFallbackCache.get(adapter);
+  if (!set) {
+    set = new Set<string>();
+    legacyFallbackCache.set(adapter, set);
+  }
+  set.add(key);
+}
 
 async function queryWithLegacyFallback(
   adapter: MySQLAdapter,

@@ -71,6 +71,7 @@ export function stripErrorPrefix(msg: string): string {
 import { findSuggestion } from "../../../../utils/error-suggestions.js";
 import {
   escapeSinglePercent,
+  markPayloadSanitized,
   sanitizeLogText,
   sanitizeLogValue,
   stripControlCharsDeep,
@@ -153,6 +154,7 @@ export function formatHandlerErrorResponse(
 
   const tokenEstimate = Math.ceil(estimateObjectBytes(response) / 4);
   response.metrics = { tokenEstimate };
+  markPayloadSanitized(response);
 
   return response;
 }
@@ -189,5 +191,6 @@ export function withTokenEstimate<T extends Record<string, unknown>>(
   if (normalized !== response) {
     Object.assign(out, normalized);
   }
+  markPayloadSanitized(out);
   return out;
 }

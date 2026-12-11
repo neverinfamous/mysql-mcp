@@ -50,15 +50,22 @@ describe("Resource, Prompt & Preprocessor Benchmarks", () => {
 
     const liveResources = localGetMySQLResources(adapter);
     const resourceMap = new Map(liveResources.map((r) => [r.uri, r]));
-    if (!resourceMap.has("mysql://schema")) {
-      throw new Error("Expected mysql://schema resource");
+    const capabilitiesRes = resourceMap.get("mysql://capabilities");
+    if (!capabilitiesRes) {
+      throw new Error("Expected mysql://capabilities resource");
+    }
+    const capCtx = { timestamp: new Date(), requestId: "bench-res" };
+    const capPreflight = await capabilitiesRes.handler("mysql://capabilities", capCtx);
+    if (!capPreflight) {
+      throw new Error("mysql://capabilities preflight failed");
     }
 
-    await bench("resource Map.get() single URI match (x100)", () => {
-      for (let i = 0; i < 100; i++) {
-        benchSink = resourceMap.get("mysql://schema");
+    await bench("resource handler dispatch (mysql://capabilities)", async () => {
+      const target = resourceMap.get("mysql://capabilities");
+      if (target) {
+        benchSink = await target.handler("mysql://capabilities", capCtx);
       }
-    }).run({ iterations: 5000, warmupIterations: 50 });
+    }).run({ iterations: 2000, warmupIterations: 20 });
 
     await bench("resource Map.get() miss (unknown URI, x100)", () => {
       for (let i = 0; i < 100; i++) {
@@ -128,6 +135,15 @@ describe("Resource, Prompt & Preprocessor Benchmarks", () => {
       throw new Error("mysql_query_builder preflight failed");
     }
 
+    const tiPreflight = await tiHandler({}, mockCtx);
+    if (!tiPreflight.includes("mysql_")) {
+      throw new Error("mysql_tool_index preflight failed");
+    }
+    const paPreflight = await paHandler({ query: "SELECT * FROM users WHERE id = 1" }, mockCtx);
+    if (!paPreflight.includes("SELECT")) {
+      throw new Error("mysql_performance_analysis preflight failed");
+    }
+
     await bench("mysql_query_builder prompt handler", async () => {
       benchSink = await qbHandler(
         { table: "users", operation: "SELECT", description: "Fetch active users" },
@@ -135,9 +151,17 @@ describe("Resource, Prompt & Preprocessor Benchmarks", () => {
       );
     }).run({ iterations: 1000, warmupIterations: 20 });
 
-    await bench("mysql_tool_index prompt handler", async () => {
+    await bench("mysql_tool_index prompt handler (cached)", async () => {
       benchSink = await tiHandler({}, mockCtx);
     }).run({ iterations: 1000, warmupIterations: 20 });
+
+    await bench("mysql_tool_index prompt handler (cold assembly)", async () => {
+      const freshPrompts = localGetMySQLPrompts(adapter);
+      const freshTi = freshPrompts.find((p) => p.name === "mysql_tool_index");
+      if (freshTi) {
+        benchSink = await freshTi.handler({}, mockCtx);
+      }
+    }).run({ iterations: 200, warmupIterations: 5 });
 
     await bench("mysql_performance_analysis prompt handler", async () => {
       benchSink = await paHandler({ query: "SELECT * FROM users WHERE id = 1" }, mockCtx);
