@@ -702,20 +702,21 @@ The server caches schema metadata to reduce repeated queries during tool/resourc
 
 ### Review Performance Benchmarks
 
-The server handles millions of ops/sec across core execution paths. This ensures minimal latency and maximum throughput. Every component is tuned for enterprise-scale workloads. Enjoy sub-millisecond sandbox cold starts and optimized reverse lookups.
+The server handles millions of ops/sec across core execution paths. This ensures minimal latency and maximum throughput. Every component is tuned for enterprise-scale workloads with pre-warmed `isolated-vm` pools and optimized reverse lookups.
 
 **Benchmark Baselines (`pnpm run bench`, serial):**
-- `parseToolFilter`: ~122k–2.15M ops/sec
-- `CodeModeSandbox.create` cold start: ~9.27M ops/sec
-- `Sandbox` dispose: ~10.0M ops/sec
-- `SandboxPool` init (`isolated-vm`, `minInstances=2`): ~214 ops/sec (~5.0 ms)
-- `Set.has` / `Map.get` batched lookups (`x100`/`x400`): ~46.5M–152M effective lookups/sec
-- `validateCode` safe short: ~6.69M ops/sec (cached) / ~51.7k ops/sec (uncached AST + lexer)
-- `validateCode` blocked (early rejection): ~620k ops/sec
-- `checkRateLimit`: ~1.62M ops/sec
-- `sanitizeResult` small payload: ~1.18M ops/sec
-- Parameter preprocessors: ~1.57M–8.32M ops/sec
-- Live prompt handlers (`mysql_query_builder`, `mysql_tool_index`, `mysql_performance_analysis`): ~542k–3.49M ops/sec
+- `parseToolFilter`: ~117k–2.45M ops/sec
+- `CodeModeSandbox.create()` wrapper allocation: ~9.24M ops/sec
+- `CodeModeSandbox.prepareWarm()` isolate+context cold start: ~414 ops/sec (~2.6 ms)
+- `Sandbox` dispose: ~10.1M ops/sec
+- `SandboxPool` init (`isolated-vm`, `minInstances=2`): ~231 ops/sec (~4.5 ms) / pre-warmed execute: ~270 ops/sec (~3.9 ms)
+- `Set.has` / `Map.get` batched lookups (`x100`/`x400`): ~38.2M–115M effective lookups/sec
+- `validateCode` safe short: ~6.43M ops/sec (cached) / ~56.8k ops/sec (uncached AST + lexer)
+- `validateCode` blocked (early rejection): ~594k ops/sec
+- `checkRateLimit`: ~1.65M ops/sec
+- `sanitizeResult` small payload: ~1.42M ops/sec
+- Parameter preprocessors: ~1.64M–7.66M ops/sec
+- Live prompt handlers (`mysql_query_builder`, `mysql_tool_index`, `mysql_performance_analysis`): ~563k–3.64M ops/sec (cached) / ~6.1k ops/sec (cold `mysql_tool_index`)
 - `estimateObjectTokens` (50-row payload): ~64.7k ops/sec
 
 > **Tip:** Lower `METADATA_CACHE_TTL_MS` for development (e.g., `5000`). Increase it for production with stable schemas (e.g., `300000` = 5 min).
