@@ -119,6 +119,7 @@ function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry 
       scope: cleanEntry.scope,
       durationMs: cleanEntry.durationMs,
       success: cleanEntry.success,
+      ...(cleanEntry.status !== undefined ? { status: cleanEntry.status } : {}),
       ...(cleanEntry.user !== undefined ? { user: cleanEntry.user } : {}),
       ...(cleanEntry.tokenEstimate !== undefined ? { tokenEstimate: cleanEntry.tokenEstimate } : {}),
       ...(cleanEntry.completionTokens !== undefined ? { completionTokens: cleanEntry.completionTokens } : {}),

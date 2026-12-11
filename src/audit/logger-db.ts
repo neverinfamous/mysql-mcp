@@ -104,6 +104,7 @@ export interface AuditInsertRow {
   user?: string | null | undefined;
   durationMs: number;
   success: boolean;
+  status?: AuditEntry["status"] | undefined;
   tokenEstimate?: number | undefined;
   completionTokens?: number | undefined;
   error?: string | undefined;

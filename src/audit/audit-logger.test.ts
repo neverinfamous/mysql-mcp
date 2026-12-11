@@ -268,6 +268,64 @@ describe("AuditLogger", () => {
     expect(entry.scopes).toEqual([]);
   });
 
+  it("should preserve status in JSONL across both read (no scopes/args) and write/admin (with scopes/args) branches", async () => {
+    const logPath = join(dir, "audit.jsonl");
+    const logger = new AuditLogger({
+      enabled: true,
+      logPath,
+      redact: false,
+      auditReads: true,
+      maxSizeBytes: 0,
+    });
+
+    logger.log(
+      fakeEntry({
+        requestId: "read-err",
+        tool: "mysql_read_query",
+        category: "read",
+        scope: "read",
+        success: false,
+        status: "error",
+        error: "Syntax error",
+      }),
+    );
+    logger.log(
+      fakeEntry({
+        requestId: "write-err",
+        tool: "mysql_write_query",
+        category: "write",
+        scope: "write",
+        success: false,
+        status: "error",
+        error: "Constraint failed",
+        scopes: ["write"],
+        args: { query: "INSERT INTO t VALUES (1)" },
+      }),
+    );
+    logger.log(
+      fakeEntry({
+        requestId: "admin-ok",
+        tool: "mysql_analyze_table",
+        category: "admin",
+        scope: "admin",
+        success: true,
+        status: "info",
+        scopes: [],
+      }),
+    );
+    await logger.close();
+
+    const lines = (await readFile(logPath, "utf-8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as AuditEntry);
+
+    expect(lines).toHaveLength(3);
+    expect(lines[0]!.status).toBe("error");
+    expect(lines[1]!.status).toBe("error");
+    expect(lines[2]!.status).toBe("info");
+  });
+
   describe("stderr mode", () => {
     it("should write JSONL entries to stderr", async () => {
       const logger = new AuditLogger({

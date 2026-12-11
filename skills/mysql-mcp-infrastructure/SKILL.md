@@ -91,7 +91,7 @@ When generating, modifying, or troubleshooting Docker Compose files or orchestra
 - **WSL Context**: 
   - Scripts executed within WSL MUST use dynamic discovery (e.g., `docker compose config --services`) and MUST use `docker exec` (no host binary coupling).
   - Datadog Agent containers running in WSL MUST include `pid: host` for accurate process collection. Compose v5+ rejects `cgroupns_mode: host`; use `cgroup: host` in Compose YAML or set `"default-cgroupns-mode": "host"` in `/etc/docker/daemon.json` instead.
-  - All `reported_hostname` values for Datadog containers use a consistent project hostname convention (`mysql-mcp-wsl2` or `project-wsl2`), while public wiki examples use neutral placeholders (`mysql-mcp-host`) and link `examples/dashboards/*.json` (zero personal Datadog dashboard IDs or outdated PNG screenshots).
+  - All `reported_hostname` values for Datadog containers and AD labels use `${DD_HOSTNAME:-mysql-mcp-wsl2}` (or `${DD_HOSTNAME:-project-wsl2}`) rather than hardcoded strings so custom `.env` hostnames stay unified, while public wiki examples use neutral placeholders (`mysql-mcp-host`) and link `examples/dashboards/*.json` (zero personal Datadog dashboard IDs or outdated PNG screenshots).
   - Keep public wiki pages (`Observability`, `Audit-Trail`, `Test-Ecosystem`, `Configuration`, `HTTP-Transport`, `Resources`) synchronized with source metrics, 15-field `AuditEntry`, 8 DDL snapshot tools, and `examples/`.
 - **Strict Tags**: All images must use explicit version tags. Never use `latest`.
 - **Exit Codes**: Orchestration scripts must explicitly `process.exit(1)` on failure to break CI/CD pipelines immediately.
