@@ -97,7 +97,7 @@ describe("mcp-server resources", () => {
 
       expect(() =>
         groupHandler(new URL("mysql://help/bad"), { group: "bad\x1b[31m\r\ngroup" }),
-      ).toThrowError(/Help group 'bad  group' not found/);
+      ).toThrowError(/Help group 'bad {2}group' not found/);
     });
   });
 
