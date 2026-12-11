@@ -314,7 +314,7 @@ export function rpcResultReplacer(_k: string, v: unknown): unknown {
 
 /** Copy-on-write Buffer reviver: returns original reference untouched when no serialized Buffers exist. */
 export function reviveBuffers(obj: unknown, depth = 0): unknown {
-  if (depth > MAX_REVIVE_DEPTH || obj === null || typeof obj !== "object") return obj;
+  if (depth >= MAX_REVIVE_DEPTH || obj === null || typeof obj !== "object") return obj;
   if (Array.isArray(obj)) {
     let cloned: unknown[] | null = null;
     for (let i = 0; i < obj.length; i++) {

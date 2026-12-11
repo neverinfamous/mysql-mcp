@@ -1,10 +1,10 @@
-import { exec, execFileSync } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import { promisify } from 'util';
 import { existsSync, readdirSync, writeFileSync, readFileSync } from 'fs';
 import { dirname, join, relative } from 'path';
 import { resolveScriptPaths } from './utils.mjs';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const { ecosystemRoot, repoRoot } = resolveScriptPaths(import.meta.url);
 const standaloneRepoRoot = existsSync(join(repoRoot, 'examples', 'dashboards')) ? repoRoot : null;
@@ -47,10 +47,13 @@ for (const dashboard of dashboards) {
     console.log(`Downloading dashboard ${dashboard.file} (${dashboard.id})...`);
     
     // Download and parse JSON using pup
-    const pupCommand = `pup dashboards get ${dashboard.id} -o json --jq "{title, description, widgets, template_variables, layout_type, notify_list, pause_auto_refresh, reflow_type}"`;
+    const pupArgs = [
+        'dashboards', 'get', dashboard.id, '-o', 'json',
+        '--jq', '{title, description, widgets, template_variables, layout_type, notify_list, pause_auto_refresh, reflow_type}'
+    ];
     
     try {
-        const { stdout: dashboardJson } = await execAsync(pupCommand, { encoding: 'utf-8' });
+        const { stdout: dashboardJson } = await execFileAsync('pup', pupArgs, { encoding: 'utf-8' });
         
         for (const dir of targetDirs) {
             if (existsSync(dir)) {

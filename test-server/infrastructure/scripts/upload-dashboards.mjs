@@ -1,4 +1,4 @@
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { resolveScriptPaths } from './utils.mjs';
@@ -30,7 +30,7 @@ for (const dashboard of dashboards) {
 
     if (existsSync(sourceFile)) {
         try {
-            execSync(`pup dashboards update ${dashboard.id} --file "${sourceFile}" -y`, { stdio: 'inherit' });
+            execFileSync('pup', ['dashboards', 'update', dashboard.id, '--file', sourceFile, '-y'], { stdio: 'inherit' });
             console.log(`  -> Successfully uploaded.`);
         } catch (error) {
             console.error(`  -> Error uploading ${dashboard.file}: ${error.message}`);

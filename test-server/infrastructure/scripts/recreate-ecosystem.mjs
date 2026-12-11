@@ -210,7 +210,7 @@ async function main() {
     async function runMySQLShellScript(container, scriptContent) {
         const bin = dockerCmd === 'wsl' ? 'wsl' : 'docker';
         const args = ['exec', '-i', container, 'mysqlsh', '--js', '--user=root', `--password=${MYSQL_ROOT_PASSWORD}`, '--host=127.0.0.1', `--port=${CONFIG.cluster.mysqlPort}`];
-        if (dockerCmd === 'wsl') args.unshift('docker');
+        if (dockerCmd === 'wsl') args.unshift('--exec', 'docker');
         
         return new Promise((resolve, reject) => {
             const child = spawn(bin, args, { stdio: ['pipe', 'inherit', 'pipe'], cwd: REPO_ROOT, env: process.env });
@@ -366,9 +366,9 @@ async function main() {
             {
                 maxAttempts: CONFIG.retries.volume,
                 delayMs: CONFIG.delays.mysqlMs,
-                onRetry: () => {
+                onRetry: async () => {
                     console.log(`  Volume ${vol} still exists, retrying removal...`);
-                    runQuiet(`docker volume rm -f ${vol}`);
+                    await runQuiet(`docker volume rm -f ${vol}`);
                 },
             },
         );

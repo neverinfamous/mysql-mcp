@@ -115,14 +115,14 @@ export function execDocker(dockerCmd, dockerBaseArgs, args, opts = {}) {
  * @param {object} opts - Retry options.
  * @param {number} opts.maxAttempts - Maximum number of attempts before giving up.
  * @param {number} opts.delayMs - Delay in milliseconds between attempts.
- * @param {(attempt: number) => void} [opts.onRetry] - Optional callback invoked on each retry.
+ * @param {(attempt: number) => void | Promise<void>} [opts.onRetry] - Optional callback invoked on each retry.
  * @returns {Promise<boolean>} `true` if the condition was met, `false` if all attempts exhausted.
  */
 export async function retry(fn, { maxAttempts, delayMs, onRetry }) {
     const { setTimeout } = await import('timers/promises');
     for (let i = 1; i <= maxAttempts; i++) {
         if (await fn(i)) return true;
-        if (onRetry) onRetry(i);
+        if (onRetry) await onRetry(i);
         if (i < maxAttempts) await setTimeout(delayMs);
     }
     return false;
