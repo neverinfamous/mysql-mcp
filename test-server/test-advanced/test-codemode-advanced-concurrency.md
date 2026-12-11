@@ -100,8 +100,8 @@ This document provides deterministic testing instructions to validate the server
 - Verify all 16 operations succeed and no deadlocks or connection drops occur.
 
 ### 4. Connection Leak Prevention & Isolate State Isolation
-- Deliberately execute a code snippet that sets a global marker (e.g., `globalThis.__leakCheck = true`) and throws an error midway through a transaction or concurrent batch.
-- **CRITICAL**: When the code throws an error, the `mysql_execute_code` tool will legitimately return an `ERROR` status (`EXECUTION_ERROR`). This is EXPECTED behavior. Acknowledge the error, ensure your agent loop doesn't get stuck, and run a subsequent `mysql_execute_code` call verifying that (a) the connection pool is not exhausted and (b) `typeof globalThis.__leakCheck === "undefined"` (fresh V8 isolate).
+- Deliberately execute a code snippet that sets a top-level isolate marker (e.g., `var __leakCheck = true`; note `globalThis.` is blocked by the static code validator) and throws an error midway through a transaction or concurrent batch.
+- **CRITICAL**: When the code throws an error, the `mysql_execute_code` tool will legitimately return an `ERROR` status (`EXECUTION_ERROR`). This is EXPECTED behavior. Acknowledge the error, ensure your agent loop doesn't get stuck, and run a subsequent `mysql_execute_code` call verifying that (a) the connection pool is not exhausted and (b) `typeof __leakCheck === "undefined"` (fresh V8 isolate).
 
 ### 5. Failure Aggregation Contract
 - Collect any assertion mismatches into a `failures: string[]` array across Tasks 1–4 and assert `failures.length === 0` (reporting exact failure messages if non-empty).
