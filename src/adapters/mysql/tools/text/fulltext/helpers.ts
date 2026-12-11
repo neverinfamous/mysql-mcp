@@ -226,8 +226,12 @@ function stripTotalCountWindowCol(
   rows: Record<string, unknown>[],
 ): Record<string, unknown>[] {
   return rows.map((row) => {
-    const rest = { ...row };
-    Reflect.deleteProperty(rest, "_total_count");
+    const rest: Record<string, unknown> = {};
+    for (const k in row) {
+      if (k !== "_total_count" && Object.hasOwn(row, k)) {
+        rest[k] = row[k];
+      }
+    }
     return rest;
   });
 }

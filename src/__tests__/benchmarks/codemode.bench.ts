@@ -140,7 +140,7 @@ describe("Code Mode Benchmarks", () => {
 
       let uncachedSeq = 0;
       const uncachedScripts = Array.from(
-        { length: 100 },
+        { length: 600 },
         (_, i) => `const v${String(i)} = ${String(i)}; return v${String(i)};`,
       );
       await bench("CodeModeSandbox execute uncached code (rotating)", async () => {
