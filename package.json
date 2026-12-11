@@ -84,7 +84,7 @@
     "better-sqlite3": "npm:better-sqlite3-multiple-ciphers@^13.2.0",
     "isolated-vm": "7.0.2",
     "jose": "^6.3.1",
-    "mysql2": "^3.26.5",
+    "mysql2": "^3.26.6",
     "picocolors": "^1.1.1",
     "redis": "^6.4.0",
     "yaml": "^2.9.1",
