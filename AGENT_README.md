@@ -82,7 +82,7 @@ If available in your workspace customization roots, load these skills (via slash
 ```text
 mysql-mcp/
 ├── .github/ (14 files)                     # GitHub Actions CI, Docker, CodeQL, and Dependabot workflows
-├── examples/ (56 files)                    # Observability, deployment, and client configuration examples
+├── examples/ (59 files)                    # Observability, deployment, and client configuration examples
 ├── releases/ (19 files)                    # Release notes archive
 ├── scripts/                                # Verification, generation, and smoke test scripts
 │   ├── generate-server-instructions.ts     # Compiles markdown help into server-instructions.ts
@@ -95,7 +95,7 @@ mysql-mcp/
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
 │   ├── __tests__/ (35 files)               # Co-located adapter, CLI, and core unit tests
-│   ├── adapters/ (449 files)               # MySQL adapter, 28 tool groups, AdminAPI, Router, and ProxySQL
+│   ├── adapters/ (451 files)               # MySQL adapter, 28 tool groups, AdminAPI, Router, and ProxySQL
 │   ├── audit/ (17 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
 │   ├── auth/ (27 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
 │   ├── cli/ (11 files)                     # CLI option parsing and server configuration helpers
@@ -106,7 +106,7 @@ mysql-mcp/
 │   ├── observability/ (17 files)           # OpenTelemetry tracing, Prometheus metrics, and exporters
 │   ├── pool/ (3 files)                     # MySQL connection pool management
 │   ├── progress/ (3 files)                 # MCP progress token tracking and notification emitter
-│   ├── server/ (24 files)                  # MCP server initialization and request handlers
+│   ├── server/ (25 files)                  # MCP server initialization and request handlers
 │   ├── transports/ (19 files)              # stdio and Streamable HTTP transports
 │   ├── types/ (9 files)                    # Shared TypeScript interfaces and MCP type definitions
 │   ├── utils/ (23 files)                   # SQL identifier quoting, error formatting, and helpers

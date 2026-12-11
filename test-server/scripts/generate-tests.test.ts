@@ -9,6 +9,7 @@ import {
   ProxySQLVariableFilterSchema,
 } from '../../src/adapters/mysql/schemas/proxysql/queries-stats.js';
 import { LimitSchema as ClusterLimitSchema } from '../../src/adapters/mysql/tools/cluster/innodb-cluster/schemas.js';
+import { MySQLAdapter } from '../../src/adapters/mysql/index.js';
 
 const TEST_DIR = path.resolve('./test-server');
 const QUEUE_LINE_RE = /^\s*(?:-|\d+\.)\s+(?:\[)?`?(test-[a-z0-9-]+\.md)\b/;
@@ -292,4 +293,38 @@ test('all content partials in test-server/scripts/content are referenced by TEST
     orphans,
     `Orphan content partials in test-server/scripts/content/: ${orphans.join(', ')}`,
   ).toEqual([]);
+});
+
+test('all suite coordinators and READMEs leave super_read_only OFF after DDL tests', () => {
+  const forbiddenReLock =
+    /(?:toggle-super-read\.mjs\s+OFF[^\n]*\band\s+`?ON`?\s+after|toggle-super-read\.mjs\s+ON)/i;
+  for (const dir of [
+    'test-advanced',
+    'test-tool-groups',
+    'test-usability',
+    'test-usability-direct',
+  ]) {
+    const fullDir = path.join(TEST_DIR, dir);
+    const docs = fs
+      .readdirSync(fullDir)
+      .filter(
+        (f) =>
+          (f.startsWith('coordinator-workflow') && f.endsWith('.md')) ||
+          f === 'README.md',
+      );
+    for (const doc of docs) {
+      const content = fs.readFileSync(path.join(fullDir, doc), 'utf8');
+      expect(
+        forbiddenReLock.test(content),
+        `${dir}/${doc} must not instruct toggling super_read_only back ON`,
+      ).toBe(false);
+    }
+  }
+});
+
+test('TOOL_GROUPS matches live MySQLAdapter.getToolDefinitions()', () => {
+  const adapter = new MySQLAdapter();
+  const adapterTools = adapter.getToolDefinitions().map((t) => t.name).sort();
+  const ssotTools = Object.values(TOOL_GROUPS).flat().sort();
+  expect(adapterTools).toEqual(ssotTools);
 });

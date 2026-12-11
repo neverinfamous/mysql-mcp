@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TEST_FILES } from './test-manifest.js';
+import { renderManifestEntry } from './generate-tests.js';
 import { TOOL_GROUPS } from '../../src/filtering/tool-constants.js';
 
 const rawOutArg = process.argv[2];
@@ -14,12 +15,9 @@ const outPath = rawOutArg ?? path.join(os.tmpdir(), 'mysql-mcp-ssot-mapping.md')
 const allToolsInGroups = new Set<string>();
 for (const tools of Object.values(TOOL_GROUPS)) {
   for (const tool of tools) {
-    if (tool !== 'mysql_execute_code') { // usually handled separately
-      allToolsInGroups.add(tool);
-    }
+    allToolsInGroups.add(tool);
   }
 }
-allToolsInGroups.add('mysql_execute_code');
 
 const groupToolSets = new Map<string, ReadonlySet<string>>(
   Object.entries(TOOL_GROUPS).map(([g, list]) => [g, new Set(list)]),
@@ -32,8 +30,13 @@ const invalidGroupTools: string[] = [];
 const duplicateToolsByDir: Record<string, string[]> = {};
 const duplicateFiles: string[] = [];
 const invalidEcosystemPartials: string[] = [];
+const missingInstructionMarkdown: string[] = [];
+const invalidAdvancedEntries: string[] = [];
+const driftedGeneratedFiles: string[] = [];
 const seenManifestFiles = new Set<string>();
 const ECOSYSTEM_GROUPS = new Set(['cluster', 'proxysql', 'router', 'shell']);
+const INSTRUCTIONS_MD_DIR = path.resolve('./src/constants/instructions/markdown');
+const TEST_DIR = path.resolve('./test-server');
 
 for (const entry of TEST_FILES) {
   const fileKey = `${entry.directory}/${entry.filename}`;
@@ -41,6 +44,17 @@ for (const entry of TEST_FILES) {
     duplicateFiles.push(fileKey);
   }
   seenManifestFiles.add(fileKey);
+  const instructionMdPath = path.join(INSTRUCTIONS_MD_DIR, `${entry.group}.md`);
+  if (!fs.existsSync(instructionMdPath)) {
+    missingInstructionMarkdown.push(`${fileKey} (${entry.group}.md)`);
+  }
+  if (entry.directory === 'test-advanced') {
+    const hasOnlyCodemode =
+      entry.tools.length === 1 && entry.tools[0] === 'mysql_execute_code';
+    if (!hasOnlyCodemode || !entry.contentPartial) {
+      invalidAdvancedEntries.push(fileKey);
+    }
+  }
   if (
     entry.directory === 'test-tool-groups' &&
     ECOSYSTEM_GROUPS.has(entry.group) &&
@@ -90,7 +104,6 @@ const orphanContentPartials: string[] = [];
 const missingFilesOnDisk: string[] = [];
 const missingContentPartials: string[] = [];
 const referencedContentPartials = new Set<string>();
-const TEST_DIR = path.resolve('./test-server');
 for (const entry of TEST_FILES) {
   if (entry.contentPartial) {
     referencedContentPartials.add(entry.contentPartial);
@@ -124,6 +137,16 @@ for (const [dir, expectedFiles] of Object.entries(testFileMapping)) {
     }
   }
 }
+for (const entry of TEST_FILES) {
+  const fullPath = path.join(TEST_DIR, entry.directory, entry.filename);
+  if (fs.existsSync(fullPath)) {
+    const onDisk = fs.readFileSync(fullPath, 'utf8').replace(/\r\n/g, '\n');
+    const expected = renderManifestEntry(entry).replace(/\r\n/g, '\n');
+    if (onDisk !== expected) {
+      driftedGeneratedFiles.push(`${entry.directory}/${entry.filename}`);
+    }
+  }
+}
 
 console.log("--- PARITY CHECK ---");
 console.log(`Tools in TOOL_GROUPS: ${allToolsInGroups.size}`);
@@ -139,6 +162,9 @@ console.log(`Orphan Content Partials on Disk:`, orphanContentPartials);
 console.log(`Orphan Test Files on Disk:`, orphanFiles);
 console.log(`Duplicate Manifest Files:`, duplicateFiles);
 console.log(`Invalid Ecosystem Partials:`, invalidEcosystemPartials);
+console.log(`Missing Instruction Markdown:`, missingInstructionMarkdown);
+console.log(`Invalid test-advanced Entries:`, invalidAdvancedEntries);
+console.log(`Drifted Generated Files:`, driftedGeneratedFiles);
 
 if (
   missingTools.length > 0 ||
@@ -151,7 +177,10 @@ if (
   orphanContentPartials.length > 0 ||
   orphanFiles.length > 0 ||
   duplicateFiles.length > 0 ||
-  invalidEcosystemPartials.length > 0
+  invalidEcosystemPartials.length > 0 ||
+  missingInstructionMarkdown.length > 0 ||
+  invalidAdvancedEntries.length > 0 ||
+  driftedGeneratedFiles.length > 0
 ) {
   process.exitCode = 1;
 }

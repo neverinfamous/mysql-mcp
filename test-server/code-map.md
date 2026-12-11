@@ -254,7 +254,7 @@ Core observability resources + help resources providing read-only metadata and a
 | `mysql://variables` | Server Variables |
 <!-- END: RESOURCES -->
 
-### Server-Level Resources (`src/server/mcp-server/resources.ts`)
+### Server-Level Resources (`src/server/mcp-server/system-resources.ts`, `src/server/mcp-server/resources.ts`)
 
 | URI | Content |
 | --- | ------- |

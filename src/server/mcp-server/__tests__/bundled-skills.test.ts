@@ -158,6 +158,19 @@ describe("Bundled SEP-2640 Skills over MCP", () => {
         }
       }
     }
+    const walkPublicDir = (rootDir: string): void => {
+      if (!fs.existsSync(rootDir)) return;
+      for (const item of fs.readdirSync(rootDir, { withFileTypes: true })) {
+        const full = path.join(rootDir, item.name);
+        if (item.isDirectory()) {
+          walkPublicDir(full);
+        } else if (/\.(md|py|json|ya?ml|txt|csv|mjs|ts|sh|ps1)$/i.test(item.name)) {
+          if (forbidden.test(fs.readFileSync(full, "utf8"))) offenders.push(full);
+        }
+      }
+    };
+    walkPublicDir(path.resolve(dir, "..", "test-server", "infrastructure"));
+    walkPublicDir(path.resolve(dir, "..", "examples"));
     expect(offenders).toEqual([]);
   });
 

@@ -25,7 +25,7 @@ Read and execute the deterministic advanced Code Mode stress test: {test_file} (
 
 Follow the rules in `coordinator-workflow.md`, subject to these strict overrides:
 
-1. **Code Mode Testing:** Test tools using Code Mode (`mysql_execute_code`). DO NOT use `call_mcp_tool` directly or `run_command` to execute bash scripts as a substitute for MCP tools.
+1. **Code Mode Testing:** Test tools using Code Mode (`mysql_execute_code`). DO NOT call direct `mysql_*` tools (other than `mysql_execute_code`) or use `run_command` to execute bash scripts as a substitute for MCP tools. Note that `test-codemode-advanced-ecosystem.md` must target `ServerName: "mysql-ecosystem"`.
 
 2. **Environment Immutability:** DO NOT modify `mcp_config.json` manually to change ports or environment variables (e.g., bypassing the router). You must test against the default environment provided.
 
@@ -37,7 +37,7 @@ Follow the rules in `coordinator-workflow.md`, subject to these strict overrides
 
 6. **Handoff:** When complete, stop calling tools to await further instructions. DO NOT loop.
 
-7. **Database Locks:** If a test requires DDL operations and fails due to `super_read_only`, you MUST toggle the lock using `run_command` to execute `node test-server/infrastructure/scripts/toggle-super-read.mjs OFF` before the test, and `ON` after. Do not attempt to use `docker exec` or `mysql-node1`.
+7. **Database Locks:** If a test requires DDL operations and fails due to `super_read_only`, you MUST toggle the lock using `run_command` to execute `node test-server/infrastructure/scripts/toggle-super-read.mjs OFF` and leave it `OFF` (do not toggle back `ON` on primary `mysql-node1`, as `check-status.mjs` and Playwright E2E require `super_read_only = 0`). Do not attempt to use `docker exec` or `mysql-node1`.
 
 8. **DO NOT Edit the Test Markdown File:** The `{test_file}` is strictly read-only. DO NOT check the `[ ]` task boxes or fill out the markdown tables inside it, as your manual edits will be wiped out by the generator script. Track all your findings, deterministic payloads, and results in your internal task checklist and final summary.
 

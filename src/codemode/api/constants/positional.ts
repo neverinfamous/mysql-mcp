@@ -232,7 +232,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   record: "migrationSql",
   apply: "migrationSql",
   history: "limit",
-  status: "database",
+  "migration.status": "database",
   "proxysql.status": "summary",
 
   // ============ REPLICATION GROUP ============

@@ -236,9 +236,10 @@ async function runPromptHandler(
 
   const context = adapter.createContext();
   const args: Record<string, string> = {};
+  Object.setPrototypeOf(args, null);
   if (typeof providedArgs === "object" && providedArgs !== null) {
     for (const [k, v] of Object.entries(providedArgs)) {
-      if (typeof v === "string") {
+      if (!FORBIDDEN_PROMPT_KEYS.has(k) && typeof v === "string") {
         args[k] = v;
       }
     }
@@ -283,6 +284,9 @@ async function runPromptHandler(
   };
 }
 
+const MAX_PROMPT_ARG_CHARS = 16_384;
+const FORBIDDEN_PROMPT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 type PromptArgsZodSchema = z.ZodObject<
   Record<string, z.ZodString | z.ZodOptional<z.ZodString>>
 >;
@@ -298,8 +302,8 @@ export function registerPrompt(adapter: DatabaseAdapter, server: McpServer, prom
       const shape: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
       for (const arg of prompt.arguments) {
         shape[arg.name] = arg.required
-          ? z.string().min(1).describe(arg.description)
-          : z.string().optional().describe(arg.description);
+          ? z.string().min(1).max(MAX_PROMPT_ARG_CHARS).describe(arg.description)
+          : z.string().max(MAX_PROMPT_ARG_CHARS).optional().describe(arg.description);
       }
       argsSchema = z.object(shape);
       promptArgsSchemaCache.set(prompt, argsSchema);
