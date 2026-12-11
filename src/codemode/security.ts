@@ -21,8 +21,11 @@ import {
 } from "./types.js";
 import { createClient, type RedisClientType } from "redis";
 
-import { stripJsCommentsForValidation } from "./js-comment-stripper.js";
-import { validateAstOrError } from "./ast-validator.js";
+import { stripJsCommentsForValidation as stripJsCommentsForValidationImported } from "./js-comment-stripper.js";
+import { validateAstOrError as validateAstOrErrorImported } from "./ast-validator.js";
+
+const stripJsCommentsForValidation = stripJsCommentsForValidationImported;
+const validateAstOrError = validateAstOrErrorImported;
 
 const REDIS_RL_LUA_SCRIPT = `
 local current = redis.call('INCR', KEYS[1])

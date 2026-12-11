@@ -6,19 +6,25 @@
  */
 
 import {
-  createJsRegexTracker,
-  isRegexAtTracker,
+  createJsRegexTracker as createJsRegexTrackerImported,
+  isRegexAtTracker as isRegexAtTrackerImported,
   trackJsPlainSlice as trackJsPlainSliceImported,
-  trackJsToken,
+  trackJsToken as trackJsTokenImported,
   type JsRegexTracker,
 } from "./js-regex-tracker.js";
 import {
-  isHtmlCloseCommentAt,
-  isHtmlOpenCommentAt,
-  scanQuotedStringEnd,
+  isHtmlCloseCommentAt as isHtmlCloseCommentAtImported,
+  isHtmlOpenCommentAt as isHtmlOpenCommentAtImported,
+  scanQuotedStringEnd as scanQuotedStringEndImported,
 } from "./js-lexer-helpers.js";
 
+const createJsRegexTracker = createJsRegexTrackerImported;
+const isRegexAtTracker = isRegexAtTrackerImported;
 const localTrackJsPlainSlice = trackJsPlainSliceImported;
+const trackJsToken = trackJsTokenImported;
+const isHtmlCloseCommentAt = isHtmlCloseCommentAtImported;
+const isHtmlOpenCommentAt = isHtmlOpenCommentAtImported;
+const scanQuotedStringEnd = scanQuotedStringEndImported;
 
 function copyQuotedLiteral(
   source: string,

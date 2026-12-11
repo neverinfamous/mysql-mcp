@@ -5,20 +5,30 @@
  * templates, and comments and prepends `return ` when it is an expression.
  */
 
-import { copyRegexLiteral } from "./js-comment-stripper.js";
+import { copyRegexLiteral as copyRegexLiteralImported } from "./js-comment-stripper.js";
 import {
-  isHtmlCloseCommentAt,
-  isHtmlOpenCommentAt,
-  isJsSpaceCode as isSpaceCode,
-  scanQuotedStringEnd,
+  isHtmlCloseCommentAt as isHtmlCloseCommentAtImported,
+  isHtmlOpenCommentAt as isHtmlOpenCommentAtImported,
+  isJsSpaceCode as isJsSpaceCodeImported,
+  scanQuotedStringEnd as scanQuotedStringEndImported,
 } from "./js-lexer-helpers.js";
 import {
-  createJsRegexTracker,
-  isBlockEndAtTracker,
-  isRegexAtTracker,
-  trackJsToken,
+  createJsRegexTracker as createJsRegexTrackerImported,
+  isBlockEndAtTracker as isBlockEndAtTrackerImported,
+  isRegexAtTracker as isRegexAtTrackerImported,
+  trackJsToken as trackJsTokenImported,
   type JsRegexTracker,
 } from "./js-regex-tracker.js";
+
+const copyRegexLiteral = copyRegexLiteralImported;
+const isHtmlCloseCommentAt = isHtmlCloseCommentAtImported;
+const isHtmlOpenCommentAt = isHtmlOpenCommentAtImported;
+const isSpaceCode = isJsSpaceCodeImported;
+const scanQuotedStringEnd = scanQuotedStringEndImported;
+const createJsRegexTracker = createJsRegexTrackerImported;
+const isBlockEndAtTracker = isBlockEndAtTrackerImported;
+const isRegexAtTracker = isRegexAtTrackerImported;
+const trackJsToken = trackJsTokenImported;
 
 const NON_RETURNABLE =
   /^(?:return\b|throw\b|debugger\b|const\b|let\b|var\b|if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class\b|function\b|async\s+function\b|[A-Za-z_$][A-Za-z0-9_$]*\s*:|\{|\})/;
