@@ -29,7 +29,6 @@ export type ToolGroup =
   | "router" // MySQL Router management
   | "proxysql" // ProxySQL management
   | "shell" // MySQL Shell utilities
-  // New tool groups (v2.0.0)
   | "schema" // Schema object management
   | "events" // Event Scheduler
   | "sysschema" // sys schema diagnostics

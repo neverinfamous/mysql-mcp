@@ -115,6 +115,7 @@ export function attachByteTracking(
   res.end = trackedEnd;
   res.on("finish", () => {
     metrics.recordHttpTransportBytes(rxBytes, txBytes);
+    // [SIDE-EFFECT]: Drain unread request bytes on finish so early 401/403/413 responses do not poison keep-alive sockets.
     req.resume();
   });
 }

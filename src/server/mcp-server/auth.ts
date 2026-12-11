@@ -12,7 +12,6 @@ export function createOAuthResourceServer(config: McpServerConfig): OAuthResourc
     throw new ProtocolError(ProtocolErrorCode.InvalidParams, "OAuth is not enabled");
   }
 
-  // Use audience as resource ID if not explicitly configured in future
   const resourceId = config.oauth.audience ?? "mysql-mcp";
 
   const issuer = config.oauth.issuer;

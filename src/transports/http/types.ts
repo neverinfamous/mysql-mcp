@@ -74,10 +74,6 @@ export interface HttpTransportConfig {
   /** Enable prometheus metrics export endpoint */
   metricsExport?: "prometheus" | boolean;
 
-  // =========================================================================
-  // Security Options
-  // =========================================================================
-
   /**
    * Enable rate limiting (default: true)
    * Helps prevent DoS attacks and brute-force attempts

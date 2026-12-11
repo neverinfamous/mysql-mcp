@@ -8,7 +8,7 @@ const isRecord = isRecordImported;
 
 export type ContentType = "json" | "sql" | "text";
 
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- intentional ASCII [\x00-\x7F] fast-path check before Buffer.byteLength
 const NON_ASCII_RE = /[^\x00-\x7F]/;
 
 function utf8ByteLength(str: string): number {

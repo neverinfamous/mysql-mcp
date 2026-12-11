@@ -333,7 +333,6 @@ function parseJsonOrCsvList(raw: string): unknown[] {
 
 export function preprocessDocFilterParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  // preprocessDocCollectionParams already creates a fresh record shallow copy for object inputs
   const base = localToRecord(preprocessDocCollectionParams(val));
   const filterAlias = extractFilterAlias(base);
   const setAlias = base["patch"] ?? base["update"];

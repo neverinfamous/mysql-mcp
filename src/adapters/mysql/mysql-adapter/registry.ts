@@ -7,7 +7,6 @@ import type {
   ToolGroup,
 } from "../../../types/index.js";
 
-// Import tool modules
 import { getCoreTools } from "../tools/core/index.js";
 import { getTransactionTools } from "../tools/transactions.js";
 import { getJsonTools, getJsonHelperTools, getJsonEnhancedTools } from "../tools/json/index.js";
@@ -47,7 +46,7 @@ export class ToolRegistry {
     return {
       json: true,
       fullTextSearch: true,
-      vector: false, // MySQL doesn't have native vector support
+      vector: false, // Static MySQL 8.x baseline (native VECTOR requires 9.0+; vector tools fall back to JSON)
       geospatial: true,
       transactions: true,
       preparedStatements: true,

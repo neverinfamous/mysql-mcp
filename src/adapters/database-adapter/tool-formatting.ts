@@ -180,6 +180,7 @@ function serializeWithTokenEstimate(
   const normalized = Object.hasOwn(payload, "_meta")
     ? Object.fromEntries(Object.entries(payload).filter(([k]) => k !== "_meta"))
     : payload;
+  // [INVARIANT]: _meta must stay last in the spread so lastIndexOf patches the envelope tokenEstimate in a single JSON.stringify pass.
   const initial = JSON.stringify(
     { ...normalized, _meta: { tokenEstimate: 0 } },
     null,

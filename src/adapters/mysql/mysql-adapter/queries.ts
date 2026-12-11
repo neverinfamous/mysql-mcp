@@ -166,6 +166,7 @@ export class QueryExecutor {
     }
   }
 
+  // [AGENT-HINT]: Also catches ProxySQL "connection is locked to hostgroup" so multiplexed queries fall back to text protocol and cache in unsupportedPsSql.
   private isUnsupportedPreparedStatementError(error: unknown): boolean {
     const code = getErrorCode(error);
     const message =

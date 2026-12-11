@@ -10,7 +10,7 @@ import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { metrics } from "../observability/metrics/index.js";
 import { sanitizeResultWithBytes as sanitizeResultWithBytesImported } from "./sanitize.js";
 const localSanitizeResultWithBytes = sanitizeResultWithBytesImported;
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- intentional ASCII boundary (0x00-0x7F) check to gate NFKC normalization
 const NON_ASCII_RE = /[^\x00-\x7F]/;
 import {
   DEFAULT_SECURITY_CONFIG,

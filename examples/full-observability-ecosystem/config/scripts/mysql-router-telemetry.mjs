@@ -54,7 +54,6 @@ async function collectMetrics() {
     for (const route of routes) {
       const routeName = route.name;
       
-      // Get status (connections & blocked hosts)
       try {
         const status = await fetchRouterAPI(`/routes/${routeName}/status`);
         activeConnectionsPoints.push(createDataPoint(status.activeConnections || 0, { route: routeName }));
@@ -64,14 +63,13 @@ async function collectMetrics() {
         console.error(`Failed to fetch status for route ${routeName}:`, err.message);
       }
 
-      // Get connections (bytes)
       try {
         const conn = await fetchRouterAPI(`/routes/${routeName}/connections`);
         let totalBytesClient = 0;
         let totalBytesServer = 0;
         for (const item of (conn.items || [])) {
-          totalBytesClient += (item.bytesToServer || 0); // Bytes from client sent to server
-          totalBytesServer += (item.bytesFromServer || 0); // Bytes from server sent to client
+          totalBytesClient += (item.bytesToServer || 0);
+          totalBytesServer += (item.bytesFromServer || 0);
         }
         bytesClientPoints.push(createDataPoint(totalBytesClient, { route: routeName }));
         bytesServerPoints.push(createDataPoint(totalBytesServer, { route: routeName }));
@@ -79,7 +77,6 @@ async function collectMetrics() {
         console.error(`Failed to fetch connections for route ${routeName}:`, err.message);
       }
 
-      // Get destinations and health
       try {
         const dests = await fetchRouterAPI(`/routes/${routeName}/destinations`);
         const healthResult = await fetchRouterAPI(`/routes/${routeName}/health`);
@@ -169,7 +166,6 @@ async function exportMetrics(payload) {
 async function run() {
   console.log(`Starting MySQL Router OTLP telemetry poller every ${POLL_INTERVAL_MS}ms...`);
   
-  // Run once immediately
   const payload = await collectMetrics();
   await exportMetrics(payload);
   

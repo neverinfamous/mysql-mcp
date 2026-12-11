@@ -27,7 +27,6 @@ import { createSetupRouterPrompt } from "./router-setup.js";
 import { createSetupProxysqlPrompt } from "./proxysql-setup.js";
 import { createSetupReplicationPrompt } from "./replication-setup.js";
 import { createSetupMysqlshPrompt } from "./mysqlsh-setup.js";
-// New prompts (7)
 import { createSetupEventsPrompt } from "./event-scheduler.js";
 import { createSysSchemaGuidePrompt } from "./sys-schema.js";
 import { createSetupSpatialPrompt } from "./spatial-setup.js";
@@ -58,7 +57,6 @@ export function getMySQLPrompts(adapter: MySQLAdapter): PromptDefinition[] {
     createSetupProxysqlPrompt(),
     createSetupReplicationPrompt(),
     createSetupMysqlshPrompt(),
-    // New prompts (7)
     createSetupObservabilityPrompt(),
     createSetupEventsPrompt(),
     createSysSchemaGuidePrompt(),

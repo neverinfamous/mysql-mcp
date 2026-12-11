@@ -75,10 +75,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     return db !== undefined && db !== "" ? db : undefined;
   }
 
-  // =========================================================================
-  // Connection Lifecycle
-  // =========================================================================
-
   async connect(config: DatabaseConfig): Promise<void> {
     if (this.connected) {
       logger.warn("Already connected");
@@ -241,10 +237,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     return this.pool.checkHealth();
   }
 
-  // =========================================================================
-  // Query Execution
-  // =========================================================================
-
   async executeReadQuery(
     sql: string,
     params?: unknown[],
@@ -283,10 +275,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     return this.executor.rawQuery(sql);
   }
 
-  // =========================================================================
-  // Transaction Support
-  // =========================================================================
-
   async beginTransaction(isolationLevel?: string): Promise<string> {
     return this.transactions.beginTransaction(isolationLevel);
   }
@@ -312,10 +300,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     return Math.max(2, limit - 2);
   }
 
-  // =========================================================================
-  // Schema Operations
-  // =========================================================================
-
   async getSchema(): Promise<SchemaInfo> {
     return this.schemaManager.getSchema();
   }
@@ -336,10 +320,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     return this.schemaManager.getTableIndexes(tableName);
   }
 
-  // =========================================================================
-  // Capabilities
-  // =========================================================================
-
   getCapabilities(): AdapterCapabilities {
     return this.registry.getCapabilities();
   }
@@ -347,10 +327,6 @@ export class MySQLAdapter extends DatabaseAdapter {
   getSupportedToolGroups(): ToolGroup[] {
     return this.registry.getSupportedToolGroups();
   }
-
-  // =========================================================================
-  // Tool/Resource/Prompt Registration
-  // =========================================================================
 
   getToolDefinitions(): ToolDefinition[] {
     return this.registry.getToolDefinitions();
@@ -363,10 +339,6 @@ export class MySQLAdapter extends DatabaseAdapter {
   getPromptDefinitions(): PromptDefinition[] {
     return this.registry.getPromptDefinitions();
   }
-
-  // =========================================================================
-  // Helpers
-  // =========================================================================
 
   getPool(): ConnectionPool | null {
     return this.pool;
