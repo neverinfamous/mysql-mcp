@@ -9,7 +9,7 @@
 - **Sensitive tables**: `mysql_security_sensitive_tables` identifies columns matching sensitive patterns (password, email, ssn, etc.). Use `schema` parameter to limit scope. Returns `{"success": false, "error": "..."}` for nonexistent schemas (P154).
 - **Enterprise features**: `mysql_security_firewall_status` and `mysql_security_firewall_rules` report availability and suggest installation for MySQL Enterprise Edition.
 - **Security audit**: `mysql_security_audit` queries audit logs (or Performance Schema fallback) and **requires at least one non-empty filter** (`user`, `eventType`, or `startTime`; `limit` defaults to `5`).
-- **Anti-Hallucination**: Use `user` as the canonical user-filter parameter for `mysql_security_audit` and `mysql_security_firewall_rules` (do not use `username` on `mysql_security_firewall_rules`).
+- **Anti-Hallucination**: Use `user` as the canonical user-filter parameter for `mysql_security_audit` and `mysql_security_firewall_rules` (`mysql_security_firewall_rules` also accepts `username` and `userName` aliases).
 
 ### Example: Data Masking
 ```json

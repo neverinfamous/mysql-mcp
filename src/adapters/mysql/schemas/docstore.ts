@@ -19,7 +19,7 @@ export const ListCollectionsSchema = z.preprocess(
 );
 
 export const CreateCollectionSchemaBase = z.object({
-  name: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Collection name"),
+  name: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Collection name. Hint: Use 'name' instead of 'tableName' or 'collectionName'."),
   collection: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Alias for name"),
   collectionName: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Alias for name"),
   table: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Alias for name"),
@@ -97,7 +97,7 @@ export const DropCollectionSchema = z.preprocess(
 );
 
 export const FindSchemaBase = z.object({
-  collection: z.unknown().optional().describe("Collection name"),
+  collection: z.unknown().optional().describe("Collection name. Hint: Use 'collection' instead of 'table' or 'tableName'."),
   collectionName: z.unknown().optional().describe("Alias for collection"),
   name: z.unknown().optional().describe("Alias for collection"),
   table: z.unknown().optional().describe("Alias for collection"),
@@ -109,7 +109,7 @@ export const FindSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Filter: JSON path for existence ($.name) OR _id value for specific document",
+      "Filter: JSON path for existence ($.name) OR _id value for specific document. Hint: Use 'filter' instead of 'query' or 'sql'.",
     ),
   documentId: z.unknown().optional().describe("Alias for filter"),
   criteria: z.unknown().optional().describe("Alias for filter"),
@@ -145,7 +145,7 @@ export const FindSchema = z.preprocess(
 );
 
 export const AddDocSchemaBase = z.object({
-  collection: z.unknown().optional().describe("Collection name"),
+  collection: z.unknown().optional().describe("Collection name. Hint: Use 'collection' instead of 'table' or 'tableName'."),
   collectionName: z.unknown().optional().describe("Alias for collection"),
   name: z.unknown().optional().describe("Alias for collection"),
   table: z.unknown().optional().describe("Alias for collection"),
@@ -159,7 +159,7 @@ export const AddDocSchemaBase = z.object({
   documents: z
     .unknown()
     .optional()
-    .describe("Documents to add"),
+    .describe("Documents to add. Hint: Use 'documents' instead of 'document'."),
 });
 
 export const AddDocSchemaStrict = z.object({
@@ -179,7 +179,7 @@ export const AddDocSchema = z.preprocess(
 );
 
 export const ModifyDocSchemaBase = z.object({
-  collection: z.unknown().optional().describe("Collection name"),
+  collection: z.unknown().optional().describe("Collection name. Hint: Use 'collection' instead of 'table' or 'tableName'."),
   collectionName: z.unknown().optional().describe("Alias for collection"),
   name: z.unknown().optional().describe("Alias for collection"),
   table: z.unknown().optional().describe("Alias for collection"),
@@ -192,7 +192,7 @@ export const ModifyDocSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Filter: JSON path for existence ($.name) OR _id value for specific document",
+      "Filter: JSON path for existence ($.name) OR _id value for specific document. Hint: Use 'filter' instead of 'query' or 'sql'.",
     ),
   criteria: z.unknown().optional().describe("Alias for filter"),
   condition: z.unknown().optional().describe("Alias for filter"),
@@ -200,7 +200,7 @@ export const ModifyDocSchemaBase = z.object({
   sql: z.unknown().optional().describe("Alias for filter"),
   where: z.unknown().optional().describe("Alias for filter"),
   search: z.unknown().optional().describe("Alias for filter"),
-  set: z.unknown().optional().describe("Fields to set"),
+  set: z.unknown().optional().describe("Fields to set. Hint: Use 'set' instead of 'patch' or 'update'."),
   patch: z.unknown().optional().describe("Alias for set"),
   update: z.unknown().optional().describe("Alias for set"),
   unset: z.unknown().optional().describe("Field paths to remove from matching documents"),
@@ -241,7 +241,7 @@ export const ModifyDocSchema = z.preprocess(
 );
 
 export const RemoveDocSchemaBase = z.object({
-  collection: z.unknown().optional().describe("Collection name"),
+  collection: z.unknown().optional().describe("Collection name. Hint: Use 'collection' instead of 'table' or 'tableName'."),
   collectionName: z.unknown().optional().describe("Alias for collection"),
   name: z.unknown().optional().describe("Alias for collection"),
   table: z.unknown().optional().describe("Alias for collection"),
@@ -254,7 +254,7 @@ export const RemoveDocSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Filter: JSON path for existence ($.name) OR _id value for specific document",
+      "Filter: JSON path for existence ($.name) OR _id value for specific document. Hint: Use 'filter' instead of 'query' or 'sql'.",
     ),
   criteria: z.unknown().optional().describe("Alias for filter"),
   condition: z.unknown().optional().describe("Alias for filter"),
@@ -283,14 +283,14 @@ export const RemoveDocSchema = z.preprocess(
 );
 
 export const CreateDocIndexSchemaBase = z.object({
-  collection: z.unknown().optional().describe("Collection name"),
+  collection: z.unknown().optional().describe("Collection name. Hint: Use 'collection' instead of 'table' or 'tableName'."),
   collectionName: z.unknown().optional().describe("Alias for collection"),
   table: z.unknown().optional().describe("Alias for collection"),
   tableName: z.unknown().optional().describe("Alias for collection"),
   tbl: z.unknown().optional().describe("Alias for collection"),
   schema: z.unknown().optional().describe("Schema name (defaults to current)"),
   database: z.unknown().optional().describe("Alias for schema"),
-  name: z.unknown().optional().describe("Index name"),
+  name: z.unknown().optional().describe("Index name. Hint: Use 'name' instead of 'indexName' or 'index'."),
   indexName: z.unknown().optional().describe("Alias for name"),
   index: z.unknown().optional().describe("Alias for name"),
   fields: z
@@ -337,7 +337,7 @@ export const CreateDocIndexSchema = z.preprocess(
 );
 
 export const CollectionInfoSchemaBase = z.object({
-  collection: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Collection name"),
+  collection: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Collection name. Hint: Use 'collection' instead of 'table' or 'tableName'."),
   collectionName: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Alias for collection"),
   name: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Alias for collection"),
   table: z.union([z.string(), z.number(), z.boolean(), z.record(z.string(), z.unknown())]).optional().describe("Alias for collection"),
