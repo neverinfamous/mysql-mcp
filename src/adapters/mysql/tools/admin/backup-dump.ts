@@ -22,6 +22,14 @@ import {
 } from "../../schemas/index.js";
 import { READ_ONLY, IDEMPOTENT } from "../../../../utils/annotations.js";
 import { coerceStrictBoolean } from "../../../../utils/validators.js";
+import {
+  escapeSinglePercent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+
+function quotePosixDouble(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$").replace(/`/g, "\\`")}"`;
+}
 
 const CREATE_DUMP_STRIP_SET: ReadonlySet<string> = new Set([
   "db", "dbName", "schema", "schemaName",
@@ -215,7 +223,7 @@ async function verifyDatabaseExists(
     if (!dbCheck.rows || dbCheck.rows.length === 0) {
       return withTokenEstimate({
         success: false,
-        error: `Database '${database}' does not exist.`,
+        error: escapeSinglePercent(sanitizeLogText(`Database '${database}' does not exist.`)),
         code: "DATABASE_NOT_FOUND",
         category: "resource",
         suggestion: "Database does not exist.",
@@ -251,7 +259,9 @@ async function verifyTablesExist(
     if (missingTable !== undefined) {
       return withTokenEstimate({
         success: false,
-        error: `Table '${missingTable}' does not exist in database '${database}'.`,
+        error: escapeSinglePercent(
+          sanitizeLogText(`Table '${missingTable}' does not exist in database '${database}'.`),
+        ),
         code: "TABLE_NOT_FOUND",
         category: "resource",
         suggestion: "Table does not exist.",
@@ -280,12 +290,10 @@ async function handleCreateDump(
     if (dbError !== null) return dbError;
     if (tableError !== null) return tableError;
 
-    let command = `mysqldump -u [username] -p "${database.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+    let command = `mysqldump -u [username] -p ${quotePosixDouble(database)}`;
 
     if (tables && tables.length > 0) {
-      const quotedTables = tables.map(
-        (t) => `"${t.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`,
-      );
+      const quotedTables = tables.map((t) => quotePosixDouble(t));
       command += ` ${quotedTables.join(" ")}`;
     }
 
@@ -331,7 +339,7 @@ async function handleRestoreDump(
       });
     }
 
-    const command = `mysql -u [username] -p "${database.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" < "${filename}"`;
+    const command = `mysql -u [username] -p ${quotePosixDouble(database)} < "${filename}"`;
 
     return withTokenEstimate({
       success: true,

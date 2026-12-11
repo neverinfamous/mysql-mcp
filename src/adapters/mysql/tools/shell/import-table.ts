@@ -17,7 +17,7 @@ import {
   ShellImportTableInputSchemaBase,
   ShellImportTableOutputSchema,
 } from "../../schemas/shell/index.js";
-import { execShellJS } from "./common.js";
+import { execShellJS, serializeForJS } from "./common.js";
 import { resolveTransferInputFile, formatDataTransferError } from "./data-transfer-helpers.js";
 
 async function executeShellImportTable(
@@ -54,21 +54,21 @@ async function executeShellImportTable(
       parsed.schema && parsed.schema.trim() !== ""
         ? parsed.schema
         : adapter.getDefaultDatabase?.();
-    if (effectiveSchema) options.push(`schema: ${JSON.stringify(effectiveSchema)}`);
-    options.push(`table: ${JSON.stringify(parsed.table)}`);
+    if (effectiveSchema) options.push(`schema: ${serializeForJS(effectiveSchema)}`);
+    options.push(`table: ${serializeForJS(parsed.table)}`);
     if (parsed.threads !== undefined) options.push(`threads: ${parsed.threads}`);
     if (parsed.skipRows !== undefined) options.push(`skipRows: ${parsed.skipRows}`);
     if (parsed.columns && parsed.columns.length > 0) {
-      options.push(`columns: ${JSON.stringify(parsed.columns)}`);
+      options.push(`columns: ${serializeForJS(parsed.columns)}`);
     }
     if (parsed.fieldsTerminatedBy) {
-      options.push(`fieldsTerminatedBy: ${JSON.stringify(parsed.fieldsTerminatedBy)}`);
+      options.push(`fieldsTerminatedBy: ${serializeForJS(parsed.fieldsTerminatedBy)}`);
     }
     if (parsed.fieldsEnclosedBy) {
-      options.push(`fieldsEnclosedBy: ${JSON.stringify(parsed.fieldsEnclosedBy)}`);
+      options.push(`fieldsEnclosedBy: ${serializeForJS(parsed.fieldsEnclosedBy)}`);
     }
     if (parsed.linesTerminatedBy) {
-      options.push(`linesTerminatedBy: ${JSON.stringify(parsed.linesTerminatedBy)}`);
+      options.push(`linesTerminatedBy: ${serializeForJS(parsed.linesTerminatedBy)}`);
     }
 
     const setLocalInfileClient = `

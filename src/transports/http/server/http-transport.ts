@@ -11,6 +11,7 @@ import {
 import type { AuthenticatedContext } from "../../../auth/middleware.js";
 import { formatOAuthError } from "../../../auth/middleware.js";
 import { InsufficientScopeError } from "../../../auth/errors.js";
+import { isPlaceholderAuthToken } from "../../../auth/scopes.js";
 import { authorizeResourceScope } from "../../../auth/scope-enforcement.js";
 import { logger } from "../../../utils/logger.js";
 import { assertHttpBindIsSafe, extractRequestPathname } from "./allowed-hosts.js";
@@ -84,9 +85,11 @@ export class HttpTransport {
     let normalizedAuthToken: string | undefined;
     if (config.authToken !== undefined) {
       normalizedAuthToken = config.authToken.trim();
-      if (normalizedAuthToken === "") {
+      if (normalizedAuthToken === "" || isPlaceholderAuthToken(normalizedAuthToken)) {
         throw new Error(
-          "HttpTransport authToken must not be blank or whitespace-only",
+          normalizedAuthToken === ""
+            ? "HttpTransport authToken must not be blank or whitespace-only"
+            : "HttpTransport authToken must not use a placeholder value",
         );
       }
     }

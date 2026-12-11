@@ -182,7 +182,7 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
     group: "vector",
     inputSchema: VectorOptimizeSchemaBase,
     outputSchema: VectorOptimizeOutputSchema,
-    requiredScopes: ["write"],
+    requiredScopes: ["admin"],
     annotations: ADMIN,
     handler: async (params: unknown, _context: RequestContext) => {
       try {

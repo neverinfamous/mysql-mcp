@@ -27,6 +27,7 @@ import {
   getShellConfig,
   cleanShellStderr,
   mapHostPathToContainer,
+  serializeForJS,
   type ShellConfig,
 } from "./common.js";
 
@@ -358,7 +359,7 @@ export async function executeWrappedShellScript(
       return await execMySQLShell(args, options);
     }
     if (config.password) {
-      const codeWithConnect = `shell.connect(${JSON.stringify(uri)}, os.getenv("MYSQL_PWD"));\n${wrappedCode}`;
+      const codeWithConnect = `shell.connect(${serializeForJS(uri)}, os.getenv("MYSQL_PWD"));\n${wrappedCode}`;
       return await execMySQLShell(["--js", "-f", "/dev/stdin"], {
         ...options,
         input: codeWithConnect,

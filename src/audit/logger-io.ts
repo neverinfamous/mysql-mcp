@@ -17,6 +17,7 @@ const READ_FLAGS = constants.O_RDONLY | NOFOLLOW_FLAG;
  * Append a UTF-8 payload to an audit log file without following symlinks.
  */
 export async function appendAuditFileNoFollow(logPath: string, payload: string): Promise<void> {
+  if (NOFOLLOW_FLAG === 0) await lstatAuditNoSymlink(logPath);
   const fh = await open(logPath, WRITE_FLAGS, 0o600);
   try {
     await fh.writeFile(payload, { encoding: "utf-8" });
@@ -31,6 +32,7 @@ export async function appendAuditFileNoFollow(logPath: string, payload: string):
  */
 export async function openAuditReadNoFollow(logPath: string): Promise<FileHandle | null> {
   try {
+    if (NOFOLLOW_FLAG === 0) await lstatAuditNoSymlink(logPath);
     return await open(logPath, READ_FLAGS);
   } catch (err: unknown) {
     if (getErrorCode(err) === "ENOENT") return null;

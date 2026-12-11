@@ -287,6 +287,9 @@ function createDispatchReference(
           return JSON.stringify({ __isHostError: true, message: "Execution aborted" });
         }
         const res = await runInCallerContext(() => fn(...revivedArgs));
+        if (abortSignal.aborted) {
+          return JSON.stringify({ __isHostError: true, message: "Execution aborted" });
+        }
         let jsonStr: string | undefined;
         if (res instanceof Error) {
           jsonStr = JSON.stringify(res, rpcResultReplacer);
@@ -338,8 +341,10 @@ const MAX_SANDBOX_LOG_ARGS = 32;
 function createSanitizedLogReference(
   ivmLib: typeof ivm,
   logs: string[],
+  abortSignal: AbortSignal,
 ): ivm.Reference<unknown> {
   return new ivmLib.Reference((level: unknown, ...args: unknown[]) => {
+    if (abortSignal.aborted) return;
     if (logs.length >= MAX_LOG_ENTRIES) {
       if (logs.length === MAX_LOG_ENTRIES) {
         logs.push("[WARN] Log output limit exceeded; remaining logs truncated");
@@ -427,10 +432,11 @@ export async function executeMysqlIsolate(
       });
       context = await isolate.createContext();
     }
-    logRef = createSanitizedLogReference(ivmLib, logs);
+    logRef = createSanitizedLogReference(ivmLib, logs, abortController.signal);
     await bindApiToIsolate(ivmLib, context, logRef, hasSnapshot, apiBindings, refCleanup, abortController.signal);
     script = await isolate.compileScript(wrappedSource, { filename: `code-mode-${crypto.randomUUID()}.js` });
     const isolateRes = await runIsolateScriptWithTimeout(script, context, effectiveTimeout, cpuTimeoutMs);
+    abortController.abort();
     metricsSnapshot = await readIsolateMetricsSafely(isolate);
 
     if (hasCpuLimit && metricsSnapshot.cpuTimeMs > cpuLimitMs) {
@@ -440,6 +446,7 @@ export async function executeMysqlIsolate(
     result = parsed.value;
     resultBytes = parsed.resultBytes;
   } catch (error: unknown) {
+    abortController.abort();
     success = false;
     errorMsg = redactInlineSecrets(error instanceof Error ? error.message : String(error));
     if (isolate !== undefined && !isolate.isDisposed) {

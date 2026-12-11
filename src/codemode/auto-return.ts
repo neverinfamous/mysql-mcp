@@ -107,8 +107,12 @@ function skipTemplateLiteral(code: string, start: number): number {
         i = skipTemplateLiteral(code, i);
         trackJsToken(tplTracker, "_LIT_");
         continue;
-      } else if (codeUnit === 47 && nextUnit === 47) {
-        const nl = findNextLineBreak(code, i + 2);
+      } else if (
+        (codeUnit === 47 && nextUnit === 47) ||
+        (codeUnit === 60 && isHtmlOpenCommentAt(code, i)) ||
+        (codeUnit === 45 && isHtmlCloseCommentAt(code, i))
+      ) {
+        const nl = findNextLineBreak(code, i + (codeUnit === 60 ? 4 : codeUnit === 45 ? 3 : 2));
         i = nl === -1 ? code.length : nl + 1;
         continue;
       } else if (codeUnit === 47 && nextUnit === 42) {
@@ -457,10 +461,7 @@ function findLastStatementStart(code: string): {
   return { splitIndex, hasTrailingSemicolon };
 }
 
-/**
- * Transform user code so the last expression statement gets an
- * implicit `return`, enabling the IIFE wrapper to propagate the value.
- */
+/** Transform user code so the last expression statement gets an implicit `return`. */
 export function transformAutoReturn(code: string): string {
   const cached = autoReturnCache.get(code);
   if (cached !== undefined) {
@@ -468,22 +469,15 @@ export function transformAutoReturn(code: string): string {
     autoReturnCache.set(code, cached);
     return cached;
   }
-
   const trimmed = code.trimEnd();
   let transformed = code;
   if (trimmed) {
     const { splitIndex, hasTrailingSemicolon } = findLastStatementStart(trimmed);
     if (!hasTrailingSemicolon) {
-      const lastStmt = (
-        splitIndex >= 0 ? trimmed.slice(splitIndex + 1) : trimmed
-      ).trim();
-
+      const lastStmt = (splitIndex >= 0 ? trimmed.slice(splitIndex + 1) : trimmed).trim();
       const lastStmtCode = peekNextCodeStart(lastStmt, 0, 32);
       if (lastStmt && lastStmtCode && !NON_RETURNABLE.test(lastStmtCode)) {
-        transformed =
-          splitIndex >= 0
-            ? `${trimmed.slice(0, splitIndex + 1)}\nreturn ${lastStmt}`
-            : `return ${trimmed}`;
+        transformed = splitIndex >= 0 ? `${trimmed.slice(0, splitIndex + 1)}\nreturn ${lastStmt}` : `return ${trimmed}`;
       }
     }
   }

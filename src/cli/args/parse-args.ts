@@ -14,6 +14,7 @@ import type {
 import type { AuditConfig, BackupConfig } from "../../audit/types.js";
 import type { logger as LoggerInstance } from "../../utils/logger.js";
 import { getErrorCode, isStringArray } from "../../utils/type-guards.js";
+import { isPlaceholderAuthToken } from "../../auth/scopes.js";
 import { printHelp } from "./print-help.js";
 import { cliVersion } from "../output.js";
 
@@ -205,6 +206,9 @@ function buildCliConfigAndOauth(
   }
   if (validated["auth-token"]?.trim() === "") {
     throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --auth-token cannot be blank.");
+  }
+  if (validated["auth-token"] !== undefined && isPlaceholderAuthToken(validated["auth-token"].trim())) {
+    throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --auth-token cannot use a placeholder value.");
   }
 
   const cliConfig: Partial<McpServerConfig> = {};

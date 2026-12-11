@@ -6,6 +6,23 @@ import { toRecord } from "../../../../utils/type-guards.js";
 
 export const MAX_PREPROCESS_STRING_BYTES = 1_048_576;
 
+export function setOwnProp(
+  out: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): void {
+  if (key === "__proto__") {
+    Object.defineProperty(out, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    out[key] = value;
+  }
+}
+
 export function copyWithoutAliases(
   src: Record<string, unknown>,
   aliases: ReadonlySet<string>,
@@ -13,7 +30,7 @@ export function copyWithoutAliases(
   const out: Record<string, unknown> = {};
   for (const k in src) {
     if (Object.hasOwn(src, k) && !aliases.has(k)) {
-      out[k] = src[k];
+      setOwnProp(out, k, src[k]);
     }
   }
   return out;

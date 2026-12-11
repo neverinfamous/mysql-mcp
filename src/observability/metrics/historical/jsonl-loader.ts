@@ -1,6 +1,6 @@
 /** mysql-mcp — Historical Metrics JSONL Fallback Loader */
 import * as fs from "fs";
-import { open } from "node:fs/promises";
+import { lstat, open } from "node:fs/promises";
 function getJsonlReadFlags(): number {
   try { return fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0); } catch { return 0; }
 }
@@ -399,6 +399,7 @@ async function parseJsonlChunkedAsync(
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   let consumedAny = false;
   try {
+    if ((fs.constants.O_NOFOLLOW ?? 0) === 0) { const st = await lstat(jsonlPath); if (st.isSymbolicLink()) return false; }
     handle = await open(jsonlPath, getJsonlReadFlags());
     const fileStat = await handle.stat();
     if (!fileStat.isFile()) return false;

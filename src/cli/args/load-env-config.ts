@@ -1,4 +1,5 @@
 import { parseAllowedIoRoots } from "../../utils/security-utils.js";
+import { isPlaceholderAuthToken } from "../../auth/scopes.js";
 import type {
   McpServerConfig,
   DatabaseConfig,
@@ -110,6 +111,9 @@ export function loadEnvConfig(
     const trimmedAuthToken = authToken.trim();
     if (trimmedAuthToken === "") {
       throw new Error("MCP_AUTH_TOKEN must not be blank or whitespace-only");
+    }
+    if (isPlaceholderAuthToken(trimmedAuthToken)) {
+      throw new Error("MCP_AUTH_TOKEN must not use a placeholder value");
     }
     config.authToken = trimmedAuthToken;
   }

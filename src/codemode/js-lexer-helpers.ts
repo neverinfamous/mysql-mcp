@@ -56,6 +56,9 @@ export function isHtmlCloseCommentAt(source: string, idx: number): boolean {
     if (ch === 47 && j >= 1 && source.charCodeAt(j - 1) === 42) {
       const openIdx = source.lastIndexOf("/*", j - 2);
       if (openIdx === -1) return false;
+      for (let k = openIdx + 2; k < j - 1; k++) {
+        if (isJsLineBreakCode(source.charCodeAt(k))) return true;
+      }
       j = openIdx - 1;
       continue;
     }

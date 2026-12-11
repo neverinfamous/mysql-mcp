@@ -231,12 +231,15 @@ export function formatSuccessToolResult(
     resultTokenEstimateCache.set(formatted, tokenEstimate);
     return formatted;
   }
+  const safeNonRecord = stripControlCharsDeep(result);
   return {
     content: [
       {
         type: "text",
         text:
-          typeof result === "string" ? result : JSON.stringify(result, null, 2),
+          typeof safeNonRecord === "string"
+            ? safeNonRecord
+            : JSON.stringify(safeNonRecord, null, 2),
       },
     ],
   } satisfies CallToolResult;
@@ -256,7 +259,7 @@ export function formatErrorToolResult(
     error: safeMessage,
     code,
     category,
-    ...(suggestion !== undefined ? { suggestion } : {}),
+    ...(suggestion !== undefined ? { suggestion: sanitizeLogText(suggestion) } : {}),
     recoverable: false,
   };
   const { text: finalText, tokenEstimate } = serializeWithTokenEstimate(

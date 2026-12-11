@@ -14,7 +14,7 @@ import {
   ShellDumpSchemasInputSchemaBase,
   ShellDumpSchemasOutputSchema,
 } from "../../schemas/shell/index.js";
-import { execShellJS } from "./common.js";
+import { execShellJS, serializeForJS } from "./common.js";
 import { resolveDumpOutputPath, formatShellDumpError } from "./backup-helpers.js";
 
 /**
@@ -58,17 +58,17 @@ export function createShellDumpSchemasTool(
         }
         if (parsed.dryRun) options.push("dryRun: true");
         if (parsed.includeTables && parsed.includeTables.length > 0) {
-          options.push(`includeTables: ${JSON.stringify(parsed.includeTables)}`);
+          options.push(`includeTables: ${serializeForJS(parsed.includeTables)}`);
         }
         if (parsed.excludeTables && parsed.excludeTables.length > 0) {
-          options.push(`excludeTables: ${JSON.stringify(parsed.excludeTables)}`);
+          options.push(`excludeTables: ${serializeForJS(parsed.excludeTables)}`);
         }
         if (parsed.ddlOnly) {
           options.push("ddlOnly: true", "events: false", "triggers: false", "routines: false");
         }
 
         const optionsStr = options.length > 0 ? `, { ${options.join(", ")} }` : "";
-        const jsCode = `return util.dumpSchemas(${JSON.stringify(parsed.schemas)}, "${escapedPath}"${optionsStr});`;
+        const jsCode = `return util.dumpSchemas(${serializeForJS(parsed.schemas)}, "${escapedPath}"${optionsStr});`;
         const result = await execShellJS(jsCode, { timeout: 3600000 });
 
         return withTokenEstimate({

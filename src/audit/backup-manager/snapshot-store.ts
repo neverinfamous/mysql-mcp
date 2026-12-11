@@ -30,9 +30,14 @@ function logUnexpectedIoError(op: string, err: unknown): void {
 }
 
 async function readRegularFileNoFollow(filePath: string): Promise<Buffer | null> {
-  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+  const noFollow = fsConstants.O_NOFOLLOW ?? 0;
+  const flags = fsConstants.O_RDONLY | noFollow;
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
+    if (noFollow === 0) {
+      const info = await lstat(filePath);
+      if (info.isSymbolicLink()) return null;
+    }
     handle = await open(filePath, flags);
     const stats = await handle.stat();
     if (!stats.isFile()) {

@@ -13,6 +13,7 @@ import {
   MAX_PREPROCESS_STRING_BYTES,
   safePreprocessCsvSplit,
   safePreprocessJsonParse,
+  setOwnProp,
 } from "./core.js";
 import {
   isRecord as isRecordImported,
@@ -193,7 +194,7 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
     const cleanResult: Record<string, unknown> = {};
     for (const k in result) {
       if (Object.hasOwn(result, k) && k !== "idColumn") {
-        cleanResult[k] = result[k];
+        setOwnProp(cleanResult, k, result[k]);
       }
     }
     return applyJsonColumnFields(cleanResult, rawTable, rawColumn, rawPath, finalPaths, where, rawSearchValue);
@@ -370,7 +371,7 @@ export function preprocessDocFilterParams(val: unknown): unknown {
       const cleanResult: Record<string, unknown> = {};
       for (const k in result) {
         if (Object.hasOwn(result, k) && k !== "filter") {
-          cleanResult[k] = result[k];
+          setOwnProp(cleanResult, k, result[k]);
         }
       }
       return finalizeDocFilterTail(cleanResult);
@@ -437,7 +438,7 @@ export function preprocessDocIndexParams(val: unknown): unknown {
       const fieldObj: Record<string, unknown> = {};
       for (const fk in fRec) {
         if (Object.hasOwn(fRec, fk) && fk !== "field") {
-          fieldObj[fk] = fRec[fk];
+          setOwnProp(fieldObj, fk, fRec[fk]);
         }
       }
       if (fieldObj["path"] === undefined && fRec["field"] !== undefined) {

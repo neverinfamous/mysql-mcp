@@ -28,6 +28,10 @@ import {
   validateWhereClause,
 } from "../../../../utils/validators.js";
 import { READ_ONLY, WRITE } from "../../../../utils/annotations.js";
+import {
+  escapeSinglePercent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { progressFactory } from "../../../../progress/index.js";
 
 /**
@@ -125,7 +129,7 @@ async function verifyTableExists(
     if (!tableCheck.rows || tableCheck.rows.length === 0) {
       return withTokenEstimate({
         success: false,
-        error: `Table '${table}' does not exist`,
+        error: escapeSinglePercent(sanitizeLogText(`Table '${table}' does not exist`)),
         code: "TABLE_NOT_FOUND",
         category: "resource",
         suggestion:

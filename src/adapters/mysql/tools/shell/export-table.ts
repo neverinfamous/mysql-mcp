@@ -20,7 +20,7 @@ import {
   ShellExportTableInputSchemaBase,
   ShellExportTableOutputSchema,
 } from "../../schemas/shell/index.js";
-import { escapeForJS, execShellJS, mapHostPathToContainer } from "./common.js";
+import { escapeForJS, execShellJS, mapHostPathToContainer, serializeForJS } from "./common.js";
 import { formatDataTransferError } from "./data-transfer-helpers.js";
 
 /**
@@ -80,7 +80,7 @@ export function createShellExportTableTool(
         }
 
         const optionsStr = options.length > 0 ? `, { ${options.join(", ")} }` : "";
-        const target = schema ? JSON.stringify(`${schema}.${table}`) : JSON.stringify(table);
+        const target = schema ? serializeForJS(`${schema}.${table}`) : serializeForJS(table);
         const jsCode = `return util.exportTable(${target}, "${escapedPath}"${optionsStr});`;
         const result = await execShellJS(jsCode);
 

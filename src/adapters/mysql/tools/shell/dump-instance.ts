@@ -10,7 +10,7 @@ import {
   ShellDumpInstanceInputSchemaBase,
   ShellDumpInstanceOutputSchema,
 } from "../../schemas/shell/index.js";
-import { execShellJS } from "./common.js";
+import { execShellJS, serializeForJS } from "./common.js";
 import { resolveDumpOutputPath, formatShellDumpError } from "./backup-helpers.js";
 
 /**
@@ -51,10 +51,10 @@ export function createShellDumpInstanceTool(
         }
         if (parsed.dryRun) options.push("dryRun: true");
         if (parsed.includeSchemas && parsed.includeSchemas.length > 0) {
-          options.push(`includeSchemas: ${JSON.stringify(parsed.includeSchemas)}`);
+          options.push(`includeSchemas: ${serializeForJS(parsed.includeSchemas)}`);
         }
         if (parsed.excludeSchemas && parsed.excludeSchemas.length > 0) {
-          options.push(`excludeSchemas: ${JSON.stringify(parsed.excludeSchemas)}`);
+          options.push(`excludeSchemas: ${serializeForJS(parsed.excludeSchemas)}`);
         }
         if (!parsed.consistent) options.push("consistent: false");
         if (!parsed.users) options.push("users: false");

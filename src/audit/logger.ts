@@ -430,8 +430,10 @@ export class AuditLogger {
         params.push(searchTerm, searchTerm, searchTerm);
       }
 
-      const limit = filters.limit ?? 50;
-      const offset = filters.offset ?? 0;
+      const rawLimit = filters.limit ?? 50;
+      const limit = Math.min(Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50), 1000);
+      const rawOffset = filters.offset ?? 0;
+      const offset = Math.max(0, Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0);
       const countSql = `SELECT COUNT(*) as c FROM audit_logs${whereClause}`;
       const countRow: unknown = getCachedAuditSearchStmt(db, countSql).get(...params);
       const totalCount = isRecord(countRow) ? getNumber(countRow, "c") : 0;
