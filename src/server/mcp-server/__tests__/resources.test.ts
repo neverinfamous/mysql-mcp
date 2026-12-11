@@ -88,6 +88,17 @@ describe("mcp-server resources", () => {
       
       getSpy.mockRestore();
     });
+
+    it("should sanitize control characters in reflected group names on ResourceNotFound", () => {
+      registerHelpResources(mcpServer);
+
+      const groupCall = vi.mocked(mockSdkServer.registerResource).mock.calls.find(call => call[0] === "mysql_help_group");
+      const groupHandler = groupCall![3];
+
+      expect(() =>
+        groupHandler(new URL("mysql://help/bad"), { group: "bad\x1b[31m\r\ngroup" }),
+      ).toThrowError(/Help group 'bad  group' not found/);
+    });
   });
 
   describe("registerAuditResource", () => {

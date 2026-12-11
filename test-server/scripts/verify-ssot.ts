@@ -55,12 +55,16 @@ for (const entry of TEST_FILES) {
       invalidAdvancedEntries.push(fileKey);
     }
   }
-  if (
-    entry.directory === 'test-tool-groups' &&
-    ECOSYSTEM_GROUPS.has(entry.group) &&
-    entry.contentPartial !== 'test-tool-groups-ecosystem.content.md'
-  ) {
-    invalidEcosystemPartials.push(`${fileKey} (${entry.contentPartial ?? 'none'})`);
+  if (entry.tools.length === 0) {
+    invalidGroupTools.push(`${fileKey}:${entry.group}:<empty-tools>`);
+  }
+  if (entry.directory === 'test-tool-groups') {
+    const expectedPartial = ECOSYSTEM_GROUPS.has(entry.group)
+      ? 'test-tool-groups-ecosystem.content.md'
+      : 'test-tool-groups.content.md';
+    if (entry.contentPartial !== expectedPartial) {
+      invalidEcosystemPartials.push(`${fileKey} (${entry.contentPartial ?? 'none'})`);
+    }
   }
   if (!testFileMapping[entry.directory]) {
     testFileMapping[entry.directory] = [];

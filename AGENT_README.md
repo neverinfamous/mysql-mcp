@@ -94,7 +94,7 @@ mysql-mcp/
 │   └── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
-│   ├── __tests__/ (35 files)               # Co-located adapter, CLI, and core unit tests
+│   ├── __tests__/ (36 files)               # Co-located adapter, CLI, and core unit tests
 │   ├── adapters/ (451 files)               # MySQL adapter, 28 tool groups, AdminAPI, Router, and ProxySQL
 │   ├── audit/ (17 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
 │   ├── auth/ (27 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
@@ -103,7 +103,7 @@ mysql-mcp/
 │   ├── constants/ (63 files)               # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                # Dynamic tool-group filter parser and registry
 │   ├── logging/ (3 files)                  # Structured stderr/file logging utilities
-│   ├── observability/ (17 files)           # OpenTelemetry tracing, Prometheus metrics, and exporters
+│   ├── observability/ (19 files)           # OpenTelemetry tracing, Prometheus metrics, and exporters
 │   ├── pool/ (3 files)                     # MySQL connection pool management
 │   ├── progress/ (3 files)                 # MCP progress token tracking and notification emitter
 │   ├── server/ (25 files)                  # MCP server initialization and request handlers

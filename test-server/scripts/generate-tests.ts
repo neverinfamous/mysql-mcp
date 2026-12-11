@@ -58,14 +58,19 @@ function validateSSoT() {
     }
     seenFiles.add(fileKey);
 
-    if (
-      entry.directory === 'test-tool-groups' &&
-      ecosystemGroups.has(entry.group) &&
-      entry.contentPartial !== 'test-tool-groups-ecosystem.content.md'
-    ) {
-      throw new Error(
-        `SSoT Validation Failed: Ecosystem group '${entry.group}' in '${fileKey}' must use 'test-tool-groups-ecosystem.content.md'.`,
-      );
+    if (entry.tools.length === 0) {
+      throw new Error(`SSoT Validation Failed: Manifest entry '${fileKey}' has no tools.`);
+    }
+
+    if (entry.directory === 'test-tool-groups') {
+      const expectedPartial = ecosystemGroups.has(entry.group)
+        ? 'test-tool-groups-ecosystem.content.md'
+        : 'test-tool-groups.content.md';
+      if (entry.contentPartial !== expectedPartial) {
+        throw new Error(
+          `SSoT Validation Failed: Group '${entry.group}' in '${fileKey}' must use '${expectedPartial}'.`,
+        );
+      }
     }
 
     const groupSet = groupToolSets.get(entry.group);

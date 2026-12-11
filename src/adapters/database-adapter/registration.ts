@@ -267,7 +267,13 @@ async function runPromptHandler(
     };
   }
 
-  const result = await prompt.handler(args, context);
+  let result: unknown;
+  try {
+    result = await prompt.handler(args, context);
+  } catch (err: unknown) {
+    if (err instanceof ProtocolError) throw err;
+    throw new Error(sanitizeLogText(err instanceof Error ? err.message : String(err)), { cause: err });
+  }
   return {
     messages: [
       {

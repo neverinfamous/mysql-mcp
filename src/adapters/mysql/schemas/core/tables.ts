@@ -66,16 +66,20 @@ export function isValidColumnType(val: string): boolean {
   return SCALAR_COLUMN_TYPE_RE.test(trimmed);
 }
 
-function extractTableNameField(val: unknown): unknown {
+function resolveTableString(val: unknown): string {
+  if (typeof val === "string") return val;
   if (typeof val === "object" && val !== null) {
     const obj = toRecord(val);
-    return obj["name"] ?? obj["tableName"] ?? obj["table"] ?? val;
+    const extracted = obj["name"] ?? obj["tableName"] ?? obj["table"];
+    return typeof extracted === "string" ? extracted : "";
   }
-  return val;
+  return "";
 }
 
-const coercedTableStringSchema = z.preprocess(extractTableNameField, z.string());
-const coercedTableString = (): typeof coercedTableStringSchema => coercedTableStringSchema;
+const tableNameInputSchema = z.union([
+  z.string().max(130),
+  z.record(z.string(), z.unknown()),
+]);
 
 // --- ListTables ---
 
@@ -243,9 +247,9 @@ export const DescribeTableOutputSchema = BaseOutputSchema.extend({
 // --- CreateTable ---
 
 export const CreateTableSchemaBase = z.object({
-  name: coercedTableString().pipe(z.string().max(130)).optional().describe("Table name"),
-  table: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for name"),
-  tableName: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for name"),
+  name: tableNameInputSchema.optional().describe("Table name"),
+  table: tableNameInputSchema.optional().describe("Alias for name"),
+  tableName: tableNameInputSchema.optional().describe("Alias for name"),
   columns: z
     .array(
       z
@@ -355,7 +359,7 @@ export const CreateTableSchema = z
     }));
 
     return {
-      name: data.name ?? data.table ?? data.tableName ?? "",
+      name: resolveTableString(data.name ?? data.table ?? data.tableName),
       ...(columns !== undefined ? { columns } : {}),
       ...(data.engine !== undefined ? { engine: data.engine } : {}),
       ...(data.charset !== undefined ? { charset: data.charset } : {}),
@@ -393,11 +397,11 @@ export const CreateTableOutputSchema = BaseOutputSchema.extend({
 // --- DropTable ---
 
 export const DropTableSchemaBase = z.object({
-  table: coercedTableString().pipe(z.string().max(130)).optional().describe("Table name to drop"),
-  tableName: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for table"),
-  name: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for table"),
-  tbl: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for table"),
-  table_name: coercedTableString().pipe(z.string().max(130)).optional().describe("Alias for table"),
+  table: tableNameInputSchema.optional().describe("Table name to drop"),
+  tableName: tableNameInputSchema.optional().describe("Alias for table"),
+  name: tableNameInputSchema.optional().describe("Alias for table"),
+  tbl: tableNameInputSchema.optional().describe("Alias for table"),
+  table_name: tableNameInputSchema.optional().describe("Alias for table"),
   ifExists: z
     .union([z.boolean(), z.string().max(16)])
     .optional()
@@ -420,7 +424,7 @@ export const DropTableSchema = z
     return res;
   }, DropTableSchemaBase.extend({ ifExists: z.boolean().optional().default(false) }).strict())
   .transform((data) => ({
-    table: data.table ?? data.tableName ?? data.name ?? "",
+    table: resolveTableString(data.table ?? data.tableName ?? data.name),
     ifExists: data.ifExists,
   }))
   .refine((data) => data.table !== "", {

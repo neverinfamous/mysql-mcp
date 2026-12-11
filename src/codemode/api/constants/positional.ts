@@ -400,8 +400,6 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   proxysql_process_list: "limit",
   processList: "limit",
   proxysqlProcessList: "limit",
-  proxysql_memory_stats: "limit",
-  memoryStats: "limit",
 };
 
 /**

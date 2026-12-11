@@ -210,6 +210,7 @@ export const METHOD_ALIASES_CORE: Record<string, Record<string, string>> = {
     restore: "restoreDump",
     listBackups: "auditListBackups",
     restoreBackup: "auditRestoreBackup",
+    auditDiff: "auditDiffBackup",
     diffBackup: "auditDiffBackup",
     list: "auditListBackups",
     get: "auditListBackups",

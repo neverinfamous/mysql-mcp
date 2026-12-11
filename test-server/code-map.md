@@ -51,7 +51,6 @@ src/
 │   ├── insights-manager.ts         # In-memory InsightsManager for mysql://insights
 │   ├── log-sanitizer.ts            # Log redaction and sanitization helpers
 │   ├── logger.ts                   # Logger class (structured JSON, severity filtering)
-│   ├── progress-utils.ts           # MCP progress notification helpers
 │   ├── prompt-generator.ts         # MCP prompt generation helpers
 │   ├── security-utils.ts           # Security validation utilities
 │   ├── stream-utils.ts             # Streaming result helpers
@@ -276,7 +275,7 @@ Multiple group-specific help resources (one per tool group). Only groups enabled
 
 ## Error Class Hierarchy
 
-All errors extend `MySQLMcpError`. Tools return an enriched `ErrorResponse` via `formatHandlerError()`. They never return raw MCP exceptions. `ErrorCategory` const object/union and `ErrorResponse` interface are defined in `src/types/modules/error-types.ts`.
+All errors extend `MySQLMcpError`. Tools return an enriched `ErrorResponse` via `formatHandlerErrorResponse()`. They never return raw MCP exceptions. `ErrorCategory` const object/union and `ErrorResponse` interface are defined in `src/types/modules/error-types.ts`.
 
 ```
 MySQLMcpError (modules/errors.ts)         code: string, category: ErrorCategory, details?: Record
@@ -327,19 +326,19 @@ interface ErrorResponse {
 **Usage pattern** — all tool handlers:
 
 ```typescript
-import { formatHandlerError } from "./core/error-helpers.js";
+import { formatHandlerErrorResponse } from "./core/error-helpers.js";
 
 try {
   // ... tool logic
 } catch (err) {
-  return formatHandlerError(err); // Returns full ErrorResponse
+  return formatHandlerErrorResponse(err); // Returns full ErrorResponse
 }
 ```
 
 **Error helpers** — `tools/core/error-helpers.ts`:
 
-- `formatHandlerError(err)` — consolidated enriched `ErrorResponse` builder (handles `ZodError`, `MySQLMcpError`, generic `Error`). Returns full `ErrorResponse` with `category`, `code`, `recoverable`
-- `formatMysqlError(err)` / `formatZodError(err)` — internal string cleaners (used by `formatHandlerError`)
+- `formatHandlerErrorResponse(err)` — consolidated enriched `ErrorResponse` builder (handles `ZodError`, `MySQLMcpError`, generic `Error`). Returns full `ErrorResponse` with `category`, `code`, `recoverable`
+- `formatMysqlError(err)` / `formatZodError(err)` — internal string cleaners (used by `formatHandlerErrorResponse`)
 - `stripErrorPrefix(msg)` — strips MySQL wire-protocol prefixes
 
 **Admin maintenance helpers** — `tools/admin/maintenance.ts`:
@@ -367,7 +366,7 @@ try {
 
 | Pattern                     | Description                                                                                                                                                                                                                                                                                                                                                                            |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Structured Errors**       | Every tool returns enriched `ErrorResponse` via `formatHandlerError()` — never raw exceptions. Uses `ErrorCategory` const object/union (Multiple categories) and `ErrorResponse` interface from `error-types.ts`. All tools explicitly trap errors to return `{ success: false }`. This prevents leaking MCP exceptions even for complex domain tools. |
+| **Structured Errors**       | Every tool returns enriched `ErrorResponse` via `formatHandlerErrorResponse()` — never raw exceptions. Uses `ErrorCategory` const object/union (Multiple categories) and `ErrorResponse` interface from `error-types.ts`. All tools explicitly trap errors to return `{ success: false }`. This prevents leaking MCP exceptions even for complex domain tools. |
 | **Adapter Pattern**         | `DatabaseAdapter` (abstract) → `MySQLAdapter`. Single adapter (no WASM/Native split).                                                                                                                                                                                                                                                                                                  |
 | **Schema Cache**            | `SchemaManager` caches table/column metadata with configurable TTL. Auto-invalidates on DDL.                                                                                                                                                                                                                                                                                           |
 | **Trace Pruning**           | `mysql_optimizer_trace` uses recursive `deepClean` with depth and byte bounds to prune AST trace outputs, protecting the LLM from token exhaustion during complex query analysis.                                                                                                                                                                                                           |
@@ -409,7 +408,7 @@ try {
 | `test-server/test-seed.sql`                 | Primary seed DDL+DML for test data                                   |
 | `test-server/tool-reference.md`             | Pointer to the Single Source of Truth for tool inventory             |
 | `test-server/test-preflight.md`             | Pre-flight test setup checklist                                      |
-| `infrastructure/`                           | Docker Compose and infrastructure config                             |
+| `test-server/infrastructure/`               | Docker Compose and infrastructure config                             |
 | `test-server/test-tool-groups/`             | Basic functionality tests for all tool groups                        |
 | `test-server/test-usability/`               | Usability, hallucination fuzzing, and prompt tuning via Code Mode    |
 | `test-server/test-usability-direct/`        | Direct tool invocation usability and schema fuzzing                  |

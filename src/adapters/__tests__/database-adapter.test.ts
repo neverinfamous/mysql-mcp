@@ -793,6 +793,26 @@ describe("DatabaseAdapter", () => {
           ],
         });
       });
+
+      it("should sanitize control characters from non-ProtocolError prompt failures", async () => {
+        const promptSpy = vi.spyOn(adapter, "getPromptDefinitions").mockReturnValue([
+          {
+            name: "failing_prompt",
+            description: "Prompt that throws",
+            handler: async () => {
+              throw new Error("boom\x1b[31m\r\ninjected");
+            },
+          },
+        ]);
+
+        adapter.registerPrompts(mockServer as never);
+        const handler = mockServer.registerPrompt.mock.calls[0][2] as (
+          args: Record<string, string>,
+        ) => Promise<unknown>;
+
+        await expect(handler({})).rejects.toThrowError("boom  injected");
+        promptSpy.mockRestore();
+      });
     });
   });
 });

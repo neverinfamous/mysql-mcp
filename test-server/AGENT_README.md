@@ -53,7 +53,7 @@
 
 The project provides two local testing environments. Use the appropriate connection details depending on which docker-compose setup is running.
 
-**Standalone (Root `docker-compose.yml`)**
+**Standalone (`examples/basic-mysql-datadog/docker-compose.yml` or local MySQL)**
 | Property  | Value         |
 | --------- | ------------- |
 | Host      | `localhost`   |

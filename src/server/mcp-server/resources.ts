@@ -15,6 +15,7 @@ import {
 } from "../../filtering/tool-filter.js";
 import { metrics } from "../../observability/metrics/index.js";
 import { logger } from "../../utils/logger.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import type { ToolDefinition } from "../../types/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeResourceScope } from "../../auth/scope-enforcement.js";
@@ -146,7 +147,7 @@ function resolveHelpGroupText(
   if (group === "codemode" && !codemodeEnabled) {
     throw new ProtocolError(
       ProtocolErrorCode.ResourceNotFound,
-      `Help group '${group}' is not enabled under the active tool filter`,
+      `Help group '${sanitizeLogText(group)}' is not enabled under the active tool filter`,
     );
   }
 
@@ -175,7 +176,7 @@ function resolveHelpGroupText(
   if (group !== "gotchas" && group !== "codemode" && formattedTools.length === 0) {
     throw new ProtocolError(
       ProtocolErrorCode.ResourceNotFound,
-      `Help group '${group}' is not enabled under the active tool filter`,
+      `Help group '${sanitizeLogText(group)}' is not enabled under the active tool filter`,
     );
   }
 
@@ -220,7 +221,7 @@ export function buildHelpGroupResponse(
   if (!content) {
     throw new ProtocolError(
       ProtocolErrorCode.ResourceNotFound,
-      `Help group '${group}' not found`,
+      `Help group '${sanitizeLogText(group)}' not found`,
     );
   }
 

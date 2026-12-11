@@ -38,7 +38,7 @@ export const EventCreateSchema = z.object({
   query: z.string().max(100_000).optional(),
   onCompletion: z.enum(["PRESERVE", "NOT PRESERVE"]).default("NOT PRESERVE"),
   status: z.enum(["ENABLE", "DISABLE", "DISABLE ON SLAVE"]).default("ENABLE"),
-  comment: z.string().max(2048).optional(),
+  comment: z.string().max(2048).optional().describe("Event comment"),
   ifNotExists: z.boolean().default(false),
 }).strict().transform(data => ({
   name: data.name ?? data.eventName ?? data.event ?? "",
@@ -63,12 +63,15 @@ export const EventAlterSchemaBase = z.object({
   body: z.string().max(100_000).optional().describe("New SQL statement(s). Note: Can also use sql or query."),
   sql: z.string().max(100_000).optional().describe("Alias for body"),
   query: z.string().max(100_000).optional().describe("Alias for body"),
-  onCompletion: z.enum(["PRESERVE", "NOT PRESERVE"]).optional(),
+  onCompletion: z
+    .enum(["PRESERVE", "NOT PRESERVE"])
+    .optional()
+    .describe("Action when event expires"),
   status: z
     .enum(["ENABLE", "DISABLE", "DISABLE ON SLAVE"])
     .optional()
     .describe("Event status"),
-  comment: z.string().max(2048).optional(),
+  comment: z.string().max(2048).optional().describe("Event comment"),
 }).strict();
 
 export const EventAlterSchema = z.object({
@@ -81,9 +84,12 @@ export const EventAlterSchema = z.object({
   body: z.string().max(100_000).optional(),
   sql: z.string().max(100_000).optional(),
   query: z.string().max(100_000).optional(),
-  onCompletion: z.enum(["PRESERVE", "NOT PRESERVE"]).optional(),
+  onCompletion: z
+    .enum(["PRESERVE", "NOT PRESERVE"])
+    .optional()
+    .describe("Action when event expires"),
   status: z.enum(["ENABLE", "DISABLE", "DISABLE ON SLAVE"]).optional(),
-  comment: z.string().max(2048).optional(),
+  comment: z.string().max(2048).optional().describe("Event comment"),
 }).strict().transform(data => {
   const schedule = data.schedule ?? data.interval;
   const body = data.body ?? data.sql ?? data.query;

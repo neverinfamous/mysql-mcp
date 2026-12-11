@@ -47,8 +47,35 @@ test('test-manifest is fully synchronized with TOOL_GROUPS SSoT per directory', 
     (t) => t !== 'mysql_execute_code',
   );
   const toolsByDir = new Map<string, Set<string>>();
+  const ecosystemGroups = new Set(['cluster', 'proxysql', 'router', 'shell']);
 
   for (const entry of TEST_FILES) {
+    expect(
+      entry.tools.length,
+      `Manifest entry '${entry.directory}/${entry.filename}' has no tools`,
+    ).toBeGreaterThan(0);
+
+    if (entry.directory === 'test-advanced') {
+      expect(
+        entry.tools,
+        `test-advanced entry '${entry.filename}' must contain only ['mysql_execute_code']`,
+      ).toEqual(['mysql_execute_code']);
+      expect(
+        entry.contentPartial,
+        `test-advanced entry '${entry.filename}' must declare a contentPartial`,
+      ).toBeTruthy();
+    }
+
+    if (entry.directory === 'test-tool-groups') {
+      const expectedPartial = ecosystemGroups.has(entry.group)
+        ? 'test-tool-groups-ecosystem.content.md'
+        : 'test-tool-groups.content.md';
+      expect(
+        entry.contentPartial,
+        `test-tool-groups entry '${entry.filename}' (${entry.group}) must use '${expectedPartial}'`,
+      ).toBe(expectedPartial);
+    }
+
     const mdPath = path.resolve(
       'src/constants/instructions/markdown',
       `${entry.group}.md`,
