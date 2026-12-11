@@ -231,7 +231,12 @@ export const GeoJSONSchemaStrict = z
         geoJson: z
           .union([
             z.string().max(100_000),
-            z.record(z.string(), z.unknown()),
+            z
+              .record(z.string().max(256), z.unknown())
+              .refine(
+                (val) => Buffer.byteLength(JSON.stringify(val), "utf8") <= 100_000,
+                "geoJson object exceeds maximum serialized size of 100000 bytes",
+              ),
           ])
           .optional(),
         srid: z.unknown().optional(),
