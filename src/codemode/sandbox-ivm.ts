@@ -169,7 +169,8 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
   manifestJson: string;
 } {
-  const directCached = manifestJsonCache.get(apiBindings);
+  const isFrozenApi = Object.isFrozen(apiBindings);
+  const directCached = isFrozenApi ? manifestJsonCache.get(apiBindings) : undefined;
   if (directCached !== undefined) {
     return {
       groupDispatch: directCached.groupDispatch,
@@ -179,7 +180,9 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
 
   const { firstGroupObj, cachedCandidate } = findCachedGroupManifest(apiBindings);
   if (cachedCandidate !== undefined) {
-    manifestJsonCache.set(apiBindings, cachedCandidate);
+    if (isFrozenApi) {
+      manifestJsonCache.set(apiBindings, cachedCandidate);
+    }
     return {
       groupDispatch: cachedCandidate.groupDispatch,
       manifestJson: cachedCandidate.manifestJson,
@@ -231,8 +234,10 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
     topLevelFns,
     manifestJson,
   };
-  manifestJsonCache.set(apiBindings, record);
-  if (firstGroupObj !== null) {
+  if (isFrozenApi) {
+    manifestJsonCache.set(apiBindings, record);
+  }
+  if (firstGroupObj !== null && Object.isFrozen(firstGroupObj)) {
     manifestJsonCache.set(firstGroupObj, record);
   }
   return {

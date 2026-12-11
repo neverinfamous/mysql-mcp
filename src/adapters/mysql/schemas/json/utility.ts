@@ -133,11 +133,27 @@ export const JsonValidateSchemaBase = z.object({
   text: z.unknown().optional().describe("Alias for value"),
 });
 
+const MAX_BOUNDED_JSON_BYTES = 1_000_000;
+
+function isWithinBoundedJsonSize(val: unknown): boolean {
+  if (typeof val === "string") {
+    return val.length <= MAX_BOUNDED_JSON_BYTES;
+  }
+  if (val === undefined) return true;
+  try {
+    const serialized = JSON.stringify(val);
+    if (typeof serialized !== "string") return true;
+    return Buffer.byteLength(serialized, "utf8") <= MAX_BOUNDED_JSON_BYTES;
+  } catch {
+    return false;
+  }
+}
+
 const boundedJsonInput = z
   .unknown()
   .refine(
-    (v) => typeof v !== "string" || v.length <= 1_000_000,
-    "JSON payload string exceeds maximum length of 1,000,000 characters",
+    isWithinBoundedJsonSize,
+    "JSON payload exceeds maximum serialized size of 1,000,000 bytes",
   );
 
 export const JsonValidateSchema = z

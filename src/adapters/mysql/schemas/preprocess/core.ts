@@ -204,7 +204,6 @@ export function preprocessTableParams(input: unknown): unknown {
 
 export function preprocessCheckVersionParams(input: unknown): unknown {
   const result = toRecord(preprocessTableParams(input));
-  if (typeof result !== "object" || result === null) return result;
   if (result["rowId"] === undefined && result["id"] !== undefined) {
     result["rowId"] = result["id"];
   }

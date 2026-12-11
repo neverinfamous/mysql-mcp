@@ -8,8 +8,31 @@ import { z } from "zod";
 import type {
   McpServerConfig,
   DatabaseConfig,
+  PoolConfig,
   OAuthConfig,
 } from "../../types/index.js";
+
+const PoolConfigSchema = z.object({
+  connectionLimit: z.number().int().positive().optional(),
+  waitForConnections: z.boolean().optional(),
+  queueLimit: z.number().int().nonnegative().optional(),
+  acquireTimeout: z.number().int().positive().optional(),
+  enableKeepAlive: z.boolean().optional(),
+  keepAliveInitialDelay: z.number().int().nonnegative().optional(),
+  idleTimeout: z.number().int().positive().optional(),
+}).strict();
+
+function toPoolConfig(raw: z.infer<typeof PoolConfigSchema>): PoolConfig {
+  const out: PoolConfig = {};
+  if (raw.connectionLimit !== undefined) out.connectionLimit = raw.connectionLimit;
+  if (raw.waitForConnections !== undefined) out.waitForConnections = raw.waitForConnections;
+  if (raw.queueLimit !== undefined) out.queueLimit = raw.queueLimit;
+  if (raw.acquireTimeout !== undefined) out.acquireTimeout = raw.acquireTimeout;
+  if (raw.enableKeepAlive !== undefined) out.enableKeepAlive = raw.enableKeepAlive;
+  if (raw.keepAliveInitialDelay !== undefined) out.keepAliveInitialDelay = raw.keepAliveInitialDelay;
+  if (raw.idleTimeout !== undefined) out.idleTimeout = raw.idleTimeout;
+  return out;
+}
 
 const DatabaseEntrySchema = z.object({
   type: z.literal("mysql"),
@@ -19,7 +42,7 @@ const DatabaseEntrySchema = z.object({
   password: z.string().optional(),
   database: z.string().optional(),
   connectionString: z.string().optional(),
-  pool: z.record(z.string(), z.unknown()).optional(),
+  pool: PoolConfigSchema.optional(),
   options: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 
@@ -129,7 +152,7 @@ export async function loadConfigFile(configPath: string): Promise<LoadedConfig> 
           if (db.username !== undefined) entry.username = db.username;
           if (db.password !== undefined) entry.password = db.password;
           if (db.database !== undefined) entry.database = db.database;
-          if (db.pool !== undefined) entry.pool = db.pool;
+          if (db.pool !== undefined) entry.pool = toPoolConfig(db.pool);
           if (db.options !== undefined) entry.options = db.options;
           return entry;
         }
@@ -145,7 +168,7 @@ export async function loadConfigFile(configPath: string): Promise<LoadedConfig> 
         if (username !== undefined) entry.username = username;
         if (password !== undefined) entry.password = password;
         if (database !== undefined) entry.database = database;
-        if (db.pool !== undefined) entry.pool = db.pool;
+        if (db.pool !== undefined) entry.pool = toPoolConfig(db.pool);
         if (parsedConn.options !== undefined || db.options !== undefined) {
           entry.options = { ...parsedConn.options, ...db.options };
         }

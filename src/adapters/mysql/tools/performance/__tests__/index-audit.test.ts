@@ -311,6 +311,45 @@ describe("Index Audit Tool", () => {
         expect(result.data.warnings).toBeDefined();
         expect(result.data.warnings?.length).toBeGreaterThanOrEqual(2);
       });
+
+      it("should resolve schema-qualified table names for FK and unindexed table checks", async () => {
+        const mockTableInfo = createMockTableInfo("orders");
+        mockTableInfo.columns = [
+          { name: "id", type: "int", nullable: false, primaryKey: true },
+          { name: "customer_id", type: "int", nullable: false, primaryKey: false },
+        ];
+        mockAdapter.describeTable.mockResolvedValue(mockTableInfo);
+        mockAdapter.getTableIndexes.mockResolvedValue([
+          { name: "PRIMARY", tableName: "orders", columns: ["id"], unique: true, type: "BTREE" },
+          { name: "idx_customer", tableName: "orders", columns: ["customer_id"], unique: false, type: "BTREE" },
+        ]);
+        mockAdapter.executeReadQuery
+          .mockResolvedValueOnce(
+            createMockQueryResult([
+              { TABLE_NAME: "orders", COLUMN_NAME: "customer_id", REFERENCED_TABLE_NAME: "customers", REFERENCED_COLUMN_NAME: "id" },
+            ]),
+          )
+          .mockResolvedValueOnce(
+            createMockQueryResult([
+              { Name: "orders", Engine: "InnoDB", Rows: 5000 },
+            ]),
+          );
+
+        const tool = createIndexRecommendationTool(mockAdapter);
+        const result = (await tool.handler(
+          { table: "testdb.orders" },
+          mockContext,
+        )) as { success: boolean; data: { findings: Array<{ type: string }> } };
+
+        expect(result.success).toBe(true);
+        expect(mockAdapter.executeReadQuery).toHaveBeenNthCalledWith(
+          1,
+          expect.stringContaining("table_schema = ? AND table_name = ?"),
+          ["testdb", "orders"],
+        );
+        expect(result.data.findings.filter((f) => f.type === "missing_fk_index")).toHaveLength(0);
+        expect(result.data.findings.filter((f) => f.type === "unindexed_large_table")).toHaveLength(0);
+      });
     });
   });
 });

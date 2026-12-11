@@ -146,6 +146,10 @@ export function formatHandlerErrorResponse(
     const sanitizedDetails = sanitizeLogValue(response.details);
     if (isRecord(sanitizedDetails)) {
       response.details = sanitizedDetails;
+    } else if (typeof sanitizedDetails === "string") {
+      response.details = { value: sanitizedDetails };
+    } else {
+      delete response.details;
     }
   }
 
@@ -173,8 +177,7 @@ export function withTokenEstimate<T extends Record<string, unknown>>(
     }
     if (typeof clean["suggestion"] === "string") clean["suggestion"] = sanitizeLogText(clean["suggestion"]);
     if (clean["details"] !== undefined) {
-      const safeDetails = sanitizeLogValue(clean["details"]);
-      if (isRecord(safeDetails)) clean["details"] = safeDetails;
+      clean["details"] = sanitizeLogValue(clean["details"]);
     }
     normalized = clean;
   } else {

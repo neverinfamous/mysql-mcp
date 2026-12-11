@@ -125,6 +125,14 @@ describe("MySQLAdapter", () => {
       expect(mockPool.shutdown).not.toHaveBeenCalled();
     });
 
+    it("should reset pool state even when pool.shutdown() throws", async () => {
+      await adapter.connect(config);
+      mockPool.shutdown.mockRejectedValueOnce(new Error("shutdown failed"));
+
+      await expect(adapter.disconnect()).rejects.toThrow("shutdown failed");
+      expect(adapter.isConnected()).toBe(false);
+    });
+
     it("should rollback active transactions on disconnect", async () => {
       await adapter.connect(config);
       // Mock a transaction

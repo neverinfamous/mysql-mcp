@@ -128,6 +128,15 @@ describe("Subprocess Execution", () => {
     expect(result.stderr).toBe("Unknown option");
   });
 
+  it("should reject with QueryError when child process is terminated by signal", async () => {
+    const promise = execMySQLShell(["--version"]);
+
+    mockChild.stderr.emit("data", Buffer.from("Killed"));
+    mockChild.emit("close", null, "SIGKILL");
+
+    await expect(promise).rejects.toThrow("terminated by signal SIGKILL");
+  });
+
   it("should reject on spawn error", async () => {
     const promise = execMySQLShell(["--version"]);
 

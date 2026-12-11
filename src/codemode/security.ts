@@ -254,7 +254,10 @@ export class CodeModeSecurityManager {
             : 0;
         const safeCount = Number.isSafeInteger(count) ? count : 0;
         return Math.max(0, this.config.maxExecutionsPerMinute - safeCount);
-      } catch {
+      } catch (err: unknown) {
+        logger.error("Redis rate-limit remaining check failed; falling back to in-memory map", {
+          error: String(err),
+        });
         metrics.recordRedisFallback();
       }
     }

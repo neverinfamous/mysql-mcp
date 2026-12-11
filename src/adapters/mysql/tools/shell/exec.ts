@@ -295,21 +295,24 @@ export async function execMySQLShell(
     }
     child.stdin.end();
 
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       timers.clearAll();
       if (settled) return;
       settled = true;
       const stderr = getStderr();
       if (isDockerDaemonError(code, stderr)) {
-        reject(
-          new ConnectionError(
-            "Failed to execute MySQL Shell via Docker: Docker daemon is not running or accessible.",
-            { suggestion: "Ensure Docker is running, or unset MYSQLSH_DOCKER_CONTAINER to use a local MySQL Shell installation." },
-          ),
-        );
+        reject(new ConnectionError(
+          "Failed to execute MySQL Shell via Docker: Docker daemon is not running or accessible.",
+          { suggestion: "Ensure Docker is running, or unset MYSQLSH_DOCKER_CONTAINER to use a local MySQL Shell installation." },
+        ));
         return;
       }
-      resolvePromise({ stdout: getStdout(), stderr, exitCode: code ?? 0 });
+      if (code === null) {
+        const detail = stderr.trim();
+        reject(new QueryError(`MySQL Shell process terminated by signal ${signal ?? "unknown"}${detail ? `: ${detail}` : ""}`));
+        return;
+      }
+      resolvePromise({ stdout: getStdout(), stderr, exitCode: code });
     });
 
     child.on("error", (err) => {

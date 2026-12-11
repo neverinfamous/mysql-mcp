@@ -171,7 +171,12 @@ export class HttpTransport {
         this.rateLimitCleanupInterval.unref();
       }
 
+      let bound = false;
       this.server.on("error", (err: Error) => {
+        if (bound) {
+          logger.error("HTTP transport server error", { error: String(err) });
+          return;
+        }
         if (this.rateLimitCleanupInterval) {
           clearInterval(this.rateLimitCleanupInterval);
           this.rateLimitCleanupInterval = null;
@@ -182,6 +187,7 @@ export class HttpTransport {
 
       this.stopped = false;
       this.server.listen(this.config.port, this.config.host, () => {
+        bound = true;
         if (this.stopped) {
           resolve();
           return;

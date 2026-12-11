@@ -62,134 +62,6 @@ function copyTemplateBody(
   return { text: emitText ? source.slice(start, i) : "", nextPos: i, openedExpr: false };
 }
 
-const PAREN_STMT_KEYWORDS = new Set([
-  "if",
-  "while",
-  "for",
-  "with",
-  "catch",
-  "switch",
-]);
-
-const BLOCK_STMT_KEYWORDS = new Set([
-  "else",
-  "do",
-  "try",
-  "catch",
-  "finally",
-]);
-
-const REGEX_PRECEDING_KEYWORDS = new Set([
-  "return",
-  "throw",
-  "case",
-  "in",
-  "of",
-  "typeof",
-  "void",
-  "delete",
-  "await",
-  "yield",
-  "else",
-  "do",
-]);
-
-function skipWsBackward(str: string, from: number): number {
-  let i = from;
-  while (i >= 0) {
-    const c = str.charCodeAt(i);
-    if (c !== 32 && c !== 9 && c !== 10 && c !== 13 && c !== 12 && c !== 11) break;
-    i--;
-  }
-  return i;
-}
-
-function extractTrailingWord(
-  str: string,
-  endIdx: number,
-): { word: string; prevIdx: number } {
-  let i = endIdx;
-  while (i >= 0) {
-    const c = str.charCodeAt(i);
-    const isWord =
-      (c >= 97 && c <= 122) ||
-      (c >= 65 && c <= 90) ||
-      (c >= 48 && c <= 57) ||
-      c === 95 ||
-      c === 36;
-    if (!isWord) break;
-    i--;
-  }
-  return { word: str.slice(i + 1, endIdx + 1), prevIdx: i };
-}
-
-function isStatementParenEndAt(str: string, closeIdx: number): boolean {
-  let depth = 0;
-  for (let i = closeIdx; i >= 0; i--) {
-    const ch = str.charAt(i);
-    if (ch === ")") {
-      depth++;
-    } else if (ch === "(") {
-      depth--;
-      if (depth === 0) {
-        const kwEnd = skipWsBackward(str, i - 1);
-        if (kwEnd < 0) return false;
-        const { word, prevIdx } = extractTrailingWord(str, kwEnd);
-        if (!PAREN_STMT_KEYWORDS.has(word)) return false;
-        return prevIdx < 0 || str[prevIdx] !== ".";
-      }
-    }
-  }
-  return false;
-}
-
-function isStatementBlockEndAt(str: string, closeIdx: number): boolean {
-  let depth = 0;
-  for (let i = closeIdx; i >= 0; i--) {
-    const ch = str.charAt(i);
-    if (ch === "}") {
-      depth++;
-    } else if (ch === "{") {
-      depth--;
-      if (depth === 0) {
-        const prevEnd = skipWsBackward(str, i - 1);
-        if (prevEnd < 0) return true;
-        const prevCh = str[prevEnd] ?? "";
-        if (prevCh === ";" || prevCh === "{") return true;
-        if (prevCh === ")") return isStatementParenEndAt(str, prevEnd);
-        const { word } = extractTrailingWord(str, prevEnd);
-        return BLOCK_STMT_KEYWORDS.has(word);
-      }
-    }
-  }
-  return false;
-}
-
-export function isStatementBlockEnd(trimmed: string): boolean {
-  return isStatementBlockEndAt(trimmed, trimmed.length - 1);
-}
-
-export function isRegexStart(preceding: string): boolean {
-  const end = skipWsBackward(preceding, preceding.length - 1);
-  if (end < 0) return true;
-  const last = preceding[end] ?? "";
-  if (last === ")") {
-    return isStatementParenEndAt(preceding, end);
-  }
-  if (last === "}") {
-    return isStatementBlockEndAt(preceding, end);
-  }
-  if (last === "+" || last === "-") {
-    const prev = end >= 1 ? (preceding[end - 1] ?? "") : "";
-    return prev !== last;
-  }
-  if ("([,{;:?!=&|^~*/%<>".includes(last)) {
-    return true;
-  }
-  const { word } = extractTrailingWord(preceding, end);
-  return REGEX_PRECEDING_KEYWORDS.has(word);
-}
-
 const REGEX_FLAG_CHAR_RE = /[a-zA-Z]/;
 
 export function copyRegexLiteral(
@@ -289,11 +161,9 @@ const VALIDATION_UNICODE_ESCAPE_RE = /\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}|\\x[
 interface JsScanState {
   source: string;
   emitPreserve: boolean;
-  emitStrip: boolean;
   trackUnicodeEscape: boolean;
   hasUnicodeEscape: boolean;
   preserveParts: string[];
-  stripParts: string[];
   chunkStart: number;
   tracker: JsRegexTracker;
   braceDepthStack: number[];
@@ -307,10 +177,8 @@ function flushJsPlain(state: JsScanState, endIdx: number, hasSlash: boolean): vo
       state.hasUnicodeEscape = true;
     }
   }
-  if (state.emitPreserve || state.emitStrip) {
-    const chunk = state.source.slice(state.chunkStart, endIdx);
-    if (state.emitPreserve) state.preserveParts.push(chunk);
-    if (state.emitStrip) state.stripParts.push(chunk);
+  if (state.emitPreserve) {
+    state.preserveParts.push(state.source.slice(state.chunkStart, endIdx));
   }
   if (hasSlash) {
     localTrackJsPlainSlice(state.tracker, state.source, state.chunkStart, endIdx);
@@ -328,7 +196,6 @@ function emitJsToken(
 ): number {
   flushJsPlain(state, pos, hasSlash);
   if (state.emitPreserve) state.preserveParts.push(preserveText);
-  if (state.emitStrip && stripText !== "") state.stripParts.push(stripText);
   if (
     state.trackUnicodeEscape &&
     !state.hasUnicodeEscape &&
@@ -347,36 +214,27 @@ function emitJsToken(
 function finalizeJsScanResult(
   state: JsScanState,
   emitPreserve: boolean,
-  emitStrip: boolean,
-): { preserveStrings: string; nonLiteral: string; hasUnicodeEscape: boolean } {
+): { preserveStrings: string; hasUnicodeEscape: boolean } {
   const preserveStrings = !emitPreserve
     ? ""
     : state.chunkStart === 0 && state.preserveParts.length <= 1
       ? (state.preserveParts[0] ?? "")
       : state.preserveParts.join("");
-  const nonLiteral = !emitStrip
-    ? ""
-    : state.chunkStart === 0 && state.stripParts.length <= 1
-      ? (state.stripParts[0] ?? "")
-      : state.stripParts.join("");
-  return { preserveStrings, nonLiteral, hasUnicodeEscape: state.hasUnicodeEscape };
+  return { preserveStrings, hasUnicodeEscape: state.hasUnicodeEscape };
 }
 
 function scanJsSourcePass(
   source: string,
   emitPreserve: boolean,
-  emitStrip: boolean,
   trackUnicodeEscape = false,
-): { preserveStrings: string; nonLiteral: string; hasUnicodeEscape: boolean } {
+): { preserveStrings: string; hasUnicodeEscape: boolean } {
   const hasSlash = source.includes("/");
   const state: JsScanState = {
     source,
     emitPreserve,
-    emitStrip,
     trackUnicodeEscape,
     hasUnicodeEscape: false,
     preserveParts: [],
-    stripParts: [],
     chunkStart: 0,
     tracker: createJsRegexTracker(),
     braceDepthStack: [],
@@ -438,7 +296,7 @@ function scanJsSourcePass(
     }
   }
   flushJsPlain(state, len, hasSlash);
-  return finalizeJsScanResult(state, emitPreserve, emitStrip);
+  return finalizeJsScanResult(state, emitPreserve);
 }
 
 /**
@@ -449,7 +307,7 @@ export function stripJsCommentsPreserveStrings(source: string): string {
   if (!source.includes("/") && !source.includes("<!--") && !source.includes("-->")) {
     return source;
   }
-  return scanJsSourcePass(source, true, false).preserveStrings;
+  return scanJsSourcePass(source, true).preserveStrings;
 }
 
 /**
@@ -468,5 +326,5 @@ export function stripJsCommentsForValidation(source: string): {
   ) {
     return { preserveStrings: source, hasUnicodeEscape: false };
   }
-  return scanJsSourcePass(source, true, false, true);
+  return scanJsSourcePass(source, true, true);
 }

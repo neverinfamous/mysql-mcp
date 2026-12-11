@@ -22,7 +22,11 @@ import { escapePromLabel } from "../observability/metrics/prometheus.js";
 import { extractSqlTargets } from "../auth/sql-target-extractor.js";
 import { createCreateViewTool } from "../adapters/mysql/tools/schema/views.js";
 import { transformAutoReturn } from "../codemode/auto-return.js";
-import { isStatementBlockEnd } from "../codemode/js-comment-stripper.js";
+import {
+  createJsRegexTracker,
+  isBlockEndAtTracker,
+  trackJsPlainSlice,
+} from "../codemode/js-regex-tracker.js";
 import { CodeModeSecurityManager } from "../codemode/security.js";
 import { createVectorGetTool } from "../adapters/mysql/tools/vector/storage.js";
 import { getServerVersion } from "../adapters/mysql/tools/vector/helpers.js";
@@ -358,7 +362,10 @@ describe("Audit Remediation Regressions", () => {
     });
 
     it("Pass4 C2-C3: splits do...while before (expr), recognizes catch blocks, and allows \\uXXXX inside strings", () => {
-      expect(isStatementBlockEnd("try {} catch (e) {}")).toBe(true);
+      const tracker = createJsRegexTracker();
+      const catchStmt = "try {} catch (e) {}";
+      trackJsPlainSlice(tracker, catchStmt, 0, catchStmt.length);
+      expect(isBlockEndAtTracker(tracker)).toBe(true);
       const transformed = transformAutoReturn("do { x++; } while (x < 3)\n(1 + 2)");
       expect(transformed).toContain("\nreturn (1 + 2)");
 

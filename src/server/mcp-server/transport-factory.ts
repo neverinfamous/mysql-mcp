@@ -285,6 +285,7 @@ export function startStdioMetricsServer(config: McpServerConfig): http.Server {
   });
 
   server.setTimeout(HTTP_REQUEST_TIMEOUT_MS);
+  server.requestTimeout = HTTP_REQUEST_TIMEOUT_MS;
   server.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
   server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
 

@@ -220,8 +220,7 @@ function sanitizeToolRecord(
     sanitized["suggestion"] = sanitizeLogText(sanitized["suggestion"]);
   }
   if (sanitized["details"] !== undefined) {
-    const safeDetails = sanitizeLogValue(sanitized["details"]);
-    if (isRecord(safeDetails)) sanitized["details"] = safeDetails;
+    sanitized["details"] = sanitizeLogValue(sanitized["details"]);
   }
   return sanitized;
 }

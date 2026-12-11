@@ -323,6 +323,13 @@ async function handleStatsHypothesis(
 
     const whereClause = where ? `WHERE (${where})` : "";
     if (groupColumn !== undefined || group1 !== undefined || group2 !== undefined) {
+      if (groupBy !== undefined) {
+        return {
+          success: false,
+          error: "groupBy cannot be combined with two-sample parameters (groupColumn, group1, group2)",
+          code: "VALIDATION_ERROR",
+        };
+      }
       return await executeTwoSampleHypothesisTest(
         adapter, fullTableName, whereClause, column, groupColumn, group1, group2, hypothesizedMean, testType,
       );

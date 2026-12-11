@@ -258,9 +258,10 @@ export class ConnectionPool {
   releaseConnection(connection: PoolConnection): void {
     try {
       connection.release();
-      this.stats.active = Math.max(0, this.stats.active - 1);
     } catch (error) {
       logger.error("Error releasing connection", { error: String(error) });
+    } finally {
+      this.stats.active = Math.max(0, this.stats.active - 1);
     }
   }
 
@@ -275,9 +276,10 @@ export class ConnectionPool {
       } else {
         connection.release();
       }
-      this.stats.active = Math.max(0, this.stats.active - 1);
     } catch (error) {
       logger.error("Error destroying connection", { error: String(error) });
+    } finally {
+      this.stats.active = Math.max(0, this.stats.active - 1);
     }
   }
 
