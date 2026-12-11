@@ -5,7 +5,8 @@ import { toolNameToMethodName, createGroupApi } from "../generator.js";
 import { METHOD_ALIASES } from "../constants/index.js";
 import { buildSandboxBindings } from "./bindings.js";
 import { WRITE_ONLY_GROUPS } from "./readonly-filter.js";
-import { isAsyncFn } from "../../../utils/type-guards.js";
+import { isAsyncFn as isAsyncFnImported } from "../../../utils/type-guards.js";
+const localIsAsyncFn = isAsyncFnImported;
 
 type GroupApiRecord = Record<string, (...args: unknown[]) => Promise<unknown>>;
 type AsyncMethodFn = (...args: unknown[]) => Promise<unknown>;
@@ -152,7 +153,7 @@ export class MysqlApi {
       const groupObj: unknown = Reflect.get(this, tool.group);
       if (typeof groupObj === "object" && groupObj !== null) {
         const fn: unknown = Reflect.get(groupObj, methodName);
-        if (isAsyncFn(fn)) {
+        if (localIsAsyncFn(fn)) {
           this.writeFnSet.add(fn);
         }
       }

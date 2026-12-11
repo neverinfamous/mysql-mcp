@@ -11,7 +11,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { describe, test, beforeAll } from "vitest";
+import { describe, test, beforeAll, vi } from "vitest";
 import { parseToolFilter as parseToolFilterImported } from "../../filtering/tool-filter.js";
 import {
   TOOL_GROUPS as TOOL_GROUPS_IMPORTED,
@@ -222,20 +222,25 @@ describe("Tool Registration, Filtering & Observability Benchmarks", () => {
         backup: { enabled: false, maxPayloadBytes: 65536, maxAgeDays: 7, maxTotalBytes: 10 * 1024 * 1024, includeData: false },
       });
       const isolatedInterceptor = createAuditInterceptor(interceptorLogger);
-      await bench("AuditInterceptor.around() read query logging", async () => {
-        seq += 1;
-        const res = await isolatedInterceptor.around(
-          "mysql_read_query",
-          { query: "SELECT 1" },
-          `req-${String(seq)}`,
-          () => Promise.resolve({ success: true, rows: [{ ok: 1 }] }),
-        );
-        if (!res.success) {
-          throw new Error("AuditInterceptor.around() failed");
-        }
-        benchSink = res;
-      }).run({ iterations: 200, warmupIterations: 10 });
-      await interceptorLogger.close();
+      const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      try {
+        await bench("AuditInterceptor.around() read query logging", async () => {
+          seq += 1;
+          const res = await isolatedInterceptor.around(
+            "mysql_read_query",
+            { query: "SELECT 1" },
+            `req-${String(seq)}`,
+            () => Promise.resolve({ success: true, rows: [{ ok: 1 }] }),
+          );
+          if (!res.success) {
+            throw new Error("AuditInterceptor.around() failed");
+          }
+          benchSink = res;
+        }).run({ iterations: 200, warmupIterations: 10 });
+      } finally {
+        await interceptorLogger.close();
+        stderrSpy.mockRestore();
+      }
 
       await auditLogger.flush();
       sysDb.getDb().pragma("wal_checkpoint(TRUNCATE)");
