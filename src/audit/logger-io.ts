@@ -66,7 +66,7 @@ export async function rotateAuditFilesNoFollow(logPath: string): Promise<void> {
       chain.then(async () => {
         const oldFile = `${logPath}.${String(i)}`;
         const newFile = `${logPath}.${String(i + 1)}`;
-        const oldInfo = await lstatAuditNoSymlink(oldFile).catch(() => null);
+        const oldInfo = await lstatAuditNoSymlink(oldFile);
         if (oldInfo === null) return;
         const targetInfo = await lstat(newFile).catch(() => null);
         if (targetInfo?.isSymbolicLink()) {

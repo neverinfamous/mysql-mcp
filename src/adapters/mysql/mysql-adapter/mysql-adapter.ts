@@ -31,6 +31,8 @@ import { SchemaManager } from "../schema-manager.js";
 import { TransactionManager } from "./transactions.js";
 import { QueryExecutor } from "./queries.js";
 import { ToolRegistry } from "./registry.js";
+import { closeProxyPools } from "../tools/proxysql/utils.js";
+import { destroyRouterAgents } from "../tools/router/utils.js";
 
 /**
  * MySQL Database Adapter
@@ -215,6 +217,8 @@ export class MySQLAdapter extends DatabaseAdapter {
     this.transactions.stopReaper();
     this.activeTransactions.clear();
     this.schemaManager.clearCache();
+    await closeProxyPools();
+    destroyRouterAgents();
 
     await this.pool.shutdown();
     this.pool = null;

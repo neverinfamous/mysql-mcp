@@ -166,11 +166,13 @@ export function selectList(
 }
 
 export function partitionClause(partitionBy?: string): string {
-  if (!partitionBy) return "";
-  return `PARTITION BY ${partitionBy}`;
+  const trimmed = partitionBy?.trim();
+  if (!trimmed) return "";
+  return `PARTITION BY ${trimmed}`;
 }
 
 export function whereClause(where?: string): string {
-  if (!where) return "";
-  return `WHERE (${where})`;
+  const trimmed = where?.trim();
+  if (!trimmed) return "";
+  return `WHERE (${trimmed})`;
 }

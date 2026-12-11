@@ -138,7 +138,7 @@ function wrapTxMethod(
     wrapped = async (...args: unknown[]): Promise<unknown> => {
       const res = await fn(...args);
       const txStore = txTrackingStorage.getStore();
-      if (txStore !== undefined) {
+      if (txStore !== undefined && isRecord(res) && res["success"] === true) {
         const txId = extractTxIdArg(args);
         if (txId !== undefined) {
           txStore.executionTxIds.delete(txId);

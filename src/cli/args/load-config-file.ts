@@ -1,5 +1,6 @@
 import { logger } from "../../utils/logger.js";
 import { isRecord } from "../../utils/type-guards.js";
+import { isPlaceholderAuthToken } from "../../auth/scopes.js";
 import { parseMySQLConnectionString } from "../../server/mcp-server/config.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -60,6 +61,7 @@ const ConfigFileSchema = z.object({
   authToken: z
     .string()
     .refine((v) => v.trim().length > 0, "authToken must not be empty or whitespace-only")
+    .refine((v) => !isPlaceholderAuthToken(v.trim()), "authToken must not use a placeholder value")
     .optional(),
   stateless: z.boolean().optional(),
   enableHSTS: z.boolean().optional(),

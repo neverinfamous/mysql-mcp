@@ -126,6 +126,7 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
           await adapter.executeWriteQuery(
             buildCreateTrackingTableSql(qualifiedTable),
           );
+          adapter.clearSchemaCache();
         } else {
           const countResult = await adapter.executeReadQuery(
             `SELECT COUNT(*) AS count FROM ${qualifiedTable}`,
@@ -297,6 +298,7 @@ async function executeMigrationApply(
     // Do not wrap DDL in a transaction since MySQL DDL commits implicitly.
     try {
       await adapter.executeWriteQuery(parsed.migrationSql);
+      adapter.clearSchemaCache();
       const insertRes = await adapter.executeWriteQuery(
         `INSERT INTO ${qualifiedTable}
          (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status)

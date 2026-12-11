@@ -64,13 +64,18 @@ function boundAuditLineToCap(
   baseJson: string,
   scopesJson: string | null,
   lineBytes: number,
-): { json: string; argsJson: string } {
-  const truncArgs = JSON.stringify({ _truncated: true, originalBytes: lineBytes });
-  const boundedExtras =
-    scopesJson !== null
-      ? [`"scopes":${scopesJson}`, `"args":${truncArgs}`]
-      : [`"args":${truncArgs}`];
-  let json = `${baseJson.slice(0, -1)},${boundedExtras.join(",")}}`;
+): { json: string; argsJson: string | null } {
+  const hasArgs = cleanEntry.args !== undefined;
+  const truncArgs = hasArgs
+    ? JSON.stringify({ _truncated: true, originalBytes: lineBytes })
+    : null;
+  const boundedExtras: string[] = [];
+  if (scopesJson !== null) boundedExtras.push(`"scopes":${scopesJson}`);
+  if (truncArgs !== null) boundedExtras.push(`"args":${truncArgs}`);
+  let json =
+    boundedExtras.length === 0
+      ? baseJson
+      : `${baseJson.slice(0, -1)},${boundedExtras.join(",")}}`;
   if (Buffer.byteLength(json, "utf-8") <= MAX_AUDIT_LINE_BYTES) {
     return { json, argsJson: truncArgs };
   }
@@ -85,11 +90,12 @@ function boundAuditLineToCap(
     }
     if (boundedError !== undefined) stripped["error"] = boundedError;
     const nextBase = JSON.stringify(stripped);
-    const nextExtras =
-      boundedScopes !== undefined
-        ? [`"scopes":${JSON.stringify(boundedScopes)}`, `"args":${truncArgs}`]
-        : [`"args":${truncArgs}`];
-    return `${nextBase.slice(0, -1)},${nextExtras.join(",")}}`;
+    const nextExtras: string[] = [];
+    if (boundedScopes !== undefined) nextExtras.push(`"scopes":${JSON.stringify(boundedScopes)}`);
+    if (truncArgs !== null) nextExtras.push(`"args":${truncArgs}`);
+    return nextExtras.length === 0
+      ? nextBase
+      : `${nextBase.slice(0, -1)},${nextExtras.join(",")}}`;
   };
   json = buildBounded();
   if (Buffer.byteLength(json, "utf-8") > MAX_AUDIT_LINE_BYTES && boundedError !== undefined) {
@@ -379,7 +385,7 @@ export class AuditLogger {
     if (this.stderrMode || !this.config.maxSizeBytes) return;
     try {
       if (this.estimatedLogBytes === null) {
-        const info = await lstatAuditNoSymlink(this.config.logPath).catch(() => null);
+        const info = await lstatAuditNoSymlink(this.config.logPath);
         this.estimatedLogBytes = info ? info.size : 0;
       }
       if (this.estimatedLogBytes < this.config.maxSizeBytes) return;

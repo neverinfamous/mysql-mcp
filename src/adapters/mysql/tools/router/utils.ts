@@ -408,3 +408,15 @@ export async function safeRouterFetch(path: string): Promise<SafeRouterResult<un
     };
   }
 }
+
+/**
+ * [SIDE-EFFECT] Destroy cached HTTP/HTTPS keep-alive agents for MySQL Router on adapter shutdown.
+ */
+export function destroyRouterAgents(): void {
+  httpKeepAliveAgent?.destroy();
+  httpKeepAliveAgent = undefined;
+  httpsSecureAgent?.destroy();
+  httpsSecureAgent = undefined;
+  httpsInsecureAgent?.destroy();
+  httpsInsecureAgent = undefined;
+}

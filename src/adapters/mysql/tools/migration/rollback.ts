@@ -124,6 +124,7 @@ async function executeRollbackStatements(
   const { row, rowId, rowVersion, rollbackSql } = lookup;
   try {
     await adapter.executeWriteQuery(rollbackSql);
+    adapter.clearSchemaCache();
     await adapter.executeWriteQuery(
       `UPDATE ${qualifiedTable} SET status = 'rolled_back' WHERE id = ?`,
       [rowId],
