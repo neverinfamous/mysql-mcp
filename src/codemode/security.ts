@@ -231,8 +231,12 @@ export class CodeModeSecurityManager {
       try {
         const key = `codemode:rl:${clientId}`;
         const current = await this.redisClient.get(key);
-        const count = current ? parseInt(current, 10) : 0;
-        return Math.max(0, this.config.maxExecutionsPerMinute - count);
+        const count =
+          current !== null && /^(?:0|[1-9]\d*)$/.test(current)
+            ? Number.parseInt(current, 10)
+            : 0;
+        const safeCount = Number.isSafeInteger(count) ? count : 0;
+        return Math.max(0, this.config.maxExecutionsPerMinute - safeCount);
       } catch {
         metrics.recordRedisFallback();
       }

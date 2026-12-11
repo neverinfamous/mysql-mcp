@@ -36,11 +36,11 @@ const MAX_CONCURRENT_RPCS = 16;
 const MAX_LOG_ENTRIES = 1000;
 const MAX_LOG_LINE_LENGTH = 4096;
 
-const parsedDdlDelayMs = Number.parseInt(
-  process.env["CODEMODE_DDL_DELAY_MS"] ?? "0",
-  10,
-);
-const DEFAULT_DDL_DELAY_MS = Number.isFinite(parsedDdlDelayMs)
+const rawDdlDelayMs = (process.env["CODEMODE_DDL_DELAY_MS"] ?? "0").trim();
+const parsedDdlDelayMs = /^(?:0|[1-9]\d*)$/.test(rawDdlDelayMs)
+  ? Number(rawDdlDelayMs)
+  : 0;
+const DEFAULT_DDL_DELAY_MS = Number.isSafeInteger(parsedDdlDelayMs)
   ? Math.min(Math.max(0, parsedDdlDelayMs), 10_000)
   : 0;
 

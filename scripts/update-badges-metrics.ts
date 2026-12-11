@@ -188,6 +188,12 @@ function readOptionalJsonFile(filePath: string): string | null {
   const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
   let fd: number | undefined;
   try {
+    const preStat = fs.lstatSync(filePath);
+    if (preStat.isSymbolicLink() || !preStat.isFile()) {
+      throw new Error(
+        `Refusing to read symlink or non-regular JSON file: ${filePath}`,
+      );
+    }
     fd = fs.openSync(filePath, openFlags);
     const st = fs.fstatSync(fd);
     if (!st.isFile()) {

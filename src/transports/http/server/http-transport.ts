@@ -359,6 +359,7 @@ export class HttpTransport {
     authContext?: AuthenticatedContext,
   ): Promise<void> {
     if (
+      req.method === "GET" &&
       pathname === "/metrics" &&
       (this.config.metricsExport === "prometheus" ||
         this.config.metricsExport === true)

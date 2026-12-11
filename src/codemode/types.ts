@@ -12,7 +12,7 @@ function parsePositiveIntEnv(
     return fallback;
   }
   const parsed = Number.parseInt(raw, 10);
-  return parsed > 0 ? parsed : fallback;
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 /**

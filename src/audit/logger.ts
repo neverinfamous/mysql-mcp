@@ -59,6 +59,50 @@ function sanitizeAuditEntry(entry: AuditLogInput): AuditLogInput {
   };
 }
 
+function boundAuditLineToCap(
+  cleanEntry: AuditLogInput,
+  baseJson: string,
+  scopesJson: string | null,
+  lineBytes: number,
+): { json: string; argsJson: string } {
+  const truncArgs = JSON.stringify({ _truncated: true, originalBytes: lineBytes });
+  const boundedExtras =
+    scopesJson !== null
+      ? [`"scopes":${scopesJson}`, `"args":${truncArgs}`]
+      : [`"args":${truncArgs}`];
+  let json = `${baseJson.slice(0, -1)},${boundedExtras.join(",")}}`;
+  if (Buffer.byteLength(json, "utf-8") <= MAX_AUDIT_LINE_BYTES) {
+    return { json, argsJson: truncArgs };
+  }
+  let boundedError = cleanEntry.error !== undefined ? cleanEntry.error.slice(0, 1024) : undefined;
+  let boundedScopes = cleanEntry.scopes !== undefined ? ["..."] : undefined;
+  const buildBounded = (): string => {
+    const stripped: Record<string, unknown> = {};
+    for (const key in cleanEntry) {
+      if (Object.hasOwn(cleanEntry, key) && key !== "args" && key !== "scopes" && key !== "error") {
+        stripped[key] = Reflect.get(cleanEntry, key);
+      }
+    }
+    if (boundedError !== undefined) stripped["error"] = boundedError;
+    const nextBase = JSON.stringify(stripped);
+    const nextExtras =
+      boundedScopes !== undefined
+        ? [`"scopes":${JSON.stringify(boundedScopes)}`, `"args":${truncArgs}`]
+        : [`"args":${truncArgs}`];
+    return `${nextBase.slice(0, -1)},${nextExtras.join(",")}}`;
+  };
+  json = buildBounded();
+  if (Buffer.byteLength(json, "utf-8") > MAX_AUDIT_LINE_BYTES && boundedError !== undefined) {
+    boundedError = "[TRUNCATED]";
+    json = buildBounded();
+  }
+  if (Buffer.byteLength(json, "utf-8") > MAX_AUDIT_LINE_BYTES) {
+    boundedScopes = undefined;
+    json = buildBounded();
+  }
+  return { json, argsJson: truncArgs };
+}
+
 function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry {
   const scopesJson =
     cleanEntry.scopes !== undefined ? JSON.stringify(cleanEntry.scopes) : null;
@@ -110,10 +154,9 @@ function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry 
   let json = extras.length === 0 ? baseJson : `${baseJson.slice(0, -1)},${extras.join(",")}}`;
   const lineBytes = Buffer.byteLength(json, "utf-8");
   if (lineBytes > MAX_AUDIT_LINE_BYTES) {
-    const truncArgs = JSON.stringify({ _truncated: true, originalBytes: lineBytes });
-    argsJson = truncArgs;
-    const boundedExtras = scopesJson !== null ? [`"scopes":${scopesJson}`, `"args":${truncArgs}`] : [`"args":${truncArgs}`];
-    json = `${baseJson.slice(0, -1)},${boundedExtras.join(",")}}`;
+    const bounded = boundAuditLineToCap(cleanEntry, baseJson, scopesJson, lineBytes);
+    json = bounded.json;
+    argsJson = bounded.argsJson;
   }
   return { json, entry: rowEntry, scopesJson, argsJson };
 }
@@ -242,6 +285,9 @@ export class AuditLogger {
             combined.length > MAX_BUFFER_RETRY
               ? combined.slice(-MAX_BUFFER_RETRY)
               : combined;
+          if (!this.closed && this.buffer.length > 0) {
+            this.scheduleFlush();
+          }
         }
       } else if (this.sqliteRetryQueue.length > 0) {
         this.flushToSystemDb([]);

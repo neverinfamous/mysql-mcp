@@ -309,6 +309,9 @@ export class SandboxPool {
     }
     if (!SandboxPool.cachedIvmLib) {
       await SandboxPool.initialize();
+      if (this.disposed) {
+        throw new PoolError("Sandbox pool has been disposed");
+      }
     }
 
     if (this.inUseCount >= this.options.maxInstances) {

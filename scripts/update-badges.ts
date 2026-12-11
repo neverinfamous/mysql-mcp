@@ -59,6 +59,7 @@ export interface BadgeApplyResult {
   content: string;
   changed: boolean;
   missingCoverageAnchor: boolean;
+  missingE2eAnchor: boolean;
 }
 
 export interface UpdateBadgesOptions {
@@ -224,6 +225,13 @@ function updateBadgeTargetFileWithStatus(
   const openFlags = fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW ?? 0);
   let fd: number | undefined;
   try {
+    const preStat = fs.lstatSync(filePath);
+    if (preStat.isSymbolicLink() || !preStat.isFile()) {
+      console.error(
+        `Failed updating ${file}: target is a symlink or non-regular file.`,
+      );
+      return { updated: false, failed: true };
+    }
     fd = fs.openSync(filePath, openFlags);
     const fileStat = fs.fstatSync(fd);
     if (!fileStat.isFile()) {

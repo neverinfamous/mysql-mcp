@@ -337,7 +337,7 @@ export async function detectUnindexedTables(
   if (targetTable) {
     const parsed = parseQualifiedTable(targetTable);
     if (parsed.schema) {
-      query += ` FROM ${escapeIdentifier(parsed.schema)}`;
+      query += ` FROM \`${escapeIdentifier(parsed.schema)}\``;
     }
     query += ` LIKE '${escapeLikeLiteral(parsed.table)}'`;
   }

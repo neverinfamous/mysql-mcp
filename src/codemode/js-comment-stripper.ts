@@ -371,6 +371,7 @@ function scanJsSourcePass(
     const code = source.charCodeAt(i);
     if (state.braceDepthStack.length > 0 && (code === 123 || code === 125)) {
       flushJsPlain(state, i, hasSlash);
+      state.chunkStart = i;
       const step = advanceTemplateBrace(
         source,
         i,

@@ -106,7 +106,8 @@ export async function loadConfigFile(configPath: string): Promise<LoadedConfig> 
   try {
     const fileContent = await fs.promises.readFile(configPath, "utf-8");
     let parsed: unknown;
-    if (configPath.endsWith(".yaml") || configPath.endsWith(".yml")) {
+    const lowerPath = configPath.toLowerCase();
+    if (lowerPath.endsWith(".yaml") || lowerPath.endsWith(".yml")) {
       const yaml = (await import("yaml")).default;
       parsed = yaml.parse(fileContent);
     } else {

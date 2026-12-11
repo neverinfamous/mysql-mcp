@@ -57,17 +57,11 @@ export const CreateIndexSchemaBase = z.object({
     .default(false)
     .describe("Create unique index"),
   type: z
-    .preprocess(
-      (val) => (typeof val === "string" ? val.toUpperCase() : val),
-      z.enum(["BTREE", "HASH", "FULLTEXT", "SPATIAL"]),
-    )
+    .enum(["BTREE", "HASH", "FULLTEXT", "SPATIAL"])
     .optional()
     .describe("Index type"),
   indexType: z
-    .preprocess(
-      (val) => (typeof val === "string" ? val.toUpperCase() : val),
-      z.enum(["BTREE", "HASH", "FULLTEXT", "SPATIAL"]),
-    )
+    .enum(["BTREE", "HASH", "FULLTEXT", "SPATIAL"])
     .optional()
     .describe("Alias for type"),
   ifNotExists: z

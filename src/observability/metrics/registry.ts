@@ -160,6 +160,11 @@ export class MetricsRegistry {
           this.promPrefixCache = null;
         }
       })
+      .catch((err: unknown) => {
+        logger.warn("Historical metrics sync failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      })
       .finally(() => {
         this.historicalLoadInFlight = false;
       });

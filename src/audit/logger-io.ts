@@ -70,7 +70,14 @@ export async function rotateAuditFilesNoFollow(logPath: string): Promise<void> {
         if (targetInfo?.isSymbolicLink()) {
           throw new Error(`Security: Refusing to overwrite symlink during rotation: ${newFile}`);
         }
-        await rename(oldFile, newFile).catch(() => null);
+        await rename(oldFile, newFile).catch((err: unknown) => {
+          const code =
+            err !== null && typeof err === "object" && "code" in err ? err.code : undefined;
+          if (code !== "ENOENT") {
+            throw err;
+          }
+          return null;
+        });
       }),
     Promise.resolve(),
   );

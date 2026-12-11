@@ -15,7 +15,7 @@ import type {
   OAuthConfig,
 } from "../../types/index.js";
 import type { AuditConfig, BackupConfig } from "../../audit/types.js";
-import type { logger as LoggerInstance } from "../../utils/logger.js";
+import { logger, type logger as LoggerInstance } from "../../utils/logger.js";
 import { getErrorCode, isStringArray } from "../../utils/type-guards.js";
 import { printHelp } from "./print-help.js";
 import { cliVersion } from "../output.js";
@@ -122,6 +122,10 @@ function buildCliDatabases(
         database,
         pool: poolConfig,
       });
+    } else {
+      logger.warn(
+        "Partial MySQL CLI flags ignored: both --mysql-user (or MYSQL_USER) and --mysql-database (or MYSQL_DATABASE) are required.",
+      );
     }
   }
   return cliDatabases;
