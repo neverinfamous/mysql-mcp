@@ -23,6 +23,8 @@ import { sanitizeValueCow } from "../codemode/sanitize.js";
 import { isHtmlCloseCommentAt } from "../codemode/js-lexer-helpers.js";
 import { transformAutoReturn } from "../codemode/auto-return.js";
 import { StatsRankSchema } from "../adapters/mysql/tools/stats/window/schemas.js";
+import { PolygonSchema } from "../adapters/mysql/schemas/spatial/operations-geom.js";
+import { deepCleanTrace } from "../adapters/mysql/tools/performance/optimizer-trace-helpers.js";
 import { createMockMySQLAdapter } from "./mocks/index.js";
 import type { MySQLAdapter } from "../adapters/mysql/mysql-adapter/index.js";
 
@@ -130,6 +132,16 @@ describe("Security Audit Pass 145 Regressions & Invariants", () => {
       expect(isPlaceholderAuthToken("YOUR-TOKEN-HERE")).toBe(true);
       expect(isPlaceholderAuthToken("secret-token")).toBe(false);
       expect(isPlaceholderAuthToken("test-token")).toBe(false);
+    });
+
+    it("bounds spatial PolygonSchema JSON preprocessing and preserves __proto__ in deepCleanTrace", () => {
+      const hugeJson = `[${"0".repeat(1_048_577)}]`;
+      expect(() => PolygonSchema.parse({ coordinates: hugeJson })).toThrow();
+
+      const parsedTrace = JSON.parse('{"table":"t","__proto__":{"polluted":true}}') as Record<string, unknown>;
+      const cleaned = deepCleanTrace(parsedTrace) as Record<string, unknown>;
+      expect(Object.hasOwn(cleaned, "__proto__")).toBe(true);
+      expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
     });
   });
 });

@@ -6,6 +6,7 @@ import {
   validateWKT,
 } from "./setup.js";
 import { toRecord } from "../../../../utils/type-guards.js";
+import { safePreprocessJsonParse } from "../preprocess/core.js";
 
 type RingValidationError = "invalid_ring" | "invalid_wgs84" | null;
 
@@ -211,7 +212,7 @@ export const PolygonSchema = z
         const trimmed = coords.trim();
         if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
           try {
-            const parsed: unknown = JSON.parse(trimmed);
+            const parsed: unknown = safePreprocessJsonParse(trimmed);
             if (Array.isArray(parsed)) coords = parsed;
           } catch {
             // Keep raw string for WKT / Zod string validation

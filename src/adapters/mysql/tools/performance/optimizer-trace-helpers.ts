@@ -8,6 +8,7 @@ import { isRecord } from "../../../../utils/type-guards.js";
 import { logger } from "../../../../utils/logger.js";
 import { sanitizeLogText, sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 import { estimateObjectBytes } from "../../../../utils/tokens.js";
+import { setOwnProp } from "../../schemas/preprocess/core.js";
 
 const MAX_TRACE_DEPTH = 20;
 const MAX_TRACE_BYTES = 256 * 1024;
@@ -299,7 +300,7 @@ export function deepCleanTrace(obj: unknown, depth = 0): unknown {
     if ((k === "chosen" || k === "usable") && v === true) continue;
     const cleaned = deepCleanTrace(v, depth + 1);
     if (cleaned !== undefined && !isRejectedTraceNode(cleaned)) {
-      res[k] = cleaned;
+      setOwnProp(res, k, cleaned);
     }
   }
   return Object.keys(res).length > 0 ? res : undefined;
