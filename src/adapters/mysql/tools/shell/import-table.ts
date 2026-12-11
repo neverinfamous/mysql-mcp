@@ -26,6 +26,7 @@ async function executeShellImportTable(
 ): Promise<unknown> {
   try {
     const parsed = ShellImportTableInputSchema.parse(params);
+    // [BOUNDARY]: Defaults to "write" scope, but updateServerSettings runs SET GLOBAL local_infile = ON and escalates to "admin".
     if (parsed.updateServerSettings) {
       const authCtx = getAuthContext();
       if (authCtx !== undefined && !hasScope(authCtx.scopes, SCOPES.ADMIN)) {

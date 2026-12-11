@@ -1,7 +1,5 @@
 /**
  * mysql-mcp — Historical Metrics SQLite Loader
- *
- * Extracted from historical.ts for modularity.
  */
 
 import type { Statement } from "better-sqlite3";

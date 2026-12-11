@@ -134,6 +134,7 @@ export class CodeModeSecurityManager {
       }
     }
 
+    // [INVARIANT]: NFKC normalization runs pre-AST and is returned so callers execute the exact validated string (anti-TOCTOU).
     const normalizedCode = NON_ASCII_RE.test(code) ? code.normalize("NFKC") : code;
     const { preserveStrings: strippedCode, hasUnicodeEscape } =
       stripJsCommentsForValidation(normalizedCode);

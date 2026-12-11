@@ -12,9 +12,6 @@ export function coerceBooleanParam(val: unknown): unknown {
   return val;
 }
 
-/**
- * Coerce string booleans to boolean type for MCP compatibility
- */
 export const booleanCoerce = z.preprocess(coerceBooleanParam, z.boolean());
 
 /**

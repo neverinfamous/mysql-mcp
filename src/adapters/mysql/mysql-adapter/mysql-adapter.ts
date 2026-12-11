@@ -184,6 +184,7 @@ export class MySQLAdapter extends DatabaseAdapter {
   }
 
   async disconnect(): Promise<void> {
+    // [INVARIANT]: Roll back active transactions while pool is open, then tear down resources before pool.shutdown() with finally state reset.
     if (this.pool) {
       await Promise.allSettled(
         [...this.activeTransactions.entries()].map(async ([id, conn]) => {

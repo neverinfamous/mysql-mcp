@@ -41,7 +41,6 @@ export type CliOptionGroup =
  * Keys are the long flag name (without leading dashes).
  */
 export const CLI_OPTIONS: Record<string, CliOptionDef> = {
-  // ── Connection ──────────────────────────────────────────────
   "mysql": {
     long: "mysql", short: "m", type: "string", multiple: true,
     description: "MySQL connection string (mysql://user:pass@host:port/database)",
@@ -73,7 +72,6 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
     group: "connection",
   },
 
-  // ── Pool ────────────────────────────────────────────────────
   "pool-size": {
     long: "pool-size", type: "string",
     description: "Connection pool size", defaultValue: "10", envVar: "MYSQL_POOL_SIZE",
@@ -90,7 +88,6 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
     group: "pool",
   },
 
-  // ── Server ──────────────────────────────────────────────────
   "config": {
     long: "config", short: "c", type: "string",
     description: "Load configuration from YAML/JSON file",
@@ -127,7 +124,6 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
     group: "server",
   },
 
-  // ── OAuth ───────────────────────────────────────────────────
   "oauth-enabled": {
     long: "oauth-enabled", short: "o", type: "boolean",
     description: "Enable OAuth 2.1 authentication", envVar: "OAUTH_ENABLED",
@@ -154,7 +150,6 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
     group: "oauth",
   },
 
-  // ── Authentication & Security ───────────────────────────────
   "auth-token": {
     long: "auth-token", type: "string",
     description: "Simple bearer token for HTTP authentication", envVar: "MCP_AUTH_TOKEN",
@@ -191,7 +186,6 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
     group: "security",
   },
 
-  // ── Audit ───────────────────────────────────────────────────
   "audit-log": {
     long: "audit-log", type: "string",
     description: "Path to JSONL audit log file (or 'stderr' to stream)",
@@ -228,7 +222,6 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
     group: "audit",
   },
 
-  // ── I/O ─────────────────────────────────────────────────────
   "allowed-io-roots": {
     long: "allowed-io-roots", type: "string",
     description: "Allowed I/O root directories (comma-separated or JSON array)",
@@ -236,7 +229,6 @@ export const CLI_OPTIONS: Record<string, CliOptionDef> = {
     group: "io",
   },
 
-  // ── Other ───────────────────────────────────────────────────
   "version": {
     long: "version", short: "v", type: "boolean",
     description: "Show version",

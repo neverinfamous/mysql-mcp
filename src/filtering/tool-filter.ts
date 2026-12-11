@@ -364,7 +364,6 @@ export function getFilterSummary(config: ToolFilterConfig): string {
     lines.push(`  Rules applied:`);
     for (const rule of config.rules) {
       const prefix = rule.type === "include" ? "+" : "-";
-      // Determine type: meta-group, group, or tool
       let type: string;
       if (isMetaGroup(rule.target)) {
         type = "meta-group";
@@ -377,7 +376,6 @@ export function getFilterSummary(config: ToolFilterConfig): string {
     }
   }
 
-  // Show disabled groups
   const disabledGroups: string[] = [];
   const partialGroups: string[] = [];
 

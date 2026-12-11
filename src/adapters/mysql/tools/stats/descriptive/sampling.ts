@@ -31,14 +31,12 @@ export function createSamplingTool(adapter: MySQLAdapter): ToolDefinition {
         const { table, sampleSize, columns, seed, where } =
           SamplingSchema.parse(params);
 
-        // Validate table name
         validateQualifiedIdentifier(table, "table");
 
         if (where) {
           validateWhereClause(where);
         }
 
-        // Validate column names if provided
         if (columns) {
           for (const c of columns) {
             if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(c)) {
@@ -58,7 +56,6 @@ export function createSamplingTool(adapter: MySQLAdapter): ToolDefinition {
 
         const whereClause = where ? `WHERE (${where})` : "";
 
-        // If seed is provided, use it for reproducibility
         let query: string;
         if (seed !== undefined) {
           query = `

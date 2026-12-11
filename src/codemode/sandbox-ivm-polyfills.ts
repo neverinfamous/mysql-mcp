@@ -1,7 +1,6 @@
 /**
  * mysql-mcp - V8 Isolate Polyfill Templates
  *
- * Extracted from `sandbox-ivm-bootstrap.ts` for modularity.
  * Pure JS polyfills (`btoa`, `atob`, `TextEncoder`, `TextDecoder`, `Buffer`),
  * log formatting (`SANDBOX_FORMAT_LOG_JS`), and manifest binding (`SANDBOX_MANIFEST_BINDER_JS`)
  * embedded into `SANDBOX_BOOTSTRAP_BODY`.

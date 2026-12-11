@@ -132,6 +132,7 @@ function validatePathSegments(
   }
 }
 
+// [BOUNDARY]: Walk up to nearest existing ancestor via realpath so non-existent paths under symlinked parents cannot escape ALLOWED_IO_ROOTS.
 function resolveRealTargetPath(targetPath: string): string {
   const resolved = resolve(targetPath);
   let currentDir = resolved;

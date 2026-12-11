@@ -29,6 +29,7 @@ function logUnexpectedIoError(op: string, err: unknown): void {
   });
 }
 
+// [BOUNDARY]: Windows O_NOFOLLOW === 0 uses lstat fallback + post-open fstat().isFile() + ELOOP suppression for symlink fail-closed safety.
 async function readRegularFileNoFollow(filePath: string): Promise<Buffer | null> {
   const noFollow = fsConstants.O_NOFOLLOW ?? 0;
   const flags = fsConstants.O_RDONLY | noFollow;

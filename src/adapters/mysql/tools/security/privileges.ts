@@ -1,7 +1,5 @@
 /**
  * MySQL Security - User Privileges Tool
- *
- * Extracted from data-protection.ts for modularity.
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";

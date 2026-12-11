@@ -1,7 +1,7 @@
 /**
  * MySQL Performance Tools - Optimizer Trace Helpers
  *
- * Extracted from optimizer-trace.ts to stay cleanly under file size limits.
+ * Trace summary extraction, pruning, and bounded response formatting.
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";

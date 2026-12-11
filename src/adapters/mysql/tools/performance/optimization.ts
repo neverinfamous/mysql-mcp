@@ -316,6 +316,7 @@ async function handleForceIndex(
     }
 
     const targetPattern = getForceIndexPattern(table);
+    // [INVARIANT]: Partition SQL into code vs literal/comment segments and reset /g lastIndex so FORCE INDEX never injects into strings/comments.
     MASK_SQL_COMMENTS_AND_STRINGS_RE.lastIndex = 0;
     const segments: { start: number; end: number; code: boolean }[] = [];
     let cursor = 0;

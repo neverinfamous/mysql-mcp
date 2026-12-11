@@ -1,7 +1,5 @@
 /**
  * mysql-mcp — Historical Metrics Delta Merger
- *
- * Extracted from historical.ts for modularity.
  */
 
 import { ToolMetric } from "../models.js";

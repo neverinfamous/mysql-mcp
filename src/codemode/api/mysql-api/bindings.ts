@@ -256,7 +256,7 @@ export function createReportProgressBinding(
 }
 
 /**
- * Create a serializable API binding for the sandbox.
+ * Build sandbox API bindings with readonly filtering and top-level aliases.
  */
 export function buildSandboxBindings(
   api: MysqlApi,

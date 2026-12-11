@@ -1,7 +1,5 @@
 /**
  * MySQL Migration Tools — History & Status Queries
- *
- * Extracted from migration-query.ts for modularity.
  */
 
 import { getString, toFiniteNumber } from "../../../../utils/type-guards.js";

@@ -1,7 +1,5 @@
 /**
  * MySQL Shell - Subprocess Execution & JSON Scripting Helpers
- *
- * Extracted from common.ts for modularity and function-size compliance.
  */
 
 import { spawn, type ChildProcessByStdio } from "child_process";

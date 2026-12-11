@@ -235,6 +235,7 @@ async function runPromptHandler(
   }
 
   const context = adapter.createContext();
+  // [BOUNDARY]: Null-prototype map + FORBIDDEN_PROMPT_KEYS blocks prototype pollution from untrusted MCP prompt args.
   const args: Record<string, string> = {};
   Object.setPrototypeOf(args, null);
   if (typeof providedArgs === "object" && providedArgs !== null) {

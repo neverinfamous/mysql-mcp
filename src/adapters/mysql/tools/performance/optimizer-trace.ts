@@ -1,7 +1,5 @@
 /**
  * MySQL Performance Tools - Optimizer Trace
- *
- * Extracted from optimization.ts for modularity and trace bounds safety.
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";

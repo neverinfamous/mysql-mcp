@@ -161,6 +161,7 @@ export function checkToolScope(
 ): boolean {
 const MAX_RPC_BATCH_SIZE = 100;
 
+  // [BOUNDARY]: JSON-RPC batches cap at 100 items and fail closed on the first unauthorized item pre-SDK.
   if (Array.isArray(body)) {
     if (body.length > MAX_RPC_BATCH_SIZE) {
       res.writeHead(400, { "Content-Type": "application/json" });

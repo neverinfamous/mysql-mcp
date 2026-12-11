@@ -4,7 +4,6 @@
  * Exports for the sandboxed code execution environment.
  */
 
-// Types
 export type {
   SandboxOptions,
   PoolOptions,
@@ -21,10 +20,8 @@ export {
   DEFAULT_SECURITY_CONFIG,
 } from "./types.js";
 
-// Sandbox (isolated-vm)
 export { CodeModeSandbox, SandboxPool } from "./sandbox.js";
 
-// Sandbox Factory (mode selection)
 export {
   setDefaultSandboxMode,
   getDefaultSandboxMode,
@@ -38,8 +35,6 @@ export {
   type SandboxModeInfo,
 } from "./sandbox-factory.js";
 
-// Security
 export { CodeModeSecurityManager } from "./security.js";
 
-// API
 export { MysqlApi, createMysqlApi } from "./api/index.js";

@@ -259,6 +259,7 @@ function validateAstNode(
     checkObjectPatternProps(node, env);
   }
 
+  // [INVARIANT]: checkMemberProperty and checkObjectPatternProps must run before this Identifier exemption.
   const isNonComputedPropertyKey =
     parentComputed !== true &&
     ((parentType === "MemberExpression" && parentKey === "property") ||

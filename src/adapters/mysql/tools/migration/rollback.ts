@@ -1,7 +1,5 @@
 /**
  * MySQL Migration Tools — Rollback
- *
- * Extracted from migration-query.ts for modularity.
  */
 
 import { getString, getNumber, getOptionalString } from "../../../../utils/type-guards.js";

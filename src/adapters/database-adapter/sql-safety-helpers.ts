@@ -1,7 +1,5 @@
 /**
  * Pooled SQL Safety Helpers
- *
- * Extracted from validation.ts to keep files under the 500-line ceiling.
  */
 
 export const TOP_LEVEL_WRITE_KEYWORDS: ReadonlySet<string> = new Set([

@@ -1,7 +1,5 @@
 /**
  * mysql-mcp - Linear O(N) URL Credential Redactor
- *
- * Extracted from log-sanitizer.ts to keep files under the 500-line ceiling.
  */
 
 const URL_SCHEME_PREFIX_RE =

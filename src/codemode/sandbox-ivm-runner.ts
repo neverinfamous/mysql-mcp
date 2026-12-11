@@ -206,6 +206,7 @@ export function parseIsolateResultWithBytes(
   if (isolateRes?.__isIsolateSuccess) {
     if (isolateRes.dataJson !== undefined) {
       const resultBytes = Buffer.byteLength(isolateRes.dataJson, "utf8");
+      // [BOUNDARY]: Floor cap at MAX_TRUNCATION_ENVELOPE_BYTES so isolate truncation envelopes pass for tiny maxResultSize while bounding JSON.parse.
       if (
         maxResultSize !== undefined &&
         resultBytes > Math.max(maxResultSize, MAX_TRUNCATION_ENVELOPE_BYTES)

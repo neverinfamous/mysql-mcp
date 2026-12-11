@@ -1,7 +1,5 @@
 /**
  * MySQL Security - Firewall Tools
- *
- * Extracted from audit.ts for modularity.
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";

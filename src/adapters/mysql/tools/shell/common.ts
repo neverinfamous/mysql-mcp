@@ -10,8 +10,6 @@ import { fileURLToPath } from "url";
 import * as fs from "fs";
 import { ValidationError } from "../../../../types/index.js";
 
-// Configuration
-
 export const ANSI_ESCAPE_REGEX = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "gi");
 
 let cachedWorkspaceRoot: string | null = null;
@@ -154,8 +152,6 @@ export function serializeForJS(value: unknown): string {
 export function escapeForJS(str: string): string {
   return serializeForJS(str).slice(1, -1);
 }
-
-// Subprocess Execution Re-exports (extracted to ./exec.ts)
 
 export {
   type ExecResult,

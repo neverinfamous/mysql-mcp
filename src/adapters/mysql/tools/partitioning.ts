@@ -1,4 +1,4 @@
 /**
- * Barrel re-export for MySQL Partitioning tools (split for modularity <= 500L).
+ * Barrel re-export for MySQL Partitioning tools.
  */
 export { getPartitioningTools } from "./partitioning/index.js";

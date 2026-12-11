@@ -226,6 +226,7 @@ const scopeProfileCache = new WeakMap<readonly string[], ScopeProfile>();
  * Memoize an O(1) lookup profile for a granted scopes array.
  */
 export function getScopeProfile(grantedScopes: readonly string[]): ScopeProfile {
+  // [INVARIANT]: Verify cached.scopes element-wise to defend WeakMap cache against in-place caller mutation.
   const cached = scopeProfileCache.get(grantedScopes);
   if (
     cached?.scopes.length === grantedScopes.length &&

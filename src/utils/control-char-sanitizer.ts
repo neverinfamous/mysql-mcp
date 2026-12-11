@@ -1,7 +1,5 @@
 /**
  * Deep C0/C1/ANSI Control Character Sanitizer
- *
- * Extracted from log-sanitizer.ts to keep files under the 500-line ceiling.
  */
 
 import { isRecord } from "./type-guards.js";

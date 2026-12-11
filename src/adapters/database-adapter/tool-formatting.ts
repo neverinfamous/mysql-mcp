@@ -202,7 +202,6 @@ function serializeWithTokenEstimate(
   return { text, tokenEstimate };
 }
 
-/** Format a tool handler return value into MCP CallToolResult */
 function sanitizeToolRecord(
   result: Record<string, unknown>,
   isError: boolean,
@@ -225,6 +224,7 @@ function sanitizeToolRecord(
   return sanitized;
 }
 
+/** Format a tool handler return value into MCP CallToolResult */
 export function formatSuccessToolResult(
   result: unknown,
   hasOutputSchema: boolean,
