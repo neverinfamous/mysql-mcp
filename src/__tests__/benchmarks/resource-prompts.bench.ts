@@ -50,20 +50,20 @@ describe("Resource, Prompt & Preprocessor Benchmarks", () => {
 
     const liveResources = localGetMySQLResources(adapter);
     const resourceMap = new Map(liveResources.map((r) => [r.uri, r]));
-    const capabilitiesRes = resourceMap.get("mysql://capabilities");
-    if (!capabilitiesRes) {
-      throw new Error("Expected mysql://capabilities resource");
+    const poolRes = resourceMap.get("mysql://pool");
+    if (!poolRes) {
+      throw new Error("Expected mysql://pool resource");
     }
     const capCtx = { timestamp: new Date(), requestId: "bench-res" };
-    const capPreflight = await capabilitiesRes.handler("mysql://capabilities", capCtx);
+    const capPreflight = await poolRes.handler("mysql://pool", capCtx);
     if (!capPreflight) {
-      throw new Error("mysql://capabilities preflight failed");
+      throw new Error("mysql://pool preflight failed");
     }
 
-    await bench("resource handler dispatch (mysql://capabilities)", async () => {
-      const target = resourceMap.get("mysql://capabilities");
+    await bench("resource handler dispatch (mysql://pool)", async () => {
+      const target = resourceMap.get("mysql://pool");
       if (target) {
-        benchSink = await target.handler("mysql://capabilities", capCtx);
+        benchSink = await target.handler("mysql://pool", capCtx);
       }
     }).run({ iterations: 2000, warmupIterations: 20 });
 
