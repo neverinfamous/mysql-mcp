@@ -73,7 +73,7 @@ async function main() {
     // needed for `docker compose` compound commands.
     const wslPrefix = dockerCmd === 'wsl' ? 'wsl ' : '';
 
-    // ── Preflight: Ensure WSL keepalive is registered ────────────────
+    // Preflight: Ensure WSL keepalive is registered
     // Prevents Windows from terminating WSL (and Docker) mid-recreate.
     // Idempotent — safe to call on every run. Only needed on Windows.
     if (process.platform === 'win32') {

@@ -8,7 +8,7 @@
  * - `mysql.core.describeTable("users")` → `{ table: "users" }`
  */
 export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
-  // ============ CORE GROUP ============
+  // CORE GROUP
   readQuery: ["sql", "params"],
   writeQuery: ["sql", "params"],
   describeTable: "table",
@@ -23,7 +23,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   checkVersion: ["table", "rowId"],
   conditionalUpdate: ["table", "condition", "expectedVersion", "data"],
 
-  // ============ SCHEMA GROUP ============
+  // SCHEMA GROUP
   createSchema: "name",
   dropSchema: "name",
   listSchemas: "pattern",
@@ -35,7 +35,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   createView: ["name", "sql"],
   dropView: "name",
 
-  // ============ JSON GROUP ============
+  // JSON GROUP
   extract: ["table", "column", "path", "where"],
   set: ["table", "column", "path", "value", "where"],
   insert: ["table", "column", "path", "value", "where"],
@@ -55,7 +55,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   diff: ["json1", "json2"],
   arrayAppend: ["table", "column", "path", "value", "where"],
 
-  // ============ TEXT GROUP ============
+  // TEXT GROUP
   regexpMatch: ["table", "column", "pattern"],
   likeSearch: ["table", "column", "pattern"],
   soundex: ["table", "column", "value"],
@@ -63,14 +63,14 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   concat: ["table", "...columns"],
   collationConvert: ["table", "column", "charset", "collation"],
 
-  // ============ FULLTEXT GROUP ============
+  // FULLTEXT GROUP
   fulltextCreate: ["table", "columns"],
   fulltextDrop: ["table", "indexName"],
   fulltextSearch: ["table", "columns", "query"],
   fulltextBoolean: ["table", "columns", "query"],
   fulltextExpand: ["table", "columns", "query"],
 
-  // ============ TRANSACTION GROUP ============
+  // TRANSACTION GROUP
   transactionBegin: "isolationLevel",
   transactionCommit: "transactionId",
   transactionRollback: "transactionId",
@@ -99,7 +99,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   exec: ["statements", "isolationLevel"],
   query: ["statements", "isolationLevel"],
 
-  // ============ PERFORMANCE GROUP ============
+  // PERFORMANCE GROUP
   explain: "sql",
   mysql_explain: "sql",
   explainAnalyze: "sql",
@@ -122,7 +122,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   detectConnectionSpike: "warningPercent",
   mysql_detect_connection_spike: "warningPercent",
 
-  // ============ OPTIMIZATION GROUP ============
+  // OPTIMIZATION GROUP
   indexRecommendation: "table",
   mysql_index_recommendation: "table",
   forceIndex: ["table", "query", "indexName"],
@@ -134,7 +134,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   trace: "query",
   getOptimizerTrace: "query",
 
-  // ============ ADMIN GROUP ============
+  // ADMIN GROUP
   checkTable: ["table", "option"],
   repairTable: ["table", "quick"],
   optimizeTable: "table",
@@ -145,7 +145,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   appendInsight: "insight",
   auditSearch: "search",
 
-  // ============ MONITORING GROUP ============
+  // MONITORING GROUP
   showStatus: "like",
   showVariables: "like",
   showProcesslist: "limit",
@@ -154,7 +154,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   poolStats: "summary",
   serverHealth: "summary",
 
-  // ============ BACKUP GROUP ============
+  // BACKUP GROUP
   createDump: "database",
   "backup.exportTable": ["table", "format", "where"],
   exportTable: ["table", "format", "where"],
@@ -164,14 +164,14 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   auditRestoreBackup: "filename",
   auditDiffBackup: "filename",
 
-  // ============ EVENTS GROUP ============
+  // EVENTS GROUP
   eventCreate: ["name", "schedule", "body"],
   eventAlter: ["name", "schedule", "body"],
   eventDrop: "name",
   eventList: "pattern",
   eventStatus: "name",
 
-  // ============ STATS GROUP ============
+  // STATS GROUP
   descriptive: ["table", "column"],
   percentiles: ["table", "column", "percentiles"],
   distribution: ["table", "column"],
@@ -227,7 +227,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   getFrequency: ["table", "column", "limit"],
   getSummary: ["table", "columns"],
 
-  // ============ MIGRATION GROUP ============
+  // MIGRATION GROUP
   init: "database",
   record: "migrationSql",
   apply: "migrationSql",
@@ -235,11 +235,11 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   "migration.status": "database",
   "proxysql.status": "summary",
 
-  // ============ REPLICATION GROUP ============
+  // REPLICATION GROUP
   binlogEvents: ["logFile", "position"],
   mysql_binlog_events: ["logFile", "position"],
 
-  // ============ ROLES GROUP ============
+  // ROLES GROUP
   roleCreate: "name",
   roleDrop: "name",
   roleGrants: "role",
@@ -250,7 +250,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   userRoles: "user",
   getRoles: "user",
 
-  // ============ VECTOR GROUP ============
+  // VECTOR GROUP
   vectorStore: ["table", "column", "id", "vector"],
   vectorBatchStore: ["table", "column", "items"],
   vectorDelete: ["table", "id"],
@@ -263,7 +263,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   vectorOptimize: "table",
   vectorStats: ["table", "column"],
 
-  // ============ DOCSTORE GROUP ============
+  // DOCSTORE GROUP
   docCreateCollection: "name",
   docDropCollection: "name",
   docCollectionInfo: "collection",
@@ -274,13 +274,13 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   docRemove: ["collection", "documentId"],
   docCreateIndex: ["collection", "indexName", "fields"],
 
-  // ============ PARTITIONING GROUP ============
+  // PARTITIONING GROUP
   addPartition: ["table", "partitionName", "partitionType", "value"],
   dropPartition: ["table", "partitionName"],
   reorganizePartition: ["table", "fromPartitions", "toPartitions"],
   partitionInfo: "table",
 
-  // ============ SPATIAL GROUP ============
+  // SPATIAL GROUP
   createColumn: ["table", "column", "type"],
   "spatial.createIndex": ["table", "column", "indexName"],
   distance: ["table", "spatialColumn"],
@@ -294,7 +294,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   transform: ["geometry", "toSrid"],
   geojson: "geometry",
 
-  // ============ SHELL GROUP ============
+  // SHELL GROUP
   "shell.exportTable": ["table", "outputPath", "schema"],
   checkUpgrade: "targetVersion",
   mysqlsh_check_upgrade: "targetVersion",
@@ -306,7 +306,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   dumpTables: ["schema", "tables", "outputDir"],
   loadDump: "inputDir",
 
-  // ============ CLUSTER GROUP ============
+  // CLUSTER GROUP
   grMembers: "memberId",
   mysql_gr_members: "memberId",
   clusterStatus: "summary",
@@ -316,7 +316,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   clusterRouterStatus: "summary",
   mysql_cluster_router_status: "summary",
 
-  // ============ INTROSPECTION GROUP ============
+  // INTROSPECTION GROUP
   dependencyGraph: "schema",
   topologicalSort: "schema",
   cascadeSimulator: "table",
@@ -324,7 +324,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   constraintAnalysis: "schema",
   migrationRisks: "statements",
 
-  // ============ SECURITY GROUP ============
+  // SECURITY GROUP
   passwordValidate: "password",
   maskData: ["value", "type"],
   audit: "user",
@@ -332,7 +332,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   userPrivileges: ["user", "host"],
   sensitiveTables: ["schema", "patterns"],
 
-  // ============ ROUTER GROUP ============
+  // ROUTER GROUP
   routeStatus: "routeName",
   routeHealth: "routeName",
   routeConnections: "routeName",
@@ -341,7 +341,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   metadataStatus: "metadataName",
   poolStatus: "poolName",
 
-  // ============ SYSSCHEMA GROUP ============
+  // SYSSCHEMA GROUP
   mysql_sys_user_summary: "user",
   mysql_sys_host_summary: "host",
   mysql_sys_statement_summary: "orderBy",
@@ -373,7 +373,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   memorySummary: "limit",
   memory: "limit",
 
-  // ============ PROXYSQL GROUP ============
+  // PROXYSQL GROUP
   proxysql_status: "summary",
   proxysql_runtime_status: "summary",
   runtimeStatus: "summary",

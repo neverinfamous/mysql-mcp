@@ -13,7 +13,7 @@ import { dirname, join } from 'path';
 import fs from 'fs/promises';
 import { existsSync } from 'fs';
 
-// ── Regex Constants (hoisted out of loops) ───────────────────────────
+// Regex Constants (hoisted out of loops)
 const ENV_LINE_RE = /^\s*([\w.-]+)\s*=\s*(.*)?$/;
 const ENV_QUOTE_RE = /^['"](.*?)['"]$/;
 

@@ -84,7 +84,7 @@ const execCommandAsync = async (cmd, args) => {
     }
 };
 
-// ── Docker detection ────────────────────────────────────────
+// Docker detection
 const { dockerCmd, dockerBaseArgs } = detectDocker();
 const dockerArgs = [...dockerBaseArgs, 'compose'];
 

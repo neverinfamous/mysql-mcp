@@ -61,7 +61,7 @@ export function auditLogPath(prefix: string, suffix: string): string {
   return join(tmpdir(), `mysql-${prefix}-e2e-${suffix}-${Date.now()}.jsonl`);
 }
 
-// ─── Client creation ────────────────────────────────────────────────────────
+// Client creation
 
 /**
  * Create a connected MCP client via Streamable HTTP transport (`/mcp`).
@@ -93,7 +93,7 @@ export async function createClient(baseURL?: string): Promise<Client> {
   throw new Error("Unreachable");
 }
 
-// ─── Tool call helpers ──────────────────────────────────────────────────────
+// Tool call helpers
 
 import { z } from "zod";
 
@@ -182,7 +182,7 @@ export async function callToolRaw(
   };
 }
 
-// ─── Assertion helpers ──────────────────────────────────────────────────────
+// Assertion helpers
 
 /**
  * Assert payload.success is truthy, with a descriptive error message on failure.
@@ -219,7 +219,7 @@ export function expectHandlerError(
   }
 }
 
-// ─── Server process management ──────────────────────────────────────────────
+// Server process management
 
 const serverProcesses = new Map<number, ChildProcess>();
 
