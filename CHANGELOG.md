@@ -7,12 +7,55 @@ This changelog is auto-generated from Git history using lib-git-history.
 
 ### Features
 
+- adopt MCP SDK 2.5.0 logger, opt-in openTelemetry, and defineTool helper by **Chris** ([269d945](https://github.com/neverinfamous/mysql-mcp/commit/269d9453d2ed6a4a6587fc87ac3d3fbdba25c69b))
+
+### Bug Fixes
+
+- eliminate CodeQL js/file-system-race in update-badges by **Chris** ([abd9322](https://github.com/neverinfamous/mysql-mcp/commit/abd932206ae359c15b9e2d9f1f51c8fe8cf66ac1))
+- honor replace alias in mysql_create_view by **Chris** ([e089657](https://github.com/neverinfamous/mysql-mcp/commit/e089657c455ea00c298cd4e33b586dd9ba411693))
+- trigger autonomous healing hints in mysql_create_schema when name is omitted by **Chris** ([597cd0f](https://github.com/neverinfamous/mysql-mcp/commit/597cd0fc1f87167c90f3189d09c305fb9a42b057))
+- remediate code-quality findings and achieve 4-partition convergence by **Chris** ([8bdcdba](https://github.com/neverinfamous/mysql-mcp/commit/8bdcdbacefb409b7f1d25f3c05a4a08d8722dc80))
+- satisfy no-regex-spaces in resources.test.ts by **Chris** ([32c056b](https://github.com/neverinfamous/mysql-mcp/commit/32c056b7f6729da44d140eb22111f09e98007aef))
+- guard JSON.stringify in json utility and preprocess helpers by **Chris** ([7ca016a](https://github.com/neverinfamous/mysql-mcp/commit/7ca016a36e58620549a00f503f2722995d74590e))
+- guard JSON.stringify in spatial and docstore size refinements by **Chris** ([e6bd1b4](https://github.com/neverinfamous/mysql-mcp/commit/e6bd1b460a3b944c4e8f586f46c846ab17d520c2))
+- bound geoJson record key length and serialized byte size by **Chris** ([3c18334](https://github.com/neverinfamous/mysql-mcp/commit/3c183349e2d8af58958c5d4f4357f4557e55b83c))
+- align docstore base hints and backup/security instruction docs by **Chris** ([5d4dbfa](https://github.com/neverinfamous/mysql-mcp/commit/5d4dbfacc5ef1bf659525781bfeb3881a78e5088))
+- remediate Pass 1 dynamic SSoT, schema, instruction, and doc findings by **Chris** ([792727b](https://github.com/neverinfamous/mysql-mcp/commit/792727b9842fc5ba90edf9a69d1c981a833e046b))
+- defer acknowledgeLocalSnapshotWrite until after SQLite transaction commit by **Chris** ([cdad53b](https://github.com/neverinfamous/mysql-mcp/commit/cdad53b9c89df908b52116f8b49d7ab86cedddd7))
+- add deterministic m.id DESC tie-breaker to migration history query by **Chris** ([e38e460](https://github.com/neverinfamous/mysql-mcp/commit/e38e4609aa182f6582162ba35d23e710f8284410))
+- remediate Pass 1 code-quality M1-M2 and L1-L7 findings by **Chris** ([b93e034](https://github.com/neverinfamous/mysql-mcp/commit/b93e0348ee622237352293ace66083da2e4eb9c7))
+- remediate Pass 1 dynamic SSoT, help filter, prompt bounds, and hygiene findings by **Chris** ([0d9244f](https://github.com/neverinfamous/mysql-mcp/commit/0d9244fb77170325d1f1bab2154fbacbac3c6503))
+- preserve status on write/admin JSONL entries and interpolate DD_HOSTNAME in Compose AD labels by **Chris** ([27b7bf3](https://github.com/neverinfamous/mysql-mcp/commit/27b7bf366a2d30c45f10816472656cee931a2e10))
+- remediate Pass 2 Partition C Low findings by **Chris** ([6c160c9](https://github.com/neverinfamous/mysql-mcp/commit/6c160c9cb0594604f030b7bbc4665853fce6187c))
+- remediate Pass 1 adversarial security audit findings by **Chris** ([42cb134](https://github.com/neverinfamous/mysql-mcp/commit/42cb134532560e66d1133576130ef31726f9a4fc))
+- align reviveBuffers depth cap and harden infra scripts by **Chris** ([d874e3d](https://github.com/neverinfamous/mysql-mcp/commit/d874e3dba2cffbd88cccf3ea2b25968b7d4daea4))
+- remediate code-quality audit findings H1-H2, M1-M10, L2-L8 by **Chris** ([b068569](https://github.com/neverinfamous/mysql-mcp/commit/b0685697b2e9ea650e7ca6579f3a6983f4cb19d1))
+
+### Performance
+
+- use offline mysql://pool resource in resource-prompts.bench.ts by **Chris** ([3953f8f](https://github.com/neverinfamous/mysql-mcp/commit/3953f8f5a944e19296226a8940f9aba513c7d675))
+- silence AuditInterceptor stderr flood and alias isAsyncFn by **Chris** ([e1ca7ea](https://github.com/neverinfamous/mysql-mcp/commit/e1ca7ea45f2947328990d420a4c12966f676404c))
+- remediate Pass 2 benchmark and Reflect.deleteProperty findings by **Chris** ([037e22d](https://github.com/neverinfamous/mysql-mcp/commit/037e22df837b70bebf09df72559a876c27508a5e))
+- remediate Pass 1 adversarial performance audit findings by **Chris** ([f84be97](https://github.com/neverinfamous/mysql-mcp/commit/f84be979bed9195b8ce26d95ed4282891fc2852b))
+- bind module-local aliases in lexer and security hot paths by **Chris** ([6d15e99](https://github.com/neverinfamous/mysql-mcp/commit/6d15e9982ec606ea434f60421bfddf36b0715441))
+- remediate performance audit findings and eliminate benchmark export-getter warnings by **Chris** ([9682c2d](https://github.com/neverinfamous/mysql-mcp/commit/9682c2d59bdfa4050c9c894f1f1e3fed8f7f308a))
+
+_20 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+
+## [v5.2.0 - 2026-12-07]
+
+### Features
+
 - verify /workspace/scratch mount in check-status and document MYSQLSH_SCRATCH_HOST_DIR by **Chris** ([00aafc8](https://github.com/neverinfamous/mysql-mcp/commit/00aafc8dbdb5b0d113364cf69d622b500caec2b4))
 - serve bundled SEP-2640 skills over MCP by **Chris** ([dac5452](https://github.com/neverinfamous/mysql-mcp/commit/dac54527b79ca93495cdb09ce3bee5c5c59280de))
 - sync persistent dozzle-data volume to mysql-mcp compose and recreate script by **Chris** ([c35d8ba](https://github.com/neverinfamous/mysql-mcp/commit/c35d8ba4231bbad3f18f6c51ded1ac813f2fd8b2))
 
 ### Bug Fixes
 
+- support glob patterns in update-badges testIgnore matcher (#265) by **Chris LeRoux** ([80eb8c5](https://github.com/neverinfamous/mysql-mcp/commit/80eb8c5d167aef50f063627635752aeedaf1a08f))
+- support glob patterns in update-badges testIgnore matcher by **Chris** ([6410a05](https://github.com/neverinfamous/mysql-mcp/commit/6410a059586dcf4bd1fbeec2ee762dc91ba6c5c2))
+- satisfy CodeQL StringReplaceSanitizer barrier and join stdin calls in import_json test by **Chris** ([08618a4](https://github.com/neverinfamous/mysql-mcp/commit/08618a400d2e82567501441c12228dd617cf5f72))
+- resolve CodeQL log-injection, Docker HTTP smoke env, and Linux Vitest isolation by **Chris** ([5315ad9](https://github.com/neverinfamous/mysql-mcp/commit/5315ad93d94ee383ebba85af212342bf2c19bf6c))
 - strip ANSI escape sequences before mysqlsh password prompt detection by **Chris** ([ab177f5](https://github.com/neverinfamous/mysql-mcp/commit/ab177f571bb3a4c420859be489f3f36fec5c2212))
 - parse JSON envelopes preceded by mysqlsh stdin password prompt by **Chris** ([fa9cb2e](https://github.com/neverinfamous/mysql-mcp/commit/fa9cb2ebca195f028a50c79f428e9a620ca40e26))
 - mount MYSQLSH_SCRATCH_HOST_DIR to /workspace/scratch on cluster nodes by **Chris** ([fa02c19](https://github.com/neverinfamous/mysql-mcp/commit/fa02c19328d7420482aa79938c300bce8a5ea348))
@@ -111,7 +154,7 @@ This changelog is auto-generated from Git history using lib-git-history.
 - resolve all 112 max-lines-per-function warnings by **Chris** ([91e5d6c](https://github.com/neverinfamous/mysql-mcp/commit/91e5d6c9f1155bd152fcf688398eb3cc760ef0d9))
 - resolve max-lines, max-depth, and no-await-in-loop warnings by **Chris** ([f268ff0](https://github.com/neverinfamous/mysql-mcp/commit/f268ff015b7848ecf62a12c3c622b0d5dd842842))
 
-_85 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_87 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v5.1.2 - 2026-11-05]
 
@@ -120,11 +163,7 @@ _85 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, 
 - replace backtracking comment regexes with linear-time scanning by **Chris** ([ef82230](https://github.com/neverinfamous/mysql-mcp/commit/ef822305b36c9e9a37a0ceb3cb9573983f4da6b7))
 - harden read-only query classification and uniform WHERE validation (GHSA-48f7-q6mc-23mp) by **Chris** ([06b665e](https://github.com/neverinfamous/mysql-mcp/commit/06b665e9962aecf23d740329a700f47c75356e87))
 
-### Other
-
-- v5.1.2 - Read-Only Query Hardening & Security Updates (#247) by **Chris LeRoux** ([2ea8843](https://github.com/neverinfamous/mysql-mcp/commit/2ea884374cee4cab4bf1ec36bd0d4eadf26dbb55))
-
-_12 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_13 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v5.1.1 - 2026-08-18]
 
@@ -184,15 +223,7 @@ _2 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, i
 - sync optimized reset-database and check-status infrastructure scripts by **Chris** ([38b07cf](https://github.com/neverinfamous/mysql-mcp/commit/38b07cf95e2c367532cdeeda196ae0ecf80e8fb4))
 - modularize metrics.ts into metrics/ directory with OTel integration by **Chris** ([6c21d21](https://github.com/neverinfamous/mysql-mcp/commit/6c21d216186bafbef409b13c13718c92231d0f3e))
 
-### Other
-
-- v5.1.0 - Native Schema Alignment and Observability Prompts (#224) by **Chris LeRoux** ([267cb30](https://github.com/neverinfamous/mysql-mcp/commit/267cb305092be6edebe89b3213e2d7ea96a9aea5))
-- Update direct tools testing workflow instructions. by **Chris** ([d882982](https://github.com/neverinfamous/mysql-mcp/commit/d8829824c21ae543aae37753dad03f535d85714a))
-- Adjust direct tool testing prompt instructions. by **Chris** ([68d300b](https://github.com/neverinfamous/mysql-mcp/commit/68d300bd71198a0ed7d53f6285deb5ee35b4413e))
-- Simplify workflow instructions. by **Chris** ([013e404](https://github.com/neverinfamous/mysql-mcp/commit/013e40440c8e8df10c471b355aeefe2c1d4eba6e))
-- Update Docker Hub repository's short description in docker-publish.yml. by **Chris** ([16e26da](https://github.com/neverinfamous/mysql-mcp/commit/16e26dabfcbfaae88455c2436db8062a9b954df1))
-
-_44 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_49 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v5.0.0 - 2026-08-16]
 
@@ -737,29 +768,11 @@ _44 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, 
 - rollback unauthorized agent changes to metrics and dashboards by **Chris** ([410ce24](https://github.com/neverinfamous/mysql-mcp/commit/410ce24fbd1af2b892959bb01ab0a97114e97f6a))
 - revert dozzle and adminer ports and names to match global ecosystem exactly by **Chris** ([d74b439](https://github.com/neverinfamous/mysql-mcp/commit/d74b439cad1a832c7adbbd98bc2d04967e990d55))
 
-### Other
-
-- Remove scratch file. by **Chris** ([eeedd9d](https://github.com/neverinfamous/mysql-mcp/commit/eeedd9dc1c43e56aec599be4c4b8f6cbe645029c))
-- Delete scratch files left by gemini. by **Chris** ([0d7aab4](https://github.com/neverinfamous/mysql-mcp/commit/0d7aab419af9697ef89d686b11e2c3e714e693c0))
-- Update datadog dashboard backups. by **Chris** ([e80fd14](https://github.com/neverinfamous/mysql-mcp/commit/e80fd14292c81aba89ec7abd309fcca73ab1f906))
-- Remove scratch file left by Gemini 3.1 Pro. by **Chris** ([739d0d6](https://github.com/neverinfamous/mysql-mcp/commit/739d0d6de00f816a31c802effa64ac2f66a4fc88))
-- Delete scratch file left by Gemini 3.1 Pro. by **Chris** ([e866d1a](https://github.com/neverinfamous/mysql-mcp/commit/e866d1a1f6340c1b675d8d5f5080de1e763f7142))
-- Update dashboard backups. by **Chris** ([5caf4c4](https://github.com/neverinfamous/mysql-mcp/commit/5caf4c4e37d60144378761dd2ed4c6738c337f85))
-- Remove scratch files left by Gemini 3.1. by **Chris** ([8765a19](https://github.com/neverinfamous/mysql-mcp/commit/8765a19f59fd63d78bf9c38ae1cc43b2b1a3b7da))
-- Clean up trash left by Gemini Pro 3.1. by **Chris** ([5558f46](https://github.com/neverinfamous/mysql-mcp/commit/5558f462e37e45d282cf8bdced4eda8e9989946b))
-- Revert "revert: hard restore observability dashboards to pre-agent state" by **Chris** ([831a2ec](https://github.com/neverinfamous/mysql-mcp/commit/831a2ec243440887a730cfbb4f6c0e44a883a41b))
-- Update tool group requirements for usability direct workflows. by **Chris** ([b93894f](https://github.com/neverinfamous/mysql-mcp/commit/b93894faa22f950aad5b3765e186ccc08c317a72))
-- Add tool group requirements list for test-usability-direct workflows. by **Chris** ([28d56a2](https://github.com/neverinfamous/mysql-mcp/commit/28d56a2bc6841b58cd8e3c0d0f0580518c1058c8))
-- Remove empty lines at top of workflow files. by **Chris** ([1c4ca99](https://github.com/neverinfamous/mysql-mcp/commit/1c4ca9902483bf6a264095d50eb44cacbacfd181))
-- Remove two blank lines left over from a cut to the workflow files in previous commit. by **Chris** ([6f4d6c6](https://github.com/neverinfamous/mysql-mcp/commit/6f4d6c6ef7989d1cc380722f923c589c7dfad004))
-- Regenerated server instructions, and removed some scratch files. by **Chris** ([e0fbe6a](https://github.com/neverinfamous/mysql-mcp/commit/e0fbe6ad9975cd31d4c1cf3c16591dd50d631002))
-- Fix status line to correct number of total tests in suite. by **Chris** ([0548787](https://github.com/neverinfamous/mysql-mcp/commit/0548787206afe31fae3759bebf458895b87d52e5))
-
 ### Test-infra
 
 - add check-status utility to quickly verify ecosystem health by **Chris** ([0ec3f8e](https://github.com/neverinfamous/mysql-mcp/commit/0ec3f8e9d30b5b8376ce70340d639252c848ccf3))
 
-_2037 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_2054 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v4.0.0 - 2026-07-07]
 
@@ -1354,62 +1367,6 @@ _2037 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style
 
 - record stats TS alias fixes by **Chris** ([95f2161](https://github.com/neverinfamous/mysql-mcp/commit/95f216175cb6716294ecb1125ab4ee790eb42113))
 
-### Other
-
-- index on release/v4.0.0: f083aa32 test(e2e): fix progress notification transport race condition by **Chris** ([be62470](https://github.com/neverinfamous/mysql-mcp/commit/be6247008e24079d0a4ad5ecd82bd8736f4206ca))
-- v4.0.0 - Enterprise MySQL Integration (#168) by **Chris LeRoux** ([b3bd3b1](https://github.com/neverinfamous/mysql-mcp/commit/b3bd3b11743b4daff812cdaf058749ea2c613cde))
-- [Testing: test-codemode-vector-storage.md] Update prompt checklist assertion for missing vector plugin by **Chris** ([af0fe2f](https://github.com/neverinfamous/mysql-mcp/commit/af0fe2f3ee5a087e66e8e16d535cd478ee152e95))
-- [Testing: test-codemode-shell-data.md] fix(shell): add missing table alias for dump tables by **Chris** ([5357aa0](https://github.com/neverinfamous/mysql-mcp/commit/5357aa09c26fc925941c8180c3b88218452a0041))
-- Clean up trash. by **Chris** ([f3e57b2](https://github.com/neverinfamous/mysql-mcp/commit/f3e57b2101d22b59459829bbf5eb0c5e78353a8c))
-- [Testing: test-codemode-advanced-backup.md] Fix mysql_import_data table existence check by **Chris** ([0c8eb78](https://github.com/neverinfamous/mysql-mcp/commit/0c8eb78209dc900a261e628da113cbe4b68a3857))
-- [Testing: test-codemode-replication.md] fix: return structured domain error when not configured as replica by **Chris** ([f7d9ddd](https://github.com/neverinfamous/mysql-mcp/commit/f7d9ddd1660c72b4ada12f1a150a4bb63e20037f))
-- Refine testing prompt. by **Chris** ([4e8e524](https://github.com/neverinfamous/mysql-mcp/commit/4e8e524bb9763f44f99f3beac9d14b305cb08049))
-- [test|XS] test(prompts): fix factual errors in security firewall test script [Testing: test-codemode-security-firewall.md] by **Chris** ([0046633](https://github.com/neverinfamous/mysql-mcp/commit/00466333d550e07ca12603bb45be7bf9ea4b6499))
-- [Testing: test-codemode-json-core-write.md] Fix JSON casting issues by **Chris** ([6fe2f66](https://github.com/neverinfamous/mysql-mcp/commit/6fe2f6655efb40be387c2973f11571eca9a51013))
-- [Testing: test-codemode-schema-management.md] Fixed Split Schema pattern for management tools by **Chris** ([96eb251](https://github.com/neverinfamous/mysql-mcp/commit/96eb2516eea1dffc127ef36ce0b8e36d215c52e9))
-- [fix|XS] fix(router): use correct ErrorCategory resource for 404 domain errors [Testing: test-codemode-router.md] by **Chris** ([c850288](https://github.com/neverinfamous/mysql-mcp/commit/c8502882b43c20fbbf0ec23a78979b478cfcd982))
-- [Testing: test-codemode-performance-analysis-queries.md] fix(performance): throw structured ValidationError on unsupported EXPLAIN ANALYZE JSON format by **Chris** ([8491756](https://github.com/neverinfamous/mysql-mcp/commit/849175638f70cac34fd4aafa2cd206d26fe44490))
-- [Testing: test-codemode-migration.md] Fix factual error in test assertions by **Chris** ([3f7152e](https://github.com/neverinfamous/mysql-mcp/commit/3f7152e5eb0f5549af7ed9e8057831e04acda328))
-- [Testing: test-codemode-backup.md] Fix factual errors in backup test script by **Chris** ([2bf3146](https://github.com/neverinfamous/mysql-mcp/commit/2bf3146e282bceee420790dec6d56af992afeb5e))
-- [Testing: test-codemode-text.md] docs: fix error path numbering by **Chris** ([69edd80](https://github.com/neverinfamous/mysql-mcp/commit/69edd803382d029bd978e39c3cbc2635327f060a))
-- [Testing: test-codemode-roles.md] fix: use validateIdentifier for role names by **Chris** ([191014f](https://github.com/neverinfamous/mysql-mcp/commit/191014f375434570a548273284548224f580f8d0))
-- [Testing: test-codemode-proxysql-config.md] Fix incorrect test assertion by **Chris** ([b118778](https://github.com/neverinfamous/mysql-mcp/commit/b1187789bd81dd90c086225c66febc8944564217))
-- [Testing: test-codemode-json-helpers.md] Fix mysql_json_search to not hardcode id column by **Chris** ([ecb81a9](https://github.com/neverinfamous/mysql-mcp/commit/ecb81a97e5b837e29314f21e69e8d1f0c7f0fb48))
-- [Testing: test-codemode-admin-audit.md] Fix factual errors in prompt for serverConfig and auditSearch schema params by **Chris** ([7c9d0be](https://github.com/neverinfamous/mysql-mcp/commit/7c9d0be246e3bd7467811a544c985f15db424eb5))
-- Add project/repo name to top of prompt. by **Chris** ([e82caed](https://github.com/neverinfamous/mysql-mcp/commit/e82caed5cfc200c8a7877789987baf31d94cc496))
-- [Testing: test-codemode-advanced-vector-search.md] Fix missing select parameter in mysql_vector_range_search by **Chris** ([f3bca34](https://github.com/neverinfamous/mysql-mcp/commit/f3bca3434c31a31d97b958d424b517e09842c3e2))
-- [Testing: test-codemode-advanced-stats-descriptive.md] Fix stats tools table validation regex by **Chris** ([fa5ecac](https://github.com/neverinfamous/mysql-mcp/commit/fa5ecac587dfc328a3ca105b688331ed3e549b91))
-- [Testing: test-codemode-advanced-monitoring.md] fix explicit empty string filter in monitoring tools by **Chris** ([0ce61d9](https://github.com/neverinfamous/mysql-mcp/commit/0ce61d9d2efaf29751b01551c91732db325f4dfb))
-- Adjust prompt names and introduction. by **Chris** ([1207cab](https://github.com/neverinfamous/mysql-mcp/commit/1207cab8ccffcb357f73afc561b08f41209bde66))
-- Standardize prompt titles. by **Chris** ([0362392](https://github.com/neverinfamous/mysql-mcp/commit/0362392f2f6579860c655ac11b294933f9ad4c10))
-- Adjust prompt titles. by **Chris** ([8ad1a89](https://github.com/neverinfamous/mysql-mcp/commit/8ad1a893d0234db1fcdf633a7b85c5fb1deb8aed))
-- Fix param aliases and TS index signature errors in advanced stats by **Chris** ([15bf9d5](https://github.com/neverinfamous/mysql-mcp/commit/15bf9d57543648f1af9eb03e9c7bc46c2f45ce76))
-- Fixed missing structured error responses in roles tool group by **Chris** ([cf835e3](https://github.com/neverinfamous/mysql-mcp/commit/cf835e3b62ceaf77818dc81defa6b32e6c3e26db))
-- Fix code-map generator parsing bugs for resources and prompts by **Chris** ([860e3f9](https://github.com/neverinfamous/mysql-mcp/commit/860e3f92dfbea1a5030a14fb71edb215e57e51cd))
-- Fix unstructured error responses in stats descriptive and comparative tools by **Chris** ([2cc4fc9](https://github.com/neverinfamous/mysql-mcp/commit/2cc4fc9fc0052367147c6986c5af8bcdb1a7da4e))
-- Fix introspection tools split schema pattern and test prompt assertions by **Chris** ([1a11869](https://github.com/neverinfamous/mysql-mcp/commit/1a11869bb292fde3b2a2bfd2311a678b7065b0fd))
-- Fix SQL injection in mysql_role_list and correct test prompt by **Chris** ([f9bfe45](https://github.com/neverinfamous/mysql-mcp/commit/f9bfe456138a5452302c936d87b28876db01351a))
-- Update changelog for spatial setup fix by **Chris** ([f1ca24e](https://github.com/neverinfamous/mysql-mcp/commit/f1ca24e9046599aa5f4e50f57e2709f2d64b7844))
-- Fix alias resolution in spatial setup tools by **Chris** ([203f013](https://github.com/neverinfamous/mysql-mcp/commit/203f013d177ad1df1687127bbb8770ebdb9833d3))
-- Fix GeoJSONSchemaBase split schema visibility violation by **Chris** ([432dda8](https://github.com/neverinfamous/mysql-mcp/commit/432dda82b3161f0a23369c9e502ed0acff25cbc1))
-- Fix fulltext output schema validation bug ( 1b2c3d) by **Chris** ([6701c18](https://github.com/neverinfamous/mysql-mcp/commit/6701c18f6114deb846f8fdc76cbe9c399f05e581))
-- Update UNRELEASED.md for view management tools fix by **Chris** ([58861f0](https://github.com/neverinfamous/mysql-mcp/commit/58861f057c28ff5f871ae48143d32d1e8d6b337f))
-- Fix validation errors in view management tools by **Chris** ([3009d12](https://github.com/neverinfamous/mysql-mcp/commit/3009d128ca6222eb9aa4a8d5a1debc7f0ebd5083))
-- Fix TS4111 index signature errors in schema tools by **Chris** ([97c17e6](https://github.com/neverinfamous/mysql-mcp/commit/97c17e66388e42ba9b4319f38f80cca10b891751))
-- Fix split schema violations in introspection group and testing logic by **Chris** ([417147a](https://github.com/neverinfamous/mysql-mcp/commit/417147a1436abef715c02acbc862919af42f4225))
-- Fix P154 violations in vector management tools by **Chris** ([6765edd](https://github.com/neverinfamous/mysql-mcp/commit/6765edd984add438f23a0a39c7701a6d105da7a8))
-- Fix unstructured error payloads in performance tool group by **Chris** ([13d7b55](https://github.com/neverinfamous/mysql-mcp/commit/13d7b5551b7b5877c85c974254b82a7da34f2217))
-- Fix docstore create index parameter aliases by **Chris** ([eb170a1](https://github.com/neverinfamous/mysql-mcp/commit/eb170a11dfcf84b2639ff73516cd851c37eb24b5))
-- Fix roles tool tests and update handlers to use formatHandlerErrorResponse by **Chris** ([59dc6d4](https://github.com/neverinfamous/mysql-mcp/commit/59dc6d41a45eafdb25908c7efdd975f902f06f12))
-- Update UNRELEASED.md with partitioning fixes by **Chris** ([20951f8](https://github.com/neverinfamous/mysql-mcp/commit/20951f8f90c1e1581335affa3cdaef074bd8272f))
-- Fix partitioning structured error responses by **Chris** ([acd8b10](https://github.com/neverinfamous/mysql-mcp/commit/acd8b10122de37e3c4fbdfda6fe74815002ddbcf))
-- Fix events tools validation and existence checks by **Chris** ([021b94b](https://github.com/neverinfamous/mysql-mcp/commit/021b94b4a72ef22eba43cce4b54e09cc2d8cec7a))
-- Fix structured error responses in backup and audit-backup tool groups by **Chris** ([5acf0bb](https://github.com/neverinfamous/mysql-mcp/commit/5acf0bbb2afbee31f1e661e1fc6f42f0c5062b44))
-- Update .env.example with missing config vars by **Chris** ([e7daeb7](https://github.com/neverinfamous/mysql-mcp/commit/e7daeb72c4a74612ccce5cac1a064d7447dff801))
-- Update coverage badges by **Chris** ([1aa6702](https://github.com/neverinfamous/mysql-mcp/commit/1aa67020f6e0f3214cdc97192437ee0984c37c59))
-- Refactor MetaGroup shortcuts to enforce < 50 tools limit by **Chris** ([e02b407](https://github.com/neverinfamous/mysql-mcp/commit/e02b407f3917ea09b2e6bbd0516936e68bcf9d18))
-- Update badges. by **Chris** ([65c0369](https://github.com/neverinfamous/mysql-mcp/commit/65c0369af0e427bfc30e7d95f03c1c86291520f9))
-
 ### Testing
 
 - [test-codemode-shell-data.md] Fix IO sandbox paths and loadDump configuration by **Chris** ([58ac452](https://github.com/neverinfamous/mysql-mcp/commit/58ac452bf529b3c4c90d2e0f5c75aeafc3d6b38d))
@@ -1421,29 +1378,19 @@ _2037 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style
 
 - Optimize docstore tool usage by **Chris** ([ae7beb4](https://github.com/neverinfamous/mysql-mcp/commit/ae7beb4371b19617399c28fe3cc154fe102954a9))
 
-_492 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_545 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v3.2.2 - 2026-06-01]
 
-### Other
-
-- v3.2.2 - Code mode enhancements and CI fixes (#128) by **Chris LeRoux** ([2d57ef5](https://github.com/neverinfamous/mysql-mcp/commit/2d57ef52558a6fe547d169c5b380b77d3da96825))
-
-_4 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_5 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v3.2.1 - 2026-05-16]
 
-### Other
-
-- Release v3.2.1 (#117) by **Chris LeRoux** ([8b3e074](https://github.com/neverinfamous/mysql-mcp/commit/8b3e0741a0f0b52a4a2cb7c3118a339c5e602d4e))
+_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v3.2.0 - 2026-05-16]
 
-### Other
-
-- Release v3.2.0 (#116) by **Chris LeRoux** ([fbd417b](https://github.com/neverinfamous/mysql-mcp/commit/fbd417b96f0393c402408f7bb1540440cdf6c4f1))
-
-_3 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_4 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v3.1.0 - 2026-05-05]
 
@@ -1453,10 +1400,7 @@ _3 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, i
 
 ## [v3.0.2 - 2026-02-27]
 
-### Other
-
-- v3.0.2 - Bug fixes, security patches, dependency updates (#55) by **Chris LeRoux** ([eef6bec](https://github.com/neverinfamous/mysql-mcp/commit/eef6bec30ebddea08911fd03c3b5cb907ed73e14))
-- v3.0.1 - CodeQL unused imports fix (#54) by **Chris LeRoux** ([6aeae2d](https://github.com/neverinfamous/mysql-mcp/commit/6aeae2dc737643262999c6663f829670587fa20f))
+_2 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v3.0.1 - 2026-02-26]
 
@@ -1464,11 +1408,7 @@ _3 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, i
 
 - remove unused imports (CodeQL alerts #23, #24) (#53) by **Chris LeRoux** ([ea1e305](https://github.com/neverinfamous/mysql-mcp/commit/ea1e3053a817e05acdf64d13753a6f06762a6c0e))
 
-### Other
-
-- v3.0.1 - CodeQL unused imports fix by **Temp** ([3494085](https://github.com/neverinfamous/mysql-mcp/commit/3494085607117d4f19b3bc473f08321fc7063e81))
-
-_2 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_3 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v3.0.0 - 2026-02-26]
 
@@ -1569,16 +1509,7 @@ _2 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, i
 - bump @modelcontextprotocol/sdk 1.27.0->1.27.1, @types/node 25.3.0->25.3.1, mysql2 3.18.0->3.18.1; fix rollup CVE (GHSA-mw96-cpmx-2vgc) by **Temp** ([9c647db](https://github.com/neverinfamous/mysql-mcp/commit/9c647dbd4f52b92aadb86d9e9c2266e10d158de9))
 - update 5 dependencies, fix hono CVE, fix mysql2 3.18.0 type compatibility by **Temp** ([0607cd9](https://github.com/neverinfamous/mysql-mcp/commit/0607cd9bd47c032b0319f96084ca817df0a152be))
 
-### Other
-
-- v3.0.0 - Branch rename (master to main), version bump, release notes (#52) by **Chris LeRoux** ([2842c81](https://github.com/neverinfamous/mysql-mcp/commit/2842c81ab601b43cb6b3078840c9f45a0c8af0b7))
-- Add ZodError detection and formatting to transaction tool handlers by **Temp** ([547f54b](https://github.com/neverinfamous/mysql-mcp/commit/547f54bdce5b5e10f1a7095afed68f1703e4610a))
-- Fix Zod validation leaks in transaction tools by **Temp** ([6933ef0](https://github.com/neverinfamous/mysql-mcp/commit/6933ef0afecdc7d3afe11b9b73964a5a008e5631))
-- Clean up temp test/patch scripts by **Temp** ([ed367cf](https://github.com/neverinfamous/mysql-mcp/commit/ed367cf76632509b99ce514c24fba2817be02d2b))
-- Fix core tool group validation leaks and drop_table default by **Temp** ([47ea551](https://github.com/neverinfamous/mysql-mcp/commit/47ea55198e79255c9324047a280a3c4c6f1e603a))
-- Add .gitattributes for cross-platform line ending normalization by **Temp** ([68691a6](https://github.com/neverinfamous/mysql-mcp/commit/68691a60826b2be9d5bf4cb9954a2e67a18da033))
-
-_11 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_17 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v2.3.1 - 2026-02-18]
 
@@ -1590,12 +1521,7 @@ _11 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, 
 
 - fix CVE-2026-26960 and harden Docker Scout gate (#46) by **Chris LeRoux** ([8a193d1](https://github.com/neverinfamous/mysql-mcp/commit/8a193d168bd36fc13702d9e0c94052120a416c53))
 
-### Other
-
-- v2.3.1 - Security Patch (CVE-2026-26960) by **Chris LeRoux** ([c154cf4](https://github.com/neverinfamous/mysql-mcp/commit/c154cf4315915014e7a4d186f2237c536cb93e38))
-- v2.3.0 - Code Mode, Parameter Aliases, 55+ Bug Fixes by **Chris LeRoux** ([df14165](https://github.com/neverinfamous/mysql-mcp/commit/df14165c88a1fa35a77c27b69334a8341437afd5))
-
-_2 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_4 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v2.2.0 - 2026-02-08]
 
@@ -1609,22 +1535,11 @@ _2 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, i
 
 - bump typescript-eslint 8.51.0→8.52.0, @types/node 25.0.3→25.0.6 by **Temp** ([04afdd8](https://github.com/neverinfamous/mysql-mcp/commit/04afdd8ec33b6b05b82bffbf7ec38d71b9065a45))
 
-### Other
-
-- v2.2.0 - Stabilization, P154, SQL injection hardening, payload optimization (#38) by **Chris LeRoux** ([dce2f84](https://github.com/neverinfamous/mysql-mcp/commit/dce2f84ff3003cb9eeb9d8c9fea8469102ffecb6))
-
-_6 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_7 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v2.1.0 - 2026-01-03]
 
-### Other
-
-- Enable no-console in eslint and update documentation. by **Temp** ([5de485e](https://github.com/neverinfamous/mysql-mcp/commit/5de485eef53aa507021be8b8a7f770eace40bc7b))
-- Fix codeql issue. by **Temp** ([b6cf44d](https://github.com/neverinfamous/mysql-mcp/commit/b6cf44d39c60f71798ce6d6ecc26e4cf5d2e4a41))
-- Fix CodeQl issue and adjust Vitetest config for new version. by **Temp** ([d3aaecc](https://github.com/neverinfamous/mysql-mcp/commit/d3aaeccfc85e21b183c1a5bedc57da7a52aa6d34))
-- Fix CodeQL Issues by **Temp** ([83b0bfb](https://github.com/neverinfamous/mysql-mcp/commit/83b0bfbd42fbdcbd82ce3b1e6b256fd70b59553d))
-
-_2 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_6 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v2.0.0 - 2025-12-16]
 
@@ -1632,31 +1547,8 @@ _2 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, i
 
 - Add MCP Registry support by **Temp** ([bd462a4](https://github.com/neverinfamous/mysql-mcp/commit/bd462a45c7600a55a0117bb1c783bcf4e1542a6f))
 
-### Other
-
-- v2.0.0 - Major release with 85 new tools, HTTP streaming, Smart Shortcuts by **Temp** ([2a3c416](https://github.com/neverinfamous/mysql-mcp/commit/2a3c41667c9bba7c0b03eb6b79a730a63ad67cc8))
-- Update docs. by **Temp** ([f639711](https://github.com/neverinfamous/mysql-mcp/commit/f63971171a17cb813fc3be2b8c5d85f03fe01b05))
-- Add connection options sections to documentation and update security.md. by **Temp** ([d715604](https://github.com/neverinfamous/mysql-mcp/commit/d715604db472a576f42945fe44f3fbef47d1b51e))
-- Fix Docker Scout transitive dependency issues. by **Temp** ([4ce1588](https://github.com/neverinfamous/mysql-mcp/commit/4ce158825e67f2bbc62de93aa3f2ece19e1666b7))
-
-_1 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_5 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
 
 ## [v1.0.0 - 2025-12-13]
 
-### Other
-
-- Fix codeql issue. by **Temp** ([ee88b78](https://github.com/neverinfamous/mysql-mcp/commit/ee88b789be2beed02c5726f845aef2b9555a2cd6))
-- Fix prompts. by **Temp** ([84ea7b8](https://github.com/neverinfamous/mysql-mcp/commit/84ea7b81e059a44320403bb70cfba7f8282366b2))
-- Add MySQL Shell support. by **Temp** ([24f931e](https://github.com/neverinfamous/mysql-mcp/commit/24f931e9203ece48ec3ddfa8f513ab8b2823f7f6))
-- Add support for ProxySQL. by **Temp** ([9ef25f8](https://github.com/neverinfamous/mysql-mcp/commit/9ef25f8db41e2c680ad426dec043e34bf6f7c84d))
-- Add MySQL Router support. by **Temp** ([c549552](https://github.com/neverinfamous/mysql-mcp/commit/c549552517c95883c0b1f1983fb4d36c963aecfd))
-- Update actions/checkout to v5 by **Temp** ([cfd4df7](https://github.com/neverinfamous/mysql-mcp/commit/cfd4df71852095634cb44e4bd4b30a42f30ac7fa))
-- Fix CodeQL workflow: use master branch, stable action versions by **Temp** ([68d592f](https://github.com/neverinfamous/mysql-mcp/commit/68d592ffcc43f06674ee250c1e041331205128ce))
-- Complete initial implementation with 75 tools and 6 resouces confirmed working properly. Promps remain untested. by **Temp** ([5647de3](https://github.com/neverinfamous/mysql-mcp/commit/5647de30c845df2f414ded7aeed38abd4628fc9e))
-- Update ESLint and tsconfig to match db-mcp strict settings by **Temp** ([e3670f8](https://github.com/neverinfamous/mysql-mcp/commit/e3670f8c5e6ac864bf970cec3ecb0b720586ec09))
-- Update dependencies to latest versions by **Temp** ([c4577ab](https://github.com/neverinfamous/mysql-mcp/commit/c4577abcad092f97b61c303120c6ba96381ce469))
-- Add node_modules lockfile and build artifacts by **Temp** ([a1e53ba](https://github.com/neverinfamous/mysql-mcp/commit/a1e53ba6342ba9b586eb45a639bac5a34b0c704d))
-- Add placeholder src/index.ts by **Temp** ([9679812](https://github.com/neverinfamous/mysql-mcp/commit/9679812a947548d5d371080ae04d5684faf22636))
-- Initial commit: Repository setup with GitHub community standards by **Temp** ([09b76ca](https://github.com/neverinfamous/mysql-mcp/commit/09b76ca4f69afd7253f68e1882bf654465dcbfe0))
-
-_7 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
+_21 housekeeping or low-impact commits omitted (docs/chore/ci/build/test/style, impact < 0.4)._
