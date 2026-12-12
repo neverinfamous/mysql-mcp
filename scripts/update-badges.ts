@@ -225,13 +225,6 @@ function updateBadgeTargetFileWithStatus(
   const openFlags = fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW ?? 0);
   let fd: number | undefined;
   try {
-    const preStat = fs.lstatSync(filePath);
-    if (preStat.isSymbolicLink() || !preStat.isFile()) {
-      console.error(
-        `Failed updating ${file}: target is a symlink or non-regular file.`,
-      );
-      return { updated: false, failed: true };
-    }
     fd = fs.openSync(filePath, openFlags);
     const fileStat = fs.fstatSync(fd);
     if (!fileStat.isFile()) {
@@ -240,6 +233,16 @@ function updateBadgeTargetFileWithStatus(
       );
       process.exitCode = 1;
       return { updated: false, failed: true };
+    }
+    if (!fs.constants.O_NOFOLLOW) {
+      const linkStat = fs.lstatSync(filePath);
+      if (linkStat.isSymbolicLink() || !linkStat.isFile()) {
+        console.error(
+          `Failed updating ${file}: target is a symlink or non-regular file.`,
+        );
+        process.exitCode = 1;
+        return { updated: false, failed: true };
+      }
     }
     if (!metrics.hasCoverage && !metrics.hasE2e) {
       console.log(`Badges in ${file} are already up-to-date.`);
