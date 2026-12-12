@@ -1,7 +1,5 @@
 /**
  * MySQL Spatial/GIS Tools - Containment & Within Queries
- *
- * Extracted from spatial/queries.ts for modularity.
  */
 
 import { withTokenEstimate } from "../core/error-helpers.js";

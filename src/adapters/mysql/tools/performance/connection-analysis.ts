@@ -65,27 +65,23 @@ function collectConcentrations(
 }
 
 function evaluateIdleAndPressure(
-  userProcesses: Record<string, unknown>[],
+  idleCount: number,
+  longIdleCount: number,
   totalConnections: number,
   usagePercent: number,
   concentrationCount: number,
-  idleSeconds: number,
   windowMinutes: number,
   warnings: string[],
 ): ReturnType<typeof riskFromScore> {
-  const idleRows = userProcesses.filter(
-    (r) => toStr(r["COMMAND"]) === "Sleep",
-  );
-  if (idleRows.length > 0) {
-    const longIdle = idleRows.filter((r) => toNum(r["TIME"]) > idleSeconds);
-    if (longIdle.length > 0) {
+  if (idleCount > 0) {
+    if (longIdleCount > 0) {
       warnings.push(
-        `${String(longIdle.length)} connection(s) sleeping for >${String(windowMinutes)} minutes — these hold resources unnecessarily`,
+        `${String(longIdleCount)} connection(s) sleeping for >${String(windowMinutes)} minutes — these hold resources unnecessarily`,
       );
     }
-    if (idleRows.length >= 50 && idleRows.length / totalConnections > 0.5) {
+    if (idleCount >= 50 && idleCount / totalConnections > 0.5) {
       warnings.push(
-        `${String(idleRows.length)} total sleeping connections — consider lowering wait_timeout`,
+        `${String(idleCount)} total sleeping connections — consider lowering wait_timeout`,
       );
     }
   }
@@ -108,10 +104,51 @@ function evaluateIdleAndPressure(
   if (concentrationCount >= 2) riskScore += 30;
   else if (concentrationCount >= 1) riskScore += 15;
 
-  if (idleRows.length >= 50) riskScore += 25;
-  else if (idleRows.length >= 20) riskScore += 10;
+  if (idleCount >= 50) riskScore += 25;
+  else if (idleCount >= 20) riskScore += 10;
 
   return riskFromScore(riskScore);
+}
+
+function aggregateProcesslistRows(
+  rows: readonly Record<string, unknown>[],
+  idleSeconds: number,
+): {
+  commandCounts: Map<string, number>;
+  userCounts: Map<string, number>;
+  hostCounts: Map<string, number>;
+  totalConnections: number;
+  idleCount: number;
+  longIdleCount: number;
+} {
+  const commandCounts = new Map<string, number>();
+  const userCounts = new Map<string, number>();
+  const hostCounts = new Map<string, number>();
+  let totalConnections = 0;
+  let idleCount = 0;
+  let longIdleCount = 0;
+
+  for (const p of rows) {
+    const user = toStr(p["USER"], "Unknown");
+    if (SYSTEM_USERS.has(user)) continue;
+    const cnt = p["cnt"] !== undefined ? toNum(p["cnt"]) : 1;
+    const cmd = toStr(p["COMMAND"], "Unknown");
+    const host = toStr(p["HOST"], "Unknown").split(":")[0] ?? "Unknown";
+    totalConnections += cnt;
+    commandCounts.set(cmd, (commandCounts.get(cmd) ?? 0) + cnt);
+    userCounts.set(user, (userCounts.get(user) ?? 0) + cnt);
+    hostCounts.set(host, (hostCounts.get(host) ?? 0) + cnt);
+    if (cmd === "Sleep") {
+      idleCount += cnt;
+      if (p["long_idle_cnt"] !== undefined) {
+        longIdleCount += toNum(p["long_idle_cnt"]);
+      } else if (toNum(p["TIME"]) > idleSeconds) {
+        longIdleCount += cnt;
+      }
+    }
+  }
+
+  return { commandCounts, userCounts, hostCounts, totalConnections, idleCount, longIdleCount };
 }
 
 async function executeDetectConnectionSpike(
@@ -124,35 +161,37 @@ async function executeDetectConnectionSpike(
     const idleSeconds = windowMinutes * 60;
 
     const [processlistResult, maxResult] = await Promise.all([
-      adapter.executeReadQuery(`
-        SELECT ID, USER, HOST, DB, COMMAND, TIME, STATE
+      adapter.executeReadQuery(
+        `
+        SELECT
+          USER,
+          SUBSTRING_INDEX(HOST, ':', 1) AS HOST,
+          COMMAND,
+          COUNT(*) AS cnt,
+          SUM(CASE WHEN COMMAND = 'Sleep' AND TIME > ? THEN 1 ELSE 0 END) AS long_idle_cnt
         FROM information_schema.PROCESSLIST
-      `),
+        WHERE USER NOT IN ('system user', 'event_scheduler', 'unauthenticated user')
+        GROUP BY USER, SUBSTRING_INDEX(HOST, ':', 1), COMMAND
+      `,
+        [idleSeconds],
+      ),
       adapter.executeReadQuery(`SHOW GLOBAL VARIABLES LIKE 'max_connections'`),
     ]);
 
-    const userProcesses = (processlistResult.rows ?? []).filter(
-      (r) => !SYSTEM_USERS.has(toStr(r["USER"])),
-    );
-    const totalConnections = userProcesses.length;
+    const {
+      commandCounts,
+      userCounts,
+      hostCounts,
+      totalConnections,
+      idleCount,
+      longIdleCount,
+    } = aggregateProcesslistRows(processlistResult.rows ?? [], idleSeconds);
+
     const maxConnections = toNum(maxResult.rows?.[0]?.["Value"]);
     const usagePercent =
       maxConnections > 0
         ? Math.round((totalConnections / maxConnections) * 100 * 10) / 10
         : 0;
-
-    const commandCounts = new Map<string, number>();
-    const userCounts = new Map<string, number>();
-    const hostCounts = new Map<string, number>();
-
-    for (const p of userProcesses) {
-      const cmd = toStr(p["COMMAND"], "Unknown");
-      const user = toStr(p["USER"], "Unknown");
-      const host = toStr(p["HOST"], "Unknown").split(":")[0] ?? "Unknown";
-      commandCounts.set(cmd, (commandCounts.get(cmd) ?? 0) + 1);
-      userCounts.set(user, (userCounts.get(user) ?? 0) + 1);
-      hostCounts.set(host, (hostCounts.get(host) ?? 0) + 1);
-    }
 
     const byState = Array.from(commandCounts.entries())
       .map(([state, count]) => ({ state, count }))
@@ -168,7 +207,7 @@ async function executeDetectConnectionSpike(
     );
 
     const riskLevel = evaluateIdleAndPressure(
-      userProcesses, totalConnections, usagePercent, concentrations.length, idleSeconds, windowMinutes, warnings,
+      idleCount, longIdleCount, totalConnections, usagePercent, concentrations.length, windowMinutes, warnings,
     );
     const summary =
       warnings.length === 0

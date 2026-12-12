@@ -93,7 +93,7 @@ export function parseVector(vectorStr: string): number[] {
 }
 
 /**
- * Helper to escape identifiers safely
+ * Strip backticks from a bare or schema-qualified identifier; callers must still validate and escape before SQL interpolation.
  */
 export function sanitizeIdentifier(id: string): string {
   return id

@@ -173,6 +173,7 @@ describe("Migration Query Tools", () => {
         async (query: string, values: any[]) => {
           if (query.includes("SELECT m.id")) {
             expect(query).toContain("status = ?");
+            expect(query).toContain("ORDER BY m.applied_at DESC, m.id DESC");
             expect(values).toContain("failed");
             return createMockQueryResult([
               { id: 3, version: "3.0", status: "failed" },

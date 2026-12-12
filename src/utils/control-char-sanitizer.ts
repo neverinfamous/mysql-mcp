@@ -1,7 +1,5 @@
 /**
  * Deep C0/C1/ANSI Control Character Sanitizer
- *
- * Extracted from log-sanitizer.ts to keep files under the 500-line ceiling.
  */
 
 import { isRecord } from "./type-guards.js";
@@ -122,6 +120,23 @@ function stripControlObject(
   } finally {
     tracker.seen.delete(value);
   }
+}
+
+const sanitizedPayloadCache = new WeakSet();
+
+/**
+ * Mark a freshly constructed response payload as already sanitized so downstream
+ * MCP formatting can skip duplicate full-payload walks.
+ */
+export function markPayloadSanitized(payload: object): void {
+  sanitizedPayloadCache.add(payload);
+}
+
+/**
+ * Check whether a response payload was already sanitized in the current call path.
+ */
+export function isPayloadSanitized(payload: object): boolean {
+  return sanitizedPayloadCache.has(payload);
 }
 
 /**

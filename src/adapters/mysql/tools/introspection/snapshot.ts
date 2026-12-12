@@ -15,9 +15,9 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
-import { checkSchemaExists, isTableAllowedByAuthScope } from "./helpers.js";
+import { checkSchemaExists } from "./helpers.js";
 import { getAuthContext } from "../../../../auth/auth-context.js";
-import { hasDatabaseScope } from "../../../../auth/scopes.js";
+import { hasDatabaseScope, hasTableScope } from "../../../../auth/scopes.js";
 import { hasResourceScopeRestrictions } from "../../../../auth/scope-enforcement.js";
 import {
   SchemaSnapshotSchemaBase,
@@ -28,9 +28,6 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 import { sanitizeLogValue } from "../../../../utils/log-sanitizer.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 
-// =============================================================================
-// mysql_schema_snapshot
-// =============================================================================
 
 function cleanValue(obj: unknown): unknown {
   if (Array.isArray(obj)) {
@@ -120,48 +117,63 @@ async function fetchSnapshotSections(
   ]);
 }
 
+const COLUMN_FETCH_BATCH_SIZE = 250;
+
 async function fetchTableColumns(
   adapter: MySQLAdapter,
   tableRows: Record<string, unknown>[],
-): Promise<QueryResult | null> {
-  const placeholders: string[] = [];
-  const params: string[] = [];
+): Promise<QueryResult[]> {
+  const pairs: [string, string][] = [];
   for (const row of tableRows) {
     const schemaName = row["schema_name"];
     const tableName = row["name"];
     if (typeof schemaName === "string" && typeof tableName === "string") {
-      placeholders.push("(?, ?)");
-      params.push(schemaName, tableName);
+      pairs.push([schemaName, tableName]);
     }
   }
-  if (placeholders.length === 0) return null;
-  return adapter.executeReadQuery(
-    `SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY FROM information_schema.COLUMNS WHERE (TABLE_SCHEMA, TABLE_NAME) IN (${placeholders.join(", ")}) ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION`,
-    params,
-  );
+  if (pairs.length === 0) return [];
+  const batches: Promise<QueryResult>[] = [];
+  for (let i = 0; i < pairs.length; i += COLUMN_FETCH_BATCH_SIZE) {
+    const chunk = pairs.slice(i, i + COLUMN_FETCH_BATCH_SIZE);
+    const placeholders: string[] = [];
+    const params: string[] = [];
+    for (const [s, t] of chunk) {
+      placeholders.push("(?, ?)");
+      params.push(s, t);
+    }
+    batches.push(
+      adapter.executeReadQuery(
+        `SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY FROM information_schema.COLUMNS WHERE (TABLE_SCHEMA, TABLE_NAME) IN (${placeholders.join(", ")}) ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION`,
+        params,
+      ),
+    );
+  }
+  return Promise.all(batches);
 }
 
 function attachTableColumns(
   tableRows: Record<string, unknown>[],
-  colsResult: QueryResult | null,
+  colsResults: QueryResult[],
 ): void {
-  if (!colsResult) return;
+  if (colsResults.length === 0) return;
   const columnsMap = new Map<string, Record<string, unknown>[]>();
 
-  for (const row of colsResult.rows ?? []) {
-    const key = `${typeof row["TABLE_SCHEMA"] === "string" ? row["TABLE_SCHEMA"] : ""}.${typeof row["TABLE_NAME"] === "string" ? row["TABLE_NAME"] : ""}`;
-    let list = columnsMap.get(key);
-    if (!list) {
-      list = [];
-      columnsMap.set(key, list);
+  for (const colsResult of colsResults) {
+    for (const row of colsResult.rows ?? []) {
+      const key = `${typeof row["TABLE_SCHEMA"] === "string" ? row["TABLE_SCHEMA"] : ""}.${typeof row["TABLE_NAME"] === "string" ? row["TABLE_NAME"] : ""}`;
+      let list = columnsMap.get(key);
+      if (!list) {
+        list = [];
+        columnsMap.set(key, list);
+      }
+      list.push({
+        name: row["COLUMN_NAME"],
+        type: row["COLUMN_TYPE"],
+        nullable: row["IS_NULLABLE"] === "YES" ? true : undefined,
+        default: row["COLUMN_DEFAULT"],
+        primaryKey: row["COLUMN_KEY"] === "PRI" ? true : undefined,
+      });
     }
-    list.push({
-      name: row["COLUMN_NAME"],
-      type: row["COLUMN_TYPE"],
-      nullable: row["IS_NULLABLE"] === "YES" ? true : undefined,
-      default: row["COLUMN_DEFAULT"],
-      primaryKey: row["COLUMN_KEY"] === "PRI" ? true : undefined,
-    });
   }
 
   for (const row of tableRows) {
@@ -243,38 +255,39 @@ async function executeSchemaSnapshot(
     );
 
     const authCtx = getAuthContext();
+    const scopes = authCtx?.scopes;
     const strField = (r: Record<string, unknown>, k: string): string => {
       const v = r[k];
       return typeof v === "string" ? v : "";
     };
     const filteredSectionResults: SnapshotTuple =
-      authCtx !== undefined && hasResourceScopeRestrictions(authCtx.scopes)
+      scopes !== undefined && hasResourceScopeRestrictions(scopes)
         ? [
             filterSnapshotSectionRows(sectionResults[0], (r) =>
-              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "name")),
+              hasTableScope(scopes, strField(r, "schema_name"), strField(r, "name")),
             ),
             filterSnapshotSectionRows(sectionResults[1], (r) =>
-              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "name")),
+              hasTableScope(scopes, strField(r, "schema_name"), strField(r, "name")),
             ),
             filterSnapshotSectionRows(sectionResults[2], (r) =>
-              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "table_name")),
+              hasTableScope(scopes, strField(r, "schema_name"), strField(r, "table_name")),
             ),
             filterSnapshotSectionRows(sectionResults[3], (r) =>
-              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "table_name")),
+              hasTableScope(scopes, strField(r, "schema_name"), strField(r, "table_name")),
             ),
             filterSnapshotSectionRows(sectionResults[4], (r) =>
-              hasDatabaseScope(authCtx.scopes, strField(r, "schema_name")),
+              hasDatabaseScope(scopes, strField(r, "schema_name")),
             ),
             filterSnapshotSectionRows(sectionResults[5], (r) =>
-              isTableAllowedByAuthScope(strField(r, "schema_name"), strField(r, "table_name")),
+              hasTableScope(scopes, strField(r, "schema_name"), strField(r, "table_name")),
             ),
           ]
         : sectionResults;
 
     const tablesResult = filteredSectionResults[0];
     if (!parsed.compact && tablesResult?.rows && tablesResult.rows.length > 0) {
-      const colsResult = await fetchTableColumns(adapter, tablesResult.rows);
-      attachTableColumns(tablesResult.rows, colsResult);
+      const colsResults = await fetchTableColumns(adapter, tablesResult.rows);
+      attachTableColumns(tablesResult.rows, colsResults);
     }
 
     const data = assembleSnapshotData(filteredSectionResults, limit);

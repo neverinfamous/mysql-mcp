@@ -46,6 +46,7 @@ export function buildMysqlPoolOptions(
   const explicitPublicKeyRetrieval = normalizeBooleanOption(
     config.allowPublicKeyRetrieval,
   );
+  // [BOUNDARY]: Auto-enable allowPublicKeyRetrieval only on loopback without TLS to prevent MITM credential exposure on remote hosts.
   const allowPublicKeyRetrieval =
     explicitPublicKeyRetrieval ??
     (sslOption === undefined && isLoopbackHost(config.host) ? true : undefined);

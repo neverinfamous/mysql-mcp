@@ -10,6 +10,10 @@ import {
   formatHandlerErrorResponse,
   withTokenEstimate,
 } from "../core/error-helpers.js";
+import {
+  escapeSinglePercent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import type { MySQLAdapter } from "../../mysql-adapter/index.js";
 import type {
   ToolDefinition,
@@ -344,7 +348,7 @@ export function createKillQueryTool(adapter: MySQLAdapter): ToolDefinition {
         if (message.includes("You are not owner of thread")) {
           return withTokenEstimate({
             success: false,
-            error: `Permission denied: ${message}`,
+            error: escapeSinglePercent(sanitizeLogText(`Permission denied: ${message}`)),
             code: "KILL_ERROR",
             category: ErrorCategory.PERMISSION,
             suggestion: "Ensure you have the PROCESS or SUPER privilege, or own the thread you are trying to kill.",

@@ -34,6 +34,7 @@ export const ReadQuerySchemaBase = z.object({
     .describe("Optional transaction ID for executing within a transaction"),
   txId: z.string().max(128).optional().describe("Alias for transactionId"),
   tx: z.string().max(128).optional().describe("Alias for transactionId"),
+  transaction_id: z.string().max(128).optional().describe("Alias for transactionId"),
   stream: z
     .boolean()
     .optional()
@@ -50,13 +51,7 @@ export const ReadQuerySchemaBase = z.object({
 }).strict();
 
 export const ReadQuerySchema = z
-  .preprocess((val) => {
-    const res = preprocessQueryParams(val);
-    if (typeof res === "object" && res !== null) {
-      Reflect.deleteProperty(res, "transaction_id");
-    }
-    return res;
-  }, ReadQuerySchemaBase)
+  .preprocess(preprocessQueryParams, ReadQuerySchemaBase)
   .transform((data) => {
     const transactionId = data.transactionId ?? data.txId ?? data.tx;
     return {
@@ -106,16 +101,11 @@ export const WriteQuerySchemaBase = z.object({
     .describe("Optional transaction ID for executing within a transaction"),
   txId: z.string().max(128).optional().describe("Alias for transactionId"),
   tx: z.string().max(128).optional().describe("Alias for transactionId"),
+  transaction_id: z.string().max(128).optional().describe("Alias for transactionId"),
 }).strict();
 
 export const WriteQuerySchema = z
-  .preprocess((val) => {
-    const res = preprocessQueryParams(val);
-    if (typeof res === "object" && res !== null) {
-      Reflect.deleteProperty(res, "transaction_id");
-    }
-    return res;
-  }, WriteQuerySchemaBase)
+  .preprocess(preprocessQueryParams, WriteQuerySchemaBase)
   .transform((data) => {
     const transactionId = data.transactionId ?? data.txId ?? data.tx;
     return {

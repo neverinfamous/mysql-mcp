@@ -11,6 +11,7 @@ import { realpathSync, existsSync, lstatSync } from "node:fs";
 import { realpath as realpathAsync, lstat as lstatAsync } from "node:fs/promises";
 import { ValidationError, MySQLMcpError } from "../types/modules/errors.js";
 import { ErrorCategory } from "../types/modules/error-types.js";
+import { logger } from "./logger.js";
 
 const WINDOWS_RESERVED_NAME_RE =
   /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i;
@@ -131,6 +132,7 @@ function validatePathSegments(
   }
 }
 
+// [BOUNDARY]: Walk up to nearest existing ancestor via realpath so non-existent paths under symlinked parents cannot escape ALLOWED_IO_ROOTS.
 function resolveRealTargetPath(targetPath: string): string {
   const resolved = resolve(targetPath);
   let currentDir = resolved;
@@ -364,8 +366,8 @@ export function parseAllowedIoRoots(
           (p) => typeof p !== "string" || !isAbsolute(p),
         );
         if (nonAbsolute.length > 0) {
-          console.warn(
-            `\n[WARN] ALLOWED_IO_ROOTS ignored non-absolute paths: ${nonAbsolute.join(", ")}\n`,
+          logger.warn(
+            `ALLOWED_IO_ROOTS ignored non-absolute paths: ${nonAbsolute.join(", ")}`,
           );
         }
       } else {
@@ -379,8 +381,8 @@ export function parseAllowedIoRoots(
       paths = allPaths.filter((p) => isAbsolute(p));
       const nonAbsolute = allPaths.filter((p) => !isAbsolute(p));
       if (nonAbsolute.length > 0) {
-        console.warn(
-          `\n[WARN] ALLOWED_IO_ROOTS ignored non-absolute paths: ${nonAbsolute.join(", ")}\n`,
+        logger.warn(
+          `ALLOWED_IO_ROOTS ignored non-absolute paths: ${nonAbsolute.join(", ")}`,
         );
       }
     }
@@ -397,7 +399,7 @@ export function parseAllowedIoRoots(
   for (const p of paths) {
     try {
       if (!existsSync(p)) {
-        console.warn(`\n[WARN] ALLOWED_IO_ROOTS path does not exist: ${p}\n`);
+        logger.warn(`ALLOWED_IO_ROOTS path does not exist: ${p}`);
       }
     } catch {
       // ignore

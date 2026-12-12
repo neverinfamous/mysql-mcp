@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictBoolean, coerceStrictInt } from "../../../../utils/validators.js";
+import { copyWithoutAliases } from "../preprocess/core.js";
+
+const STATUS_STRIP_SET: ReadonlySet<string> = new Set(["verbose", "extended", "detailed"]);
+const STATUS_STRIP_WITH_JSON_SET: ReadonlySet<string> = new Set([
+  "verbose",
+  "extended",
+  "detailed",
+  "json",
+]);
 
 function normalizeFlagValue(val: unknown): unknown {
   return coerceStrictBoolean(val, true);
@@ -11,17 +20,16 @@ function normalizeStatusSummaryPreprocess(
   includeJson = false,
 ): unknown {
   if (typeof obj !== "object" || obj === null) return obj ?? {};
-  const data = { ...toRecord(obj) };
+  const raw = toRecord(obj);
+  const data = copyWithoutAliases(raw, includeJson ? STATUS_STRIP_WITH_JSON_SET : STATUS_STRIP_SET);
   let summaryVal = data["summary"];
   const formatVal = data["format"];
   let rawVal = data["raw"];
 
   for (const key of ["verbose", "extended", "detailed"]) {
-    const v = data[key];
+    const v = raw[key];
     if (v === true || v === "true" || v === 1 || v === "1") rawVal = true;
-    Reflect.deleteProperty(data, key);
   }
-  if (includeJson) delete data["json"];
 
   if (
     formatVal === "raw" ||

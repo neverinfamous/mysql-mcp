@@ -71,6 +71,7 @@ export function stripErrorPrefix(msg: string): string {
 import { findSuggestion } from "../../../../utils/error-suggestions.js";
 import {
   escapeSinglePercent,
+  markPayloadSanitized,
   sanitizeLogText,
   sanitizeLogValue,
   stripControlCharsDeep,
@@ -145,6 +146,10 @@ export function formatHandlerErrorResponse(
     const sanitizedDetails = sanitizeLogValue(response.details);
     if (isRecord(sanitizedDetails)) {
       response.details = sanitizedDetails;
+    } else if (typeof sanitizedDetails === "string") {
+      response.details = { value: sanitizedDetails };
+    } else {
+      delete response.details;
     }
   }
 
@@ -153,6 +158,7 @@ export function formatHandlerErrorResponse(
 
   const tokenEstimate = Math.ceil(estimateObjectBytes(response) / 4);
   response.metrics = { tokenEstimate };
+  markPayloadSanitized(response);
 
   return response;
 }
@@ -160,10 +166,10 @@ export function formatHandlerErrorResponse(
 /**
  * Add `tokenEstimate` metrics to a tool response and sanitize error/control fields.
  */
-export function withTokenEstimate(
-  response: Record<string, unknown>,
-): Record<string, unknown> {
-  let normalized = response;
+export function withTokenEstimate<T extends Record<string, unknown>>(
+  response: T,
+): T & { metrics: { tokenEstimate: number } } {
+  let normalized: Record<string, unknown> = response;
   if (response["success"] === false) {
     const clean: Record<string, unknown> = { ...response };
     if (typeof clean["error"] === "string") {
@@ -171,8 +177,7 @@ export function withTokenEstimate(
     }
     if (typeof clean["suggestion"] === "string") clean["suggestion"] = sanitizeLogText(clean["suggestion"]);
     if (clean["details"] !== undefined) {
-      const safeDetails = sanitizeLogValue(clean["details"]);
-      if (isRecord(safeDetails)) clean["details"] = safeDetails;
+      clean["details"] = sanitizeLogValue(clean["details"]);
     }
     normalized = clean;
   } else {
@@ -182,8 +187,13 @@ export function withTokenEstimate(
     }
   }
   const tokenEstimate = Math.ceil(estimateObjectBytes(normalized) / 4);
-  return {
-    ...normalized,
+  const out: T & { metrics: { tokenEstimate: number } } = {
+    ...response,
     metrics: { tokenEstimate },
   };
+  if (normalized !== response) {
+    Object.assign(out, normalized);
+  }
+  markPayloadSanitized(out);
+  return out;
 }

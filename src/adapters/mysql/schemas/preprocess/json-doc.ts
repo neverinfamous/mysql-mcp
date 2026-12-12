@@ -2,24 +2,34 @@
  * JSON column and Docstore parameter preprocessors.
  */
 
-import { escapeIdentifier, escapeSqlStringLiteral } from "../../../../utils/validators.js";
+import {
+  escapeIdentifier as escapeIdentifierImported,
+  escapeSqlStringLiteral,
+} from "../../../../utils/validators.js";
 import {
   coerceBooleanFlag,
-  copyWithoutAliases,
+  copyWithoutAliases as copyWithoutAliasesImported,
   ensureJsonPath as ensureJsonPathImported,
   MAX_PREPROCESS_STRING_BYTES,
   safePreprocessCsvSplit,
   safePreprocessJsonParse,
+  setOwnProp,
 } from "./core.js";
 import {
-  isRecord,
+  isRecord as isRecordImported,
   toRecord as toRecordImported,
   toOptionalString as toOptionalStringImported,
 } from "../../../../utils/type-guards.js";
 
+const localEscapeIdentifier = escapeIdentifierImported;
+const localCopyWithoutAliases = copyWithoutAliasesImported;
+const localIsRecord = isRecordImported;
 const localEnsureJsonPath = ensureJsonPathImported;
 const localToRecord = toRecordImported;
 const localToOptionalString = toOptionalStringImported;
+
+const EMPTY_FILTER_STRINGS: ReadonlySet<string> = new Set(["{}", "[]", '""', ""]);
+const DOC_NUM_KEYS = ["limit", "offset"] as const;
 
 const COLUMN_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
 const JSON_PATH_ALIAS_SET: ReadonlySet<string> = new Set([
@@ -66,7 +76,15 @@ const DOC_FILTER_ALIAS_KEYS = [
   "where",
   "search",
 ] as const;
-const DOC_FILTER_STRIP_SET: ReadonlySet<string> = new Set([
+const DOC_FILTER_COMBINED_STRIP_SET: ReadonlySet<string> = new Set([
+  "collectionName",
+  "table",
+  "tableName",
+  "tbl",
+  "database",
+  "document",
+  "data",
+  "items",
   "criteria",
   "condition",
   "update",
@@ -91,11 +109,19 @@ function escapeSqlString(raw: string): string {
   return `'${escapeSqlStringLiteral(raw)}'`;
 }
 
+function tryJsonStringify(val: unknown): string | undefined {
+  try {
+    return JSON.stringify(val);
+  } catch {
+    return undefined;
+  }
+}
+
 function formatFilterPredicate(column: string, rawVal: unknown): string | null {
   if (!COLUMN_IDENTIFIER_RE.test(column)) {
     return null;
   }
-  const safeCol = `\`${escapeIdentifier(column)}\``;
+  const safeCol = `\`${localEscapeIdentifier(column)}\``;
   if (rawVal === null) {
     return `${safeCol} IS NULL`;
   }
@@ -108,7 +134,7 @@ function formatFilterPredicate(column: string, rawVal: unknown): string | null {
   if (typeof rawVal === "boolean") {
     return `${safeCol} = ${String(rawVal)}`;
   }
-  return `${safeCol} = ${escapeSqlString(JSON.stringify(rawVal) ?? "")}`;
+  return `${safeCol} = ${escapeSqlString(tryJsonStringify(rawVal) ?? "")}`;
 }
 
 function resolveWhereParam(v: Record<string, unknown>): unknown {
@@ -141,7 +167,7 @@ function resolveWhereParam(v: Record<string, unknown>): unknown {
 function coerceString(val: unknown, isWhere = false, allowObject = false): unknown {
   if (val === undefined || val === null) return undefined;
   if (typeof val === "string") return val;
-  if (allowObject && typeof val === "object") return JSON.stringify(val);
+  if (allowObject && typeof val === "object") return tryJsonStringify(val) ?? val;
   if (isWhere && (typeof val === "number" || typeof val === "boolean" || typeof val === "bigint")) {
     return val;
   }
@@ -179,12 +205,12 @@ export function preprocessJsonColumnParams(val: unknown): unknown {
   const stripIdCol =
     (v["rowId"] !== undefined || v["id"] !== undefined) &&
     Object.hasOwn(v, "idColumn");
-  const result = copyWithoutAliases(v, JSON_PATH_ALIAS_SET);
+  const result = localCopyWithoutAliases(v, JSON_PATH_ALIAS_SET);
   if (stripIdCol) {
     const cleanResult: Record<string, unknown> = {};
     for (const k in result) {
       if (Object.hasOwn(result, k) && k !== "idColumn") {
-        cleanResult[k] = result[k];
+        setOwnProp(cleanResult, k, result[k]);
       }
     }
     return applyJsonColumnFields(cleanResult, rawTable, rawColumn, rawPath, finalPaths, where, rawSearchValue);
@@ -241,15 +267,10 @@ function normalizeCollectionDocs(docs: unknown): unknown {
   });
 }
 
-function coerceDocStringField(val: unknown): unknown {
-  if (val === undefined || typeof val === "string") return val;
-  return val;
-}
-
 export function preprocessDocCollectionParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input;
   const v = localToRecord(input);
-  const result = copyWithoutAliases(v, DOC_COLLECTION_ALIAS_SET);
+  const result = localCopyWithoutAliases(v, DOC_COLLECTION_ALIAS_SET);
   const resolvedName =
     v["name"] ??
     v["collection"] ??
@@ -275,12 +296,6 @@ export function preprocessDocCollectionParams(input: unknown): unknown {
   if (result["documents"] !== undefined) {
     result["documents"] = normalizeCollectionDocs(result["documents"]);
   }
-  if (result["name"] !== undefined) {
-    result["name"] = coerceDocStringField(result["name"]);
-  }
-  if (result["collection"] !== undefined) {
-    result["collection"] = coerceDocStringField(result["collection"]);
-  }
   if (typeof result["schema"] === "number" || typeof result["schema"] === "boolean") {
     result["schema"] = String(result["schema"]);
   }
@@ -303,7 +318,7 @@ function extractFilterAlias(result: Record<string, unknown>): unknown {
   for (const key of DOC_FILTER_ALIAS_KEYS) {
     const val = result[key];
     if (val !== undefined) {
-      return isRecord(val) ? JSON.stringify(val) : val;
+      return localIsRecord(val) ? (tryJsonStringify(val) ?? val) : val;
     }
   }
   return undefined;
@@ -323,15 +338,46 @@ function parseJsonOrCsvList(raw: string): unknown[] {
 
 export function preprocessDocFilterParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
-  // preprocessDocCollectionParams already creates a fresh record shallow copy for object inputs
-  const base = localToRecord(preprocessDocCollectionParams(val));
-  const filterAlias = extractFilterAlias(base);
-  const setAlias = base["patch"] ?? base["update"];
-  const result = copyWithoutAliases(base, DOC_FILTER_STRIP_SET);
+  const v = localToRecord(val);
+  const result = localCopyWithoutAliases(v, DOC_FILTER_COMBINED_STRIP_SET);
 
-  if (result["schema"] === undefined && base["database"] !== undefined) {
-    result["schema"] = base["database"];
+  const resolvedName =
+    v["name"] ??
+    v["collection"] ??
+    v["collectionName"] ??
+    v["table"] ??
+    v["tableName"] ??
+    v["tbl"];
+  if (resolvedName !== undefined) {
+    result["name"] = resolvedName;
   }
+  if (v["collection"] === undefined && result["name"] !== undefined) {
+    result["collection"] = result["name"];
+  }
+  if (result["schema"] === undefined && v["database"] !== undefined) {
+    result["schema"] = v["database"];
+  }
+  if (result["documents"] === undefined) {
+    const rawDoc = v["document"] ?? v["data"] ?? v["items"];
+    if (rawDoc !== undefined) {
+      result["documents"] = Array.isArray(rawDoc) ? rawDoc : [rawDoc];
+    }
+  }
+  if (result["documents"] !== undefined) {
+    result["documents"] = normalizeCollectionDocs(result["documents"]);
+  }
+  if (typeof result["schema"] === "number" || typeof result["schema"] === "boolean") {
+    result["schema"] = String(result["schema"]);
+  }
+  if (result["ifNotExists"] !== undefined) {
+    result["ifNotExists"] = coerceBooleanFlag(result["ifNotExists"]);
+  }
+  if (result["ifExists"] !== undefined) {
+    result["ifExists"] = coerceBooleanFlag(result["ifExists"]);
+  }
+
+  const filterAlias = extractFilterAlias(v);
+  const setAlias = v["patch"] ?? v["update"];
   if (result["filter"] === undefined && filterAlias !== undefined) {
     result["filter"] = filterAlias;
   }
@@ -354,14 +400,14 @@ export function preprocessDocFilterParams(val: unknown): unknown {
   }
 
   if (result["filter"] !== undefined) {
-    if (isRecord(result["filter"])) {
-      result["filter"] = JSON.stringify(result["filter"]);
+    if (localIsRecord(result["filter"])) {
+      result["filter"] = tryJsonStringify(result["filter"]) ?? result["filter"];
     }
-    if (typeof result["filter"] === "string" && ["{}", "[]", '""', ""].includes(result["filter"])) {
+    if (typeof result["filter"] === "string" && EMPTY_FILTER_STRINGS.has(result["filter"])) {
       const cleanResult: Record<string, unknown> = {};
       for (const k in result) {
         if (Object.hasOwn(result, k) && k !== "filter") {
-          cleanResult[k] = result[k];
+          setOwnProp(cleanResult, k, result[k]);
         }
       }
       return finalizeDocFilterTail(cleanResult);
@@ -378,7 +424,7 @@ function finalizeDocFilterTail(result: Record<string, unknown>): Record<string, 
       // Keep raw string for downstream Zod validation
     }
   }
-  for (const numKey of ["limit", "offset"] as const) {
+  for (const numKey of DOC_NUM_KEYS) {
     const raw = result[numKey];
     if (typeof raw === "string") {
       const trimmed = raw.trim();
@@ -400,7 +446,7 @@ function finalizeDocFilterTail(result: Record<string, unknown>): Record<string, 
 export function preprocessDocIndexParams(val: unknown): unknown {
   if (val == null || typeof val !== "object") return val ?? {};
   const v = localToRecord(val);
-  const result = copyWithoutAliases(v, DOC_INDEX_STRIP_SET);
+  const result = localCopyWithoutAliases(v, DOC_INDEX_STRIP_SET);
 
   result["collection"] ??=
     v["collectionName"] ?? v["table"] ?? v["tableName"] ?? v["tbl"];
@@ -428,7 +474,7 @@ export function preprocessDocIndexParams(val: unknown): unknown {
       const fieldObj: Record<string, unknown> = {};
       for (const fk in fRec) {
         if (Object.hasOwn(fRec, fk) && fk !== "field") {
-          fieldObj[fk] = fRec[fk];
+          setOwnProp(fieldObj, fk, fRec[fk]);
         }
       }
       if (fieldObj["path"] === undefined && fRec["field"] !== undefined) {

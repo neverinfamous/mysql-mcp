@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { logger } from "../../utils/logger.js";
@@ -62,7 +62,7 @@ export function registerTool(
   server.registerTool(
     tool.name,
     toolOptions,
-    async (params: unknown, ctx?: unknown) => {
+    async (params: unknown, ctx?: ServerContext) => {
       try {
         const denied = checkRuntimeScope(
           adapter,
@@ -140,7 +140,6 @@ export function registerResource(
   server: McpServer,
   resource: ResourceDefinition,
 ): void {
-  // Build resource metadata with MCP 2025-11-25 enhancements
   const resourceMeta: Record<string, unknown> = {
     description: resource.description,
     mimeType: resource.mimeType ?? "application/json",
@@ -236,20 +235,20 @@ async function runPromptHandler(
   }
 
   const context = adapter.createContext();
+  // [BOUNDARY]: Null-prototype map + FORBIDDEN_PROMPT_KEYS blocks prototype pollution from untrusted MCP prompt args.
   const args: Record<string, string> = {};
+  Object.setPrototypeOf(args, null);
   if (typeof providedArgs === "object" && providedArgs !== null) {
     for (const [k, v] of Object.entries(providedArgs)) {
-      if (typeof v === "string") {
+      if (!FORBIDDEN_PROMPT_KEYS.has(k) && typeof v === "string") {
         args[k] = v;
       }
     }
   }
 
-  // Check for missing required arguments
   const requiredArgs = prompt.arguments?.filter((a) => a.required) ?? [];
   const missingArgs = requiredArgs.filter((a) => !args[a.name]);
   if (missingArgs.length > 0) {
-    // Return a helpful guide listing expected arguments
     const argList = (prompt.arguments ?? [])
       .map(
         (a) =>
@@ -269,7 +268,13 @@ async function runPromptHandler(
     };
   }
 
-  const result = await prompt.handler(args, context);
+  let result: unknown;
+  try {
+    result = await prompt.handler(args, context);
+  } catch (err: unknown) {
+    if (err instanceof ProtocolError) throw err;
+    throw new Error(sanitizeLogText(err instanceof Error ? err.message : String(err)), { cause: err });
+  }
   return {
     messages: [
       {
@@ -286,6 +291,9 @@ async function runPromptHandler(
   };
 }
 
+const MAX_PROMPT_ARG_CHARS = 16_384;
+const FORBIDDEN_PROMPT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 type PromptArgsZodSchema = z.ZodObject<
   Record<string, z.ZodString | z.ZodOptional<z.ZodString>>
 >;
@@ -301,8 +309,8 @@ export function registerPrompt(adapter: DatabaseAdapter, server: McpServer, prom
       const shape: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
       for (const arg of prompt.arguments) {
         shape[arg.name] = arg.required
-          ? z.string().min(1).describe(arg.description)
-          : z.string().optional().describe(arg.description);
+          ? z.string().min(1).max(MAX_PROMPT_ARG_CHARS).describe(arg.description)
+          : z.string().max(MAX_PROMPT_ARG_CHARS).optional().describe(arg.description);
       }
       argsSchema = z.object(shape);
       promptArgsSchemaCache.set(prompt, argsSchema);

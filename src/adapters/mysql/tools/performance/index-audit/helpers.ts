@@ -10,6 +10,7 @@ import {
   parseQualifiedTable,
 } from "../../../../../utils/validators.js";
 import type { ExistingIndex, IndexFinding } from "./types.js";
+import { buildFkSchemaTableFilter, groupStatisticsRows, resolveTableIndexes } from "./table-lookup.js";
 export { analyzeQueriesWithExplain } from "./explain-helpers.js";
 
 export const MAX_AUDIT_CONCURRENCY = 8;
@@ -48,47 +49,6 @@ export async function validateTable(adapter: MySQLAdapter, table: string): Promi
 export interface BulkDatabaseMetadata {
   indexesByTable: Map<string, ExistingIndex[]>;
   columnsByTable: Map<string, string[]>;
-}
-
-function groupStatisticsRows(
-  statRows: Record<string, unknown>[],
-  indexesByTable: Map<string, ExistingIndex[]>,
-): void {
-  const groupedIndexes = new Map<string, ExistingIndex>();
-  for (const row of statRows) {
-    const table = row["TABLE_NAME"];
-    const indexName = row["INDEX_NAME"];
-    const colName = row["COLUMN_NAME"];
-    if (
-      typeof table !== "string" ||
-      typeof indexName !== "string" ||
-      typeof colName !== "string"
-    ) {
-      continue;
-    }
-    const groupKey = `${table}\0${indexName}`;
-    let entry = groupedIndexes.get(groupKey);
-    if (!entry) {
-      entry = {
-        name: indexName,
-        table,
-        columns: [],
-        unique: Number(row["NON_UNIQUE"] ?? 1) === 0,
-        type:
-          typeof row["INDEX_TYPE"] === "string" && row["INDEX_TYPE"] !== ""
-            ? row["INDEX_TYPE"]
-            : "BTREE",
-      };
-      groupedIndexes.set(groupKey, entry);
-      let tableList = indexesByTable.get(table);
-      if (!tableList) {
-        tableList = [];
-        indexesByTable.set(table, tableList);
-      }
-      tableList.push(entry);
-    }
-    entry.columns.push(colName);
-  }
 }
 
 /**
@@ -277,14 +237,9 @@ export async function detectMissingFkIndexes(
     SELECT table_name, column_name, referenced_table_name, referenced_column_name
     FROM information_schema.key_column_usage
     WHERE referenced_table_name IS NOT NULL
-      AND table_schema = DATABASE()
   `;
-
-  const params: unknown[] = [];
-  if (targetTable) {
-    query += " AND table_name = ?";
-    params.push(targetTable);
-  }
+  const { clause, params } = buildFkSchemaTableFilter(targetTable);
+  query += clause;
 
   try {
     const result = await adapter.executeReadQuery(query, params);
@@ -294,7 +249,7 @@ export async function detectMissingFkIndexes(
       const table = typeof row["TABLE_NAME"] === "string" ? row["TABLE_NAME"] : "";
       const column = typeof row["COLUMN_NAME"] === "string" ? row["COLUMN_NAME"] : "";
 
-      const tableIndexes = indexesByTable.get(table) ?? [];
+      const tableIndexes = resolveTableIndexes(indexesByTable, table, targetTable);
       const isIndexed = tableIndexes.some((idx) => idx.columns[0] === column);
 
       if (!isIndexed) {
@@ -337,7 +292,7 @@ export async function detectUnindexedTables(
   if (targetTable) {
     const parsed = parseQualifiedTable(targetTable);
     if (parsed.schema) {
-      query += ` FROM ${escapeIdentifier(parsed.schema)}`;
+      query += ` FROM \`${escapeIdentifier(parsed.schema)}\``;
     }
     query += ` LIKE '${escapeLikeLiteral(parsed.table)}'`;
   }
@@ -358,7 +313,7 @@ export async function detectUnindexedTables(
       // Skip views and system tables
       if (!table || !engine || rowCount < 1000) continue;
 
-      const tableIndexes = indexesByTable.get(table) ?? [];
+      const tableIndexes = resolveTableIndexes(indexesByTable, table, targetTable);
       const hasSecondary = tableIndexes.some((idx) => idx.name !== "PRIMARY");
 
       if (!hasSecondary) {

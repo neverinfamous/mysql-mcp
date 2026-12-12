@@ -38,7 +38,6 @@ export const TOOL_GROUPS = {
     "mysql_json_update",
     "mysql_json_search",
     "mysql_json_validate",
-    // Enhanced JSON tools (5 new)
     "mysql_json_merge",
     "mysql_json_diff",
     "mysql_json_normalize",

@@ -15,7 +15,7 @@ import {
   ShellDumpTablesInputSchemaBase,
   ShellDumpTablesOutputSchema,
 } from "../../schemas/shell/index.js";
-import { escapeForJS, execShellJS } from "./common.js";
+import { escapeForJS, execShellJS, serializeForJS } from "./common.js";
 import { resolveDumpOutputPath, formatShellDumpError } from "./backup-helpers.js";
 
 /**
@@ -73,7 +73,7 @@ export function createShellDumpTablesTool(
         if (!parsed.all) options.push("triggers: false");
 
         const optionsStr = options.length > 0 ? `, { ${options.join(", ")} }` : "";
-        const jsCode = `return util.dumpTables("${escapeForJS(parsed.schema ?? "")}", ${JSON.stringify(parsed.tables)}, "${escapedPath}"${optionsStr});`;
+        const jsCode = `return util.dumpTables("${escapeForJS(parsed.schema ?? "")}", ${serializeForJS(parsed.tables)}, "${escapedPath}"${optionsStr});`;
         const result = await execShellJS(jsCode, { timeout: 3600000 });
 
         return withTokenEstimate({

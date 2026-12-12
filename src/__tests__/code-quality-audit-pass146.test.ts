@@ -125,7 +125,13 @@ describe("Code Quality Audit Pass 146 Regressions", () => {
   it("M5: stripJsCommentsPreserveStrings flushes plain tokens before template braces", () => {
     const code = "`${(() => { if (x) { return 1 } /a/.test(s) })()}`";
     const stripped = stripJsCommentsPreserveStrings(code);
-    expect(stripped).toContain("/a/.test(s)");
+    expect(stripped).toBe(code);
+
+    const tpl = "const x = `${foo}`; // c";
+    expect(stripJsCommentsPreserveStrings(tpl)).toBe("const x = `${foo}`; ");
+
+    const evalProp = "const x = `${(a).eval}`; // c";
+    expect(stripJsCommentsPreserveStrings(evalProp)).toBe("const x = `${(a).eval}`; ");
   });
 
   it("M6: sanitizeResultWithBytes preserves __proto__ as own data property on parsed JSON", () => {

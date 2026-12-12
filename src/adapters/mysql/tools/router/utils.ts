@@ -333,6 +333,14 @@ export async function routerFetch(
   }
 }
 
+function safeDecodeSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 export async function safeRouterFetch(path: string): Promise<SafeRouterResult<unknown>> {
   try {
     const data = await routerFetch(path);
@@ -351,15 +359,15 @@ export async function safeRouterFetch(path: string): Promise<SafeRouterResult<un
       let msg = "Resource not found";
       const matchRoute = /^\/routes\/([^/]+)/.exec(path);
       const route = matchRoute?.[1];
-      if (route) msg = `Route '${decodeURIComponent(route)}' not found`;
+      if (route) msg = `Route '${safeDecodeSegment(route)}' not found`;
       
       const matchPool = /^\/connection_pool\/([^/]+)/.exec(path);
       const pool = matchPool?.[1];
-      if (pool) msg = `Connection pool '${decodeURIComponent(pool)}' not found`;
+      if (pool) msg = `Connection pool '${safeDecodeSegment(pool)}' not found`;
 
       const matchMetadata = /^\/metadata\/([^/]+)/.exec(path);
       const metadata = matchMetadata?.[1];
-      if (metadata) msg = `Metadata cache '${decodeURIComponent(metadata)}' not found`;
+      if (metadata) msg = `Metadata cache '${safeDecodeSegment(metadata)}' not found`;
 
       return {
         success: false,
@@ -399,4 +407,16 @@ export async function safeRouterFetch(path: string): Promise<SafeRouterResult<un
       response: formatHandlerErrorResponse(error),
     };
   }
+}
+
+/**
+ * [SIDE-EFFECT] Destroy cached HTTP/HTTPS keep-alive agents for MySQL Router on adapter shutdown.
+ */
+export function destroyRouterAgents(): void {
+  httpKeepAliveAgent?.destroy();
+  httpKeepAliveAgent = undefined;
+  httpsSecureAgent?.destroy();
+  httpsSecureAgent = undefined;
+  httpsInsecureAgent?.destroy();
+  httpsInsecureAgent = undefined;
 }

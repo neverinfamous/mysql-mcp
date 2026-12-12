@@ -1,9 +1,17 @@
 import { describe, it, expect } from "vitest";
 import { transformAutoReturn } from "../auto-return.js";
+import { stripJsCommentsPreserveStrings } from "../js-comment-stripper.js";
 import {
-  isRegexStart,
-  stripJsCommentsPreserveStrings,
-} from "../js-comment-stripper.js";
+  createJsRegexTracker,
+  isRegexAtTracker,
+  trackJsPlainSlice,
+} from "../js-regex-tracker.js";
+
+function isRegexAtEnd(source: string): boolean {
+  const tracker = createJsRegexTracker();
+  trackJsPlainSlice(tracker, source, 0, source.length);
+  return isRegexAtTracker(tracker);
+}
 
 describe("transformAutoReturn", () => {
   it("should prepend return to a single expression statement", () => {
@@ -90,8 +98,8 @@ describe("transformAutoReturn", () => {
     expect(transformAutoReturn("if (ok)\n  doA()\ndoB()")).toBe(
       "if (ok)\n  doA()\n\nreturn doB()",
     );
-    expect(isRegexStart("if (1) {}")).toBe(true);
-    expect(isRegexStart("const x = {}")).toBe(false);
+    expect(isRegexAtEnd("if (1) {}")).toBe(true);
+    expect(isRegexAtEnd("const x = {}")).toBe(false);
     expect(
       stripJsCommentsPreserveStrings("if (1) {} /a[//]b/.test('x')"),
     ).toBe("if (1) {} /a[//]b/.test('x')");
@@ -108,7 +116,9 @@ describe("transformAutoReturn", () => {
     expect(transformAutoReturn("if (ok) {}\n/abc/.test(s)")).toBe(
       "if (ok) {}\n\nreturn /abc/.test(s)",
     );
-    expect(isRegexStart("`${{ a: 1 } / 2}`")).toBe(false);
+    expect(
+      stripJsCommentsPreserveStrings("`${{ a: 1 } / 2}`"),
+    ).toBe("`${{ a: 1 } / 2}`");
     expect(stripJsCommentsPreserveStrings("switch (x) {} /a/")).toBe(
       "switch (x) {} /a/",
     );

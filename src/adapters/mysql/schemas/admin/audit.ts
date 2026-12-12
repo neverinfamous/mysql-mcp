@@ -1,8 +1,24 @@
 // [BOUNDARY]: *SchemaBase exposes z.unknown().optional() for MCP alias visibility;
-// *Schema strips aliases via Reflect.deleteProperty before .strict() validation.
+// *Schema strips aliases via copyWithoutAliases before .strict() validation.
 import { z } from "zod";
 import { toRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictInt } from "../../../../utils/validators.js";
+import { copyWithoutAliases } from "../preprocess/core.js";
+
+const AUDIT_CONFIG_STRIP_SET: ReadonlySet<string> = new Set(["key", "val", "config"]);
+const AUDIT_INSIGHT_STRIP_SET: ReadonlySet<string> = new Set([
+  "text", "message", "query", "sql", "name", "table",
+]);
+const AUDIT_LIST_STRIP_SET: ReadonlySet<string> = new Set(["name", "tableName", "table"]);
+const AUDIT_RESTORE_STRIP_SET: ReadonlySet<string> = new Set([
+  "file", "fileUrl", "id", "backupId", "backup",
+  "table", "tableName", "target", "sql", "query",
+  "withData", "data",
+]);
+const AUDIT_DIFF_STRIP_SET: ReadonlySet<string> = new Set([
+  "file", "fileUrl", "id", "backupId", "backup",
+  "table", "tableName", "target", "sql", "query", "name",
+]);
 
 function serializePrimitiveOnly(val: unknown): unknown {
   if (
@@ -104,16 +120,11 @@ export const ServerConfigSchema = z
           valueVal !== undefined || configVal !== undefined ? "set" : "get";
       }
 
-      Reflect.deleteProperty(result, "key");
-      Reflect.deleteProperty(result, "val");
-      Reflect.deleteProperty(result, "config");
-
-      return {
-        ...result,
-        action: actionVal,
-        ...(settingVal !== undefined ? { setting: settingVal } : {}),
-        ...(valueVal !== undefined ? { value: valueVal } : {}),
-      };
+      const out = copyWithoutAliases(result, AUDIT_CONFIG_STRIP_SET);
+      out["action"] = actionVal;
+      if (settingVal !== undefined) out["setting"] = settingVal;
+      if (valueVal !== undefined) out["value"] = valueVal;
+      return out;
     },
     z.object({
       action: z.enum(["get", "set"]),
@@ -271,10 +282,9 @@ export const AppendInsightSchema = z
         insightVal = serializePrimitiveOnly(insightVal);
       }
       if (typeof insightVal === "string") insightVal = insightVal.trim();
-      for (const alias of ["text", "message", "query", "sql", "name", "table"]) {
-        Reflect.deleteProperty(data, alias);
-      }
-      return { ...data, ...(insightVal !== undefined ? { insight: insightVal } : {}) };
+      const out = copyWithoutAliases(data, AUDIT_INSIGHT_STRIP_SET);
+      if (insightVal !== undefined) out["insight"] = insightVal;
+      return out;
     },
     z.object({ insight: z.string().max(4096).optional() }).strict(),
   )
@@ -306,14 +316,10 @@ export const AuditListBackupsSchema = z
       if (target !== undefined && target !== null && typeof target !== "string") {
         target = serializePrimitiveOnly(target);
       }
-      for (const alias of ["name", "tableName", "table"]) {
-        Reflect.deleteProperty(data, alias);
-      }
-      return {
-        ...data,
-        ...(target !== undefined ? { target } : {}),
-        ...(parsedLimit !== undefined ? { limit: parsedLimit } : {}),
-      };
+      const out = copyWithoutAliases(data, AUDIT_LIST_STRIP_SET);
+      if (target !== undefined) out["target"] = target;
+      if (parsedLimit !== undefined) out["limit"] = parsedLimit;
+      return out;
     },
     z.object({
       limit: z.number().int().min(1).max(100).default(5),
@@ -380,21 +386,11 @@ export const AuditRestoreBackupSchema = z
       ) {
         filename = serializePrimitiveOnly(filename);
       }
-      for (const alias of [
-        "file", "fileUrl", "id", "backupId", "backup",
-        "table", "tableName", "target", "sql", "query",
-        "withData", "data",
-      ]) {
-        Reflect.deleteProperty(data, alias);
-      }
-      return {
-        ...data,
-        ...(filename !== undefined ? { filename } : {}),
-        ...(rawIncludeData !== undefined && {
-          includeData: parseStrictBoolInput(rawIncludeData),
-        }),
-        ...(rawDryRun !== undefined && { dryRun: parseStrictBoolInput(rawDryRun) }),
-      };
+      const out = copyWithoutAliases(data, AUDIT_RESTORE_STRIP_SET);
+      if (filename !== undefined) out["filename"] = filename;
+      if (rawIncludeData !== undefined) out["includeData"] = parseStrictBoolInput(rawIncludeData);
+      if (rawDryRun !== undefined) out["dryRun"] = parseStrictBoolInput(rawDryRun);
+      return out;
     },
     z.object({
       filename: z.string().max(255).optional(),
@@ -456,13 +452,9 @@ export const AuditDiffBackupSchema = z
       if (typeof filename === "number" || typeof filename === "boolean") {
         filename = String(filename);
       }
-      for (const alias of [
-        "file", "fileUrl", "id", "backupId", "backup",
-        "table", "tableName", "target", "sql", "query", "name",
-      ]) {
-        Reflect.deleteProperty(data, alias);
-      }
-      return { ...data, ...(filename !== undefined ? { filename } : {}) };
+      const out = copyWithoutAliases(data, AUDIT_DIFF_STRIP_SET);
+      if (filename !== undefined) out["filename"] = filename;
+      return out;
     },
     z.object({ filename: z.string().max(255).optional() }).strict(),
   )

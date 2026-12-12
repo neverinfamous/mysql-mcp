@@ -104,6 +104,7 @@ function skipLineComment(sql: string, startIdx: number): number {
   return len;
 }
 
+// [INVARIANT]: Tokenize inside MySQL /*! and MariaDB /*M! conditional comments so hidden DDL/table targets cannot bypass OAuth scope checks.
 function skipBlockCommentOrVersioned(
   sql: string,
   startIdx: number,

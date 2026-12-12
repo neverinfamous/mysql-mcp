@@ -9,6 +9,7 @@ import {
   ProxySQLVariableFilterSchema,
 } from '../../src/adapters/mysql/schemas/proxysql/queries-stats.js';
 import { LimitSchema as ClusterLimitSchema } from '../../src/adapters/mysql/tools/cluster/innodb-cluster/schemas.js';
+import { MySQLAdapter } from '../../src/adapters/mysql/index.js';
 
 const TEST_DIR = path.resolve('./test-server');
 const QUEUE_LINE_RE = /^\s*(?:-|\d+\.)\s+(?:\[)?`?(test-[a-z0-9-]+\.md)\b/;
@@ -46,8 +47,35 @@ test('test-manifest is fully synchronized with TOOL_GROUPS SSoT per directory', 
     (t) => t !== 'mysql_execute_code',
   );
   const toolsByDir = new Map<string, Set<string>>();
+  const ecosystemGroups = new Set(['cluster', 'proxysql', 'router', 'shell']);
 
   for (const entry of TEST_FILES) {
+    expect(
+      entry.tools.length,
+      `Manifest entry '${entry.directory}/${entry.filename}' has no tools`,
+    ).toBeGreaterThan(0);
+
+    if (entry.directory === 'test-advanced') {
+      expect(
+        entry.tools,
+        `test-advanced entry '${entry.filename}' must contain only ['mysql_execute_code']`,
+      ).toEqual(['mysql_execute_code']);
+      expect(
+        entry.contentPartial,
+        `test-advanced entry '${entry.filename}' must declare a contentPartial`,
+      ).toBeTruthy();
+    }
+
+    if (entry.directory === 'test-tool-groups') {
+      const expectedPartial = ecosystemGroups.has(entry.group)
+        ? 'test-tool-groups-ecosystem.content.md'
+        : 'test-tool-groups.content.md';
+      expect(
+        entry.contentPartial,
+        `test-tool-groups entry '${entry.filename}' (${entry.group}) must use '${expectedPartial}'`,
+      ).toBe(expectedPartial);
+    }
+
     const mdPath = path.resolve(
       'src/constants/instructions/markdown',
       `${entry.group}.md`,
@@ -292,4 +320,38 @@ test('all content partials in test-server/scripts/content are referenced by TEST
     orphans,
     `Orphan content partials in test-server/scripts/content/: ${orphans.join(', ')}`,
   ).toEqual([]);
+});
+
+test('all suite coordinators and READMEs leave super_read_only OFF after DDL tests', () => {
+  const forbiddenReLock =
+    /(?:toggle-super-read\.mjs\s+OFF[^\n]*\band\s+`?ON`?\s+after|toggle-super-read\.mjs\s+ON)/i;
+  for (const dir of [
+    'test-advanced',
+    'test-tool-groups',
+    'test-usability',
+    'test-usability-direct',
+  ]) {
+    const fullDir = path.join(TEST_DIR, dir);
+    const docs = fs
+      .readdirSync(fullDir)
+      .filter(
+        (f) =>
+          (f.startsWith('coordinator-workflow') && f.endsWith('.md')) ||
+          f === 'README.md',
+      );
+    for (const doc of docs) {
+      const content = fs.readFileSync(path.join(fullDir, doc), 'utf8');
+      expect(
+        forbiddenReLock.test(content),
+        `${dir}/${doc} must not instruct toggling super_read_only back ON`,
+      ).toBe(false);
+    }
+  }
+});
+
+test('TOOL_GROUPS matches live MySQLAdapter.getToolDefinitions()', () => {
+  const adapter = new MySQLAdapter();
+  const adapterTools = adapter.getToolDefinitions().map((t) => t.name).sort();
+  const ssotTools = Object.values(TOOL_GROUPS).flat().sort();
+  expect(adapterTools).toEqual(ssotTools);
 });

@@ -222,6 +222,15 @@ export const GeoJSONSchemaBase = z.object({
   srid: z.unknown().optional().describe("SRID for conversion (default: 4326)"),
 });
 
+function safeJsonStringify(val: unknown): string | null {
+  try {
+    const serialized = JSON.stringify(val);
+    return typeof serialized === "string" ? serialized : null;
+  } catch {
+    return null;
+  }
+}
+
 export const GeoJSONSchemaStrict = z
   .preprocess(
     preprocessSpatialFor(["geometry", "geoJson", "srid"]),
@@ -231,7 +240,12 @@ export const GeoJSONSchemaStrict = z
         geoJson: z
           .union([
             z.string().max(100_000),
-            z.record(z.string(), z.unknown()),
+            z
+              .record(z.string().max(256), z.unknown())
+              .refine((val) => {
+                const serialized = safeJsonStringify(val);
+                return serialized !== null && Buffer.byteLength(serialized, "utf8") <= 100_000;
+              }, "geoJson object exceeds maximum serialized size of 100000 bytes"),
           ])
           .optional(),
         srid: z.unknown().optional(),
@@ -240,7 +254,7 @@ export const GeoJSONSchemaStrict = z
       .transform((data) => {
         let geoJsonStr: string | undefined;
         if (typeof data.geoJson === "object" && data.geoJson !== null) {
-          geoJsonStr = JSON.stringify(data.geoJson);
+          geoJsonStr = safeJsonStringify(data.geoJson) ?? "";
           cacheParsedGeoJson(geoJsonStr, toRecord(data.geoJson));
         } else {
           geoJsonStr = data.geoJson;

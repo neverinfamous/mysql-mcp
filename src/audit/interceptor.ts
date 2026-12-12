@@ -16,6 +16,7 @@ import { isRecord } from "../utils/type-guards.js";
 import { estimateTokens, estimateObjectTokens } from "../utils/tokens.js";
 import { metrics } from "../observability/metrics/index.js";
 import { classifyErrorMessage } from "../utils/error-suggestions.js";
+import { logger } from "../utils/logger.js";
 
 /**
  * Audit interceptor interface — used by `DatabaseAdapter.registerTool()`.
@@ -133,7 +134,11 @@ async function tryPreMutationSnapshot(
       queryAdapter,
       logAs,
     );
-  } catch {
+  } catch (err: unknown) {
+    logger.warn("Pre-mutation backup snapshot failed", {
+      tool: toolName,
+      error: err instanceof Error ? err.message : String(err),
+    });
     return undefined;
   }
 }

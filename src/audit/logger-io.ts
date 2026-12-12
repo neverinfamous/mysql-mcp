@@ -14,10 +14,18 @@ const WRITE_FLAGS = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT 
 const READ_FLAGS = constants.O_RDONLY | NOFOLLOW_FLAG;
 
 /**
+ * Open an audit log file for appending without following symlinks.
+ */
+export async function openAuditWriteNoFollow(logPath: string): Promise<FileHandle> {
+  if (NOFOLLOW_FLAG === 0) await lstatAuditNoSymlink(logPath);
+  return await open(logPath, WRITE_FLAGS, 0o600);
+}
+
+/**
  * Append a UTF-8 payload to an audit log file without following symlinks.
  */
 export async function appendAuditFileNoFollow(logPath: string, payload: string): Promise<void> {
-  const fh = await open(logPath, WRITE_FLAGS, 0o600);
+  const fh = await openAuditWriteNoFollow(logPath);
   try {
     await fh.writeFile(payload, { encoding: "utf-8" });
   } finally {
@@ -31,6 +39,7 @@ export async function appendAuditFileNoFollow(logPath: string, payload: string):
  */
 export async function openAuditReadNoFollow(logPath: string): Promise<FileHandle | null> {
   try {
+    if (NOFOLLOW_FLAG === 0) await lstatAuditNoSymlink(logPath);
     return await open(logPath, READ_FLAGS);
   } catch (err: unknown) {
     if (getErrorCode(err) === "ENOENT") return null;
@@ -64,13 +73,20 @@ export async function rotateAuditFilesNoFollow(logPath: string): Promise<void> {
       chain.then(async () => {
         const oldFile = `${logPath}.${String(i)}`;
         const newFile = `${logPath}.${String(i + 1)}`;
-        const oldInfo = await lstatAuditNoSymlink(oldFile).catch(() => null);
+        const oldInfo = await lstatAuditNoSymlink(oldFile);
         if (oldInfo === null) return;
         const targetInfo = await lstat(newFile).catch(() => null);
         if (targetInfo?.isSymbolicLink()) {
           throw new Error(`Security: Refusing to overwrite symlink during rotation: ${newFile}`);
         }
-        await rename(oldFile, newFile).catch(() => null);
+        await rename(oldFile, newFile).catch((err: unknown) => {
+          const code =
+            err !== null && typeof err === "object" && "code" in err ? err.code : undefined;
+          if (code !== "ENOENT") {
+            throw err;
+          }
+          return null;
+        });
       }),
     Promise.resolve(),
   );

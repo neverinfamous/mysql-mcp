@@ -7,9 +7,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/server";
 
-/**
- * OAuth 2.1 configuration
- */
+/** OAuth 2.1 configuration */
 export interface OAuthConfig {
   /** Enable OAuth authentication */
   enabled: boolean;
@@ -39,9 +37,7 @@ export interface OAuthConfig {
   publicPaths?: string[];
 }
 
-/**
- * OAuth scopes for access control
- */
+/** OAuth scopes for access control */
 export type OAuthScope =
   | "read" // Read-only access to all databases
   | "write" // Read and write access
@@ -50,9 +46,7 @@ export type OAuthScope =
   | `db:${string}` // Access to specific database
   | `table:${string}:${string}`; // Access to specific table
 
-/**
- * Validated OAuth token claims
- */
+/** Validated OAuth token claims */
 export interface TokenClaims {
   /** Subject (user ID) */
   sub: string;
@@ -76,9 +70,7 @@ export interface TokenClaims {
   [key: string]: unknown;
 }
 
-/**
- * Request context with authentication info
- */
+/** Request context with authentication info */
 export interface RequestContext {
   /** Validated token claims (if authenticated) */
   auth?: TokenClaims;

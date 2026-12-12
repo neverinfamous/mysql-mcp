@@ -69,12 +69,13 @@ export function runMcpMetricsSection(ctx) {
         }
 
         const hasSiblingMonitoring = runningContainers?.['db-mcp-monitoring']?.state === 'running';
-        const siblingChecks = ctx.ddStatus.match(/Instance ID: openmetrics:db_mcp/g) || [];
-        if (siblingChecks.length > 1) {
+        const siblingChecks = ctx.ddStatus.match(/Instance ID: openmetrics:db_mcp:[^\s]+/g) || [];
+        const uniqueSiblingChecks = new Set(siblingChecks);
+        if (siblingChecks.length > 2 || uniqueSiblingChecks.size < siblingChecks.length) {
             console.log(`❌ Datadog openmetrics  : Duplicate db_mcp checks detected (${siblingChecks.length} instances — remove static openmetrics.d/conf.yaml)`);
             up = false;
-        } else if (hasSiblingMonitoring && siblingChecks.length === 1) {
-            console.log(`✅ Datadog openmetrics  : Single db_mcp instance active`);
+        } else if (hasSiblingMonitoring && siblingChecks.length >= 1) {
+            console.log(`✅ Datadog openmetrics  : ${siblingChecks.length} db_mcp instance(s) active`);
         } else if (hasSiblingMonitoring) {
             console.log(`⚠️  Datadog openmetrics  : db-mcp-monitoring container is running without an openmetrics:db_mcp check`);
             up = false;

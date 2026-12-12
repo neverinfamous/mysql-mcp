@@ -231,6 +231,7 @@ export class BackupManager {
     const initialJson = JSON.stringify(content, null, 2);
     const sizeBytes = Buffer.byteLength(initialJson, "utf-8");
     content.metadata.sizeBytes = sizeBytes;
+    // [INVARIANT]: Callers must initialize metadata.sizeBytes = 0 to hit the single-stringify patch fast path.
     const sizeNeedle = '"sizeBytes": 0';
     const sizeIdx = initialJson.indexOf(sizeNeedle);
     const finalJson =

@@ -8,8 +8,10 @@
 import { createHash } from "node:crypto";
 import * as acorn from "acorn";
 import type { SandboxResult } from "./types.js";
-import { isRecord } from "../utils/type-guards.js";
+import { isRecord as isRecordImported } from "../utils/type-guards.js";
 import { ValidationError } from "../types/modules/errors.js";
+
+const isRecord = isRecordImported;
 
 const astHashCache = new Set<string>();
 const MAX_AST_CACHE_SIZE = 500;
@@ -257,6 +259,7 @@ function validateAstNode(
     checkObjectPatternProps(node, env);
   }
 
+  // [INVARIANT]: checkMemberProperty and checkObjectPatternProps must run before this Identifier exemption.
   const isNonComputedPropertyKey =
     parentComputed !== true &&
     ((parentType === "MemberExpression" && parentKey === "property") ||
@@ -278,6 +281,9 @@ function validateAstNode(
       continue;
     }
     const value = node[key];
+    if (typeof value !== "object" || value === null) {
+      continue;
+    }
     if (Array.isArray(value)) {
       for (const item of value) {
         if (isRecord(item)) {
@@ -294,12 +300,13 @@ function validateAstNode(
  * Validate user code AST before execution in an isolate.
  * Returns null if valid, or a SandboxResult error payload on failure.
  */
-export function validateAstOrError(code: string): SandboxResult | null {
+export function validateAstOrError(code: string, precomputedHash?: string): SandboxResult | null {
   try {
     const codeHash =
-      code.length <= 2048
+      precomputedHash ??
+      (code.length <= 2048
         ? code
-        : createHash("sha256").update(code, "utf8").digest("hex");
+        : createHash("sha256").update(code, "utf8").digest("hex"));
     if (astHashCache.has(codeHash)) {
       // Refresh LRU recency
       astHashCache.delete(codeHash);

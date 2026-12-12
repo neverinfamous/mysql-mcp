@@ -6,40 +6,23 @@ import {
 } from "../../utils/validators.js";
 import {
   getOptionalDate, getOptionalString, getString,
-  isOneOf, isRecord, toFiniteNumber,
+  isOneOf, toFiniteNumber,
 } from "../../utils/type-guards.js";
+import {
+  INDEX_TYPES,
+  isColumnMap,
+  isIndexInfoArray,
+  isSchemaInfo,
+  isStringArray,
+  isTableInfo,
+  isTableInfoArray,
+} from "./schema-manager-helpers.js";
 
 export interface QueryExecutor {
   executeQuery(sql: string, params?: unknown[]): Promise<QueryResult>;
 }
 
 const MAX_CACHE_ENTRIES = 500;
-
-const INDEX_TYPES = ["BTREE", "HASH", "FULLTEXT", "SPATIAL"] as const;
-
-function isTableInfo(val: unknown): val is TableInfo {
-  return isRecord(val);
-}
-function isSchemaInfo(val: unknown): val is SchemaInfo {
-  return (
-    isRecord(val) &&
-    Array.isArray(val["tables"]) &&
-    Array.isArray(val["views"]) &&
-    Array.isArray(val["indexes"])
-  );
-}
-function isIndexInfoArray(val: unknown): val is IndexInfo[] {
-  return Array.isArray(val);
-}
-function isTableInfoArray(val: unknown): val is TableInfo[] {
-  return Array.isArray(val);
-}
-function isStringArray(val: unknown): val is string[] {
-  return Array.isArray(val) && val.every((v) => typeof v === "string");
-}
-function isColumnMap(val: unknown): val is Map<string, ColumnInfo[]> {
-  return val instanceof Map;
-}
 
 /**
  * Default cache TTL in milliseconds (configurable via METADATA_CACHE_TTL_MS env var)
@@ -92,6 +75,7 @@ export class SchemaManager {
     return entry.data;
   }
 
+  // [INVARIANT]: Monotonic generation incremented in clearCache() to drop stale in-flight setCache() writes.
   private cacheGeneration = 0;
 
   /** Set cache value with bounded LRU eviction. */
@@ -114,9 +98,7 @@ export class SchemaManager {
     metrics.setCacheItems(this.metadataCache.size);
   }
 
-  /**
-   * Clear all cached metadata (useful after schema changes)
-   */
+  /** Clear all cached metadata (useful after schema changes) */
   clearCache(): void {
     this.cacheGeneration++;
     this.metadataCache.clear();
@@ -460,8 +442,14 @@ export class SchemaManager {
       if (isIndexInfoArray(allIndexes)) {
         const bareTable = dotIdx === -1 ? tableName : tableName.slice(dotIdx + 1);
         const filtered = allIndexes.filter((idx) => idx.tableName === bareTable);
-        this.setCache(cacheKey, filtered, gen);
-        return filtered;
+        const cachedTables = this.getCached(`tables:${dbNs}`, false);
+        const tableConfirmedInCache =
+          isTableInfoArray(cachedTables) &&
+          cachedTables.some((t) => t.name === bareTable);
+        if (filtered.length > 0 || tableConfirmedInCache) {
+          this.setCache(cacheKey, filtered, gen);
+          return filtered;
+        }
       }
     }
 

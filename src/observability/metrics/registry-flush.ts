@@ -58,11 +58,11 @@ export function writeMetricSnapshots(ctx: SnapshotFlushContext): number {
   const stagedTools: [string, number][] = [];
   const stagedResources: [string, number][] = [];
   let stagedCacheVersion = ctx.lastFlushedCacheVersion;
+  let maxSnapshotId = 0;
+  let maxCacheId = 0;
+  let maxResourceId = 0;
 
   const tx: Transaction<() => void> = db.transaction(() => {
-    let maxSnapshotId = 0;
-    let maxCacheId = 0;
-    let maxResourceId = 0;
 
     for (const [name, metric] of ctx.tools.entries()) {
       if (ctx.lastFlushedToolVersion.get(name) === metric.version) continue;
@@ -95,16 +95,16 @@ export function writeMetricSnapshots(ctx: SnapshotFlushContext): number {
 
       maxResourceId = maxRowId(maxResourceId, resourceStmt.run(ctx.timestamp, uri, summary.reads, summary.readBytes));
     }
-
-    if (maxSnapshotId > 0 || maxCacheId > 0 || maxResourceId > 0) {
-      acknowledgeLocalSnapshotWrite(db, ctx.tools, maxSnapshotId, ctx.resources, maxCacheId, maxResourceId);
-    }
   });
 
   if (typeof tx.immediate === "function") {
     tx.immediate();
   } else {
     tx();
+  }
+
+  if (maxSnapshotId > 0 || maxCacheId > 0 || maxResourceId > 0) {
+    acknowledgeLocalSnapshotWrite(db, ctx.tools, maxSnapshotId, ctx.resources, maxCacheId, maxResourceId);
   }
 
   for (const [name, ver] of stagedTools) {

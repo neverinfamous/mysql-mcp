@@ -1,7 +1,7 @@
 # MySQL MCP Server (mysql-mcp)
 
 [![GitHub Release](https://img.shields.io/github/v/release/neverinfamous/mysql-mcp)](https://github.com/neverinfamous/mysql-mcp) [![npm](https://img.shields.io/npm/v/@neverinfamous/mysql-mcp.svg)](https://www.npmjs.com/package/@neverinfamous/mysql-mcp) [![Docker Pulls](https://img.shields.io/docker/pulls/writenotenow/mysql-mcp)](https://hub.docker.com/r/writenotenow/mysql-mcp)
-[![MCP](https://img.shields.io/badge/MCP-Registry-green.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/mysql-mcp) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/neverinfamous/mysql-mcp/blob/main/LICENSE) ![Coverage](https://img.shields.io/badge/Coverage-86.2%25-green.svg) ![E2E](https://img.shields.io/badge/E2E-350%20passing%20%C2%B7%200%20skipped-blue.svg)
+[![MCP](https://img.shields.io/badge/MCP-Registry-green.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/mysql-mcp) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/neverinfamous/mysql-mcp/blob/main/LICENSE) ![Coverage](https://img.shields.io/badge/Coverage-86.1%25-green.svg) ![E2E](https://img.shields.io/badge/E2E-350%20passing%20%C2%B7%200%20skipped-blue.svg)
 
 > **Note:** Docker Hub limits descriptions to 25,000 bytes. View the **[📚 Full Documentation (Wiki)](https://github.com/neverinfamous/mysql-mcp/wiki)** or the [GitHub README](https://github.com/neverinfamous/mysql-mcp) for complete details.
 
@@ -118,21 +118,22 @@ Code executes securely in a C++ V8 isolate sandbox. It enforces strict heap limi
 
 ### Review Performance Benchmarks
 
-The server handles millions of ops/sec across core execution paths. This ensures minimal latency and maximum throughput. Every component is tuned for enterprise-scale workloads. Enjoy sub-millisecond sandbox cold starts and optimized reverse lookups.
+The server handles millions of ops/sec across core execution paths. This ensures minimal latency and maximum throughput. Every component is tuned for enterprise-scale workloads with pre-warmed `isolated-vm` pools and optimized reverse lookups.
 
-**Benchmark Baselines:**
-- parseToolFilter: ~32,000-62,000 ops/sec
-- CodeModeSandbox.create cold start: ~2.78M ops/sec
-- Sandbox dispose: ~2.37M ops/sec
-- SandboxPool init: ~109k ops/sec
-- Set.has tool check: ~4.4M ops/sec
-- Map.get reverse lookup: ~4.5M ops/sec
-- Map.get URI match: ~5.1M ops/sec
-- validateCode safe short: ~173k ops/sec
-- validateCode blocked: ~298k ops/sec
-- checkRateLimit: ~205k ops/sec
-- sanitizeResult small payload: ~1.49M ops/sec
-- prompt schema parse: ~1.3M ops/sec
+**Benchmark Baselines (`pnpm run bench`, serial):**
+- `parseToolFilter`: ~117k–2.45M ops/sec
+- `CodeModeSandbox.create()` wrapper allocation: ~9.24M ops/sec
+- `CodeModeSandbox.prepareWarm()` isolate+context cold start: ~414 ops/sec (~2.6 ms)
+- `Sandbox` dispose: ~10.1M ops/sec
+- `SandboxPool` init (`isolated-vm`, `minInstances=2`): ~231 ops/sec (~4.5 ms) / pre-warmed execute: ~270 ops/sec (~3.9 ms)
+- `Set.has` / `Map.get` batched lookups (`x100`/`x400`): ~38.2M–115M effective lookups/sec
+- `validateCode` safe short: ~6.43M ops/sec (cached) / ~56.8k ops/sec (uncached AST + lexer)
+- `validateCode` blocked (early rejection): ~594k ops/sec
+- `checkRateLimit`: ~1.65M ops/sec
+- `sanitizeResult` small payload: ~1.42M ops/sec
+- Parameter preprocessors: ~1.64M–7.66M ops/sec
+- Live prompt handlers (`mysql_query_builder`, `mysql_tool_index`, `mysql_performance_analysis`): ~563k–3.64M ops/sec (cached) / ~6.1k ops/sec (cold `mysql_tool_index`)
+- `estimateObjectTokens` (50-row payload): ~64.7k ops/sec
 
 ### ⚡ Run Only Code Mode
 
@@ -406,6 +407,7 @@ mysql-mcp supports extensive configuration via CLI flags and environment variabl
 | `TOOL_FILTER` | — | Optional | Tool-group or shortcut filter (e.g., `starter`) |
 | `AUDIT_LOG_PATH` | — | Optional | Audit JSONL read path for the metrics exporter |
 | `MCP_METRICS_EXPORT` | — | Optional | Set `prometheus` to enable `/metrics` |
+| `MCP_OPENTELEMETRY` | `false` | Optional | Set `true`/`1` to enable experimental MCP SDK OpenTelemetry spans and metrics |
 | `OAUTH_ENABLED`, `OAUTH_ISSUER`, `OAUTH_AUDIENCE` | `false`, —, — | Conditional | OAuth 2.1 validation (issuer/audience required if enabled) |
 
 > **📖 View the complete list of CLI options and environment variables in the [Configuration Wiki](https://github.com/neverinfamous/mysql-mcp/wiki/Configuration).**

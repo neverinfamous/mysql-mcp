@@ -36,6 +36,8 @@ export class CodeModeSandbox {
   private disposed = false;
   private accumulatedLogs: string[] = [];
   private warmEnvPromise: Promise<WarmIsolateEnv | null> | null = null;
+  private prewarmTimer: ReturnType<typeof setImmediate> | null = null;
+  private prewarmResolve: ((env: WarmIsolateEnv | null) => void) | null = null;
 
   private constructor(options: Required<SandboxOptions>) {
     this.options = options;
@@ -133,8 +135,16 @@ export class CodeModeSandbox {
     }
 
     // [INVARIANT]: Clear warmEnvPromise before executeMysqlIsolate (which disposes the isolate in finally) to prevent double-dispose or concurrent reuse.
-    const warmEnv = this.warmEnvPromise;
+    let warmEnv = this.warmEnvPromise;
     this.warmEnvPromise = null;
+    if (this.prewarmTimer !== null) {
+      clearImmediate(this.prewarmTimer);
+      this.prewarmTimer = null;
+      const resolvePending = this.prewarmResolve;
+      this.prewarmResolve = null;
+      if (resolvePending !== null) resolvePending(null);
+      warmEnv = null;
+    }
 
     const rawResult = await executeMysqlIsolate(
       ivmLib,
@@ -160,16 +170,33 @@ export class CodeModeSandbox {
       return;
     }
     const ivmLib = SandboxPool.getIvmLib();
-    const pending = prewarmIsolateEnv(ivmLib, this.options.memoryLimitMb)
-      .then((env) => {
-        if (this.disposed && env !== null) {
-          disposeWarmIsolateEnv(env);
-          return null;
-        }
-        return env;
-      })
-      .catch(() => null);
-    this.warmEnvPromise = pending;
+    let resolveDeferred: (env: WarmIsolateEnv | null) => void = () => undefined;
+    this.warmEnvPromise = new Promise<WarmIsolateEnv | null>((resolve) => {
+      resolveDeferred = resolve;
+    });
+    this.prewarmResolve = resolveDeferred;
+    // [INVARIANT]: Defer synchronous new ivmLib.Isolate() off the caller's finally/settlement path.
+    this.prewarmTimer = setImmediate(() => {
+      this.prewarmTimer = null;
+      this.prewarmResolve = null;
+      if (this.disposed) {
+        resolveDeferred(null);
+        return;
+      }
+      prewarmIsolateEnv(ivmLib, this.options.memoryLimitMb)
+        .then((env) => {
+          if (this.disposed && env !== null) {
+            disposeWarmIsolateEnv(env);
+            resolveDeferred(null);
+            return;
+          }
+          resolveDeferred(env);
+        })
+        .catch(() => {
+          resolveDeferred(null);
+        });
+    });
+    this.prewarmTimer.unref();
   }
 
   async prepareWarm(): Promise<void> {
@@ -177,10 +204,27 @@ export class CodeModeSandbox {
     if (!SandboxPool.hasLoadedIvmLib()) {
       await SandboxPool.initialize();
     }
-    this.prewarm();
-    if (this.warmEnvPromise !== null) {
-      await this.warmEnvPromise;
+    if (this.prewarmTimer !== null) {
+      clearImmediate(this.prewarmTimer);
+      this.prewarmTimer = null;
+      const resolvePending = this.prewarmResolve;
+      this.prewarmResolve = null;
+      if (resolvePending !== null) resolvePending(null);
+      this.warmEnvPromise = null;
     }
+    if (this.warmEnvPromise === null) {
+      const ivmLib = SandboxPool.getIvmLib();
+      this.warmEnvPromise = prewarmIsolateEnv(ivmLib, this.options.memoryLimitMb)
+        .then((env) => {
+          if (this.disposed && env !== null) {
+            disposeWarmIsolateEnv(env);
+            return null;
+          }
+          return env;
+        })
+        .catch(() => null);
+    }
+    await this.warmEnvPromise;
   }
 
   getConsoleOutput(): string[] {
@@ -198,6 +242,15 @@ export class CodeModeSandbox {
   dispose(): void {
     this.disposed = true;
     this.accumulatedLogs = [];
+    if (this.prewarmTimer !== null) {
+      clearImmediate(this.prewarmTimer);
+      this.prewarmTimer = null;
+    }
+    if (this.prewarmResolve !== null) {
+      const resolvePending = this.prewarmResolve;
+      this.prewarmResolve = null;
+      resolvePending(null);
+    }
     const pending = this.warmEnvPromise;
     this.warmEnvPromise = null;
     if (pending !== null) {
@@ -309,6 +362,9 @@ export class SandboxPool {
     }
     if (!SandboxPool.cachedIvmLib) {
       await SandboxPool.initialize();
+      if (this.disposed) {
+        throw new PoolError("Sandbox pool has been disposed");
+      }
     }
 
     if (this.inUseCount >= this.options.maxInstances) {

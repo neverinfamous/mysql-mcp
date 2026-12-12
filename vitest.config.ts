@@ -117,6 +117,8 @@ export default defineConfig({
           name: "benchmarks",
           isolate: false,
           pool: "forks",
+          fileParallelism: false,
+          maxWorkers: 1,
           testTimeout: 60000,
           include: [],
           setupFiles: ["./src/__tests__/vitest-setup.ts"],

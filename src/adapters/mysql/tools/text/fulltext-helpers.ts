@@ -13,16 +13,13 @@
 export function sanitizeFulltextQuery(query: string): string {
   if (!query) return "";
 
-  // 1. Normalize whitespace
   let clean = query.replace(/\s+/g, " ").trim();
 
-  // 2. Balance double quotes
   const quoteCount = (clean.match(/"/g) ?? []).length;
   if (quoteCount % 2 !== 0) {
     clean = clean.replace(/"/g, "");
   }
 
-  // 3. Balance parentheses
   let depth = 0;
   let unbalanced = false;
   for (const ch of clean) {
@@ -39,10 +36,8 @@ export function sanitizeFulltextQuery(query: string): string {
     clean = clean.replace(/[()]/g, "");
   }
 
-  // 4. Strip trailing operators
   clean = clean.replace(/[+\-><~*]+\s*$/, "").trim();
 
-  // 5. Remove empty quoted phrases
   clean = clean.replace(/""\s*/g, "").trim();
 
   return clean;

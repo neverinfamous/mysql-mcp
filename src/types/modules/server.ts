@@ -64,6 +64,13 @@ export interface McpServerConfig {
   /** Enable prometheus metrics export */
   metricsExport?: "prometheus" | boolean;
 
+  /**
+   * Enable experimental `@modelcontextprotocol/server` OpenTelemetry spans,
+   * `mcp.server.operation.duration` metrics, and `_meta` trace-context propagation.
+   * Requires a host-registered OpenTelemetry SDK to record; defaults to `false`.
+   */
+  openTelemetry?: boolean;
+
   /** Tool filtering configuration */
   toolFilter?: string;
 

@@ -1,7 +1,5 @@
 /**
  * MySQL Spatial/GIS Tools - Shared Query Helpers
- *
- * Extracted from spatial/queries.ts for modularity.
  */
 
 import {

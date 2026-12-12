@@ -50,13 +50,22 @@ export function toAuditEntry(val: unknown): AuditEntry {
   };
 }
 
+function safeParseJson(raw: string | undefined): unknown {
+  if (!raw) return undefined;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 /** [BOUNDARY] Narrow an untrusted SQLite row into an AuditEntry. */
 export function mapRowToAuditEntry(row: unknown): AuditEntry {
   if (!isRecord(row)) throw new Error("Audit row is not an object");
   const scopesJson = getOptionalString(row, "scopesJson");
   const argsJson = getOptionalString(row, "argsJson");
-  const parsedScopes: unknown = scopesJson ? JSON.parse(scopesJson) : [];
-  const parsedArgs: unknown = argsJson ? JSON.parse(argsJson) : undefined;
+  const parsedScopes: unknown = safeParseJson(scopesJson) ?? [];
+  const parsedArgs: unknown = safeParseJson(argsJson);
   const category = row["category"];
   const user = row["user"];
   return {
@@ -104,6 +113,7 @@ export interface AuditInsertRow {
   user?: string | null | undefined;
   durationMs: number;
   success: boolean;
+  status?: AuditEntry["status"] | undefined;
   tokenEstimate?: number | undefined;
   completionTokens?: number | undefined;
   error?: string | undefined;

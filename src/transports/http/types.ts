@@ -7,9 +7,6 @@
 import type { OAuthResourceServer } from "../../auth/oauth-resource-server.js";
 import type { TokenValidator } from "../../auth/token-validator.js";
 
-// =============================================================================
-// Server Timeout Constants
-// =============================================================================
 
 /**
  * Maximum time (ms) the server waits for a complete HTTP request.
@@ -32,9 +29,6 @@ export const HTTP_KEEP_ALIVE_TIMEOUT_MS = 65_000;
  */
 export const HTTP_HEADERS_TIMEOUT_MS = 66_000;
 
-// =============================================================================
-// Session Timeout Constants
-// =============================================================================
 
 /** Session idle timeout: 30 minutes */
 export const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -45,9 +39,6 @@ export const SESSION_SWEEP_INTERVAL_MS = 60 * 1000;
 /** Session absolute TTL: 24 hours — hard cap regardless of activity */
 export const SESSION_ABSOLUTE_TTL_MS = 24 * 60 * 60 * 1000;
 
-// =============================================================================
-// HTTP Transport Configuration
-// =============================================================================
 
 /**
  * HTTP transport configuration
@@ -82,10 +73,6 @@ export interface HttpTransportConfig {
 
   /** Enable prometheus metrics export endpoint */
   metricsExport?: "prometheus" | boolean;
-
-  // =========================================================================
-  // Security Options
-  // =========================================================================
 
   /**
    * Enable rate limiting (default: true)
@@ -143,9 +130,6 @@ export interface HttpTransportConfig {
   onSessionClose?: (sessionId: string) => void;
 }
 
-// =============================================================================
-// Rate Limiting
-// =============================================================================
 
 /**
  * Rate limit entry for tracking request counts per IP
@@ -155,9 +139,6 @@ export interface RateLimitEntry {
   resetTime: number;
 }
 
-// =============================================================================
-// Default Constants
-// =============================================================================
 
 /** Default rate limit window: 1 minute */
 export const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;

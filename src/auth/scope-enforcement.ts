@@ -84,6 +84,7 @@ const RESTRICTED_WITHOUT_SQL_PARSER = new Set<string>([
   "mysql_show_variables",
   "mysql_show_status",
   "mysql_server_health",
+  "mysql_pool_stats",
   "mysql_buffer_pool_stats",
   "mysql_security_ssl_status",
   "mysql_security_firewall_status",

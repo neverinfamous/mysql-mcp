@@ -8,7 +8,10 @@ import * as crypto from "node:crypto";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { metrics } from "../observability/metrics/index.js";
-import { sanitizeResultWithBytes } from "./sanitize.js";
+import { sanitizeResultWithBytes as sanitizeResultWithBytesImported } from "./sanitize.js";
+const localSanitizeResultWithBytes = sanitizeResultWithBytesImported;
+// eslint-disable-next-line no-control-regex -- intentional ASCII boundary (0x00-0x7F) check to gate NFKC normalization
+const NON_ASCII_RE = /[^\x00-\x7F]/;
 import {
   DEFAULT_SECURITY_CONFIG,
   type SecurityConfig,
@@ -18,8 +21,11 @@ import {
 } from "./types.js";
 import { createClient, type RedisClientType } from "redis";
 
-import { stripJsCommentsForValidation } from "./js-comment-stripper.js";
-import { validateAstOrError } from "./ast-validator.js";
+import { stripJsCommentsForValidation as stripJsCommentsForValidationImported } from "./js-comment-stripper.js";
+import { validateAstOrError as validateAstOrErrorImported } from "./ast-validator.js";
+
+const stripJsCommentsForValidation = stripJsCommentsForValidationImported;
+const validateAstOrError = validateAstOrErrorImported;
 
 const REDIS_RL_LUA_SCRIPT = `
 local current = redis.call('INCR', KEYS[1])
@@ -108,20 +114,28 @@ export class CodeModeSecurityManager {
       return { valid: false, errors };
     }
 
-    if (this.usesDefaultPatterns) {
-      const cachedNormalized = this.validatedCodeCache.get(code);
+    const cacheKey =
+      this.usesDefaultPatterns
+        ? code.length <= 2048
+          ? code
+          : crypto.createHash("sha256").update(code, "utf8").digest("hex")
+        : null;
+
+    if (cacheKey !== null) {
+      const cachedNormalized = this.validatedCodeCache.get(cacheKey);
       if (cachedNormalized !== undefined) {
-        this.validatedCodeCache.delete(code);
-        this.validatedCodeCache.set(code, cachedNormalized);
+        this.validatedCodeCache.delete(cacheKey);
+        this.validatedCodeCache.set(cacheKey, cachedNormalized);
         return {
           valid: true,
           errors: [],
-          normalizedCode: cachedNormalized,
+          normalizedCode: cachedNormalized === "" ? code : cachedNormalized,
         };
       }
     }
 
-    const normalizedCode = code.normalize("NFKC");
+    // [INVARIANT]: NFKC normalization runs pre-AST and is returned so callers execute the exact validated string (anti-TOCTOU).
+    const normalizedCode = NON_ASCII_RE.test(code) ? code.normalize("NFKC") : code;
     const { preserveStrings: strippedCode, hasUnicodeEscape } =
       stripJsCommentsForValidation(normalizedCode);
     if (hasUnicodeEscape) {
@@ -148,20 +162,24 @@ export class CodeModeSecurityManager {
     }
 
     if (errors.length === 0) {
-      const astErr = validateAstOrError(normalizedCode);
+      const astErr = validateAstOrError(
+        normalizedCode,
+        normalizedCode === code ? (cacheKey ?? undefined) : undefined,
+      );
       if (astErr !== null) {
         errors.push(astErr.error ?? "AST validation failed");
       }
     }
 
-    if (errors.length === 0 && this.usesDefaultPatterns && code.length <= 8192) {
+    if (errors.length === 0 && cacheKey !== null) {
       if (this.validatedCodeCache.size >= MAX_VALIDATED_CODE_CACHE) {
         const oldestKey = this.validatedCodeCache.keys().next().value;
         if (oldestKey !== undefined) {
           this.validatedCodeCache.delete(oldestKey);
         }
       }
-      this.validatedCodeCache.set(code, normalizedCode);
+      const storedValue = code.length > 2048 && normalizedCode === code ? "" : normalizedCode;
+      this.validatedCodeCache.set(cacheKey, storedValue);
     }
 
     return {
@@ -231,9 +249,16 @@ export class CodeModeSecurityManager {
       try {
         const key = `codemode:rl:${clientId}`;
         const current = await this.redisClient.get(key);
-        const count = current ? parseInt(current, 10) : 0;
-        return Math.max(0, this.config.maxExecutionsPerMinute - count);
-      } catch {
+        const count =
+          current !== null && /^(?:0|[1-9]\d*)$/.test(current)
+            ? Number.parseInt(current, 10)
+            : 0;
+        const safeCount = Number.isSafeInteger(count) ? count : 0;
+        return Math.max(0, this.config.maxExecutionsPerMinute - safeCount);
+      } catch (err: unknown) {
+        logger.error("Redis rate-limit remaining check failed; falling back to in-memory map", {
+          error: String(err),
+        });
         metrics.recordRedisFallback();
       }
     }
@@ -254,7 +279,7 @@ export class CodeModeSecurityManager {
     fromParsedJson = false,
     knownByteLength?: number,
   ): { value: unknown; byteLength: number } {
-    return sanitizeResultWithBytes(result, this.config.maxResultSize, fromParsedJson, knownByteLength);
+    return localSanitizeResultWithBytes(result, this.config.maxResultSize, fromParsedJson, knownByteLength);
   }
 
   sanitizeResult(result: unknown): unknown {

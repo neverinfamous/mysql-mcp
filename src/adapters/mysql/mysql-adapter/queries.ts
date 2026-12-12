@@ -10,6 +10,13 @@ import {
   isReadOnlyMysqlStatement,
 } from "../../../codemode/readonly-context.js";
 
+function isRecordArray(arr: unknown[]): arr is Record<string, unknown>[] {
+  for (const item of arr) {
+    if (!isRecord(item)) return false;
+  }
+  return true;
+}
+
 interface ResultInfo {
   affectedRows?: number;
   insertId?: number | bigint;
@@ -166,6 +173,7 @@ export class QueryExecutor {
     }
   }
 
+  // [AGENT-HINT]: Also catches ProxySQL "connection is locked to hostgroup" so multiplexed queries fall back to text protocol and cache in unsupportedPsSql.
   private isUnsupportedPreparedStatementError(error: unknown): boolean {
     const code = getErrorCode(error);
     const message =
@@ -194,7 +202,7 @@ export class QueryExecutor {
     if (Array.isArray(results)) {
       const first: unknown = results[0];
       if (Array.isArray(first)) {
-        return { rows: first.filter(isRecord), executionTimeMs };
+        return { rows: isRecordArray(first) ? first : first.filter(isRecord), executionTimeMs };
       }
 
       if (
@@ -215,7 +223,7 @@ export class QueryExecutor {
       }
 
       return {
-        rows: results.filter(isRecord),
+        rows: isRecordArray(results) ? results : results.filter(isRecord),
         executionTimeMs,
         ...(Array.isArray(fields)
           ? {

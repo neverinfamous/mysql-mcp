@@ -1,7 +1,5 @@
 /**
  * mysql-mcp - SHOW / RENAME / CALL / LOCK / FLUSH / EXPLAIN SQL Target Parsers
- *
- * Extracted from sql-target-ddl to keep auth statement modules modular.
  */
 
 import type { ResourceTarget, SqlToken } from "./sql-lexer.js";

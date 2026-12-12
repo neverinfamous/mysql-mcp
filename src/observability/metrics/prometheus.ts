@@ -21,6 +21,8 @@ interface PrecomputedResourceEntry {
 
 const MAX_PROM_LABEL_CACHE = 2000;
 const PROM_LABEL_CACHE = new Map<string, string>();
+const GET_ACTIVE_REQUESTS: unknown = Reflect.get(process, "_getActiveRequests");
+const GET_ACTIVE_HANDLES: unknown = Reflect.get(process, "_getActiveHandles");
 
 /**
  * Escape a Prometheus label value per the OpenMetrics / Prometheus text format specification.
@@ -274,15 +276,13 @@ function appendRuntimeMetrics(lines: string[], startedAt: number): void {
   lines.push("# TYPE nodejs_rss_bytes gauge");
   lines.push(`nodejs_rss_bytes ${memUsage.rss}`);
 
-  const getActiveRequests: unknown = Reflect.get(process, "_getActiveRequests");
-  const getActiveHandles: unknown = Reflect.get(process, "_getActiveHandles");
   const rawRequests: unknown =
-    typeof getActiveRequests === "function"
-      ? Reflect.apply(getActiveRequests, process, [])
+    typeof GET_ACTIVE_REQUESTS === "function"
+      ? Reflect.apply(GET_ACTIVE_REQUESTS, process, [])
       : undefined;
   const rawHandles: unknown =
-    typeof getActiveHandles === "function"
-      ? Reflect.apply(getActiveHandles, process, [])
+    typeof GET_ACTIVE_HANDLES === "function"
+      ? Reflect.apply(GET_ACTIVE_HANDLES, process, [])
       : undefined;
   const activeRequests = Array.isArray(rawRequests) ? rawRequests.length : 0;
   const activeHandles = Array.isArray(rawHandles) ? rawHandles.length : 0;

@@ -13,7 +13,7 @@ import { dirname, join } from 'path';
 import fs from 'fs/promises';
 import { existsSync } from 'fs';
 
-// ── Regex Constants (hoisted out of loops) ───────────────────────────
+// Regex Constants (hoisted out of loops)
 const ENV_LINE_RE = /^\s*([\w.-]+)\s*=\s*(.*)?$/;
 const ENV_QUOTE_RE = /^['"](.*?)['"]$/;
 
@@ -79,7 +79,7 @@ export async function loadSecrets(repoRoot, ecosystemRoot) {
  * Execute a Docker command using the detected Docker/WSL configuration.
  *
  * @param {string} dockerCmd - The Docker binary (`'docker'` or `'wsl'`).
- * @param {string[]} dockerBaseArgs - Base args (`[]` or `['docker']`).
+ * @param {string[]} dockerBaseArgs - Base args (`[]` or `['--exec', 'docker']`).
  * @param {string[]} args - The Docker command arguments (e.g., `['exec', 'mysql-node1', ...]`).
  * @param {object} [opts] - Options.
  * @param {boolean} [opts.ignoreError=false] - If true, returns `null` on error instead of throwing.
@@ -111,18 +111,18 @@ export function execDocker(dockerCmd, dockerBaseArgs, args, opts = {}) {
 /**
  * Generic bounded retry utility with configurable delay and callback.
  *
- * @param {() => Promise<boolean>} fn - Async function that returns `true` when the condition is met.
+ * @param {(attempt: number) => Promise<boolean>} fn - Async function that returns `true` when the condition is met.
  * @param {object} opts - Retry options.
  * @param {number} opts.maxAttempts - Maximum number of attempts before giving up.
  * @param {number} opts.delayMs - Delay in milliseconds between attempts.
- * @param {(attempt: number) => void} [opts.onRetry] - Optional callback invoked on each retry.
+ * @param {(attempt: number) => void | Promise<void>} [opts.onRetry] - Optional callback invoked on each retry.
  * @returns {Promise<boolean>} `true` if the condition was met, `false` if all attempts exhausted.
  */
 export async function retry(fn, { maxAttempts, delayMs, onRetry }) {
     const { setTimeout } = await import('timers/promises');
     for (let i = 1; i <= maxAttempts; i++) {
         if (await fn(i)) return true;
-        if (onRetry) onRetry(i);
+        if (onRetry) await onRetry(i);
         if (i < maxAttempts) await setTimeout(delayMs);
     }
     return false;

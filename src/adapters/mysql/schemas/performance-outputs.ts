@@ -2,7 +2,7 @@ import { z } from "zod";
 import { BaseOutputSchema } from "./output-schemas.js";
 
 
-// --- analysis.ts ---
+// --- analysis/ ---
 export const ExplainOutputSchema = BaseOutputSchema.extend({
   data: z.object({
     plan: z.unknown()
@@ -85,7 +85,7 @@ export const DetectConnectionSpikeOutputSchema = BaseOutputSchema.extend({
   }).optional()
 });
 
-// --- index-audit.ts ---
+// --- index-audit/ ---
 export const IndexRecommendationOutputSchema = BaseOutputSchema.extend({
   data: z.object({
     table: z.string().optional(),
@@ -115,6 +115,7 @@ export const ForceIndexOutputSchema = BaseOutputSchema.extend({
   }).optional()
 });
 
+// --- optimizer-trace.ts ---
 export const OptimizerTraceOutputSchema = BaseOutputSchema.extend({
   data: z.object({
     query: z.string(),

@@ -1,7 +1,5 @@
 /**
  * MySQL Security - Sensitive Tables Discovery Tool
- *
- * Extracted from data-protection.ts for modularity.
  */
 
 import { isRecord } from "../../../../utils/type-guards.js";

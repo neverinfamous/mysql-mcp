@@ -113,10 +113,23 @@ async function executeDetectQueryAnomalies(
           [minCalls, threshold],
         ),
       ]);
-    } catch {
-      throw new ExtensionNotAvailableError("performance_schema", {
-        message: "performance_schema is disabled or inaccessible.",
-      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const code =
+        err !== null && typeof err === "object" && "code" in err && typeof err.code === "string"
+          ? err.code
+          : "";
+      const isPerfSchemaUnavailable =
+        code === "ER_NO_SUCH_TABLE" ||
+        code === "ER_TABLEACCESS_DENIED_ERROR" ||
+        code === "ER_DBACCESS_DENIED_ERROR" ||
+        /performance_schema|doesn't exist|command denied|access denied|unknown table/i.test(msg);
+      if (isPerfSchemaUnavailable) {
+        throw new ExtensionNotAvailableError("performance_schema", {
+          message: "performance_schema is disabled or inaccessible.",
+        });
+      }
+      throw err;
     }
     const totalAnalyzed = toNum(countResult.rows?.[0]?.["total"]);
 

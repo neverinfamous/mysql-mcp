@@ -2,7 +2,7 @@
  * MySQL Statistics Tools - Math Utilities
  *
  * P-value calculation utilities
- * used by the advanced statistics tools.
+ * used by the hypothesis statistics tools.
  */
 
 /**

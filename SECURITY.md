@@ -174,7 +174,7 @@ docker run -i --memory=1g --cpus=1 -v ./data:/app/data:rw -e ALLOWED_IO_ROOTS=/a
 
 - ✅ **Dual Audit Log Architecture** — Primary MCP server writes to mcp-audit.jsonl. Grafana Alloy ingests mcp-audit.jsonl and routes to Loki. Exporter reads from mcp-audit.jsonl via AUDIT_LOG_PATH to compute metrics. Exporter isolates its own writes by setting `--audit-log` to exporter-audit.jsonl. The metrics server and exporter share a single process. Both operate on port 3000. This prevents port contention.
 - ✅ **Exporter Healthcheck**: `wget --spider -q http://127.0.0.1:3000/metrics`
-- ✅ **JSONL File Modes & Backup Decompression Caps** — audit JSONL logs are written with `0o600` (`0o700` dir), `BackupManager` gunzip decompression is bounded to 100 MiB, and `insightsManager` caps entries (`100`) with `<untrusted_insights>` fencing.
+- ✅ **JSONL File Modes & Backup Decompression Caps** — audit JSONL logs are written with `0o600` (`0o700` dir), `BackupManager` gunzip decompression is bounded to 100 MiB, and `insightsManager` caps entries (`100`) with per-response `<untrusted_remote_content_<32-hex>>` nonce fencing.
 - ✅ **Session Token Estimates** — robust burn-rate tracking appended to log entries
 - ✅ **Pre-Mutation Snapshots (Backup)** — interceptor captures table states before destructive administration operations
 

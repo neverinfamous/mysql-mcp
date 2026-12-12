@@ -80,6 +80,21 @@ describe("Schema View Tools", () => {
       expect(call).toContain("OR REPLACE");
     });
 
+    it("should honor replace alias after CreateViewSchemaBase parsing", async () => {
+      mockAdapter.executeQuery.mockResolvedValue(createMockQueryResult([]));
+
+      const tool = createCreateViewTool(mockAdapter);
+      const baseParsed = (tool.inputSchema as { parse: (v: unknown) => unknown }).parse({
+        view: "active_users",
+        query: "SELECT * FROM users WHERE active = 1",
+        replace: true,
+      });
+      await tool.handler(baseParsed, mockContext);
+
+      const call = mockAdapter.executeQuery.mock.calls[0][0];
+      expect(call).toContain("OR REPLACE");
+    });
+
     it("should return structured error for invalid view name", async () => {
       const tool = createCreateViewTool(mockAdapter);
       const result = (await tool.handler(

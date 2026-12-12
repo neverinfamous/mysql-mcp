@@ -23,7 +23,6 @@ function normalizeConditionItem(c: unknown): unknown {
 
 export function preprocessConditionalUpdateParams(input: unknown): unknown {
   const result = toRecord(preprocessTableParams(input));
-  if (typeof result !== "object" || result === null) return result;
 
   const conditions = result["conditions"];
   const condition = result["condition"];

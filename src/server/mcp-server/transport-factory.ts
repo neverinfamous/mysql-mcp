@@ -21,8 +21,8 @@ import {
 import {
   assertHttpBindIsSafe,
   buildAllowedHosts,
+  extractRequestPathname,
 } from "../../transports/http/server/allowed-hosts.js";
-import { extractRequestPathname } from "../../transports/http/server/http-transport.js";
 import {
   registerAuditResource,
   registerDynamicTableResource,
@@ -30,6 +30,7 @@ import {
   registerObservabilityResource,
 } from "./resources.js";
 import { setupSubscriptions } from "./subscriptions.js";
+import { buildSdkServerOptions } from "./sdk-options.js";
 
 interface HttpTransportHandle {
   start(): Promise<void>;
@@ -49,17 +50,8 @@ export function createSessionSdkServer(
   const stateless = options?.stateless === true;
 
   const sessionServer = new SdkMcpServer(
-    {
-      name: config.name,
-      version: config.version,
-    },
-    {
-      capabilities: {
-        logging: {},
-        resources: stateless ? {} : { subscribe: true },
-      },
-      instructions: mcpServer.getInstructions(),
-    },
+    { name: config.name, version: config.version },
+    buildSdkServerOptions(config, mcpServer.getInstructions(), { stateless }),
   );
 
   if (!stateless) {
@@ -293,6 +285,7 @@ export function startStdioMetricsServer(config: McpServerConfig): http.Server {
   });
 
   server.setTimeout(HTTP_REQUEST_TIMEOUT_MS);
+  server.requestTimeout = HTTP_REQUEST_TIMEOUT_MS;
   server.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
   server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
 

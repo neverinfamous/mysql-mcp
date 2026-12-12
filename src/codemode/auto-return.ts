@@ -5,38 +5,37 @@
  * templates, and comments and prepends `return ` when it is an expression.
  */
 
-import { copyRegexLiteral } from "./js-comment-stripper.js";
+import { copyRegexLiteral as copyRegexLiteralImported } from "./js-comment-stripper.js";
 import {
-  isHtmlCloseCommentAt,
-  isHtmlOpenCommentAt,
-  isJsSpaceCode as isSpaceCode,
-  scanQuotedStringEnd,
+  isHtmlCloseCommentAt as isHtmlCloseCommentAtImported,
+  isHtmlOpenCommentAt as isHtmlOpenCommentAtImported,
+  isJsSpaceCode as isJsSpaceCodeImported,
+  scanQuotedStringEnd as scanQuotedStringEndImported,
 } from "./js-lexer-helpers.js";
 import {
-  createJsRegexTracker,
-  isBlockEndAtTracker,
-  isRegexAtTracker,
-  trackJsToken,
+  createJsRegexTracker as createJsRegexTrackerImported,
+  isBlockEndAtTracker as isBlockEndAtTrackerImported,
+  isRegexAtTracker as isRegexAtTrackerImported,
+  trackJsToken as trackJsTokenImported,
   type JsRegexTracker,
 } from "./js-regex-tracker.js";
+
+const copyRegexLiteral = copyRegexLiteralImported;
+const isHtmlCloseCommentAt = isHtmlCloseCommentAtImported;
+const isHtmlOpenCommentAt = isHtmlOpenCommentAtImported;
+const isSpaceCode = isJsSpaceCodeImported;
+const scanQuotedStringEnd = scanQuotedStringEndImported;
+const createJsRegexTracker = createJsRegexTrackerImported;
+const isBlockEndAtTracker = isBlockEndAtTrackerImported;
+const isRegexAtTracker = isRegexAtTrackerImported;
+const trackJsToken = trackJsTokenImported;
 
 const NON_RETURNABLE =
   /^(?:return\b|throw\b|debugger\b|const\b|let\b|var\b|if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class\b|function\b|async\s+function\b|[A-Za-z_$][A-Za-z0-9_$]*\s*:|\{|\})/;
 
 const TRAILING_CONT_KEYWORDS = new Set([
-  "await",
-  "return",
-  "throw",
-  "in",
-  "instanceof",
-  "typeof",
-  "void",
-  "delete",
-  "new",
-  "else",
-  "do",
-  "case",
-  "of",
+  "await", "return", "throw", "in", "instanceof", "typeof", "void",
+  "delete", "new", "else", "do", "case", "of",
 ]);
 
 const LEADING_CONT_RE =
@@ -108,8 +107,12 @@ function skipTemplateLiteral(code: string, start: number): number {
         i = skipTemplateLiteral(code, i);
         trackJsToken(tplTracker, "_LIT_");
         continue;
-      } else if (codeUnit === 47 && nextUnit === 47) {
-        const nl = findNextLineBreak(code, i + 2);
+      } else if (
+        (codeUnit === 47 && nextUnit === 47) ||
+        (codeUnit === 60 && isHtmlOpenCommentAt(code, i)) ||
+        (codeUnit === 45 && isHtmlCloseCommentAt(code, i))
+      ) {
+        const nl = findNextLineBreak(code, i + (codeUnit === 60 ? 4 : codeUnit === 45 ? 3 : 2));
         i = nl === -1 ? code.length : nl + 1;
         continue;
       } else if (codeUnit === 47 && nextUnit === 42) {
@@ -241,10 +244,12 @@ function isNewlineContinuation(
   return EXPR_CONTINUING_PREFIX_RE.test(nextCode) && canContinueWithCallOrIndex(lastToken);
 }
 
-const IDENT_TOKEN_STICKY_RE = /[A-Za-z0-9_$]+/y;
-
 // [INVARIANT]: Shared scratch token; callers must destructure .token/.step before the next consumeIdentifierOrOp() call.
 const reusableIdentToken = { token: "", step: 1 };
+
+function isIdentContCode(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 36;
+}
 
 function consumeIdentifierOrOp(
   code: string,
@@ -253,9 +258,11 @@ function consumeIdentifierOrOp(
   nextUnit: number,
 ): { token: string; step: number } {
   if (isIdentStartCode(codeUnit)) {
-    IDENT_TOKEN_STICKY_RE.lastIndex = i;
-    const match = IDENT_TOKEN_STICKY_RE.exec(code);
-    const token = match ? match[0] : code.charAt(i);
+    let j = i + 1;
+    while (j < code.length && isIdentContCode(code.charCodeAt(j))) {
+      j++;
+    }
+    const token = code.slice(i, j);
     reusableIdentToken.token = token;
     reusableIdentToken.step = token.length;
     return reusableIdentToken;
@@ -405,7 +412,11 @@ function findLastStatementStart(code: string): {
       updateHeaderOnToken(hdr, tok, lastToken, depth);
       lastToken = tok;
       trackJsToken(tracker, "_LIT_");
-    } else if ((codeUnit === 47 && nextUnit === 47) || isHtmlOpenCommentAt(code, i) || isHtmlCloseCommentAt(code, i)) {
+    } else if (
+      (codeUnit === 47 && nextUnit === 47) ||
+      (codeUnit === 60 && isHtmlOpenCommentAt(code, i)) ||
+      (codeUnit === 45 && isHtmlCloseCommentAt(code, i))
+    ) {
       const nl = findNextLineBreak(code, i + (codeUnit === 60 ? 4 : codeUnit === 45 ? 3 : 2));
       if (nl === -1) break;
       i = nl;
@@ -450,41 +461,35 @@ function findLastStatementStart(code: string): {
   return { splitIndex, hasTrailingSemicolon };
 }
 
-/**
- * Transform user code so the last expression statement gets an
- * implicit `return`, enabling the IIFE wrapper to propagate the value.
- */
+/** Transform user code so the last expression statement gets an implicit `return`. */
 export function transformAutoReturn(code: string): string {
-  const cached = autoReturnCache.get(code);
-  if (cached !== undefined) {
-    autoReturnCache.delete(code);
-    autoReturnCache.set(code, cached);
-    return cached;
+  if (code.length <= 8192) {
+    const cached = autoReturnCache.get(code);
+    if (cached !== undefined) {
+      autoReturnCache.delete(code);
+      autoReturnCache.set(code, cached);
+      return cached;
+    }
   }
-
   const trimmed = code.trimEnd();
   let transformed = code;
   if (trimmed) {
     const { splitIndex, hasTrailingSemicolon } = findLastStatementStart(trimmed);
     if (!hasTrailingSemicolon) {
-      const lastStmt = (
-        splitIndex >= 0 ? trimmed.slice(splitIndex + 1) : trimmed
-      ).trim();
-
+      const lastStmt = (splitIndex >= 0 ? trimmed.slice(splitIndex + 1) : trimmed).trim();
       const lastStmtCode = peekNextCodeStart(lastStmt, 0, 32);
       if (lastStmt && lastStmtCode && !NON_RETURNABLE.test(lastStmtCode)) {
-        transformed =
-          splitIndex >= 0
-            ? `${trimmed.slice(0, splitIndex + 1)}\nreturn ${lastStmt}`
-            : `return ${trimmed}`;
+        transformed = splitIndex >= 0 ? `${trimmed.slice(0, splitIndex + 1)}\nreturn ${lastStmt}` : `return ${trimmed}`;
       }
     }
   }
 
-  if (autoReturnCache.size >= MAX_AUTO_RETURN_CACHE) {
-    const oldestKey = autoReturnCache.keys().next().value;
-    if (oldestKey !== undefined) autoReturnCache.delete(oldestKey);
+  if (code.length <= 8192) {
+    if (autoReturnCache.size >= MAX_AUTO_RETURN_CACHE) {
+      const oldestKey = autoReturnCache.keys().next().value;
+      if (oldestKey !== undefined) autoReturnCache.delete(oldestKey);
+    }
+    autoReturnCache.set(code, transformed);
   }
-  autoReturnCache.set(code, transformed);
   return transformed;
 }

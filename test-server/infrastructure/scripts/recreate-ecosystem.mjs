@@ -26,9 +26,6 @@ import {
 const execAsync = promisify(execCallback);
 const execFileAsync = promisify(execFileCallback);
 
-// ── Configuration ────────────────────────────────────────────────────
-// All magic values centralized here (modeled after check-status.mjs CONFIG).
-
 const CONFIG = {
     retries: {
         mysql: 60,
@@ -64,12 +61,9 @@ const STDERR_NOISE = [
     'Using a password on the command line interface can be insecure',
 ];
 
-// ── Main ─────────────────────────────────────────────────────────────
-
 async function main() {
     console.log('=== Recreating Unified Database Ecosystem (Optimized) ===');
 
-    // ── Setup: paths, secrets, Docker detection ──────────────────────
     const { ecosystemRoot, repoRoot } = resolveScriptPaths(import.meta.url);
     const REPO_ROOT = ecosystemRoot;
     const MYSQL_ROOT_PASSWORD = await loadSecrets(repoRoot, ecosystemRoot);
@@ -79,7 +73,7 @@ async function main() {
     // needed for `docker compose` compound commands.
     const wslPrefix = dockerCmd === 'wsl' ? 'wsl ' : '';
 
-    // ── Preflight: Ensure WSL keepalive is registered ────────────────
+    // Preflight: Ensure WSL keepalive is registered
     // Prevents Windows from terminating WSL (and Docker) mid-recreate.
     // Idempotent — safe to call on every run. Only needed on Windows.
     if (process.platform === 'win32') {
@@ -216,7 +210,7 @@ async function main() {
     async function runMySQLShellScript(container, scriptContent) {
         const bin = dockerCmd === 'wsl' ? 'wsl' : 'docker';
         const args = ['exec', '-i', container, 'mysqlsh', '--js', '--user=root', `--password=${MYSQL_ROOT_PASSWORD}`, '--host=127.0.0.1', `--port=${CONFIG.cluster.mysqlPort}`];
-        if (dockerCmd === 'wsl') args.unshift('docker');
+        if (dockerCmd === 'wsl') args.unshift('--exec', 'docker');
         
         return new Promise((resolve, reject) => {
             const child = spawn(bin, args, { stdio: ['pipe', 'inherit', 'pipe'], cwd: REPO_ROOT, env: process.env });
@@ -248,14 +242,12 @@ async function main() {
         });
     }
 
-    // ── Phase timing utility ─────────────────────────────────────────
     const phaseStart = () => performance.now();
     const phaseEnd = (phase, start) => {
         const elapsed = ((performance.now() - start) / 1000).toFixed(1);
         console.log(`  ⏱️  Phase ${phase} completed in ${elapsed}s`);
     };
 
-    // ── Phase 1/9: Network setup ─────────────────────────────────────
     let t = phaseStart();
     console.log('\n[1/9] Configuring network...');
     try {
@@ -280,7 +272,6 @@ async function main() {
     }
     phaseEnd('1/9', t);
 
-    // ── Phase 2/9: Discover services ─────────────────────────────────
     t = phaseStart();
     console.log('\n[2/9] Discovering services...');
     let servicesRaw;
@@ -317,7 +308,6 @@ async function main() {
     console.log(`  Found ${services.length} services: ${services.join(', ')}`);
     phaseEnd('2/9', t);
 
-    // ── Phase 3/9: Aggressive cleanup ────────────────────────────────
     t = phaseStart();
     console.log('\n[3/9] Cleaning up containers, volumes, and networks...');
 
@@ -339,7 +329,7 @@ async function main() {
         { maxAttempts: 4, delayMs: 1500 },
     );
 
-    // Discover and remove orphan containers holding volumes sequentially in one batch
+    // Discover and remove orphan containers holding volumes sequentially
     for (const vol of MYSQL_VOLUMES) {
         const orphans = await runQuiet(`docker ps -a --filter volume=${vol} -q`);
         if (orphans) {
@@ -369,16 +359,16 @@ async function main() {
     await run('docker compose down --remove-orphans');
     await runQuiet(`docker volume rm -f ${MYSQL_VOLUMES.join(' ')}`);
 
-    // Retry volume removal in parallel (PERF-1: ~50s wall-clock savings)
+    // Retry volume removal in parallel
     await Promise.all(MYSQL_VOLUMES.map(async vol => {
         const removed = await retry(
             async () => !(await runQuiet(`docker volume inspect ${vol}`)),
             {
                 maxAttempts: CONFIG.retries.volume,
                 delayMs: CONFIG.delays.mysqlMs,
-                onRetry: () => {
+                onRetry: async () => {
                     console.log(`  Volume ${vol} still exists, retrying removal...`);
-                    runQuiet(`docker volume rm -f ${vol}`);
+                    await runQuiet(`docker volume rm -f ${vol}`);
                 },
             },
         );
@@ -389,21 +379,17 @@ async function main() {
     console.log('  ✅ All volumes confirmed removed');
     phaseEnd('3/9', t);
 
-    // ── Phase 4/9: Start MySQL nodes ─────────────────────────────────
     t = phaseStart();
     console.log('\n[4/9] Starting MySQL nodes...');
-    // Use dynamically-discovered node names instead of hardcoded values
     await run(`docker compose up -d ${MYSQL_NODES.join(' ')} ${ASYNC_REPLICA}`);
     phaseEnd('4/9', t);
 
-    // ── Phase 5/9: Bootstrap InnoDB Cluster ──────────────────────────
     t = phaseStart();
     console.log('\n[5/9] Bootstrapping InnoDB Cluster...');
 
-    // Preflight: warm up mysqlsh JIT in parallel with MySQL health-waits
     const mysqlshPreflight = runQuiet(`docker exec ${MYSQL_NODES[0]} mysqlsh --version`).catch(() => {});
 
-    // Wait for all nodes AND async replica concurrently (PERF-3)
+    // Wait for all nodes and async replica concurrently
     await Promise.all([
         ...MYSQL_NODES.map(node => waitForMySQL(node)),
         waitForMySQL(ASYNC_REPLICA),
@@ -429,7 +415,6 @@ if (row[0] > 0) {
     await runMySQLShellScript(MYSQL_NODES[0], mysqlshScript);
     phaseEnd('5/9', t);
 
-    // ── Phase 6/9: Normalize Group Replication settings ──────────────
     t = phaseStart();
     console.log('\n[6/9] Normalizing group_seeds and ip_allowlist...');
     const allSeeds = MYSQL_NODES.map(n => `${n}:${CONFIG.cluster.grPort}`).join(',');
@@ -443,10 +428,8 @@ if (row[0] > 0) {
     console.log('  ✅ GR settings normalized across all nodes');
     phaseEnd('6/9', t);
 
-    // ── Phase 7/9: Bootstrap Async Replica ───────────────────────────
     t = phaseStart();
     console.log('\n[7/9] Bootstrapping Async Replica...');
-    // Async replica health-wait already completed in Phase 5
     console.log('  Configuring asynchronous replication...');
     await mysqlExec(ASYNC_REPLICA,
         `CHANGE REPLICATION SOURCE TO SOURCE_HOST='${MYSQL_NODES[0]}', SOURCE_USER='root', SOURCE_PASSWORD='${MYSQL_ROOT_PASSWORD}', SOURCE_AUTO_POSITION=1; START REPLICA; SET PERSIST super_read_only=ON;`,
@@ -454,7 +437,6 @@ if (row[0] > 0) {
     console.log('  ✅ Async Replica is running (super_read_only=ON)');
     phaseEnd('7/9', t);
 
-    // ── Phase 8/9: Start remaining ecosystem ─────────────────────────
     t = phaseStart();
     console.log('\n[8/9] Starting remaining ecosystem containers...');
     await run('docker compose up -d --build');
@@ -502,7 +484,6 @@ if (row[0] > 0) {
     console.log(`  ✅ Cluster is fully ONLINE (${MYSQL_NODES.length}/${MYSQL_NODES.length} nodes)`);
     phaseEnd('8/9', t);
 
-    // ── Phase 9/9: Seed database ─────────────────────────────────────
     t = phaseStart();
     console.log('\n[9/9] Seeding the test database...');
     await run('node scripts/reset-database.mjs --skip-verify');

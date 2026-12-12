@@ -31,6 +31,8 @@ import { SchemaManager } from "../schema-manager.js";
 import { TransactionManager } from "./transactions.js";
 import { QueryExecutor } from "./queries.js";
 import { ToolRegistry } from "./registry.js";
+import { closeProxyPools } from "../tools/proxysql/utils.js";
+import { destroyRouterAgents } from "../tools/router/utils.js";
 
 /**
  * MySQL Database Adapter
@@ -72,10 +74,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     const db = this.config?.database;
     return db !== undefined && db !== "" ? db : undefined;
   }
-
-  // =========================================================================
-  // Connection Lifecycle
-  // =========================================================================
 
   async connect(config: DatabaseConfig): Promise<void> {
     if (this.connected) {
@@ -186,47 +184,59 @@ export class MySQLAdapter extends DatabaseAdapter {
   }
 
   async disconnect(): Promise<void> {
-    if (!this.connected || !this.pool) {
-      return;
+    // [INVARIANT]: Roll back active transactions while pool is open, then tear down resources before pool.shutdown() with finally state reset.
+    if (this.pool) {
+      await Promise.allSettled(
+        [...this.activeTransactions.entries()].map(async ([id, conn]) => {
+          try {
+            await conn.rollback();
+            logger.warn(`Rolled back orphaned transaction: ${id}`);
+          } catch (error) {
+            logger.warn(
+              `Failed to rollback orphaned transaction ${id}: ${String(error)}`,
+            );
+          } finally {
+            try {
+              if (typeof this.pool?.releaseConnection === "function") {
+                this.pool.releaseConnection(conn);
+              } else {
+                conn.release();
+              }
+            } catch {
+              // Ignore release errors
+            }
+          }
+        }),
+      );
     }
 
-    await Promise.allSettled(
-      [...this.activeTransactions.entries()].map(async ([id, conn]) => {
-        try {
-          await conn.rollback();
-          logger.warn(`Rolled back orphaned transaction: ${id}`);
-        } catch (error) {
-          logger.warn(
-            `Failed to rollback orphaned transaction ${id}: ${String(error)}`,
-          );
-        } finally {
-          try {
-            if (typeof this.pool?.releaseConnection === "function") {
-              this.pool.releaseConnection(conn);
-            } else {
-              conn.release();
-            }
-          } catch {
-            // Ignore release errors
-          }
-        }
-      }),
-    );
     this.transactions.stopReaper();
     this.activeTransactions.clear();
     this.schemaManager.clearCache();
+    await closeProxyPools();
+    destroyRouterAgents();
 
-    await this.pool.shutdown();
-    this.pool = null;
-    this.connected = false;
-    this.config = null;
-    metrics.setPoolStatsProvider(() => ({
-      total: 0,
-      active: 0,
-      idle: 0,
-      waiting: 0,
-      totalQueries: 0,
-    }));
+    if (!this.connected || !this.pool) {
+      this.pool = null;
+      this.connected = false;
+      this.config = null;
+      return;
+    }
+
+    try {
+      await this.pool.shutdown();
+    } finally {
+      this.pool = null;
+      this.connected = false;
+      this.config = null;
+      metrics.setPoolStatsProvider(() => ({
+        total: 0,
+        active: 0,
+        idle: 0,
+        waiting: 0,
+        totalQueries: 0,
+      }));
+    }
     logger.info("MySQL adapter disconnected");
   }
 
@@ -236,10 +246,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     }
     return this.pool.checkHealth();
   }
-
-  // =========================================================================
-  // Query Execution
-  // =========================================================================
 
   async executeReadQuery(
     sql: string,
@@ -279,10 +285,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     return this.executor.rawQuery(sql);
   }
 
-  // =========================================================================
-  // Transaction Support
-  // =========================================================================
-
   async beginTransaction(isolationLevel?: string): Promise<string> {
     return this.transactions.beginTransaction(isolationLevel);
   }
@@ -308,10 +310,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     return Math.max(2, limit - 2);
   }
 
-  // =========================================================================
-  // Schema Operations
-  // =========================================================================
-
   async getSchema(): Promise<SchemaInfo> {
     return this.schemaManager.getSchema();
   }
@@ -332,10 +330,6 @@ export class MySQLAdapter extends DatabaseAdapter {
     return this.schemaManager.getTableIndexes(tableName);
   }
 
-  // =========================================================================
-  // Capabilities
-  // =========================================================================
-
   getCapabilities(): AdapterCapabilities {
     return this.registry.getCapabilities();
   }
@@ -343,10 +337,6 @@ export class MySQLAdapter extends DatabaseAdapter {
   getSupportedToolGroups(): ToolGroup[] {
     return this.registry.getSupportedToolGroups();
   }
-
-  // =========================================================================
-  // Tool/Resource/Prompt Registration
-  // =========================================================================
 
   getToolDefinitions(): ToolDefinition[] {
     return this.registry.getToolDefinitions();
@@ -359,10 +349,6 @@ export class MySQLAdapter extends DatabaseAdapter {
   getPromptDefinitions(): PromptDefinition[] {
     return this.registry.getPromptDefinitions();
   }
-
-  // =========================================================================
-  // Helpers
-  // =========================================================================
 
   getPool(): ConnectionPool | null {
     return this.pool;

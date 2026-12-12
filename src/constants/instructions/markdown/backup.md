@@ -2,7 +2,7 @@
 
 **Encapsulated Tools**: `mysql_export_table`, `mysql_import_data`, `mysql_create_dump`, `mysql_restore_dump`, `mysql_audit_list_backups`, `mysql_audit_restore_backup`, `mysql_audit_diff_backup`
 
-- **Export formats**: `mysql_export_table` supports SQL (INSERT statements) and CSV formats. CSV export escapes JSON columns with double-quote encoding. Consider SQL format for JSON-heavy tables.
+- **Export formats**: `mysql_export_table` supports SQL (INSERT statements), CSV, and JSON formats. CSV export escapes JSON columns with double-quote encoding. Consider SQL or JSON format for JSON-heavy tables.
 - **Export pagination & batching**: Returns at most 5 rows by default. Use `limit` parameter to override.
 - **Export filtering**: Use `where` parameter to export subsets: `where: "category = 'electronics'"`.
 - **Export error handling**: Returns a structured error with `code: "TABLE_NOT_FOUND"` for nonexistent tables and standard handler errors for query issues.

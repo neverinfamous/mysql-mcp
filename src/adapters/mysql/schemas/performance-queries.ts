@@ -131,7 +131,7 @@ export const ExplainAnalyzeSchema = z
     error: "Anti-Hallucination Hint: EXPLAIN ANALYZE actually executes the query and can mutate data. Only SELECT or WITH queries are permitted.",
   });
 
-// --- SlowQuery (no table/query aliases — simple passthrough) ---
+// --- SlowQuery ---
 export const SlowQuerySchemaBase = z.object({
   limit: z.union([z.number(), z.string().max(16)]).optional().describe("Number of slow queries to return (max 100)"),
   minTime: z.union([z.number(), z.string().max(32)]).optional().describe("Minimum query time in seconds"),
@@ -165,7 +165,7 @@ export const SlowQuerySchema = z.object({
   error: "Anti-Hallucination Hint: mysql_slow_queries returns overall server slow queries. It does NOT accept a specific query, sql, table, tableName, schema, or database string.",
 });
 
-// --- QueryStats (no table/query aliases — simple passthrough) ---
+// --- QueryStats ---
 export const QueryStatsSchemaBase = z.object({
   orderBy: z.enum(["total_time", "avg_time", "executions"]).optional().describe("Order results by metric"),
   limit: z.union([z.number(), z.string().max(16)]).optional().describe("Maximum number of queries to return (max 100)"),

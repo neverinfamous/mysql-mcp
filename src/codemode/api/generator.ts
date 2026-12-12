@@ -39,6 +39,24 @@ function toRawShape(val: unknown): Record<string, z.ZodType> {
   return shape;
 }
 
+const preservedSchemaCache = new WeakMap<object, z.ZodType>();
+
+function resolveToolValidationSchema(tool: ToolDefinition): z.ZodType | null {
+  if (tool.selfValidating === true) return null;
+  if (tool.inputSchema !== null && typeof tool.inputSchema === "object") {
+    const cached = preservedSchemaCache.get(tool.inputSchema);
+    if (cached !== undefined) return cached;
+  }
+  const rawSchema: z.ZodType = isZodType(tool.inputSchema)
+    ? tool.inputSchema
+    : z.object(toRawShape(tool.inputSchema));
+  const schema = preserveUnknownKeysIfStripMode(rawSchema);
+  if (tool.inputSchema !== null && typeof tool.inputSchema === "object") {
+    preservedSchemaCache.set(tool.inputSchema, schema);
+  }
+  return schema;
+}
+
 function createToolMethodWrapper(
   adapter: MySQLAdapter,
   groupName: string,
@@ -47,17 +65,16 @@ function createToolMethodWrapper(
   auditInterceptor: AuditInterceptor | null | undefined,
   isReadonly: boolean,
 ): (...args: unknown[]) => Promise<unknown> {
-  const skipOuterValidation = tool.selfValidating === true;
-  const rawSchema: z.ZodType | null = skipOuterValidation
-    ? null
-    : isZodType(tool.inputSchema)
-      ? tool.inputSchema
-      : z.object(toRawShape(tool.inputSchema));
-  const schema: z.ZodType | null =
-    rawSchema !== null ? preserveUnknownKeysIfStripMode(rawSchema) : null;
-  const paramConfig = resolveParamConfig(methodName, groupName);
+  let resolved = false;
+  let schema: z.ZodType | null = null;
+  let paramConfig: ReturnType<typeof resolveParamConfig> | undefined;
 
   return async (...args: unknown[]) => {
+    if (!resolved) {
+      schema = resolveToolValidationSchema(tool);
+      paramConfig = resolveParamConfig(methodName, groupName);
+      resolved = true;
+    }
     const normalizedParams = normalizeParams(methodName, args, groupName, paramConfig) ?? {};
 
     try {

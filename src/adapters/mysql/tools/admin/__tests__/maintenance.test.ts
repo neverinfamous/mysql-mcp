@@ -191,7 +191,7 @@ describe("Admin Maintenance Tools", () => {
       expect(mockAdapter.executeReadQuery).toHaveBeenNthCalledWith(
         2,
         expect.stringContaining("information_schema.STATISTICS"),
-        ["products"],
+        ["products", "products"],
       );
       expect(mockAdapter.rawQuery).toHaveBeenCalledWith(
         "ANALYZE TABLE `products` UPDATE HISTOGRAM ON `price`, `category`",

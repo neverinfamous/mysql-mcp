@@ -36,11 +36,11 @@ const MAX_CONCURRENT_RPCS = 16;
 const MAX_LOG_ENTRIES = 1000;
 const MAX_LOG_LINE_LENGTH = 4096;
 
-const parsedDdlDelayMs = Number.parseInt(
-  process.env["CODEMODE_DDL_DELAY_MS"] ?? "0",
-  10,
-);
-const DEFAULT_DDL_DELAY_MS = Number.isFinite(parsedDdlDelayMs)
+const rawDdlDelayMs = (process.env["CODEMODE_DDL_DELAY_MS"] ?? "0").trim();
+const parsedDdlDelayMs = /^(?:0|[1-9]\d*)$/.test(rawDdlDelayMs)
+  ? Number(rawDdlDelayMs)
+  : 0;
+const DEFAULT_DDL_DELAY_MS = Number.isSafeInteger(parsedDdlDelayMs)
   ? Math.min(Math.max(0, parsedDdlDelayMs), 10_000)
   : 0;
 
@@ -169,7 +169,8 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
   groupDispatch: Map<string, Map<string, (...args: unknown[]) => Promise<unknown>>>;
   manifestJson: string;
 } {
-  const directCached = manifestJsonCache.get(apiBindings);
+  const isFrozenApi = Object.isFrozen(apiBindings);
+  const directCached = isFrozenApi ? manifestJsonCache.get(apiBindings) : undefined;
   if (directCached !== undefined) {
     return {
       groupDispatch: directCached.groupDispatch,
@@ -179,7 +180,9 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
 
   const { firstGroupObj, cachedCandidate } = findCachedGroupManifest(apiBindings);
   if (cachedCandidate !== undefined) {
-    manifestJsonCache.set(apiBindings, cachedCandidate);
+    if (isFrozenApi) {
+      manifestJsonCache.set(apiBindings, cachedCandidate);
+    }
     return {
       groupDispatch: cachedCandidate.groupDispatch,
       manifestJson: cachedCandidate.manifestJson,
@@ -231,8 +234,10 @@ function collectDispatchManifest(apiBindings: Record<string, unknown>): {
     topLevelFns,
     manifestJson,
   };
-  manifestJsonCache.set(apiBindings, record);
-  if (firstGroupObj !== null) {
+  if (isFrozenApi) {
+    manifestJsonCache.set(apiBindings, record);
+  }
+  if (firstGroupObj !== null && Object.isFrozen(firstGroupObj)) {
     manifestJsonCache.set(firstGroupObj, record);
   }
   return {
@@ -287,6 +292,9 @@ function createDispatchReference(
           return JSON.stringify({ __isHostError: true, message: "Execution aborted" });
         }
         const res = await runInCallerContext(() => fn(...revivedArgs));
+        if (abortSignal.aborted) {
+          return JSON.stringify({ __isHostError: true, message: "Execution aborted" });
+        }
         let jsonStr: string | undefined;
         if (res instanceof Error) {
           jsonStr = JSON.stringify(res, rpcResultReplacer);
@@ -338,8 +346,10 @@ const MAX_SANDBOX_LOG_ARGS = 32;
 function createSanitizedLogReference(
   ivmLib: typeof ivm,
   logs: string[],
+  abortSignal: AbortSignal,
 ): ivm.Reference<unknown> {
   return new ivmLib.Reference((level: unknown, ...args: unknown[]) => {
+    if (abortSignal.aborted) return;
     if (logs.length >= MAX_LOG_ENTRIES) {
       if (logs.length === MAX_LOG_ENTRIES) {
         logs.push("[WARN] Log output limit exceeded; remaining logs truncated");
@@ -427,10 +437,11 @@ export async function executeMysqlIsolate(
       });
       context = await isolate.createContext();
     }
-    logRef = createSanitizedLogReference(ivmLib, logs);
+    logRef = createSanitizedLogReference(ivmLib, logs, abortController.signal);
     await bindApiToIsolate(ivmLib, context, logRef, hasSnapshot, apiBindings, refCleanup, abortController.signal);
     script = await isolate.compileScript(wrappedSource, { filename: `code-mode-${crypto.randomUUID()}.js` });
     const isolateRes = await runIsolateScriptWithTimeout(script, context, effectiveTimeout, cpuTimeoutMs);
+    abortController.abort();
     metricsSnapshot = await readIsolateMetricsSafely(isolate);
 
     if (hasCpuLimit && metricsSnapshot.cpuTimeMs > cpuLimitMs) {
@@ -440,6 +451,7 @@ export async function executeMysqlIsolate(
     result = parsed.value;
     resultBytes = parsed.resultBytes;
   } catch (error: unknown) {
+    abortController.abort();
     success = false;
     errorMsg = redactInlineSecrets(error instanceof Error ? error.message : String(error));
     if (isolate !== undefined && !isolate.isDisposed) {

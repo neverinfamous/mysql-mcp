@@ -18,6 +18,7 @@ import {
   getShellConfig,
   execMySQLShell,
   escapeForJS,
+  serializeForJS,
   mapHostPathToContainer,
   cleanShellStderr,
   type ExecResult,
@@ -170,7 +171,7 @@ export async function executeInlineShellScript(
     }
     if (config.password) {
       if (langFlag === "--js") {
-        const codeWithConnect = `shell.connect(${JSON.stringify(config.connectionUri)}, os.getenv("MYSQL_PWD"));\n${script}`;
+        const codeWithConnect = `shell.connect(${serializeForJS(config.connectionUri)}, os.getenv("MYSQL_PWD"));\n${script}`;
         return await execMySQLShell([langFlag, "--file", "/dev/stdin"], {
           ...(timeout !== undefined ? { timeout } : {}),
           input: codeWithConnect,

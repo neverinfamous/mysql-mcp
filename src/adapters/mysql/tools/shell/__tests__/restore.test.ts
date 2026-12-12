@@ -91,6 +91,7 @@ describe("Shell Restore Tools", () => {
       );
 
       expect(result.success).toBe(true);
+      expect(mockAdapter.clearSchemaCache).toHaveBeenCalledTimes(1);
 
       const callArgs = mockSpawn.mock.calls[0][1] as string[];
       const eIdx = callArgs.indexOf("-e");
@@ -232,6 +233,7 @@ describe("Shell Restore Tools", () => {
 
       expect(result.success).toBe(true);
       expect(result.data.stdout).toBe("Script output");
+      expect(mockAdapter.clearSchemaCache).toHaveBeenCalledTimes(1);
 
       const args = mockSpawn.mock.calls[0][1];
       expect(args).toContain("--js");

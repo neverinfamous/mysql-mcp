@@ -88,11 +88,14 @@ function sanitizeLeafOrScalar(
   return null;
 }
 
+const MAX_SANITIZE_DEPTH = 64;
+
 function sanitizeArrayCow(
   arr: unknown[],
   ancestors: Set<object>,
   budget?: ByteBudget,
   fromParsedJson = false,
+  depth = 0,
 ): { value: unknown[]; bytes: number } {
   if (!fromParsedJson) ancestors.add(arr);
   let cloned: unknown[] | null = null;
@@ -107,7 +110,35 @@ function sanitizeArrayCow(
       bytes += sepBytes;
       if (budget) budget.bytes += sepBytes;
       const item: unknown = arr[i];
-      const next = sanitizeValueCow(item, ancestors, budget, fromParsedJson);
+      if (item === null || typeof item === "boolean") {
+        const b = item === null ? 4 : item ? 4 : 5;
+        bytes += b;
+        if (budget) budget.bytes += b;
+        continue;
+      }
+      if (typeof item === "number") {
+        const finite = Number.isFinite(item);
+        const b = finite ? (budget !== undefined ? String(item).length : 0) : 4;
+        bytes += b;
+        if (budget) budget.bytes += b;
+        if (!finite) {
+          cloned ??= arr.slice();
+          cloned[i] = null;
+        }
+        continue;
+      }
+      if (typeof item === "string") {
+        const safe = localRedactInlineSecrets(item);
+        const b = budget !== undefined ? estimateJsonStringBytes(safe) : 0;
+        bytes += b;
+        if (budget) budget.bytes += b;
+        if (safe !== item) {
+          cloned ??= arr.slice();
+          cloned[i] = safe;
+        }
+        continue;
+      }
+      const next = sanitizeValueCow(item, ancestors, budget, fromParsedJson, depth + 1);
       const itemBytes = next.omit ? 4 : next.bytes;
       bytes += itemBytes;
       if (budget && next.omit) budget.bytes += 4;
@@ -128,7 +159,12 @@ export function sanitizeValueCow(
   ancestors: Set<object>,
   budget?: ByteBudget,
   fromParsedJson = false,
+  depth = 0,
 ): { value: unknown; bytes: number; omit: boolean } {
+  if (depth > MAX_SANITIZE_DEPTH) {
+    if (budget) budget.bytes += 12;
+    return { value: "[MaxDepth]", bytes: 12, omit: false };
+  }
   const leaf = sanitizeLeafOrScalar(val, budget !== undefined);
   if (leaf !== null) {
     if (budget && !leaf.omit) budget.bytes += leaf.bytes;
@@ -152,19 +188,19 @@ export function sanitizeValueCow(
     }
     if (ancestors.has(val)) throw CIRCULAR_ERR;
 
-    const toJsonFn: unknown = Reflect.get(val, "toJSON");
+    const toJsonFn: unknown = "toJSON" in val ? Reflect.get(val, "toJSON") : undefined;
     if (typeof toJsonFn === "function") {
       ancestors.add(val);
       try {
         const jsonVal: unknown = Reflect.apply(toJsonFn, val, []);
-        return sanitizeValueCow(jsonVal, ancestors, budget, false);
+        return sanitizeValueCow(jsonVal, ancestors, budget, false, depth + 1);
       } finally {
         ancestors.delete(val);
       }
     }
   }
   if (Array.isArray(val)) {
-    const arrRes = sanitizeArrayCow(val, ancestors, budget, fromParsedJson);
+    const arrRes = sanitizeArrayCow(val, ancestors, budget, fromParsedJson, depth);
     return { value: arrRes.value, bytes: arrRes.bytes, omit: false };
   }
 
@@ -174,7 +210,7 @@ export function sanitizeValueCow(
     if (budget) budget.bytes += 2;
     return { value: val, bytes: 2, omit: false };
   }
-  return sanitizeRecordCow(val, ancestors, budget, fromParsedJson);
+  return sanitizeRecordCow(val, ancestors, budget, fromParsedJson, depth);
 }
 
 const MAX_KEY_META_CACHE = 2000;
@@ -204,18 +240,9 @@ function getKeySanitizeMeta(key: string): { keyBytes: number; isSensitiveKey: bo
   return meta;
 }
 
-function setSafeOwnProp(
-  target: Record<string, unknown>,
-  key: string,
-  value: unknown,
-): void {
+function setSafeOwnProp(target: Record<string, unknown>, key: string, value: unknown): void {
   if (key === "__proto__") {
-    Object.defineProperty(target, key, {
-      value,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
     return;
   }
   target[key] = value;
@@ -226,6 +253,7 @@ function sanitizeRecordCow(
   ancestors: Set<object>,
   budget?: ByteBudget,
   fromParsedJson = false,
+  depth = 0,
 ): { value: unknown; bytes: number; omit: boolean } {
   let cloned: Record<string, unknown> | null = null;
   let bytes = 2;
@@ -252,11 +280,34 @@ function sanitizeRecordCow(
         setSafeOwnProp(cloned, key, "[REDACTED]");
         continue;
       }
-      if (typeof orig === "function" || typeof orig === "symbol") {
+      if (typeof orig === "function" || typeof orig === "symbol") continue;
+      if (orig === null || typeof orig === "boolean") {
+        const b = orig === null ? 4 : orig ? 4 : 5;
+        first = false;
+        bytes += sepBytes + keyBytes + b;
+        if (budget) budget.bytes += sepBytes + keyBytes + b;
+        continue;
+      }
+      if (typeof orig === "number") {
+        first = false;
+        const finite = Number.isFinite(orig);
+        const b = !finite ? 4 : budget === undefined ? 0 : (orig | 0) === orig && orig >= 0 && orig < 10000 ? (orig < 10 ? 1 : orig < 100 ? 2 : orig < 1000 ? 3 : 4) : String(orig).length;
+        bytes += sepBytes + keyBytes + b;
+        if (budget) budget.bytes += sepBytes + keyBytes + b;
+        if (!finite) { cloned ??= { ...val }; setSafeOwnProp(cloned, key, null); }
+        continue;
+      }
+      if (typeof orig === "string") {
+        const safe = localRedactInlineSecrets(orig);
+        const b = budget !== undefined ? estimateJsonStringBytes(safe) : 0;
+        first = false;
+        bytes += sepBytes + keyBytes + b;
+        if (budget) budget.bytes += sepBytes + keyBytes + b;
+        if (safe !== orig) { cloned ??= { ...val }; setSafeOwnProp(cloned, key, safe); }
         continue;
       }
       if (budget) budget.bytes += sepBytes + keyBytes;
-      const res = sanitizeValueCow(orig, ancestors, budget, fromParsedJson);
+      const res = sanitizeValueCow(orig, ancestors, budget, fromParsedJson, depth + 1);
       if (res.omit) {
         if (budget) budget.bytes -= sepBytes + keyBytes;
         continue;

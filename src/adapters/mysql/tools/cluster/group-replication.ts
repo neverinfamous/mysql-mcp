@@ -29,10 +29,20 @@ import { READ_ONLY } from "../../../../utils/annotations.js";
 
 const EmptyArgsSchema = z.object({}).strict().describe("Takes no arguments.");
 
+const GR_ACTIVE_CACHE_TTL_MS = 30_000;
+const grActiveCache = new WeakMap<MySQLAdapter, { active: boolean; expiresAt: number }>();
+
 export async function isGroupReplicationActive(adapter: MySQLAdapter): Promise<boolean> {
+  const now = Date.now();
+  const cached = grActiveCache.get(adapter);
+  if (cached && now < cached.expiresAt) {
+    return cached.active;
+  }
   const pluginResult = await adapter.executeReadQuery("/* readonly */ SHOW PLUGINS");
   const grPlugin = pluginResult.rows?.find((row) => row["Name"] === "group_replication");
-  return grPlugin?.["Status"] === "ACTIVE";
+  const active = grPlugin?.["Status"] === "ACTIVE";
+  grActiveCache.set(adapter, { active, expiresAt: now + GR_ACTIVE_CACHE_TTL_MS });
+  return active;
 }
 
 async function executeGRStatus(
@@ -259,7 +269,6 @@ export function createGRPrimaryTool(adapter: MySQLAdapter): ToolDefinition {
           };
         }
 
-        // Check if we are the primary
         const localUuidVal = modeResult.rows?.[0]?.["serverUuid"];
         const localUuid = typeof localUuidVal === "string" ? localUuidVal : "";
 
@@ -301,7 +310,6 @@ export function createGRTransactionsTool(
           );
         }
 
-        // Get transaction statistics and GTID info in parallel
         const [statsResult, gtidResult] = await Promise.all([
           adapter.executeReadQuery(`/* readonly */
                 SELECT 
@@ -376,7 +384,6 @@ export function createGRFlowControlTool(adapter: MySQLAdapter): ToolDefinition {
           );
         }
 
-        // Get flow control configuration and queue depths in parallel
         const [configResult, queueResult] = await Promise.all([
           adapter.executeReadQuery(`/* readonly */
                 (SELECT 
@@ -398,7 +405,6 @@ export function createGRFlowControlTool(adapter: MySQLAdapter): ToolDefinition {
 
         const config = configResult.rows?.[0];
 
-        // Determine if flow control is active
         const isThrottling = (queueResult.rows ?? []).some((row) => {
           const r = row;
           const certQueue = Number(r["certifyQueue"] ?? 0);

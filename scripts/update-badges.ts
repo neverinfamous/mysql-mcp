@@ -59,6 +59,7 @@ export interface BadgeApplyResult {
   content: string;
   changed: boolean;
   missingCoverageAnchor: boolean;
+  missingE2eAnchor: boolean;
 }
 
 export interface UpdateBadgesOptions {
@@ -232,6 +233,16 @@ function updateBadgeTargetFileWithStatus(
       );
       process.exitCode = 1;
       return { updated: false, failed: true };
+    }
+    if (!fs.constants.O_NOFOLLOW) {
+      const linkStat = fs.lstatSync(filePath);
+      if (linkStat.isSymbolicLink() || !linkStat.isFile()) {
+        console.error(
+          `Failed updating ${file}: target is a symlink or non-regular file.`,
+        );
+        process.exitCode = 1;
+        return { updated: false, failed: true };
+      }
     }
     if (!metrics.hasCoverage && !metrics.hasE2e) {
       console.log(`Badges in ${file} are already up-to-date.`);

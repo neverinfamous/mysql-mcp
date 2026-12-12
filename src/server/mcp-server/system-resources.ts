@@ -1,7 +1,5 @@
 /**
  * mysql-mcp - System & Dynamic MCP Resources
- *
- * Extracted from resources.ts to keep modules modular.
  */
 
 import {

@@ -64,7 +64,11 @@ function escapeRegExp(str: string): string {
 
 function analyzeQueryHeuristics(query: string): string[] {
   const suggestions: string[] = [];
-  const upperQuery = query.toUpperCase();
+  MASK_SQL_COMMENTS_AND_STRINGS_RE.lastIndex = 0;
+  const maskedQuery = query.replace(MASK_SQL_COMMENTS_AND_STRINGS_RE, (m) =>
+    " ".repeat(m.length),
+  );
+  const upperQuery = maskedQuery.toUpperCase();
 
   if (upperQuery.includes("SELECT *")) {
     suggestions.push(
@@ -74,10 +78,25 @@ function analyzeQueryHeuristics(query: string): string[] {
   if (!upperQuery.includes("LIMIT") && upperQuery.includes("SELECT")) {
     suggestions.push("Consider adding LIMIT to prevent large result sets");
   }
-  if (upperQuery.includes("LIKE") && query.includes("LIKE '%")) {
-    suggestions.push(
-      "Leading wildcard in LIKE prevents index usage; consider FULLTEXT search",
-    );
+  if (upperQuery.includes("LIKE")) {
+    let hasLeadingWildcardLike = false;
+    MASK_SQL_COMMENTS_AND_STRINGS_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = MASK_SQL_COMMENTS_AND_STRINGS_RE.exec(query)) !== null) {
+      const tok = m[0];
+      if ((tok.startsWith("'") || tok.startsWith('"')) && tok.slice(1).startsWith("%")) {
+        const before = maskedQuery.slice(0, m.index).trimEnd().toUpperCase();
+        if (/\bLIKE$/.test(before)) {
+          hasLeadingWildcardLike = true;
+          break;
+        }
+      }
+    }
+    if (hasLeadingWildcardLike) {
+      suggestions.push(
+        "Leading wildcard in LIKE prevents index usage; consider FULLTEXT search",
+      );
+    }
   }
   const whereMatch = /WHERE\s+(.+?)(?:ORDER BY|GROUP BY|LIMIT|$)/is.exec(
     upperQuery,
@@ -297,6 +316,7 @@ async function handleForceIndex(
     }
 
     const targetPattern = getForceIndexPattern(table);
+    // [INVARIANT]: Partition SQL into code vs literal/comment segments and reset /g lastIndex so FORCE INDEX never injects into strings/comments.
     MASK_SQL_COMMENTS_AND_STRINGS_RE.lastIndex = 0;
     const segments: { start: number; end: number; code: boolean }[] = [];
     let cursor = 0;

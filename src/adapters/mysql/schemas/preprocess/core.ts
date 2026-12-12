@@ -6,6 +6,23 @@ import { toRecord } from "../../../../utils/type-guards.js";
 
 export const MAX_PREPROCESS_STRING_BYTES = 1_048_576;
 
+export function setOwnProp(
+  out: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): void {
+  if (key === "__proto__") {
+    Object.defineProperty(out, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    out[key] = value;
+  }
+}
+
 export function copyWithoutAliases(
   src: Record<string, unknown>,
   aliases: ReadonlySet<string>,
@@ -13,7 +30,7 @@ export function copyWithoutAliases(
   const out: Record<string, unknown> = {};
   for (const k in src) {
     if (Object.hasOwn(src, k) && !aliases.has(k)) {
-      out[k] = src[k];
+      setOwnProp(out, k, src[k]);
     }
   }
   return out;
@@ -82,24 +99,19 @@ export function preprocessDatabaseParams(input: unknown): unknown {
   return result;
 }
 
+const READONLY_ALIAS_KEYS = ["readonly", "readOnly", "read_only"] as const;
+const READONLY_STRIP_SET: ReadonlySet<string> = new Set(["readOnly", "read_only"]);
+const READONLY_ALL_STRIP_SET: ReadonlySet<string> = new Set([
+  "readonly",
+  "readOnly",
+  "read_only",
+]);
+
 export function preprocessExecuteCodeParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     return input ?? {};
   }
   const raw = toRecord(input);
-  const result: Record<string, unknown> = { ...raw };
-  if (result["code"] === undefined) {
-    const codeAlias =
-      result["script"] ??
-      result["query"] ??
-      result["sql"] ??
-      result["javascript"] ??
-      result["js"] ??
-      result["command"] ??
-      result["execute"] ??
-      result["eval"];
-    if (codeAlias !== undefined) result["code"] = codeAlias;
-  }
 
   // [INVARIANT]: Fail-closed readonly precedence — any true across readonly/readOnly/read_only wins over false; non-booleans pass through for Zod rejection.
   let hasTrue = false;
@@ -107,7 +119,7 @@ export function preprocessExecuteCodeParams(input: unknown): unknown {
   let invalidReadonlyVal: unknown;
   let hasInvalid = false;
 
-  for (const key of ["readonly", "readOnly", "read_only"] as const) {
+  for (const key of READONLY_ALIAS_KEYS) {
     if (key in raw) {
       const val = raw[key];
       if (val === undefined || val === null) continue;
@@ -121,13 +133,28 @@ export function preprocessExecuteCodeParams(input: unknown): unknown {
     }
   }
 
-  delete result["readOnly"];
-  delete result["read_only"];
+  const dropReadonly = !hasInvalid && !hasTrue && !hasExplicitFalse && raw["readonly"] === null;
+  const result = copyWithoutAliases(
+    raw,
+    dropReadonly ? READONLY_ALL_STRIP_SET : READONLY_STRIP_SET,
+  );
+
+  if (result["code"] === undefined) {
+    const codeAlias =
+      raw["script"] ??
+      raw["query"] ??
+      raw["sql"] ??
+      raw["javascript"] ??
+      raw["js"] ??
+      raw["command"] ??
+      raw["execute"] ??
+      raw["eval"];
+    if (codeAlias !== undefined) result["code"] = codeAlias;
+  }
 
   if (hasInvalid) result["readonly"] = invalidReadonlyVal;
   else if (hasTrue) result["readonly"] = true;
   else if (hasExplicitFalse) result["readonly"] = false;
-  else if (result["readonly"] === null) delete result["readonly"];
 
   return result;
 }
@@ -177,7 +204,6 @@ export function preprocessTableParams(input: unknown): unknown {
 
 export function preprocessCheckVersionParams(input: unknown): unknown {
   const result = toRecord(preprocessTableParams(input));
-  if (typeof result !== "object" || result === null) return result;
   if (result["rowId"] === undefined && result["id"] !== undefined) {
     result["rowId"] = result["id"];
   }
@@ -201,7 +227,7 @@ export function preprocessEventParams(input: unknown): unknown {
   return result;
 }
 
-const BINLOG_EVENT_ALIASES = [
+const BINLOG_EVENT_ALIAS_SET: ReadonlySet<string> = new Set([
   "file",
   "filename",
   "fileName",
@@ -210,27 +236,25 @@ const BINLOG_EVENT_ALIASES = [
   "name",
   "pos",
   "start",
-] as const;
+]);
 
 export function preprocessBinlogEventsParams(input: unknown): unknown {
   if (typeof input !== "object" || input === null) return input ?? {};
-  const result = { ...toRecord(input) };
+  const raw = toRecord(input);
+  const result = copyWithoutAliases(raw, BINLOG_EVENT_ALIAS_SET);
   if (result["logFile"] === undefined) {
     const logFileAlias =
-      result["file"] ??
-      result["filename"] ??
-      result["fileName"] ??
-      result["binlog"] ??
-      result["log_file"] ??
-      result["name"];
+      raw["file"] ??
+      raw["filename"] ??
+      raw["fileName"] ??
+      raw["binlog"] ??
+      raw["log_file"] ??
+      raw["name"];
     if (logFileAlias !== undefined) result["logFile"] = logFileAlias;
   }
   if (result["position"] === undefined) {
-    const posAlias = result["pos"] ?? result["start"];
+    const posAlias = raw["pos"] ?? raw["start"];
     if (posAlias !== undefined) result["position"] = posAlias;
-  }
-  for (const alias of BINLOG_EVENT_ALIASES) {
-    if (alias in result) Reflect.deleteProperty(result, alias);
   }
   return result;
 }

@@ -269,10 +269,15 @@ async function executeReadQueryTool(
 
     const limit = 50;
     const offset = parseReadCursor(cursor);
+    const isStreaming =
+      stream === true &&
+      context.isCodeMode !== true &&
+      context.progressToken !== undefined;
+
     const { finalQuery, isLimitable, hasLimit } = applyPaginationToQuery(
       query,
       offset,
-      stream,
+      isStreaming,
       limit + 1,
     );
 
@@ -282,12 +287,7 @@ async function executeReadQueryTool(
       transactionId,
     );
 
-    const isStreaming =
-      stream === true &&
-      context.isCodeMode !== true &&
-      context.progressToken !== undefined;
-
-    const autoPaginated = isLimitable && !hasLimit;
+    const autoPaginated = isLimitable && !hasLimit && !isStreaming;
     const rawRows = result.rows;
     const hasMore = autoPaginated && (rawRows?.length ?? 0) > limit;
     const rows = hasMore && rawRows ? rawRows.slice(0, limit) : rawRows;

@@ -1,8 +1,5 @@
 /**
  * CLI argument parsing — node:util parseArgs + Zod validation boundary.
- *
- * Replaces the manual for/switch parser with the stdlib parser
- * backed by `CLI_OPTIONS` and Zod coercion.
  */
 import { parseArgs as nodeParseArgs } from "node:util";
 
@@ -17,6 +14,7 @@ import type {
 import type { AuditConfig, BackupConfig } from "../../audit/types.js";
 import type { logger as LoggerInstance } from "../../utils/logger.js";
 import { getErrorCode, isStringArray } from "../../utils/type-guards.js";
+import { isPlaceholderAuthToken } from "../../auth/scopes.js";
 import { printHelp } from "./print-help.js";
 import { cliVersion } from "../output.js";
 
@@ -84,6 +82,7 @@ function buildCliDatabases(
   poolConfig: PoolConfig,
   parseMySQLConnectionString: (connStr: string) => DatabaseConfig,
   parseBoundedInt: (raw: string | undefined, min: number, max: number) => number | undefined,
+  cliLogger: typeof LoggerInstance,
 ): DatabaseConfig[] {
   const cliDatabases: DatabaseConfig[] = [];
   if (validated.mysql) {
@@ -122,6 +121,10 @@ function buildCliDatabases(
         database,
         pool: poolConfig,
       });
+    } else {
+      cliLogger.warn(
+        "Partial MySQL CLI flags ignored: both --mysql-user (or MYSQL_USER) and --mysql-database (or MYSQL_DATABASE) are required.",
+      );
     }
   }
   return cliDatabases;
@@ -204,6 +207,9 @@ function buildCliConfigAndOauth(
   if (validated["auth-token"]?.trim() === "") {
     throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --auth-token cannot be blank.");
   }
+  if (validated["auth-token"] !== undefined && isPlaceholderAuthToken(validated["auth-token"].trim())) {
+    throw new Error("🛠️ AUTONOMOUS HEALING: CRITICAL ERROR: --auth-token cannot use a placeholder value.");
+  }
 
   const cliConfig: Partial<McpServerConfig> = {};
   const cliAudit = buildCliAuditLayer(validated);
@@ -224,6 +230,7 @@ function buildCliConfigAndOauth(
   if (validated.stateless) cliConfig.stateless = true;
   if (validated["enable-hsts"]) cliConfig.enableHSTS = true;
   if (validated["trust-proxy"]) cliConfig.trustProxy = true;
+  if (validated.opentelemetry) cliConfig.openTelemetry = true;
   if (validated["allowed-io-roots"]) {
     const parsedRoots = deps.parseAllowedIoRoots(validated["allowed-io-roots"]);
     if (parsedRoots !== undefined) cliConfig.allowedIoRoots = parsedRoots;
@@ -418,7 +425,7 @@ export async function parseArgs(argv: string[] = process.argv.slice(2)): Promise
     ...(validated["pool-timeout"] !== undefined ? { acquireTimeout: validated["pool-timeout"] } : {}),
   };
 
-  const cliDatabases = buildCliDatabases(validated, poolConfig, parseMySQLConnectionString, parseBoundedInt);
+  const cliDatabases = buildCliDatabases(validated, poolConfig, parseMySQLConnectionString, parseBoundedInt, logger);
   const { cliConfig, cliOauth, cliAudit } = buildCliConfigAndOauth(validated, {
     parseMetricsExportValue,
     parseAllowedIoRoots,

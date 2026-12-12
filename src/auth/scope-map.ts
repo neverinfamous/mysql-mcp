@@ -25,7 +25,7 @@ for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
   }
 }
 
-// Apply per-tool overrides (e.g., core write/destructive tools)
+// Apply per-tool overrides (e.g., core read-only and admin/destructive tools)
 for (const [toolName, scope] of Object.entries(TOOL_SCOPE_OVERRIDES)) {
   if (scope) {
     toolScopeMap.set(toolName, scope);

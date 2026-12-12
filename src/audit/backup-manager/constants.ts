@@ -1,9 +1,4 @@
-/**
- * Tools that should receive pre-mutation snapshots, mapped to the
- * argument key that identifies the target object.
- *
- * Tools not in this map are audited but don't trigger snapshots.
- */
+/** Target key specification for pre-mutation audit snapshots. */
 export interface SnapshotTargetSpec {
   targetKey: string;
   targetKeys?: string[];
@@ -22,6 +17,12 @@ const SCHEMA_TARGET_KEYS = [
   "database_name",
 ];
 
+/**
+ * Tools that should receive pre-mutation snapshots, mapped to the
+ * argument key that identifies the target object.
+ *
+ * Tools not in this map are audited but don't trigger snapshots.
+ */
 export const SNAPSHOT_TOOL_ARGS: Record<string, SnapshotTargetSpec> = {
   // Core group — destructive
   mysql_drop_table: {

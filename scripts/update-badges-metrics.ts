@@ -195,6 +195,14 @@ function readOptionalJsonFile(filePath: string): string | null {
         `Refusing to read symlink or non-regular JSON file: ${filePath}`,
       );
     }
+    if (!fs.constants.O_NOFOLLOW) {
+      const linkStat = fs.lstatSync(filePath);
+      if (linkStat.isSymbolicLink() || !linkStat.isFile()) {
+        throw new Error(
+          `Refusing to read symlink or non-regular JSON file: ${filePath}`,
+        );
+      }
+    }
     if (st.size > MAX_BADGE_JSON_BYTES) {
       throw new Error(
         `Refusing to read oversized JSON file (${String(st.size)} bytes): ${filePath}`,

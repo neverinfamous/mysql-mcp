@@ -139,7 +139,6 @@ export function createVectorCreateIndexTool(adapter: MySQLAdapter): ToolDefiniti
           rawIndexName.length > 64 ? rawIndexName.slice(0, 64) : rawIndexName;
         validateIdentifier(indexName, "index");
 
-        // Syntax: ALTER TABLE t1 ADD VECTOR INDEX idx_t1_c1_vec (c1)
         const query = `
           ALTER TABLE ${escapeQualifiedTable(table)} 
           ADD VECTOR INDEX \`${escapeIdentifier(indexName)}\` (\`${escapeIdentifier(column)}\`)
@@ -183,7 +182,7 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
     group: "vector",
     inputSchema: VectorOptimizeSchemaBase,
     outputSchema: VectorOptimizeOutputSchema,
-    requiredScopes: ["write"],
+    requiredScopes: ["admin"],
     annotations: ADMIN,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
@@ -192,7 +191,7 @@ export function createVectorOptimizeTool(adapter: MySQLAdapter): ToolDefinition 
         const table = sanitizeIdentifier(validated.table);
         validateQualifiedIdentifier(table, "table");
         
-        // Pre-check table existence and ensure it has a vector column to satisfy P154
+        // Pre-check table existence and ensure it has a vector column before ANALYZE TABLE
         const [tableOutcome, supportOutcome] = await Promise.allSettled([
           adapter.describeTable(table),
           ensureVectorSupport(adapter),

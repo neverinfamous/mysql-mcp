@@ -1,7 +1,5 @@
 /**
  * MySQL Migration Tools — Rollback
- *
- * Extracted from migration-query.ts for modularity.
  */
 
 import { getString, getNumber, getOptionalString } from "../../../../utils/type-guards.js";
@@ -124,6 +122,7 @@ async function executeRollbackStatements(
   const { row, rowId, rowVersion, rollbackSql } = lookup;
   try {
     await adapter.executeWriteQuery(rollbackSql);
+    adapter.clearSchemaCache();
     await adapter.executeWriteQuery(
       `UPDATE ${qualifiedTable} SET status = 'rolled_back' WHERE id = ?`,
       [rowId],

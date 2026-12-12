@@ -2,12 +2,30 @@ import type { MySQLAdapter } from "../../../adapters/mysql/mysql-adapter/index.j
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import type { AuditInterceptor } from "../../../audit/interceptor.js";
 import { toolNameToMethodName, createGroupApi } from "../generator.js";
+import { METHOD_ALIASES } from "../constants/index.js";
 import { buildSandboxBindings } from "./bindings.js";
 import { WRITE_ONLY_GROUPS } from "./readonly-filter.js";
-import { isAsyncFn } from "../../../utils/type-guards.js";
+import { isAsyncFn as isAsyncFnImported } from "../../../utils/type-guards.js";
+const localIsAsyncFn = isAsyncFnImported;
 
 type GroupApiRecord = Record<string, (...args: unknown[]) => Promise<unknown>>;
 type AsyncMethodFn = (...args: unknown[]) => Promise<unknown>;
+
+function createWriteOnlyGroupStub(name: string, groupTools: ToolDefinition[]): GroupApiRecord {
+  const stubGroup: GroupApiRecord = {};
+  for (const tool of groupTools) {
+    stubGroup[toolNameToMethodName(tool.name, name)] = () => Promise.resolve(undefined);
+  }
+  const aliases = METHOD_ALIASES[name];
+  if (aliases) {
+    for (const [alias, canonical] of Object.entries(aliases)) {
+      if (Object.hasOwn(stubGroup, canonical)) {
+        stubGroup[alias] = () => Promise.resolve(undefined);
+      }
+    }
+  }
+  return stubGroup;
+}
 
 /**
  * Fail-closed check: tools are treated as write-capable unless explicitly
@@ -86,11 +104,7 @@ export class MysqlApi {
     const buildGroup = (name: string): GroupApiRecord => {
       const groupTools = this.toolsByGroup.get(name) ?? [];
       if (ro && WRITE_ONLY_GROUPS.has(name)) {
-        const stubGroup: GroupApiRecord = {};
-        for (const tool of groupTools) {
-          stubGroup[toolNameToMethodName(tool.name, name)] = () => Promise.resolve(undefined);
-        }
-        return stubGroup;
+        return createWriteOnlyGroupStub(name, groupTools);
       }
       return createGroupApi(adapter, name, groupTools, audit, ro, false);
     };
@@ -139,7 +153,7 @@ export class MysqlApi {
       const groupObj: unknown = Reflect.get(this, tool.group);
       if (typeof groupObj === "object" && groupObj !== null) {
         const fn: unknown = Reflect.get(groupObj, methodName);
-        if (isAsyncFn(fn)) {
+        if (localIsAsyncFn(fn)) {
           this.writeFnSet.add(fn);
         }
       }

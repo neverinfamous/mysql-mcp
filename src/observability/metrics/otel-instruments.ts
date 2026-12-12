@@ -1,7 +1,5 @@
 /**
  * mysql-mcp — OpenTelemetry Metric Instruments Helper
- *
- * Extracted from metrics/registry.ts to keep modules modular.
  */
 
 import type { Histogram, Counter } from "@opentelemetry/api";

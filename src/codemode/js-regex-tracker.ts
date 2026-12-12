@@ -232,6 +232,7 @@ export function trackJsPlainSlice(
     if (isIdentCharCode(code)) {
       let j = i + 1;
       while (j < end && isIdentCharCode(source.charCodeAt(j))) j++;
+      // [INVARIANT]: Length 7 is coupled to the longest keyword ("finally") across *_KEYWORDS.
       if ((code >= 48 && code <= 57) || j - i > 7) {
         tracker.last = "val";
       } else {

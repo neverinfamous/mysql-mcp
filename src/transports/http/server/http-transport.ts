@@ -11,9 +11,12 @@ import {
 import type { AuthenticatedContext } from "../../../auth/middleware.js";
 import { formatOAuthError } from "../../../auth/middleware.js";
 import { InsufficientScopeError } from "../../../auth/errors.js";
+import { isPlaceholderAuthToken } from "../../../auth/scopes.js";
 import { authorizeResourceScope } from "../../../auth/scope-enforcement.js";
 import { logger } from "../../../utils/logger.js";
-import { assertHttpBindIsSafe } from "./allowed-hosts.js";
+import { assertHttpBindIsSafe, extractRequestPathname } from "./allowed-hosts.js";
+
+export { extractRequestPathname };
 import type { HttpTransportConfig, RateLimitEntry } from "../types.js";
 import {
   DEFAULT_RATE_LIMIT_WINDOW_MS,
@@ -46,30 +49,6 @@ import {
 const INTERNAL_SERVER_ERROR_JSON = JSON.stringify({ error: "Internal server error" });
 const NOT_FOUND_JSON = JSON.stringify({ error: "Not found" });
 const MALFORMED_URL_JSON = JSON.stringify({ error: "Bad Request: Malformed URL" });
-
-const SIMPLE_PATHNAME_RE = /^\/[^\s\\?#]*$/;
-
-export function extractRequestPathname(
-  rawUrl: string | undefined,
-  hostHeader: string | undefined,
-): string | null {
-  const pathStr = rawUrl ?? "/";
-  if (pathStr.startsWith("/") && !pathStr.startsWith("//")) {
-    const qIdx = pathStr.indexOf("?");
-    const hIdx = pathStr.indexOf("#");
-    const cutIdx =
-      qIdx === -1 ? hIdx : hIdx === -1 ? qIdx : Math.min(qIdx, hIdx);
-    const candidate = cutIdx === -1 ? pathStr : pathStr.slice(0, cutIdx);
-    if (SIMPLE_PATHNAME_RE.test(candidate)) {
-      return candidate;
-    }
-  }
-  try {
-    return new URL(pathStr, `http://${hostHeader ?? "localhost"}`).pathname;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * HTTP Transport for MCP
@@ -106,9 +85,11 @@ export class HttpTransport {
     let normalizedAuthToken: string | undefined;
     if (config.authToken !== undefined) {
       normalizedAuthToken = config.authToken.trim();
-      if (normalizedAuthToken === "") {
+      if (normalizedAuthToken === "" || isPlaceholderAuthToken(normalizedAuthToken)) {
         throw new Error(
-          "HttpTransport authToken must not be blank or whitespace-only",
+          normalizedAuthToken === ""
+            ? "HttpTransport authToken must not be blank or whitespace-only"
+            : "HttpTransport authToken must not use a placeholder value",
         );
       }
     }
@@ -190,7 +171,12 @@ export class HttpTransport {
         this.rateLimitCleanupInterval.unref();
       }
 
+      let bound = false;
       this.server.on("error", (err: Error) => {
+        if (bound) {
+          logger.error("HTTP transport server error", { error: String(err) });
+          return;
+        }
         if (this.rateLimitCleanupInterval) {
           clearInterval(this.rateLimitCleanupInterval);
           this.rateLimitCleanupInterval = null;
@@ -201,6 +187,7 @@ export class HttpTransport {
 
       this.stopped = false;
       this.server.listen(this.config.port, this.config.host, () => {
+        bound = true;
         if (this.stopped) {
           resolve();
           return;
@@ -359,6 +346,7 @@ export class HttpTransport {
     authContext?: AuthenticatedContext,
   ): Promise<void> {
     if (
+      req.method === "GET" &&
       pathname === "/metrics" &&
       (this.config.metricsExport === "prometheus" ||
         this.config.metricsExport === true)

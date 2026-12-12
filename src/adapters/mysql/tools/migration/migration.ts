@@ -99,9 +99,6 @@ async function recordFailedApply(
   }
 }
 
-// =============================================================================
-// mysql_migration_init
-// =============================================================================
 
 export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
   return {
@@ -129,6 +126,7 @@ export function createMigrationInitTool(adapter: MySQLAdapter): ToolDefinition {
           await adapter.executeWriteQuery(
             buildCreateTrackingTableSql(qualifiedTable),
           );
+          adapter.clearSchemaCache();
         } else {
           const countResult = await adapter.executeReadQuery(
             `SELECT COUNT(*) AS count FROM ${qualifiedTable}`,
@@ -185,9 +183,6 @@ async function resolveMigrationHashForWrite(
   return { ok: true, migrationHash: dupCheck.migrationHash };
 }
 
-// =============================================================================
-// mysql_migration_record
-// =============================================================================
 
 async function executeMigrationRecord(
   adapter: MySQLAdapter,
@@ -275,9 +270,6 @@ export function createMigrationRecordTool(
   };
 }
 
-// =============================================================================
-// mysql_migration_apply
-// =============================================================================
 
 async function executeMigrationApply(
   adapter: MySQLAdapter,
@@ -306,6 +298,7 @@ async function executeMigrationApply(
     // Do not wrap DDL in a transaction since MySQL DDL commits implicitly.
     try {
       await adapter.executeWriteQuery(parsed.migrationSql);
+      adapter.clearSchemaCache();
       const insertRes = await adapter.executeWriteQuery(
         `INSERT INTO ${qualifiedTable}
          (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status)

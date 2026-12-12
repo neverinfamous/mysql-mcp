@@ -7,7 +7,7 @@ import { parseToolFilter } from "../../../filtering/tool-filter.js";
 import { HELP_CONTENT } from "../../../constants/server-instructions.js";
 import { INSTRUCTIONS } from "../../../constants/instructions/base.js";
 import { buildServerInstructions } from "../mcp-server.js";
-import { buildHelpDirectory, GROUP_DESCRIPTIONS } from "../resources.js";
+import { buildHelpDirectory, buildHelpGroupResponse, GROUP_DESCRIPTIONS } from "../resources.js";
 
 const SECTIONS = {
   CORE: "## Quick Access",
@@ -152,5 +152,44 @@ describe("filter-aware instructions", () => {
         `Compiled instruction drift for ${file} — run pnpm run generate:instructions`,
       ).toBe(raw);
     }
+  });
+
+  it("rejects disabled or excluded groups on mysql://help/{group}", () => {
+    const createMockServer = (filterStr: string) => {
+      const parsed = parseToolFilter(filterStr);
+      return {
+        getToolFilter: () => parsed,
+        getAdapters: () => [{ getToolDefinitions: () => allTools }],
+      } as never;
+    };
+
+    const coreOnlyServer = createMockServer("core,-codemode");
+    expect(() =>
+      buildHelpGroupResponse(coreOnlyServer, new URL("mysql://help/router"), {
+        group: "router",
+      }),
+    ).toThrow(/not enabled/i);
+    expect(() =>
+      buildHelpGroupResponse(coreOnlyServer, new URL("mysql://help/codemode"), {
+        group: "codemode",
+      }),
+    ).toThrow(/not enabled/i);
+    expect(
+      buildHelpGroupResponse(coreOnlyServer, new URL("mysql://help/core"), {
+        group: "core",
+      }).contents[0]?.text,
+    ).toContain('"group": "core"');
+    expect(
+      buildHelpGroupResponse(coreOnlyServer, new URL("mysql://help/gotchas"), {
+        group: "gotchas",
+      }).contents[0]?.text,
+    ).toContain('"group": "gotchas"');
+
+    const noAdminServer = createMockServer("codemode,-admin");
+    expect(() =>
+      buildHelpGroupResponse(noAdminServer, new URL("mysql://help/admin"), {
+        group: "admin",
+      }),
+    ).toThrow(/not enabled/i);
   });
 });

@@ -22,6 +22,14 @@ import {
 } from "../../schemas/index.js";
 import { READ_ONLY, IDEMPOTENT } from "../../../../utils/annotations.js";
 import { coerceStrictBoolean } from "../../../../utils/validators.js";
+import {
+  escapeSinglePercent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+
+function quotePosixDouble(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$").replace(/`/g, "\\`")}"`;
+}
 
 const CREATE_DUMP_STRIP_SET: ReadonlySet<string> = new Set([
   "db", "dbName", "schema", "schemaName",
@@ -215,7 +223,7 @@ async function verifyDatabaseExists(
     if (!dbCheck.rows || dbCheck.rows.length === 0) {
       return withTokenEstimate({
         success: false,
-        error: `Database '${database}' does not exist.`,
+        error: escapeSinglePercent(sanitizeLogText(`Database '${database}' does not exist.`)),
         code: "DATABASE_NOT_FOUND",
         category: "resource",
         suggestion: "Database does not exist.",
@@ -234,24 +242,34 @@ async function verifyTablesExist(
   tables: string[],
 ): Promise<unknown> {
   try {
-    const placeholders = tables.map(() => "?").join(", ");
-    const tableCheck = await adapter.executeReadQuery(
-      `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (${placeholders})`,
-      [database, ...tables],
+    const chunks: string[][] = [];
+    for (let i = 0; i < tables.length; i += 250) {
+      chunks.push(tables.slice(i, i + 250));
+    }
+    const checkResults = await Promise.all(
+      chunks.map((chunk) => {
+        const placeholders = chunk.map(() => "?").join(", ");
+        return adapter.executeReadQuery(
+          `SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME IN (${placeholders})`,
+          [database, ...chunk],
+        );
+      }),
     );
-
-    const existingTables = new Set(
-      (tableCheck.rows ?? []).map((r) =>
-        String(Object.values(r)[0]).toLowerCase(),
-      ),
-    );
+    const existingTables = new Set<string>();
+    for (const tableCheck of checkResults) {
+      for (const r of tableCheck.rows ?? []) {
+        existingTables.add(String(Object.values(r)[0]).toLowerCase());
+      }
+    }
     const missingTable = tables.find(
       (t) => !existingTables.has(t.toLowerCase()),
     );
     if (missingTable !== undefined) {
       return withTokenEstimate({
         success: false,
-        error: `Table '${missingTable}' does not exist in database '${database}'.`,
+        error: escapeSinglePercent(
+          sanitizeLogText(`Table '${missingTable}' does not exist in database '${database}'.`),
+        ),
         code: "TABLE_NOT_FOUND",
         category: "resource",
         suggestion: "Table does not exist.",
@@ -280,12 +298,10 @@ async function handleCreateDump(
     if (dbError !== null) return dbError;
     if (tableError !== null) return tableError;
 
-    let command = `mysqldump -u [username] -p "${database.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+    let command = `mysqldump -u [username] -p ${quotePosixDouble(database)}`;
 
     if (tables && tables.length > 0) {
-      const quotedTables = tables.map(
-        (t) => `"${t.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`,
-      );
+      const quotedTables = tables.map((t) => quotePosixDouble(t));
       command += ` ${quotedTables.join(" ")}`;
     }
 
@@ -331,7 +347,7 @@ async function handleRestoreDump(
       });
     }
 
-    const command = `mysql -u [username] -p "${database.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}" < "${filename}"`;
+    const command = `mysql -u [username] -p ${quotePosixDouble(database)} < "${filename}"`;
 
     return withTokenEstimate({
       success: true,

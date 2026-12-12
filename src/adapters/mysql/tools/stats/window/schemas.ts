@@ -34,10 +34,10 @@ function normalizeWindowBase(val: unknown): Record<string, unknown> {
   const v: Record<string, unknown> = isRecord(processed) ? { ...processed } : {};
 
   let ob = v["orderBy"] ?? v["order_by"] ?? v["sort"] ?? v["sortBy"];
-  if (Array.isArray(ob)) ob = ob.join(", ");
+  if (Array.isArray(ob) && ob.length <= 16) ob = ob.join(", ");
 
   let pb = v["partitionBy"] ?? v["partition_by"] ?? v["groupBy"] ?? v["group_by"];
-  if (Array.isArray(pb)) pb = pb.join(", ");
+  if (Array.isArray(pb) && pb.length <= 16) pb = pb.join(", ");
 
   let sc = v["selectColumns"];
   if (typeof sc === "string") {

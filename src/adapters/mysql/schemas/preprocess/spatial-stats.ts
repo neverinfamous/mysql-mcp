@@ -71,7 +71,6 @@ function coerceNumericField(
 
 export function preprocessVectorParams(input: unknown): unknown {
   const result = toRecord(preprocessTableParams(input));
-  if (typeof result !== "object" || result === null) return result;
 
   const orig = typeof input === "object" && input !== null ? toRecord(input) : {};
   result["queryVector"] ??=
@@ -129,7 +128,6 @@ export function preprocessVectorParams(input: unknown): unknown {
 
 export function preprocessSpatialParams(input: unknown): unknown {
   const result = toRecord(preprocessTableParams(input));
-  if (typeof result !== "object" || result === null) return result;
 
   if (Array.isArray(input)) {
     if (result["geometry1"] === undefined && input.length > 0) result["geometry1"] = input[0];
@@ -158,27 +156,28 @@ export function preprocessSpatialParams(input: unknown): unknown {
 
   result["type"] ??= result["geometryType"] ?? result["geomType"];
 
+  let pointValue: unknown = result["point"];
+  if (Array.isArray(pointValue)) {
+    try {
+      pointValue = JSON.stringify(pointValue);
+    } catch {
+      pointValue = result["point"];
+    }
+  }
+
   if (result["polygon"] === undefined) {
     result["polygon"] =
       result["wkt"] ??
       result["geometry"] ??
       result["value"] ??
-      (result["point"] !== undefined
-        ? Array.isArray(result["point"])
-          ? JSON.stringify(result["point"])
-          : result["point"]
-        : undefined);
+      pointValue;
   }
 
   if (result["geometry"] === undefined) {
     result["geometry"] =
       result["wkt"] ??
       result["polygon"] ??
-      (result["point"] !== undefined
-        ? Array.isArray(result["point"])
-          ? JSON.stringify(result["point"])
-          : result["point"]
-        : undefined);
+      pointValue;
   }
 
   result["geometry1"] ??= result["geomColumn1"];
@@ -188,7 +187,6 @@ export function preprocessSpatialParams(input: unknown): unknown {
 
 export function preprocessStatsParams(input: unknown): unknown {
   const result = toRecord(preprocessTableParams(input));
-  if (typeof result !== "object" || result === null) return result;
 
   result["column"] ??= result["columnName"] ?? result["col"] ?? result["fieldName"];
   result["timeColumn"] ??= result["time"] ?? result["dateColumn"] ?? result["timestamp"];

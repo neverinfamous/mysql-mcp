@@ -1144,4 +1144,42 @@ describe("Handler Execution", () => {
       expect((result as Record<string, unknown>).error).toContain("outer");
     });
   });
+
+  describe("mysql_read_query streaming pagination", () => {
+    it("streams all >50 rows without LIMIT 51 truncation or bogus nextCursor when progressToken is present", async () => {
+      const rows = Array.from({ length: 65 }, (_, i) => ({ id: i + 1 }));
+      mockAdapter.executeReadQuery.mockResolvedValue({ rows, executionTimeMs: 5 });
+      const tool = tools.find((t) => t.name === "mysql_read_query");
+      if (!tool) throw new Error("Tool not found");
+
+      const result = (await tool.handler(
+        { query: "SELECT * FROM users", stream: true },
+        { ...mockContext, progressToken: "tok-1" },
+      )) as { success: boolean; data: { streamed: boolean; rowCount: number; nextCursor?: string } };
+
+      const executedSql = mockAdapter.executeReadQuery.mock.calls[0]?.[0] as string;
+      expect(executedSql).not.toContain("LIMIT 51");
+      expect(result.success).toBe(true);
+      expect(result.data.streamed).toBe(true);
+      expect(result.data.rowCount).toBe(65);
+      expect(result.data.nextCursor).toBeUndefined();
+    });
+
+    it("applies LIMIT 51 auto-pagination when stream=true without progressToken or in Code Mode", async () => {
+      mockAdapter.executeReadQuery.mockResolvedValue({ rows: [{ id: 1 }], executionTimeMs: 2 });
+      const tool = tools.find((t) => t.name === "mysql_read_query");
+      if (!tool) throw new Error("Tool not found");
+
+      await tool.handler({ query: "SELECT * FROM users", stream: true }, mockContext);
+      const noTokenSql = mockAdapter.executeReadQuery.mock.calls[0]?.[0] as string;
+      expect(noTokenSql).toContain("LIMIT 51");
+
+      await tool.handler(
+        { query: "SELECT * FROM users", stream: true },
+        { ...mockContext, progressToken: "tok-1", isCodeMode: true },
+      );
+      const codeModeSql = mockAdapter.executeReadQuery.mock.calls[1]?.[0] as string;
+      expect(codeModeSql).toContain("LIMIT 51");
+    });
+  });
 });

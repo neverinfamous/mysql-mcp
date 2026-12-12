@@ -196,6 +196,7 @@ export const TOOL_SCOPE_OVERRIDES: Record<string, StandardScope> = {
   mysql_vector_range_search: SCOPES.READ,
   mysql_vector_hybrid_search: SCOPES.READ,
   mysql_vector_get: SCOPES.READ,
+  mysql_vector_optimize: SCOPES.ADMIN,
 };
 
 /**
@@ -225,6 +226,7 @@ const scopeProfileCache = new WeakMap<readonly string[], ScopeProfile>();
  * Memoize an O(1) lookup profile for a granted scopes array.
  */
 export function getScopeProfile(grantedScopes: readonly string[]): ScopeProfile {
+  // [INVARIANT]: Verify cached.scopes element-wise to defend WeakMap cache against in-place caller mutation.
   const cached = scopeProfileCache.get(grantedScopes);
   if (
     cached?.scopes.length === grantedScopes.length &&
@@ -381,4 +383,21 @@ export function getScopeDisplayName(scope: string): string {
       }
       return scope;
   }
+}
+
+const PLACEHOLDER_AUTH_TOKENS = new Set([
+  "changeme",
+  "replace-me",
+  "replace_me",
+  "your-token-here",
+  "your_token_here",
+  "your-secret-here",
+  "your_secret_here",
+  "<token>",
+  "<auth-token>",
+]);
+
+/** Returns true if a bearer token matches a known template placeholder. */
+export function isPlaceholderAuthToken(trimmedToken: string): boolean {
+  return PLACEHOLDER_AUTH_TOKENS.has(trimmedToken.toLowerCase());
 }

@@ -1,7 +1,5 @@
 /**
  * MySQL Shell - Subprocess Execution & JSON Scripting Helpers
- *
- * Extracted from common.ts for modularity and function-size compliance.
  */
 
 import { spawn, type ChildProcessByStdio } from "child_process";
@@ -27,6 +25,7 @@ import {
   getShellConfig,
   cleanShellStderr,
   mapHostPathToContainer,
+  serializeForJS,
   type ShellConfig,
 } from "./common.js";
 
@@ -294,21 +293,24 @@ export async function execMySQLShell(
     }
     child.stdin.end();
 
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       timers.clearAll();
       if (settled) return;
       settled = true;
       const stderr = getStderr();
       if (isDockerDaemonError(code, stderr)) {
-        reject(
-          new ConnectionError(
-            "Failed to execute MySQL Shell via Docker: Docker daemon is not running or accessible.",
-            { suggestion: "Ensure Docker is running, or unset MYSQLSH_DOCKER_CONTAINER to use a local MySQL Shell installation." },
-          ),
-        );
+        reject(new ConnectionError(
+          "Failed to execute MySQL Shell via Docker: Docker daemon is not running or accessible.",
+          { suggestion: "Ensure Docker is running, or unset MYSQLSH_DOCKER_CONTAINER to use a local MySQL Shell installation." },
+        ));
         return;
       }
-      resolvePromise({ stdout: getStdout(), stderr, exitCode: code ?? 0 });
+      if (code === null) {
+        const detail = stderr.trim();
+        reject(new QueryError(`MySQL Shell process terminated by signal ${signal ?? "unknown"}${detail ? `: ${detail}` : ""}`));
+        return;
+      }
+      resolvePromise({ stdout: getStdout(), stderr, exitCode: code });
     });
 
     child.on("error", (err) => {
@@ -358,7 +360,7 @@ export async function executeWrappedShellScript(
       return await execMySQLShell(args, options);
     }
     if (config.password) {
-      const codeWithConnect = `shell.connect(${JSON.stringify(uri)}, os.getenv("MYSQL_PWD"));\n${wrappedCode}`;
+      const codeWithConnect = `shell.connect(${serializeForJS(uri)}, os.getenv("MYSQL_PWD"));\n${wrappedCode}`;
       return await execMySQLShell(["--js", "-f", "/dev/stdin"], {
         ...options,
         input: codeWithConnect,

@@ -112,6 +112,7 @@ export function createShellLoadDumpTool(
         }
 
         const result = await execShellJS(jsCode, { timeout: 3600000 });
+        adapter.clearSchemaCache();
         return withTokenEstimate({
           success: true,
           data: {
@@ -209,6 +210,7 @@ export function createShellRunScriptTool(
           );
         }
 
+        adapter.clearSchemaCache();
         return withTokenEstimate({
           success: true,
           data: { language, exitCode: result.exitCode, stdout: result.stdout, stderr: cleanStderr },

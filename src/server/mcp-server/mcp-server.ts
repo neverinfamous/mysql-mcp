@@ -38,6 +38,7 @@ import { SystemDb } from "../../observability/system-db.js";
 import { cleanupCodeMode } from "../../adapters/mysql/tools/codemode/index.js";
 
 import { applySdkPatch } from "./sdk-patch.js";
+import { buildSdkServerOptions } from "./sdk-options.js";
 import { loadBundledSkillCatalog } from "./bundled-skills.js";
 import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import { DEFAULT_CONFIG } from "./config.js";
@@ -102,10 +103,7 @@ export class McpServer {
 
     this.server = new SdkMcpServer(
       { name: this.config.name, version: this.config.version },
-      {
-        capabilities: { logging: {}, resources: { subscribe: true } },
-        instructions: this.instructions,
-      },
+      buildSdkServerOptions(this.config, this.instructions),
     );
 
     this.subscriptionManager = new SubscriptionManager(this.server);

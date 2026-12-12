@@ -81,8 +81,8 @@ If available in your workspace customization roots, load these skills (via slash
 <!-- BEGIN: REPO_TREE -->
 ```text
 mysql-mcp/
-├── .github/ (13 files)                     # GitHub Actions CI, Docker, CodeQL, and Dependabot workflows
-├── examples/ (56 files)                    # Observability, deployment, and client configuration examples
+├── .github/ (14 files)                     # GitHub Actions CI, Docker, CodeQL, and Dependabot workflows
+├── examples/ (59 files)                    # Observability, deployment, and client configuration examples
 ├── releases/ (19 files)                    # Release notes archive
 ├── scripts/                                # Verification, generation, and smoke test scripts
 │   ├── generate-server-instructions.ts     # Compiles markdown help into server-instructions.ts
@@ -94,8 +94,8 @@ mysql-mcp/
 │   └── update-code-map.ts                  # Regenerates tool-group tables in test-server/code-map.md
 ├── skills/ (74 files)                      # Bundled SEP-2640 MySQL agent skills and references
 ├── src/                                    # MySQL MCP Server TypeScript source
-│   ├── __tests__/ (35 files)               # Co-located adapter, CLI, and core unit tests
-│   ├── adapters/ (449 files)               # MySQL adapter, 28 tool groups, AdminAPI, Router, and ProxySQL
+│   ├── __tests__/ (36 files)               # Co-located adapter, CLI, and core unit tests
+│   ├── adapters/ (451 files)               # MySQL adapter, 28 tool groups, AdminAPI, Router, and ProxySQL
 │   ├── audit/ (17 files)                   # AuditInterceptor, JSONL audit logs, and backup/diff logs
 │   ├── auth/ (27 files)                    # OAuth 2.1, JWT/JWKS verification, and scope enforcement
 │   ├── cli/ (11 files)                     # CLI option parsing and server configuration helpers
@@ -103,10 +103,10 @@ mysql-mcp/
 │   ├── constants/ (63 files)               # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                # Dynamic tool-group filter parser and registry
 │   ├── logging/ (3 files)                  # Structured stderr/file logging utilities
-│   ├── observability/ (17 files)           # OpenTelemetry tracing, Prometheus metrics, and exporters
-│   ├── pool/ (2 files)                     # MySQL connection pool management
+│   ├── observability/ (19 files)           # OpenTelemetry tracing, Prometheus metrics, and exporters
+│   ├── pool/ (3 files)                     # MySQL connection pool management
 │   ├── progress/ (3 files)                 # MCP progress token tracking and notification emitter
-│   ├── server/ (22 files)                  # MCP server initialization and request handlers
+│   ├── server/ (25 files)                  # MCP server initialization and request handlers
 │   ├── transports/ (19 files)              # stdio and Streamable HTTP transports
 │   ├── types/ (9 files)                    # Shared TypeScript interfaces and MCP type definitions
 │   ├── utils/ (23 files)                   # SQL identifier quoting, error formatting, and helpers
@@ -114,7 +114,7 @@ mysql-mcp/
 │   ├── index.ts                            # Programmatic library and server entrypoint
 │   └── version.ts                          # Runtime package.json version loader
 ├── test-server/                            # Deterministic testing matrices, infrastructure, and code maps
-│   ├── infrastructure/ (52 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
+│   ├── infrastructure/ (53 files)          # Local MySQL InnoDB Cluster, Router, ProxySQL, and OTel Docker stack
 │   ├── scripts/ (18 files)                 # Manifest-driven test generation and DB reset scripts
 │   ├── test-advanced/ (7 files)            # Deterministic second-pass Code Mode stress tests
 │   ├── test-tool-groups/ (151 files)       # Direct tool-group deterministic checklists

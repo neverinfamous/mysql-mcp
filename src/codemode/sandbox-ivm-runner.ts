@@ -206,6 +206,7 @@ export function parseIsolateResultWithBytes(
   if (isolateRes?.__isIsolateSuccess) {
     if (isolateRes.dataJson !== undefined) {
       const resultBytes = Buffer.byteLength(isolateRes.dataJson, "utf8");
+      // [BOUNDARY]: Floor cap at MAX_TRUNCATION_ENVELOPE_BYTES so isolate truncation envelopes pass for tiny maxResultSize while bounding JSON.parse.
       if (
         maxResultSize !== undefined &&
         resultBytes > Math.max(maxResultSize, MAX_TRUNCATION_ENVELOPE_BYTES)
@@ -314,7 +315,7 @@ export function rpcResultReplacer(_k: string, v: unknown): unknown {
 
 /** Copy-on-write Buffer reviver: returns original reference untouched when no serialized Buffers exist. */
 export function reviveBuffers(obj: unknown, depth = 0): unknown {
-  if (depth > MAX_REVIVE_DEPTH || obj === null || typeof obj !== "object") return obj;
+  if (depth >= MAX_REVIVE_DEPTH || obj === null || typeof obj !== "object") return obj;
   if (Array.isArray(obj)) {
     let cloned: unknown[] | null = null;
     for (let i = 0; i < obj.length; i++) {

@@ -16,7 +16,7 @@ import {
   type RequestContext,
 } from "../../../../types/index.js";
 import { ShellCheckUpgradeInputSchema, ShellCheckUpgradeInputSchemaBase, ShellCheckUpgradeOutputSchema } from "../../schemas/shell/index.js";
-import { getShellConfig, escapeForJS, execMySQLShell, cleanShellStderr } from "./common.js";
+import { getShellConfig, escapeForJS, serializeForJS, execMySQLShell, cleanShellStderr } from "./common.js";
 
 interface UpgradeCheckPayload {
   errorCount?: number;
@@ -153,7 +153,7 @@ export function createShellCheckUpgradeTool(): ToolDefinition {
 
         const options: string[] = ['outputFormat: "JSON"'];
         if (targetVersion) {
-          options.push(`targetVersion: ${JSON.stringify(targetVersion)}`);
+          options.push(`targetVersion: ${serializeForJS(targetVersion)}`);
         }
         if (config.password) {
           options.push('password: os.getenv("MYSQL_PWD")');

@@ -583,6 +583,46 @@ describe("DatabaseAdapter", () => {
         expect(
           calledConfig.argsSchema.shape.optional_arg.safeParse(undefined).success,
         ).toBe(true);
+        const oversized = "x".repeat(16_385);
+        expect(
+          calledConfig.argsSchema.shape.required_arg.safeParse(oversized).success,
+        ).toBe(false);
+        expect(
+          calledConfig.argsSchema.shape.optional_arg.safeParse(oversized).success,
+        ).toBe(false);
+      });
+
+      it("should filter prototype-pollution keys and use null-prototype args in prompt handler", async () => {
+        let receivedArgs: Record<string, string> | undefined;
+        const promptWithCapture: PromptDefinition = {
+          name: "capture_prompt",
+          description: "Captures args",
+          arguments: [{ name: "table", description: "Table", required: false }],
+          handler: (args) => {
+            receivedArgs = args;
+            return Promise.resolve("ok");
+          },
+        };
+
+        vi.spyOn(adapter, "getPromptDefinitions").mockReturnValue([
+          promptWithCapture,
+        ]);
+        adapter.registerPrompts(mockServer as never);
+
+        const handler = mockServer.registerPrompt.mock.calls[0][2] as (
+          args: Record<string, unknown>,
+        ) => Promise<unknown>;
+        const malicious = JSON.parse(
+          '{"table":"users","__proto__":"polluted","constructor":"bad","prototype":"bad"}',
+        ) as Record<string, unknown>;
+        await handler(malicious);
+
+        expect(receivedArgs).toBeDefined();
+        expect(Object.getPrototypeOf(receivedArgs)).toBeNull();
+        expect(receivedArgs?.["table"]).toBe("users");
+        expect(Object.hasOwn(receivedArgs ?? {}, "__proto__")).toBe(false);
+        expect(Object.hasOwn(receivedArgs ?? {}, "constructor")).toBe(false);
+        expect(Object.hasOwn(receivedArgs ?? {}, "prototype")).toBe(false);
       });
 
       it("should not pass argsSchema for prompts without arguments", () => {
@@ -752,6 +792,26 @@ describe("DatabaseAdapter", () => {
             },
           ],
         });
+      });
+
+      it("should sanitize control characters from non-ProtocolError prompt failures", async () => {
+        const promptSpy = vi.spyOn(adapter, "getPromptDefinitions").mockReturnValue([
+          {
+            name: "failing_prompt",
+            description: "Prompt that throws",
+            handler: async () => {
+              throw new Error("boom\x1b[31m\r\ninjected");
+            },
+          },
+        ]);
+
+        adapter.registerPrompts(mockServer as never);
+        const handler = mockServer.registerPrompt.mock.calls[0][2] as (
+          args: Record<string, string>,
+        ) => Promise<unknown>;
+
+        await expect(handler({})).rejects.toThrowError("boom  injected");
+        promptSpy.mockRestore();
       });
     });
   });

@@ -5,7 +5,7 @@ import { mkdir } from "fs/promises";
 import { MySQLMcpError, ErrorCategory } from "../types/index.js";
 import { isRecord } from "../utils/type-guards.js";
 
-const CURRENT_SCHEMA_VERSION = 2;
+const CURRENT_SCHEMA_VERSION = 3;
 
 const PRUNE_TARGETS: readonly { table: string; limit: number }[] = [
   { table: "audit_logs", limit: 100_000 },
@@ -14,13 +14,14 @@ const PRUNE_TARGETS: readonly { table: string; limit: number }[] = [
   { table: "resource_metrics_snapshots", limit: 10_000 },
 ];
 
-const PRUNE_BATCH_SIZE = 5000;
-const MAX_PRUNE_BATCHES_PER_TABLE = 20;
+const PRUNE_BATCH_SIZE = 1500;
+const MAX_PRUNE_BATCHES_PER_TABLE = 67;
 
 interface PruneStmts {
   span: Statement<[]>;
   cutoff: Statement<[number]>;
   deleteBatch: Statement<[string, number]>;
+  deleteBatchTx: (ts: string, id: number) => number;
 }
 
 const pruneStmtCache = new WeakMap<Database, Map<string, PruneStmts>>();
@@ -33,6 +34,11 @@ function getPruneStmts(db: Database, table: string): PruneStmts {
   }
   let cached = byTable.get(table);
   if (cached) return cached;
+  const deleteBatch = db.prepare<[string, number]>(
+    `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE (timestamp, id) <= (?, ?) ORDER BY timestamp ASC, id ASC LIMIT ${String(PRUNE_BATCH_SIZE)})`,
+  );
+  const deleteBatchTxRaw = db.transaction((ts: string, id: number) => deleteBatch.run(ts, id).changes);
+  const deleteBatchTx = (ts: string, id: number): number => deleteBatchTxRaw.immediate(ts, id);
   cached = {
     span: db.prepare<[]>(
       `SELECT ((SELECT MAX(id) FROM ${table}) - (SELECT MIN(id) FROM ${table}) + 1) AS span`,
@@ -40,9 +46,8 @@ function getPruneStmts(db: Database, table: string): PruneStmts {
     cutoff: db.prepare<[number]>(
       `SELECT timestamp, id FROM ${table} ORDER BY timestamp DESC, id DESC LIMIT 1 OFFSET ?`,
     ),
-    deleteBatch: db.prepare<[string, number]>(
-      `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE (timestamp, id) <= (?, ?) LIMIT ${String(PRUNE_BATCH_SIZE)})`,
-    ),
+    deleteBatch,
+    deleteBatchTx,
   };
   byTable.set(table, cached);
   return cached;
@@ -57,6 +62,8 @@ export class SystemDb {
   private readonly config: SystemDbConfig;
   private pruneInterval: ReturnType<typeof setInterval> | null = null;
   private initialPruneTimer: ReturnType<typeof setTimeout> | null = null;
+  private pruneSliceTimer: ReturnType<typeof setImmediate> | null = null;
+  private pruneInFlight = false;
 
   constructor(config: SystemDbConfig) {
     this.config = config;
@@ -177,6 +184,8 @@ export class SystemDb {
         CREATE INDEX IF NOT EXISTS idx_audit_logs_cat_ts_id ON audit_logs(category, timestamp DESC, id DESC);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_succ_ts_id ON audit_logs(success, timestamp DESC, id DESC);
         CREATE INDEX IF NOT EXISTS idx_audit_logs_request_id ON audit_logs(requestId);
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_live_deltas ON audit_logs(timestamp, tool, success, durationMs, tokenEstimate, completionTokens) WHERE category != 'resource';
+        CREATE INDEX IF NOT EXISTS idx_audit_logs_percentiles ON audit_logs(id DESC, tool, durationMs) WHERE category != 'resource';
         CREATE INDEX IF NOT EXISTS idx_cache_metrics_snapshots_ts_id ON cache_metrics_snapshots(timestamp DESC, id DESC);
       `);
       db.pragma(`user_version = ${String(CURRENT_SCHEMA_VERSION)}`);
@@ -186,11 +195,11 @@ export class SystemDb {
 
   private schedulePruning(): void {
     if (this.config.dbPath === ":memory:") return;
-    this.pruneInterval = setInterval(() => this.prune(), 5 * 60 * 1000);
+    this.pruneInterval = setInterval(() => this.pruneAsync(), 5 * 60 * 1000);
     this.pruneInterval.unref();
     this.initialPruneTimer = setTimeout(() => {
       this.initialPruneTimer = null;
-      this.prune();
+      this.pruneAsync();
     }, 1000);
     this.initialPruneTimer.unref();
   }
@@ -222,10 +231,13 @@ export class SystemDb {
       // decryption of a plain file → "file is not a database". If real
       // at-rest encryption is required in the future, migrate the database
       // and set consistent cipher parameters across all platforms first.
+      // [INVARIANT]: Bootstrap order — disable trusted_schema first and set busy_timeout before WAL.
       this.db.pragma("trusted_schema = OFF");
       this.db.pragma("busy_timeout = 5000");
       this.db.pragma("journal_mode = WAL");
       this.db.pragma("synchronous = NORMAL");
+      this.db.pragma("cache_size = -16000");
+      this.db.pragma("temp_store = MEMORY");
 
       this.initializeSchemaAndMigrations(this.db);
       logger.info(`System database initialized at ${this.config.dbPath}`);
@@ -259,6 +271,11 @@ export class SystemDb {
       clearInterval(this.pruneInterval);
       this.pruneInterval = null;
     }
+    if (this.pruneSliceTimer) {
+      clearImmediate(this.pruneSliceTimer);
+      this.pruneSliceTimer = null;
+    }
+    this.pruneInFlight = false;
     if (this.db) {
       try {
         this.db.pragma("optimize");
@@ -270,6 +287,35 @@ export class SystemDb {
     }
   }
 
+  private collectPendingDeletes(db: Database): { stmts: PruneStmts; ts: string; id: number }[] {
+    const pendingDeletes: { stmts: PruneStmts; ts: string; id: number }[] = [];
+    const hysteresis = Math.floor(PRUNE_BATCH_SIZE / 5);
+    for (const target of PRUNE_TARGETS) {
+      const stmts = getPruneStmts(db, target.table);
+      const spanRow: unknown = stmts.span.get();
+      if (
+        !isRecord(spanRow) ||
+        typeof spanRow["span"] !== "number" ||
+        spanRow["span"] <= target.limit + hysteresis
+      ) {
+        continue;
+      }
+      const cutoff: unknown = stmts.cutoff.get(target.limit);
+      if (
+        isRecord(cutoff) &&
+        typeof cutoff["timestamp"] === "string" &&
+        typeof cutoff["id"] === "number"
+      ) {
+        pendingDeletes.push({
+          stmts,
+          ts: cutoff["timestamp"],
+          id: cutoff["id"],
+        });
+      }
+    }
+    return pendingDeletes;
+  }
+
   /**
    * Automatically trims the database to prevent unbounded growth.
    * Keeps the latest 100,000 audit logs and 10,000 metrics snapshots.
@@ -278,41 +324,70 @@ export class SystemDb {
     if (!this.db) return;
     try {
       const db = this.db;
-      const pendingDeletes: { stmts: PruneStmts; ts: string; id: number }[] = [];
-      const hysteresis = Math.floor(PRUNE_BATCH_SIZE / 5);
-      for (const target of PRUNE_TARGETS) {
-        const stmts = getPruneStmts(db, target.table);
-        const spanRow: unknown = stmts.span.get();
-        if (
-          !isRecord(spanRow) ||
-          typeof spanRow["span"] !== "number" ||
-          spanRow["span"] <= target.limit + hysteresis
-        ) {
-          continue;
-        }
-        const cutoff: unknown = stmts.cutoff.get(target.limit);
-        if (
-          isRecord(cutoff) &&
-          typeof cutoff["timestamp"] === "string" &&
-          typeof cutoff["id"] === "number"
-        ) {
-          pendingDeletes.push({
-            stmts,
-            ts: cutoff["timestamp"],
-            id: cutoff["id"],
-          });
-        }
-      }
+      const pendingDeletes = this.collectPendingDeletes(db);
       if (pendingDeletes.length === 0) return;
 
       for (const item of pendingDeletes) {
-        const deleteTx = db.transaction(() => item.stmts.deleteBatch.run(item.ts, item.id).changes);
         for (let b = 0; b < MAX_PRUNE_BATCHES_PER_TABLE; b++) {
-          const deleted = deleteTx.immediate();
+          const deleted = item.stmts.deleteBatchTx(item.ts, item.id);
           if (deleted < PRUNE_BATCH_SIZE) break;
         }
       }
     } catch (err) {
+      logger.error("Failed to prune SystemDb", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // [INVARIANT]: Scheduled background pruning yields between batches via setImmediate to prevent event-loop stalls.
+  private pruneAsync(): void {
+    if (!this.db || this.pruneInFlight) return;
+    this.pruneInFlight = true;
+    try {
+      const pendingDeletes = this.collectPendingDeletes(this.db);
+      if (pendingDeletes.length === 0) {
+        this.pruneInFlight = false;
+        return;
+      }
+      let idx = 0;
+      let batch = 0;
+      const runSlice = (): void => {
+        this.pruneSliceTimer = null;
+        if (!this.db || idx >= pendingDeletes.length) {
+          this.pruneInFlight = false;
+          return;
+        }
+        try {
+          const item = pendingDeletes[idx];
+          if (item) {
+            const deleted = item.stmts.deleteBatchTx(item.ts, item.id);
+            batch += 1;
+            if (deleted < PRUNE_BATCH_SIZE || batch >= MAX_PRUNE_BATCHES_PER_TABLE) {
+              idx += 1;
+              batch = 0;
+            }
+          } else {
+            idx += 1;
+            batch = 0;
+          }
+          if (idx < pendingDeletes.length && this.db !== null) {
+            this.pruneSliceTimer = setImmediate(runSlice);
+            this.pruneSliceTimer.unref();
+          } else {
+            this.pruneInFlight = false;
+          }
+        } catch (err) {
+          this.pruneInFlight = false;
+          logger.error("Failed to prune SystemDb", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      };
+      this.pruneSliceTimer = setImmediate(runSlice);
+      this.pruneSliceTimer.unref();
+    } catch (err) {
+      this.pruneInFlight = false;
       logger.error("Failed to prune SystemDb", {
         error: err instanceof Error ? err.message : String(err),
       });

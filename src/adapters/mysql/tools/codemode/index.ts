@@ -138,7 +138,7 @@ function wrapTxMethod(
     wrapped = async (...args: unknown[]): Promise<unknown> => {
       const res = await fn(...args);
       const txStore = txTrackingStorage.getStore();
-      if (txStore !== undefined) {
+      if (txStore !== undefined && isRecord(res) && res["success"] === true) {
         const txId = extractTxIdArg(args);
         if (txId !== undefined) {
           txStore.executionTxIds.delete(txId);
@@ -230,8 +230,9 @@ function buildValidatedCodemodeBindings(
     );
     let totalMethods = 0;
     for (const group of Object.values(bindings)) {
-      if (typeof group === "object" && group !== null) {
-        totalMethods += Object.keys(group).length;
+      if (typeof group !== "object" || group === null) continue;
+      for (const k of Object.keys(group)) {
+        if (k !== "help") totalMethods++;
       }
     }
     Object.freeze(bindings);

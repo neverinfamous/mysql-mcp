@@ -114,7 +114,7 @@ const CreateSchemaSchema = z.preprocess(
     return val;
   },
   z.object({
-    name: z.string().min(1, "Schema name is required").max(64).describe("Schema/database name"),
+    name: z.string().max(64).optional().describe("Schema/database name"),
     charset: z.string().max(64).optional().default("utf8mb4").describe("Character set"),
     collation: z
       .string()
@@ -141,6 +141,13 @@ const CreateSchemaSchema = z.preprocess(
     ctx.addIssue({
       code: "custom",
       message: "🛠️ AUTONOMOUS HEALING: You passed 'columns' or 'fields' to mysql_create_schema. This tool creates an ENTIRE DATABASE. To create a table with columns, use mysql_create_table (or mysql_execute_code with a CREATE TABLE statement).",
+    });
+  }
+  if (data.table === undefined && data.columns === undefined && (!data.name || data.name.trim().length === 0)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "Schema name is required",
+      path: ["name"],
     });
   }
 });
@@ -294,8 +301,9 @@ export function createCreateSchemaTool(adapter: MySQLAdapter): ToolDefinition {
     annotations: WRITE,
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { name, charset, collation, ifNotExists } =
-          CreateSchemaSchema.parse(params);
+        const parsedCreate = CreateSchemaSchema.parse(params);
+        const name = parsedCreate.name ?? "";
+        const { charset, collation, ifNotExists } = parsedCreate;
 
         try {
           validateIdentifier(name, "schema");

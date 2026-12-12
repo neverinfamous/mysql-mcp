@@ -6,8 +6,8 @@
  */
 
 import type { z } from "zod";
-import type { OAuthScope } from "./oauth.js";
-import type { RequestContext } from "./oauth.js";
+import type { OAuthScope, RequestContext } from "./oauth.js";
+import type { ErrorResponse } from "./error-types.js";
 import type { ZodRawShape, ZodType } from "zod";
 
 /**
@@ -29,7 +29,6 @@ export type ToolGroup =
   | "router" // MySQL Router management
   | "proxysql" // ProxySQL management
   | "shell" // MySQL Shell utilities
-  // New tool groups (v2.0.0)
   | "schema" // Schema object management
   | "events" // Event Scheduler
   | "sysschema" // sys schema diagnostics
@@ -235,6 +234,33 @@ export interface ToolDefinition {
   annotations?: ToolAnnotations;
   /** True when the handler itself runs full Zod validation (skips duplicate outer validation in Code Mode) */
   selfValidating?: boolean;
+}
+
+/**
+ * Tool definition with compile-time `outputSchema` return checking
+ * (mirrors `@modelcontextprotocol/server` 2.5.0 `ToolCallback<Input, Output>`).
+ */
+export interface TypedToolDefinition<TOutput extends ZodType>
+  extends Omit<ToolDefinition, "outputSchema" | "handler"> {
+  outputSchema: TOutput;
+  handler: (
+    params: unknown,
+    context: RequestContext,
+  ) => Promise<z.output<TOutput> | ErrorResponse>;
+}
+
+/**
+ * Opt-in compile-time helper checking that a tool handler resolves to
+ * `z.output<TOutput> | ErrorResponse` whenever `outputSchema` is declared.
+ */
+export function defineTool<TOutput extends ZodType>(
+  tool: TypedToolDefinition<TOutput>,
+): ToolDefinition;
+export function defineTool(
+  tool: Omit<ToolDefinition, "outputSchema">,
+): ToolDefinition;
+export function defineTool(tool: ToolDefinition): ToolDefinition {
+  return tool;
 }
 
 /**

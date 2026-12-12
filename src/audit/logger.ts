@@ -30,13 +30,13 @@ import {
   isRecord,
 } from "../utils/type-guards.js";
 
-const BUFFER_HIGH_WATER = 50;
+const BUFFER_HIGH_WATER = 250;
 const FLUSH_INTERVAL_MS = 100;
 const DEFAULT_RECENT_COUNT = 50;
 const STDERR_SENTINEL = "stderr";
 const TAIL_READ_BYTES = 65_536;
 const MAX_AUDIT_ARGS_BYTES = 32_768;
-const MAX_AUDIT_LINE_BYTES = 49_152;
+const MAX_AUDIT_LINE_BYTES = 49_152; // [INVARIANT]: Must stay < TAIL_READ_BYTES (64 KiB) so recent() tail reads capture >= 1 full line.
 const MAX_SQLITE_RETRY_LINES = 500;
 
 /** Entry accepted by log(): read-category entries omit user/scopes. */
@@ -59,6 +59,56 @@ function sanitizeAuditEntry(entry: AuditLogInput): AuditLogInput {
   };
 }
 
+function boundAuditLineToCap(
+  cleanEntry: AuditLogInput,
+  baseJson: string,
+  scopesJson: string | null,
+  lineBytes: number,
+): { json: string; argsJson: string | null } {
+  const hasArgs = cleanEntry.args !== undefined;
+  const truncArgs = hasArgs
+    ? JSON.stringify({ _truncated: true, originalBytes: lineBytes })
+    : null;
+  const boundedExtras: string[] = [];
+  if (scopesJson !== null) boundedExtras.push(`"scopes":${scopesJson}`);
+  if (truncArgs !== null) boundedExtras.push(`"args":${truncArgs}`);
+  let json =
+    boundedExtras.length === 0
+      ? baseJson
+      : `${baseJson.slice(0, -1)},${boundedExtras.join(",")}}`;
+  if (Buffer.byteLength(json, "utf-8") <= MAX_AUDIT_LINE_BYTES) {
+    return { json, argsJson: truncArgs };
+  }
+  let boundedError = cleanEntry.error !== undefined ? cleanEntry.error.slice(0, 1024) : undefined;
+  let boundedScopes = cleanEntry.scopes !== undefined ? ["..."] : undefined;
+  const buildBounded = (): string => {
+    const stripped: Record<string, unknown> = {};
+    for (const key in cleanEntry) {
+      if (Object.hasOwn(cleanEntry, key) && key !== "args" && key !== "scopes" && key !== "error") {
+        stripped[key] = Reflect.get(cleanEntry, key);
+      }
+    }
+    if (boundedError !== undefined) stripped["error"] = boundedError;
+    const nextBase = JSON.stringify(stripped);
+    const nextExtras: string[] = [];
+    if (boundedScopes !== undefined) nextExtras.push(`"scopes":${JSON.stringify(boundedScopes)}`);
+    if (truncArgs !== null) nextExtras.push(`"args":${truncArgs}`);
+    return nextExtras.length === 0
+      ? nextBase
+      : `${nextBase.slice(0, -1)},${nextExtras.join(",")}}`;
+  };
+  json = buildBounded();
+  if (Buffer.byteLength(json, "utf-8") > MAX_AUDIT_LINE_BYTES && boundedError !== undefined) {
+    boundedError = "[TRUNCATED]";
+    json = buildBounded();
+  }
+  if (Buffer.byteLength(json, "utf-8") > MAX_AUDIT_LINE_BYTES) {
+    boundedScopes = undefined;
+    json = buildBounded();
+  }
+  return { json, argsJson: truncArgs };
+}
+
 function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry {
   const scopesJson =
     cleanEntry.scopes !== undefined ? JSON.stringify(cleanEntry.scopes) : null;
@@ -67,13 +117,6 @@ function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry 
   let baseJson: string;
   let rowEntry: AuditInsertRow;
   if (cleanEntry.scopes !== undefined || cleanArgs !== undefined) {
-    const stripped: Record<string, unknown> = {};
-    for (const key in cleanEntry) {
-      if (Object.hasOwn(cleanEntry, key) && key !== "args" && key !== "scopes") {
-        stripped[key] = Reflect.get(cleanEntry, key);
-      }
-    }
-    baseJson = JSON.stringify(stripped);
     rowEntry = {
       timestamp: cleanEntry.timestamp,
       requestId: cleanEntry.requestId,
@@ -82,12 +125,14 @@ function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry 
       scope: cleanEntry.scope,
       durationMs: cleanEntry.durationMs,
       success: cleanEntry.success,
+      ...(cleanEntry.status !== undefined ? { status: cleanEntry.status } : {}),
       ...(cleanEntry.user !== undefined ? { user: cleanEntry.user } : {}),
       ...(cleanEntry.tokenEstimate !== undefined ? { tokenEstimate: cleanEntry.tokenEstimate } : {}),
       ...(cleanEntry.completionTokens !== undefined ? { completionTokens: cleanEntry.completionTokens } : {}),
       ...(cleanEntry.error !== undefined ? { error: cleanEntry.error } : {}),
       ...(cleanEntry.backup !== undefined ? { backup: cleanEntry.backup } : {}),
     };
+    baseJson = JSON.stringify(rowEntry);
   } else {
     baseJson = JSON.stringify(cleanEntry);
     rowEntry = cleanEntry;
@@ -97,7 +142,10 @@ function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry 
   try {
     argsJson = cleanArgs ? JSON.stringify(cleanArgs) : null;
     if (argsJson !== null) {
-      const argsBytes = Buffer.byteLength(argsJson, "utf-8");
+      const argsBytes =
+        argsJson.length * 3 > MAX_AUDIT_ARGS_BYTES
+          ? Buffer.byteLength(argsJson, "utf-8")
+          : argsJson.length;
       if (argsBytes > MAX_AUDIT_ARGS_BYTES) {
         argsJson = JSON.stringify({ _truncated: true, originalBytes: argsBytes });
       }
@@ -108,12 +156,14 @@ function buildBufferedAuditEntry(cleanEntry: AuditLogInput): BufferedAuditEntry 
     extras.push(`"args":${argsJson}`);
   }
   let json = extras.length === 0 ? baseJson : `${baseJson.slice(0, -1)},${extras.join(",")}}`;
-  const lineBytes = Buffer.byteLength(json, "utf-8");
+  const lineBytes =
+    json.length * 3 > MAX_AUDIT_LINE_BYTES
+      ? Buffer.byteLength(json, "utf-8")
+      : json.length;
   if (lineBytes > MAX_AUDIT_LINE_BYTES) {
-    const truncArgs = JSON.stringify({ _truncated: true, originalBytes: lineBytes });
-    argsJson = truncArgs;
-    const boundedExtras = scopesJson !== null ? [`"scopes":${scopesJson}`, `"args":${truncArgs}`] : [`"args":${truncArgs}`];
-    json = `${baseJson.slice(0, -1)},${boundedExtras.join(",")}}`;
+    const bounded = boundAuditLineToCap(cleanEntry, baseJson, scopesJson, lineBytes);
+    json = bounded.json;
+    argsJson = bounded.argsJson;
   }
   return { json, entry: rowEntry, scopesJson, argsJson };
 }
@@ -242,6 +292,9 @@ export class AuditLogger {
             combined.length > MAX_BUFFER_RETRY
               ? combined.slice(-MAX_BUFFER_RETRY)
               : combined;
+          if (!this.closed && this.buffer.length > 0) {
+            this.scheduleFlush();
+          }
         }
       } else if (this.sqliteRetryQueue.length > 0) {
         this.flushToSystemDb([]);
@@ -332,7 +385,7 @@ export class AuditLogger {
     if (this.stderrMode || !this.config.maxSizeBytes) return;
     try {
       if (this.estimatedLogBytes === null) {
-        const info = await lstatAuditNoSymlink(this.config.logPath).catch(() => null);
+        const info = await lstatAuditNoSymlink(this.config.logPath);
         this.estimatedLogBytes = info ? info.size : 0;
       }
       if (this.estimatedLogBytes < this.config.maxSizeBytes) return;
@@ -384,20 +437,19 @@ export class AuditLogger {
         params.push(searchTerm, searchTerm, searchTerm);
       }
 
-      const limit = filters.limit ?? 50;
-      const offset = filters.offset ?? 0;
-      const sql = `SELECT *, COUNT(*) OVER() AS __total_count FROM audit_logs${whereClause} ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?`;
-      const rows: unknown[] = getCachedAuditSearchStmt(db, sql).all(...params, limit, offset);
-
-      let totalCount = 0;
-      const firstRow = rows[0];
-      if (isRecord(firstRow) && typeof firstRow["__total_count"] === "number") {
-        totalCount = firstRow["__total_count"];
-      } else if (offset > 0) {
-        const countSql = `SELECT COUNT(*) as c FROM audit_logs${whereClause}`;
-        const countRow: unknown = getCachedAuditSearchStmt(db, countSql).get(...params);
-        totalCount = isRecord(countRow) ? getNumber(countRow, "c") : 0;
+      const rawLimit = filters.limit ?? 50;
+      const limit = Math.min(Math.max(1, Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 50), 1000);
+      const rawOffset = filters.offset ?? 0;
+      const offset = Math.max(0, Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0);
+      const countSql = `SELECT COUNT(*) as c FROM audit_logs${whereClause}`;
+      const countRow: unknown = getCachedAuditSearchStmt(db, countSql).get(...params);
+      const totalCount = isRecord(countRow) ? getNumber(countRow, "c") : 0;
+      if (totalCount === 0 || offset >= totalCount) {
+        return { entries: [], totalCount };
       }
+
+      const sql = `WITH top_ids AS (SELECT id FROM audit_logs${whereClause} ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?) SELECT a.* FROM top_ids CROSS JOIN audit_logs a ON a.id = top_ids.id ORDER BY a.timestamp DESC, a.id DESC`;
+      const rows: unknown[] = getCachedAuditSearchStmt(db, sql).all(...params, limit, offset);
 
       return { entries: rows.map((row) => mapRowToAuditEntry(row)), totalCount };
     } catch (err) {

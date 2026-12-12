@@ -2,7 +2,33 @@
  * mysql-mcp - Token Estimation Utility
  */
 
+import { isRecord as isRecordImported } from "./type-guards.js";
+
+const isRecord = isRecordImported;
+
 export type ContentType = "json" | "sql" | "text";
+
+// eslint-disable-next-line no-control-regex -- intentional ASCII [\x00-\x7F] fast-path check before Buffer.byteLength
+const NON_ASCII_RE = /[^\x00-\x7F]/;
+
+function utf8ByteLength(str: string): number {
+  return NON_ASCII_RE.test(str) ? Buffer.byteLength(str, "utf8") : str.length;
+}
+
+function numberByteLength(n: number): number {
+  if (!Number.isFinite(n)) return 4; // "null"
+  if (Number.isInteger(n)) {
+    if (n === 0) return 1;
+    let len = n < 0 ? 1 : 0;
+    let v = n < 0 ? -n : n;
+    while (v >= 10) {
+      v = Math.trunc(v / 10);
+      len += 1;
+    }
+    return len + 1;
+  }
+  return String(n).length;
+}
 
 /**
  * Estimates the number of tokens in a given string based on its content type.
@@ -17,7 +43,7 @@ export function estimateTokens(
   text: string,
   contentType: ContentType = "text",
 ): number {
-  const bytes = Buffer.byteLength(text, "utf8");
+  const bytes = utf8ByteLength(text);
   switch (contentType) {
     case "json":
       // JSON has ~3 bytes/token due to structure characters ({, }, ", :)
@@ -52,11 +78,15 @@ export function estimateObjectBytes(
   if (obj === null || obj === undefined) return 4; // "null"
 
   if (typeof obj === "string") {
-    return Buffer.byteLength(obj, "utf8") + 2; // +2 for quotes
+    return utf8ByteLength(obj) + 2; // +2 for quotes
   }
 
-  if (typeof obj === "number" || typeof obj === "boolean") {
-    return String(obj).length;
+  if (typeof obj === "number") {
+    return numberByteLength(obj);
+  }
+
+  if (typeof obj === "boolean") {
+    return obj ? 4 : 5;
   }
 
   if (typeof obj === "object") {
@@ -67,12 +97,17 @@ export function estimateObjectBytes(
       return 26;
     }
 
-    const tracker = state ?? { seen: new WeakSet(), nodes: 0 };
-    if (tracker.nodes >= MAX_ESTIMATE_NODES || tracker.seen.has(obj)) {
-      return 0;
+    let tracker = state;
+    if (tracker) {
+      if (tracker.nodes >= MAX_ESTIMATE_NODES || tracker.seen.has(obj)) {
+        return 0;
+      }
+      tracker.seen.add(obj);
+      tracker.nodes++;
+    } else {
+      tracker = { seen: new WeakSet(), nodes: 1 };
+      tracker.seen.add(obj);
     }
-    tracker.seen.add(obj);
-    tracker.nodes++;
 
     if (Array.isArray(obj)) {
       if (obj.length === 0) return 2; // "[]"
@@ -94,18 +129,21 @@ export function estimateObjectBytes(
       return bytes + obj.length - 1; // commas
     }
 
-    let bytes = 2; // { and }
-    let keyCount = 0;
-    for (const key in obj) {
-      if (tracker.nodes >= MAX_ESTIMATE_NODES) break;
-      if (Object.hasOwn(obj, key)) {
-        bytes += Buffer.byteLength(key, "utf8") + 3; // "key":
-        const child: unknown = Reflect.get(obj, key);
-        bytes += estimateObjectBytes(child, depth + 1, tracker);
-        keyCount++;
+    if (isRecord(obj)) {
+      let bytes = 2; // { and }
+      let keyCount = 0;
+      for (const key in obj) {
+        if (tracker.nodes >= MAX_ESTIMATE_NODES) break;
+        if (Object.hasOwn(obj, key)) {
+          bytes += utf8ByteLength(key) + 3; // "key":
+          const child: unknown = obj[key];
+          bytes += estimateObjectBytes(child, depth + 1, tracker);
+          keyCount++;
+        }
       }
+      return bytes + (keyCount > 0 ? keyCount - 1 : 0); // commas
     }
-    return bytes + (keyCount > 0 ? keyCount - 1 : 0); // commas
+    return 2;
   }
 
   return 0;

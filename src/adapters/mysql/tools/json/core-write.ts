@@ -121,8 +121,10 @@ async function executePathMutationWithFallback(
   return buildPathMutationResponse(
     totalRows,
     totalRows,
-    unchanged,
-    unchangedSuggestion,
+    true,
+    unchanged
+      ? unchangedSuggestion
+      : "No changes applied — JSON value at path already matches.",
   );
 }
 

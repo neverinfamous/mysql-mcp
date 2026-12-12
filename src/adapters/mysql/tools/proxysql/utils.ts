@@ -240,3 +240,15 @@ export function redactSensitiveVariables(
     };
   });
 }
+
+/**
+ * [SIDE-EFFECT] Close all cached ProxySQL connection pools and clear host cache on adapter shutdown.
+ */
+export async function closeProxyPools(): Promise<void> {
+  const pools = [...proxyPoolCache.values()];
+  proxyPoolCache.clear();
+  resolvedProxyHostCache.clear();
+  if (pools.length > 0) {
+    await Promise.allSettled(pools.map((p) => p.end()));
+  }
+}

@@ -13,7 +13,6 @@ export const SysRowsOutputSchema = BaseOutputSchema.extend({
   }).loose().optional(),
 });
 
-// We can alias the same structure for clarity
 export const SysUserSummaryOutputSchema = SysRowsOutputSchema;
 export const SysHostSummaryOutputSchema = SysRowsOutputSchema;
 export const SysStatementSummaryOutputSchema = SysRowsOutputSchema;

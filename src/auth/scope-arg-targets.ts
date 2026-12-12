@@ -281,6 +281,7 @@ function collectArgTableTargets(args: Record<string, unknown>, toolName?: string
   } else if (toolName === undefined && targets.length === 0 && args["name"] !== undefined) {
     extractNestedStrings(args["name"], NESTED_TABLE_KEYS, false).forEach(pushTableTarget);
   }
+  // [INVARIANT]: Spatial contains/within tools accept swapped (WKT, table) args; scan column keys as table targets when table slot holds WKT.
   if (toolName !== undefined && SPATIAL_SWAP_TOOLS.has(toolName)) {
     const tableSlotValues: string[] = [];
     for (const k of ["table", "tableName", "name", "tbl", "table_name"] as const) {

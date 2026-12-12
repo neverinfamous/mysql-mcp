@@ -159,6 +159,7 @@ export class TokenValidator {
       const { claims } = extracted;
 
       const toleranceMs = (this.config.clockTolerance ?? 60) * 1000;
+      // [INVARIANT]: Subtract (not add) clockTolerance so near-expiry tokens evict early instead of serving past exp.
       const maxValidUntilMs = claims.exp * 1000 - toleranceMs;
       const cacheExpiryMs = Math.min(now + DEFAULT_TOKEN_CACHE_TTL_MS, maxValidUntilMs);
       if (cacheExpiryMs > now) {

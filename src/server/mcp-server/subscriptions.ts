@@ -2,6 +2,7 @@ import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import type { McpServer as SdkMcpServer } from "@modelcontextprotocol/server";
 import type { SubscriptionManager } from "../subscription-manager.js";
 import { isRecord } from "../../utils/type-guards.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeResourceScope } from "../../auth/scope-enforcement.js";
 
@@ -56,7 +57,7 @@ export function setupSubscriptions(
     if (!isSubscribableUri(uri)) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
-        `Resource ${uri} is not subscribable`,
+        `Resource ${sanitizeLogText(uri)} is not subscribable`,
       );
     }
 

@@ -1,4 +1,5 @@
 import { parseAllowedIoRoots } from "../../utils/security-utils.js";
+import { isPlaceholderAuthToken } from "../../auth/scopes.js";
 import type {
   McpServerConfig,
   DatabaseConfig,
@@ -41,6 +42,14 @@ function parseEnvBoolean(raw: string | undefined): boolean | undefined {
   if (norm === "true" || norm === "1") return true;
   if (norm === "false" || norm === "0") return false;
   return undefined;
+}
+
+function parseStrictEnvBoolean(raw: string, envName: string): boolean {
+  const parsed = parseEnvBoolean(raw);
+  if (parsed !== undefined) return parsed;
+  throw new Error(
+    `Invalid ${envName} value '${raw}'. Expected 'true', 'false', '1', or '0'.`,
+  );
 }
 
 function loadOauthEnvConfig(): Partial<OAuthConfig> | undefined {
@@ -103,12 +112,20 @@ export function loadEnvConfig(
     if (trimmedAuthToken === "") {
       throw new Error("MCP_AUTH_TOKEN must not be blank or whitespace-only");
     }
+    if (isPlaceholderAuthToken(trimmedAuthToken)) {
+      throw new Error("MCP_AUTH_TOKEN must not use a placeholder value");
+    }
     config.authToken = trimmedAuthToken;
   }
 
   const metricsExportRaw = process.env["MCP_METRICS_EXPORT"];
   if (metricsExportRaw !== undefined) {
     config.metricsExport = parseMetricsExportValue(metricsExportRaw, "MCP_METRICS_EXPORT");
+  }
+
+  const openTelemetryRaw = process.env["MCP_OPENTELEMETRY"];
+  if (openTelemetryRaw !== undefined) {
+    config.openTelemetry = parseStrictEnvBoolean(openTelemetryRaw, "MCP_OPENTELEMETRY");
   }
 
   const oauth = loadOauthEnvConfig();
