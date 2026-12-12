@@ -83,7 +83,7 @@ function parseJsonlChunked(
     }
     return consumedAny;
   } catch (e: unknown) {
-    if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT") {
+    if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT" && e.code !== "ELOOP") {
       throw e;
     }
     return false;
@@ -234,7 +234,7 @@ async function parseJsonlChunkedAsync(
     }
     return consumedAny;
   } catch (e: unknown) {
-    if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT") {
+    if (typeof e === "object" && e !== null && "code" in e && e.code !== "ENOENT" && e.code !== "ELOOP") {
       throw e;
     }
     return false;
