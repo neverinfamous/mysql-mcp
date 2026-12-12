@@ -133,8 +133,8 @@ export const CreateViewSchemaBase = z.object({
     .describe("SELECT statement defining the view (required)"),
   query: z.string().max(100_000).default("").describe("Alias for definition"),
   sql: z.string().max(100_000).default("").describe("Alias for definition"),
-  orReplace: z.boolean().default(false).describe("Use CREATE OR REPLACE"),
-  replace: z.boolean().default(false).describe("Alias for orReplace"),
+  orReplace: z.boolean().optional().describe("Use CREATE OR REPLACE (default: false)"),
+  replace: z.boolean().optional().describe("Alias for orReplace"),
   algorithm: z.string().max(32).default("UNDEFINED").describe("View algorithm"),
   security: z.string().max(32).optional().describe("SQL SECURITY (DEFINER or INVOKER)"),
   checkOption: z.string().max(32).default("NONE").describe("WITH CHECK OPTION"),
@@ -144,7 +144,14 @@ export const CreateViewSchema = z.preprocess(
   (val: unknown) => {
     if (typeof val === "object" && val !== null) {
       const obj = { ...(isRecord(val) ? val : {}) };
-      const rawOrReplace = obj["orReplace"] !== undefined ? coerceStrictBoolean(obj["orReplace"]) : coerceStrictBoolean(obj["replace"]);
+      const orReplaceVal = coerceStrictBoolean(obj["orReplace"]);
+      const replaceVal = coerceStrictBoolean(obj["replace"]);
+      const rawOrReplace =
+        obj["orReplace"] !== undefined && orReplaceVal === undefined
+          ? obj["orReplace"]
+          : obj["replace"] !== undefined && replaceVal === undefined && orReplaceVal === undefined
+            ? obj["replace"]
+            : (orReplaceVal ?? replaceVal);
       const name = firstNonEmptyString(obj, VIEW_NAME_ALIAS_KEYS) ?? "";
       const schema = firstNonEmptyString(obj, SCHEMA_ALIAS_KEYS);
       const definition = firstNonEmptyString(obj, ["definition", "query", "sql"]) ?? "";
@@ -165,7 +172,8 @@ export const CreateViewSchema = z.preprocess(
       if (schema !== undefined) obj["schema"] = schema;
       else Reflect.deleteProperty(obj, "schema");
       obj["definition"] = definition;
-      obj["orReplace"] = rawOrReplace ?? false;
+      if (rawOrReplace !== undefined) obj["orReplace"] = rawOrReplace;
+      else Reflect.deleteProperty(obj, "orReplace");
       if (algorithm !== undefined) obj["algorithm"] = algorithm;
       else Reflect.deleteProperty(obj, "algorithm");
       if (security !== undefined) obj["security"] = security;
