@@ -291,6 +291,20 @@ describe("Schema Management Tools", () => {
       )) as { success: boolean; error?: string };
       expect(resCols.success).toBe(false);
       expect(resCols.error).toContain("mysql_create_table");
+
+      const resTableOnly = (await tool.handler(
+        { table: "t1" },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(resTableOnly.success).toBe(false);
+      expect(resTableOnly.error).toContain("mysql_create_table");
+
+      const resColsOnly = (await tool.handler(
+        { columns: [{ name: "id" }] },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(resColsOnly.success).toBe(false);
+      expect(resColsOnly.error).toContain("mysql_create_table");
     });
   });
 });
